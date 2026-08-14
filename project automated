@@ -1,0 +1,402 @@
+This latest response is actually **excellent news**. At this point, Bloomberg has answered most of the critical architecture questions.
+
+# What Bloomberg has definitively confirmed
+
+## ✅ You can pull OVML pricing results into Excel
+
+Workflow:
+
+```text
+OVML
+ ↓
+Price structure
+ ↓
+Save structure
+ ↓
+BOPXXXXXXXX generated
+ ↓
+Excel / Desktop API
+ ↓
+Retrieve premium, forward, strikes, etc.
+```
+
+So your current manual steps:
+
+```text
+Screenshot
+↓
+Copy premium
+↓
+Copy swap
+↓
+Copy timestamp
+↓
+Paste into Excel
+```
+
+can largely be replaced for the Bloomberg portion. The BOP ID becomes the bridge between OVML and Excel.
+
+---
+
+## ✅ Python BLPAPI is available
+
+Bloomberg confirmed:
+
+> Desktop API access is available when using the Bloomberg Terminal directly.
+
+and
+
+> Python blpapi library can be used.
+
+This means your future solution can use:
+
+```text
+Python
+ ↓
+Desktop API
+ ↓
+Bloomberg
+```
+
+instead of:
+
+```text
+Python
+ ↓
+Mouse clicks
+ ↓
+Screen scraping
+```
+
+---
+
+## ✅ BOP is the correct identifier
+
+The important takeaway:
+
+```text
+BOPXXXXXXXX
+```
+
+becomes the unique reference to a saved OVML structure.
+
+For example:
+
+```excel
+=BDP("BOPXXXXXXX Curncy","FXOPT_PREMIUM")
+```
+
+retrieves premium.
+
+```excel
+=BDP("BOPXXXXXXX Curncy","FXOPT_FORWARD")
+```
+
+retrieves forward/swap reference.
+
+This is exactly what we needed to know.
+
+---
+
+# What Bloomberg has also confirmed
+
+## ❌ No automatic BOP generation via Desktop API
+
+This is the biggest limitation.
+
+Bloomberg explicitly said:
+
+> There is no supported Excel function, Desktop API call, or field that automatically returns the latest BOP created.
+
+Meaning:
+
+### Not possible
+
+```text
+Python
+↓
+Create OVML deal
+↓
+Automatically receive BOP
+```
+
+### Current supported workflow
+
+```text
+User prices deal in OVML
+↓
+User saves deal
+↓
+User manually copies BOP
+↓
+Excel/Python retrieves analytics
+```
+
+Without additional MARS Front Office tooling.
+
+---
+
+# What does this mean for your project?
+
+## Your original process
+
+### Bloomberg Part
+
+```text
+Open Bloomberg
+↓
+Configure Jan -5
+↓
+Screenshot
+↓
+Copy values
+
+Configure Feb -5
+↓
+Screenshot
+↓
+Copy values
+
+...
+8 structures
+```
+
+Very manual.
+
+---
+
+## New proposed process
+
+### Bloomberg Part
+
+```text
+Open Bloomberg
+
+Create Jan ATM/-5
+↓
+Save
+↓
+Copy BOP
+
+Create Feb ATM/-5
+↓
+Save
+↓
+Copy BOP
+
+...
+
+Paste all BOPs into tool
+↓
+Python retrieves:
+   Premium
+   Forward
+   Strike
+↓
+Populate Excel
+```
+
+This removes:
+
+✅ Screenshots
+
+✅ Manual copy/paste of values
+
+✅ Transcription mistakes
+
+✅ Coordinate-based automation
+
+---
+
+# What is still manual?
+
+Only:
+
+```text
+Create deal
+Save deal
+Copy BOP
+```
+
+Everything after that can be automated.
+
+---
+
+# Biggest Opportunity Now
+
+After reading all Bloomberg replies, I no longer think Bloomberg valuation retrieval is the biggest problem.
+
+The real pain point is:
+
+## Counterparty Responses
+
+You described:
+
+```text
+ANZ
+BNP
+CITI
+CIMB
+JPM
+MACQ
+MLIL
+MSCG
+SCB
+TOTSA
+NATIXIS
+ENGIE
+SUMI
+MERC
+ICBC
+```
+
+and every CP:
+
+- has different format
+- sends different wording
+- different tenor ordering
+- different swap representation
+- different timestamp format
+
+That is where Ahmad and Muaz probably spend most of the time.
+
+---
+
+# Updated Project Recommendation
+
+## Phase 1
+
+### Bloomberg Automation
+
+Workflow:
+
+```text
+OVML
+↓
+Save
+↓
+BOP
+↓
+Excel/API
+↓
+Populate BBG values
+```
+
+Fields:
+
+- Premium
+- Forward/Swap
+- Strikes
+- Relevant analytics
+
+Benefit:
+
+High
+
+Complexity:
+
+Low
+
+Risk:
+
+Low
+
+Bloomberg already supports it.
+
+---
+
+## Phase 2
+
+### Counterparty Parsing Automation
+
+Workflow:
+
+```text
+Counterparty response
+↓
+Parser
+↓
+Extract
+
+Premium
+Swap
+RFQ.A
+RFQ.T
+CP Name
+Quote Type
+
+↓
+Review screen
+↓
+Excel
+```
+
+Benefit:
+
+Very high
+
+This removes most manual entry work.
+
+---
+
+## Phase 3
+
+### Report Automation
+
+Generate summaries automatically such as:
+
+```text
+TOTSA ranked first.
+
+TOTSA averaged USD0.03/bbl above the best quote.
+
+MSCG responded fastest at approximately 5 minutes.
+
+JPM was the slowest at approximately 58 minutes.
+```
+
+using Excel results.
+
+---
+
+# My assessment now
+
+Before contacting Bloomberg, I estimated:
+
+```text
+Project feasibility:
+60%
+```
+
+After the Bloomberg replies:
+
+```text
+Bloomberg automation:
+90% feasible
+```
+
+because Bloomberg has confirmed:
+
+✅ Desktop API available
+
+✅ Python BLPAPI available
+
+✅ OVML deals can be saved
+
+✅ BOP IDs can be used in Excel
+
+✅ Premium field available
+
+✅ Forward field available
+
+✅ Same OVML volatility source retained
+
+✅ MARS exists for future bulk pricing
+
+---
+
+# What I would tell your manager now
+
+A simple summary:
+
+> Bloomberg has confirmed that we can retrieve saved OVML valuation results into Excel using BOP deal identifiers and Bloomberg Desktop API. Therefore, the proposed solution should focus first on automating Bloomberg data extraction and Excel population using BOP IDs, while prioritising automation of counterparty-response processing, which remains the most manual and time-consuming part of the current workflow.
