@@ -126,6 +126,41 @@ def normalize_tenor(raw: str) -> Optional[str]:
     return None
 
 
+def normalize_tenor_fuzzy(raw: str, default_year: str = "27") -> Optional[str]:
+    """
+    Like normalize_tenor but handles bare month names without a year
+    (e.g. "Jan", "Feb", "Q1") by appending default_year as fallback.
+
+    Try order:
+      1. Exact normalize_tenor(raw)
+      2. normalize_tenor(raw + default_year)  — handles "Jan" → "Jan27"
+      3. normalize_tenor(raw + "'" + default_year)  — handles "Q1" → "Q1'27"
+    """
+    # First: try as-is
+    result = normalize_tenor(raw)
+    if result:
+        return result
+
+    if not raw:
+        return None
+
+    s = raw.strip()
+
+    # If the raw string already contains a year (2+ consecutive digits), don't add more
+    # Note: "Q1" has a single digit which is NOT a year — allow fallback for it
+    if re.search(r"\d{2}", s):
+        return None
+
+    # Append default year and try again
+    result = normalize_tenor(s + default_year)
+    if result:
+        return result
+
+    # Try with separator (e.g. "Q1" → "Q1-27")
+    result = normalize_tenor(s + "-" + default_year)
+    return result
+
+
 # ---------------------------------------------------------------------------
 # Band detection
 # ---------------------------------------------------------------------------
@@ -206,92 +241,3 @@ def extract_table_rows(raw: str, skip_header: bool = True) -> list[list[str]]:
     return rows
 
 
-
-# ---------------------------------------------------------------------------
-# Band detection
-# ---------------------------------------------------------------------------
-
-def detect_band(atm: float, lower: float) -> str:
-    """
-    Infer the protection band from the two strikes.
-
-    Band tolerance: ±1.5 bbl to handle rounding (e.g. 80.80 − 75.80 = 5.00
-    but some CPs round strikes to nearest 0.5).
-    """
-    diff = round(atm - lower, 2)
-    if abs(diff - 5.0) <= 1.5:
-        return "-5"
-    if abs(diff - 10.0) <= 1.5:
-        return "-10"
-    return f"unknown({diff:.1f})"
-
-
-# ---------------------------------------------------------------------------
-# Numeric cleaning
-# ---------------------------------------------------------------------------
-
-def clean_price(val: str) -> float:
-    """
-    Strip currency symbols, spaces, commas and convert to float.
-    Raises ValueError if value cannot be parsed.
-    """
-    cleaned = re.sub(r"[^\d.]", "", val.strip())
-    if not cleaned:
-        raise ValueError(f"Cannot extract number from: '{val}'")
-    return float(cleaned)
-
-
-def safe_float(val: str, default: float = 0.0) -> float:
-    """Like clean_price but returns default on failure instead of raising."""
-    try:
-        return clean_price(val)
-    except (ValueError, AttributeError):
-        return default
-
-
-# ---------------------------------------------------------------------------
-# Table text splitting (handles both TSV and space-aligned tables)
-# ---------------------------------------------------------------------------
-
-def split_table_line(line: str) -> list[str]:
-    """
-    Split a table row into cells.
-    Tries tab-split first; falls back to collapsing multiple spaces.
-    """
-    if "\t" in line:
-        return [c.strip() for c in line.split("\t")]
-    # Collapse 2+ spaces into a single delimiter and split
-    return [c.strip() for c in re.split(r"  +", line.strip()) if c.strip()]
-
-
-def is_header_line(line: str) -> bool:
-    """
-    Heuristic: a line is a header if it contains mostly non-numeric tokens.
-    """
-    cells = split_table_line(line)
-    if not cells:
-        return True
-    numeric = sum(1 for c in cells if re.match(r"^\$?[\d.]+$", c))
-    return numeric < len(cells) / 2
-
-
-def extract_table_rows(raw: str, skip_header: bool = True) -> list[list[str]]:
-    """
-    Parse a raw (possibly tab-separated or space-aligned) table string
-    into a list of cell lists, skipping blank lines and optional header.
-    """
-    rows: list[list[str]] = []
-    header_skipped = not skip_header
-
-    for line in raw.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        cells = split_table_line(line)
-        if not cells:
-            continue
-        if not header_skipped and is_header_line(line):
-            header_skipped = True
-            continue
-        rows.append(cells)
-    return rows

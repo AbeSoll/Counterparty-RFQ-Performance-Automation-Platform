@@ -24,6 +24,7 @@ from cp_parser.normalizers import (
     detect_band,
     extract_table_rows,
     normalize_tenor,
+    normalize_tenor_fuzzy,
     safe_float,
     split_table_line,
 )
@@ -154,7 +155,7 @@ class CITIParser(BaseCPParser):
         for row in rows:
             if len(row) < 4:
                 continue
-            tenor = normalize_tenor(row[0])
+            tenor = normalize_tenor_fuzzy(row[0])
             if not tenor:
                 continue
             try:
@@ -363,7 +364,7 @@ class MERCURIAParser(BaseCPParser):
         for row in rows:
             if len(row) < 3:
                 continue
-            tenor = normalize_tenor(row[0])
+            tenor = normalize_tenor_fuzzy(row[0])
             if not tenor:
                 continue
             try:
