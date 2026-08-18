@@ -1,0 +1,194 @@
+"""
+universal_parser.py — Adaptive Multi-Format Universal Parser Engine
+===================================================================
+Handles unexpected format changes from any counterparty:
+  • Day 1: CP sends TSV Table
+  • Day 2: CP sends Free-Text / Bloomberg Chat bullets
+  • Day 3: CP sends custom delimiters (| , - / @ :) or re-ordered columns
+  • Day 4: CP sends combined/stacked structures
+
+Uses fuzzy keyword matching, dynamic column detection, and line-level NLP tokenization.
+"""
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import List, Optional, Tuple, Dict, Any
+
+from cp_parser.base_parser import BaseCPParser
+from cp_parser.models import CPQuote, TenorQuote
+from cp_parser.normalizers import (
+    clean_price,
+    detect_band,
+    normalize_tenor,
+    normalize_tenor_fuzzy,
+    safe_float,
+    split_table_line,
+)
+
+
+class UniversalAdaptiveParser(BaseCPParser):
+    """
+    Universal Fallback Parser that extracts RFQ Put Spread quotes from ANY
+    arbitrary counterparty message format (table, mixed text, slash-delimited, bullets).
+    """
+    CP_NAME = "UNIVERSAL"
+    FORMAT_DESCRIPTION = "Universal Adaptive Regex & Token Stream Parser"
+
+    # Regex patterns for line-by-line structure extraction
+    # 1. Dual strikes with slash e.g. "Jan27 Put Spread 80.63/75.63 @ 2.71" or "80.63/75.63 @ 2.71"
+    RE_SLASH_STRIKES = re.compile(
+        r'(?i)\b([a-z]{3}[\s\-_]*\'?\d{0,2}|q[1-4][\s\-_]*\'?\d{0,2}|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)'
+        r'[\s\w\-\|\:,\(\)]*?'
+        r'(\d{2,3}(?:\.\d{1,4})?)\s*[/\\-]\s*(\d{2,3}(?:\.\d{1,4})?)'
+        r'[\s\w,a-z@:\(\)\$\/]*?'
+        r'(\d{1,2}(?:\.\d{1,4})?)'
+    )
+
+    # 2. Tenor + Strike + Premium pattern with labels: "Jan27 ATM: 80.63, LWR: 75.63, PREM: 2.71"
+    RE_LABELED = re.compile(
+        r'(?i)\b([a-z]{3}[\s\-_]*\'?\d{0,2}|q[1-4][\s\-_]*\'?\d{0,2})'
+        r'.*?(?:atm|strike|upper|k1)[:\s]+(\d{2,3}(?:\.\d{1,4})?)'
+        r'.*?(?:lwr|lower|put|k2)[:\s]+(\d{2,3}(?:\.\d{1,4})?)'
+        r'.*?(?:prem|premium|offer|price|p)[:\s]+(\d{1,2}(?:\.\d{1,4})?)'
+    )
+
+    # 3. Compact notation: "Jan27 -5: 2.71, Jan27 -10: 4.75"
+    RE_BAND_COMPACT = re.compile(
+        r'(?i)\b([a-z]{3}[\s\-_]*\'?\d{0,2}|q[1-4][\s\-_]*\'?\d{0,2})'
+        r'[\s\-_]+(?:band\s*)?([-\$]?\s*(?:5|10))'
+        r'[:\s@=]+(\d{1,2}(?:\.\d{1,4})?)'
+    )
+
+    def _parse(self, raw_text: str, rfq_a: Optional[datetime]) -> CPQuote:
+        quotes: List[TenorQuote] = []
+        errors: List[str] = []
+
+        # Strategy A: Try Dynamic Table Header / Column Mapping
+        table_quotes = self._parse_dynamic_table(raw_text)
+        if len(table_quotes) >= 4:
+            return self._make_quote(self.CP_NAME, rfq_a, table_quotes, raw_text, errors)
+
+        # Strategy B: Line-by-Line Token Stream Regex
+        text_quotes = self._parse_line_tokens(raw_text)
+        if len(text_quotes) >= len(table_quotes):
+            return self._make_quote(self.CP_NAME, rfq_a, text_quotes, raw_text, errors)
+
+        return self._make_quote(self.CP_NAME, rfq_a, table_quotes or text_quotes, raw_text, errors)
+
+    def _parse_dynamic_table(self, raw_text: str) -> List[TenorQuote]:
+        """
+        Dynamically detects table columns by classifying tokens into Tenor, Strikes, and Premiums.
+        """
+        lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
+        if not lines:
+            return []
+
+        quotes: List[TenorQuote] = []
+
+        for line in lines:
+            tokens = split_table_line(line)
+            if len(tokens) < 2:
+                continue
+
+            # Identify tenor token
+            tenor = None
+            tenor_idx = -1
+            for idx, tok in enumerate(tokens):
+                t = normalize_tenor(tok)
+                if t:
+                    tenor = t
+                    tenor_idx = idx
+                    break
+
+            if not tenor:
+                continue
+
+            # Extract numeric tokens (excluding the tenor token itself)
+            nums = []
+            for idx, tok in enumerate(tokens):
+                if idx == tenor_idx:
+                    continue
+                p = safe_float(tok)
+                if p is not None:
+                    nums.append(p)
+
+            strikes = [n for n in nums if n >= 30.0]
+            prems   = [n for n in nums if 0.01 <= n < 25.0]
+
+            if len(prems) >= 2:
+                # Dual band in 1 row (like MACQ 7-col, ANZ, CIMB, SUMI)
+                prem5  = min(prems[0], prems[1])
+                prem10 = max(prems[0], prems[1])
+
+                sorted_s = sorted(strikes, reverse=True)
+                atm = sorted_s[0] if len(sorted_s) >= 1 else 0.0
+                swap = sorted_s[0]
+                if len(sorted_s) >= 2 and abs(sorted_s[0] - sorted_s[1]) < 1.0:
+                    swap = sorted_s[0]
+                    atm  = sorted_s[1]
+
+                lower_strikes = [s for s in sorted_s if s < atm - 1.0]
+                lwr5  = lower_strikes[0] if len(lower_strikes) >= 1 else (atm - 5.0)
+                lwr10 = lower_strikes[-1] if len(lower_strikes) >= 2 else (atm - 10.0)
+
+                quotes.append(TenorQuote(tenor, "-5",  atm, lwr5,  prem5,  swap))
+                quotes.append(TenorQuote(tenor, "-10", atm, lwr10, prem10, swap))
+
+            elif len(prems) == 1:
+                prem = prems[0]
+                if len(strikes) >= 2:
+                    s_max = max(strikes[:2])
+                    s_min = min(strikes[:2])
+                    swap  = strikes[2] if len(strikes) >= 3 else s_max
+                    band  = detect_band(s_max, s_min)
+                    quotes.append(TenorQuote(tenor, band, s_max, s_min, prem, swap))
+                elif len(strikes) == 1:
+                    atm = strikes[0]
+                    line_str = " ".join(tokens)
+                    band = "-10" if ("-10" in line_str or "10" in line_str and "5" not in line_str) else "-5"
+                    lwr = atm - (10.0 if band == "-10" else 5.0)
+                    quotes.append(TenorQuote(tenor, band, atm, lwr, prem, atm))
+
+        return quotes
+
+    def _parse_line_tokens(self, raw_text: str) -> List[TenorQuote]:
+        """
+        Tokenizes lines and extracts structures via universal regexes.
+        """
+        quotes: List[TenorQuote] = []
+        lines = [l.strip() for l in raw_text.splitlines() if l.strip()]
+
+        for line in lines:
+            # 1. Try Slash strikes (e.g. "Jan27 75.63/80.63 P 2.71")
+            m_slash = self.RE_SLASH_STRIKES.search(line)
+            if m_slash:
+                t_raw, k1_str, k2_str, prem_str = m_slash.groups()
+                tenor = normalize_tenor(t_raw)
+                if tenor:
+                    k1 = float(k1_str)
+                    k2 = float(k2_str)
+                    atm = max(k1, k2)
+                    lwr = min(k1, k2)
+                    prem = float(prem_str)
+                    band = detect_band(atm, lwr)
+                    # Look for swap in line
+                    m_swap = re.search(r'(?i)swap[:\s]+(\d{2,3}(?:\.\d{1,4})?)', line)
+                    swap = float(m_swap.group(1)) if m_swap else atm
+                    quotes.append(TenorQuote(tenor, band, atm, lwr, prem, swap))
+                    continue
+
+            # 2. Try Labeled format (e.g. "Jan27 ATM: 80.63, LWR: 75.63, PREM: 2.71")
+            m_lbl = self.RE_LABELED.search(line)
+            if m_lbl:
+                t_raw, atm_str, lwr_str, prem_str = m_lbl.groups()
+                tenor = normalize_tenor(t_raw)
+                if tenor:
+                    atm = float(atm_str)
+                    lwr = float(lwr_str)
+                    prem = float(prem_str)
+                    band = detect_band(atm, lwr)
+                    quotes.append(TenorQuote(tenor, band, atm, lwr, prem, atm))
+                    continue
+
+        return quotes

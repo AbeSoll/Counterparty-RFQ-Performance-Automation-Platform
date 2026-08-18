@@ -204,19 +204,19 @@ def safe_float(val: str, default: float = 0.0) -> float:
 # ---------------------------------------------------------------------------
 
 def split_table_line(line: str) -> list[str]:
-    """Split a table row into cells — tabs first, then multi-space collapse."""
+    """Split a table row into cells — tabs first, then whitespace."""
     if "\t" in line:
-        return [c.strip() for c in line.split("\t")]
-    return [c.strip() for c in re.split(r"  +", line.strip()) if c.strip()]
+        return [c.strip() for c in line.split("\t") if c.strip()]
+    return line.split()
 
 
 def is_header_line(line: str) -> bool:
-    """Heuristic: a line is a header if it has mostly non-numeric tokens."""
-    cells = split_table_line(line)
+    """Heuristic: a line is a header if it has mostly non-numeric tokens and no valid tenor data."""
+    cells = line.split("\t") if "\t" in line else line.split()
     if not cells:
         return True
     numeric = sum(1 for c in cells if re.match(r"^\$?[\d.]+$", c))
-    return numeric < len(cells) / 2
+    return numeric < 2
 
 
 def extract_table_rows(raw: str, skip_header: bool = True) -> list[list[str]]:

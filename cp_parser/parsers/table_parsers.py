@@ -64,20 +64,20 @@ class ANZParser(BaseCPParser):
                 continue
 
             try:
-                swap  = clean_price(row[self._COL_SWAP])
-                atm   = clean_price(row[self._COL_ATM])
+                swap = clean_price(row[self._COL_SWAP])
+                atm  = clean_price(row[self._COL_ATM])
 
-                # -5 band
-                sell5  = clean_price(row[self._COL_SELL5])
-                # Column 5 might shift if table has fewer cols; try 4 as fallback
-                prem5_idx = self._COL_PREM5 if len(row) > self._COL_PREM5 else 4
-                prem5  = clean_price(row[prem5_idx])
-
-                # -10 band
-                sell10_idx = self._COL_SELL10 if len(row) > self._COL_SELL10 else 5
-                prem10_idx = self._COL_PREM10 if len(row) > self._COL_PREM10 else 6
-                sell10 = clean_price(row[sell10_idx])
-                prem10 = clean_price(row[prem10_idx])
+                if len(row) >= 9:
+                    sell5  = clean_price(row[3])
+                    prem5  = clean_price(row[5])
+                    sell10 = clean_price(row[6])
+                    prem10 = clean_price(row[8])
+                else:
+                    # 7 columns (empty spacing columns stripped)
+                    sell5  = clean_price(row[3])
+                    prem5  = clean_price(row[4])
+                    sell10 = clean_price(row[5])
+                    prem10 = clean_price(row[6])
 
                 quotes.append(TenorQuote(tenor, "-5",  atm, sell5,  prem5,  swap))
                 quotes.append(TenorQuote(tenor, "-10", atm, sell10, prem10, swap))
@@ -245,13 +245,15 @@ class JPMParser(BaseCPParser):
 # ===========================================================================
 # MACQUARIE
 # ---------------------------------------------------------------------------
-# Format (DUAL-row per tenor):
-#   Tenor | Swap Ref | Sell Put Strike | Buy Put Strike | Premium (USD/BBL)
-# "Sell" = lower put, "Buy" = ATM put (terminology inverted vs others)
+# Formats:
+#   Format A (7 cols, single row per tenor):
+#     Tenor | Swap Ref | Bought Put Strike | 5 USD Sold Put | Offer | 10 USD Sold Put | Offer
+#   Format B (5 cols, dual row per tenor):
+#     Tenor | Swap Ref | Sell Put Strike | Buy Put Strike | Premium
 # ===========================================================================
 class MACQParser(BaseCPParser):
     CP_NAME = "MACQ"
-    FORMAT_DESCRIPTION = "BBG table — Tenor|Swap|SellPut(lower)|BuyPut(ATM)|Prem  (2 rows/tenor)"
+    FORMAT_DESCRIPTION = "BBG table — Supports 7-col single-row or 5-col dual-row"
 
     def _parse(self, raw_text: str, rfq_a: Optional[datetime]) -> CPQuote:
         quotes: List[TenorQuote] = []
@@ -259,18 +261,30 @@ class MACQParser(BaseCPParser):
         rows = extract_table_rows(raw_text, skip_header=True)
 
         for row in rows:
-            if len(row) < 5:
+            if len(row) < 4:
                 continue
             tenor = normalize_tenor(row[0])
             if not tenor:
                 continue
             try:
-                swap  = clean_price(row[1])
-                lower = clean_price(row[2])   # "Sell Put Strike"
-                atm   = clean_price(row[3])   # "Buy Put Strike"
-                prem  = clean_price(row[4])
-                band  = detect_band(atm, lower)
-                quotes.append(TenorQuote(tenor, band, atm, lower, prem, swap))
+                if len(row) >= 7:
+                    # Format A: Single row per tenor with both -5 and -10 bands
+                    swap   = clean_price(row[1])
+                    atm    = clean_price(row[2])
+                    sell5  = clean_price(row[3])
+                    prem5  = clean_price(row[4])
+                    sell10 = clean_price(row[5])
+                    prem10 = clean_price(row[6])
+                    quotes.append(TenorQuote(tenor, "-5",  atm, sell5,  prem5,  swap))
+                    quotes.append(TenorQuote(tenor, "-10", atm, sell10, prem10, swap))
+                elif len(row) >= 5:
+                    # Format B: Dual row per tenor
+                    swap  = clean_price(row[1])
+                    lower = clean_price(row[2])
+                    atm   = clean_price(row[3])
+                    prem  = clean_price(row[4])
+                    band  = detect_band(atm, lower)
+                    quotes.append(TenorQuote(tenor, band, atm, lower, prem, swap))
             except (ValueError, IndexError) as e:
                 errors.append(f"MACQ row error ({tenor}): {e}")
 

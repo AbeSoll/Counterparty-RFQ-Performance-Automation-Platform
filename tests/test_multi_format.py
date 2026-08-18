@@ -1,0 +1,133 @@
+"""
+test_multi_format.py — Comprehensive Multi-Format & Dynamic Pattern Switching Tests
+===================================================================================
+Tests that the parser engine gracefully handles counterparty format changes
+(e.g., CITI sending free-text, MSCG sending tables, non-standard delimiters, etc.).
+"""
+import sys
+import unittest
+from pathlib import Path
+from datetime import datetime
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from cp_parser import CPParserFactory
+
+factory = CPParserFactory()
+
+def test_citi_switches_to_freetext():
+    """CITI normally sends a table, but today sends free-text like MSCG."""
+    text = """
+    Jan27 Put Spread 80.63/75.63 @ 2.71
+    Jan27 Put Spread 80.63/70.63 @ 4.75
+    Feb27 Put Spread 79.70/74.70 @ 2.68
+    Feb27 Put Spread 79.70/69.70 @ 4.70
+    Mar27 Put Spread 79.05/74.05 @ 2.60
+    Mar27 Put Spread 79.05/69.05 @ 4.59
+    Q1-27 Put Spread 79.80/74.80 @ 2.67
+    Q1-27 Put Spread 79.80/69.80 @ 4.67
+    """
+    res = factory.parse("CITI", text, rfq_a=datetime(2026, 8, 18, 16, 54, 31))
+    assert res.cp_name == "CITI"
+    assert len(res.quotes) == 8
+    assert res.confidence >= 0.85
+    assert res.is_complete is True
+
+
+def test_mscg_switches_to_tsv_table():
+    """MSCG normally sends free-text, but today sends a TSV table like CITI."""
+    text = """
+    Month\tATM Strike\tLower Put\tPremium
+    Jan\t80.63\t75.63\t2.71
+    Jan\t80.63\t70.63\t4.75
+    Feb\t79.70\t74.70\t2.68
+    Feb\t79.70\t69.70\t4.70
+    Mar\t79.05\t74.05\t2.60
+    Mar\t79.05\t69.05\t4.59
+    Q1\t79.80\t74.80\t2.67
+    Q1\t79.80\t69.80\t4.67
+    """
+    res = factory.parse("MSCG", text, rfq_a=datetime(2026, 8, 18, 16, 54, 31))
+    assert res.cp_name == "MSCG"
+    assert len(res.quotes) == 8
+    assert res.is_complete is True
+
+
+def test_anz_switches_to_slash_shorthand():
+    """ANZ sends compact slash shorthand notation."""
+    text = """
+    Jan27 75.63/80.63 P 2.70
+    Jan27 70.63/80.63 P 4.72
+    Feb27 74.70/79.70 P 2.66
+    Feb27 69.70/79.70 P 4.68
+    Mar27 74.05/79.05 P 2.58
+    Mar27 69.05/79.05 P 4.56
+    Q127 74.80/79.80 P 2.65
+    Q127 69.80/79.80 P 4.65
+    """
+    res = factory.parse("ANZ", text, rfq_a=datetime(2026, 8, 18, 16, 54, 31))
+    assert res.cp_name == "ANZ"
+    assert len(res.quotes) == 8
+    assert res.is_complete is True
+
+
+def test_macq_7column_single_row():
+    """MACQ sends 7-column single-row table with both -5 and -10 bands."""
+    text = """
+    Tenor  Swap Ref  Bought Put Strike  5 USD Protection Sold Put Strike  Offer  10 USD Protection Sold Put Strike  Offer
+    Jan-27 74.18  74.00  69.00  2.56  64.00  4.43
+    Feb-27 73.72  73.70  68.70  2.55  63.70  4.47
+    Mar-27 73.32  73.30  68.30  2.49  63.30  4.43
+    Q127   73.74  73.70  68.70  2.54  63.70  4.45
+    """
+    res = factory.parse("MACQ", text, rfq_a=datetime(2026, 8, 18, 16, 58, 33))
+    assert res.cp_name == "MACQ"
+    assert len(res.quotes) == 8
+    assert res.is_complete is True
+    
+    # Check Feb27 quotes
+    q_feb5 = res.get_quote("Feb27", "-5")
+    assert q_feb5 is not None
+    assert q_feb5.premium == 2.55
+    assert q_feb5.atm_strike == 73.70
+    assert q_feb5.lower_strike == 68.70
+    assert q_feb5.swap_ref == 73.72
+
+    q_feb10 = res.get_quote("Feb27", "-10")
+    assert q_feb10 is not None
+    assert q_feb10.premium == 4.47
+    assert q_feb10.atm_strike == 73.70
+    assert q_feb10.lower_strike == 63.70
+
+
+def test_totsa_labeled_format():
+    """TOTSA sends custom colon-labeled message format."""
+    text = """
+    Jan27: ATM 80.63, Lower 75.63, Prem 2.71
+    Jan27: ATM 80.63, Lower 70.63, Prem 4.75
+    Feb27: ATM 79.70, Lower 74.70, Prem 2.68
+    Feb27: ATM 79.70, Lower 69.70, Prem 4.70
+    Mar27: ATM 79.05, Lower 74.05, Prem 2.60
+    Mar27: ATM 79.05, Lower 69.05, Prem 4.59
+    Q1-27: ATM 79.80, Lower 74.80, Prem 2.67
+    Q1-27: ATM 79.80, Lower 69.80, Prem 4.67
+    """
+    res = factory.parse("TOTSA", text, rfq_a=datetime(2026, 8, 18, 16, 54, 31))
+    assert res.cp_name == "TOTSA"
+    assert len(res.quotes) == 8
+    assert res.is_complete is True
+
+
+if __name__ == "__main__":
+    print("Running Multi-Format Adaptive Parser Tests...")
+    test_citi_switches_to_freetext()
+    print("[PASS] CITI switched to free-text")
+    test_mscg_switches_to_tsv_table()
+    print("[PASS] MSCG switched to TSV table")
+    test_anz_switches_to_slash_shorthand()
+    print("[PASS] ANZ switched to slash shorthand")
+    test_macq_7column_single_row()
+    print("[PASS] MACQ 7-column single-row table")
+    test_totsa_labeled_format()
+    print("[PASS] TOTSA custom labeled format")
+    print("\n[ALL MULTI-FORMAT ADAPTIVE TESTS PASSED!]")

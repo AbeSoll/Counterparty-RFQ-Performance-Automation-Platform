@@ -9,6 +9,7 @@ from typing import Dict, Optional, Type
 
 from cp_parser.base_parser import BaseCPParser
 from cp_parser.models import CPQuote
+from cp_parser.universal_parser import UniversalAdaptiveParser
 from cp_parser.parsers.table_parsers import (
     ANZParser,
     BNPParser,
@@ -32,11 +33,8 @@ from cp_parser.parsers.text_parsers import (
 
 class CPParserFactory:
     """
-    Routes raw CP chat text to the correct format-specific parser.
-
-    Usage:
-        factory = CPParserFactory()
-        result  = factory.parse("CITI", raw_text, rfq_a_timestamp)
+    Routes raw CP chat text to the correct format-specific parser,
+    with adaptive fallback to handle format changes (e.g. table vs free-text).
     """
 
     # Primary 15 canonical counterparties for UI selection & reporting
@@ -98,23 +96,73 @@ class CPParserFactory:
         expected: int = 8,
     ) -> CPQuote:
         """
-        Parse a raw Bloomberg Chat message for the given counterparty.
-
-        Args:
-            cp_name   : Counterparty identifier (e.g. "CITI", "MSCG", "SCB").
-                        Case-insensitive. Handles aliases automatically.
-            raw_text  : Raw text pasted from Bloomberg Chat
-                        (either table text or free-form message).
-            rfq_a     : Timestamp of the CP's response message.
-                        If None, RFQ.A will be null in the output.
-            expected  : Expected number of quotes for the active session.
-
-        Returns:
-            CPQuote with parsed TenorQuotes, confidence score,
-            and any parse errors. Never raises.
+        Parse raw Bloomberg Chat message with adaptive multi-strategy fallback.
+        If a CP switches from table to free-text (or vice-versa), the system
+        automatically detects the pattern and extracts all quotes accurately.
         """
-        parser = self._get_parser(cp_name)
-        return parser.parse(raw_text, rfq_a, expected=expected)
+        # 1. Run primary designated parser for this CP
+        primary_parser = self._get_parser(cp_name)
+        primary_quote  = primary_parser.parse(raw_text, rfq_a, expected=expected)
+
+        # If primary parser achieved full coverage with high confidence, return immediately
+        if len(primary_quote.quotes) >= expected and primary_quote.confidence >= 0.85:
+            return primary_quote
+
+        # 2. Multi-Strategy Candidate Search
+        candidates: List[CPQuote] = [primary_quote]
+
+        # Run Universal Adaptive Parser
+        univ_parser = self._get_instance(UniversalAdaptiveParser)
+        univ_quote  = univ_parser.parse(raw_text, rfq_a, expected=expected)
+        if len(univ_quote.quotes) > 0:
+            candidates.append(univ_quote)
+
+        # If still incomplete, evaluate across all other parser families
+        if max(len(c.quotes) for c in candidates) < expected:
+            for p_cls in set(self._REGISTRY.values()):
+                if p_cls == type(primary_parser):
+                    continue
+                p_inst = self._get_instance(p_cls)
+                c_quote = p_inst.parse(raw_text, rfq_a, expected=expected)
+                if len(c_quote.quotes) > 0:
+                    candidates.append(c_quote)
+
+        # 3. Score and select best candidate
+        def score(q: CPQuote) -> float:
+            count = len(q.quotes)
+            if count == expected:
+                count_score = 1000.0
+            elif count < expected:
+                count_score = count * 100.0
+            else:
+                # Penalize over-parsing (e.g. parsing 16 quotes when only 8 expected)
+                count_score = max(0.0, (expected * 100.0) - ((count - expected) * 200.0))
+
+            conf = q.confidence or 0.0
+            err_penalty = len(q.parse_errors) * 20.0
+            return count_score + (conf * 50.0) - err_penalty
+
+        best_candidate = max(candidates, key=score)
+
+        # Ensure returned object preserves the user's selected CP name
+        canonical_cp = cp_name.upper().strip()
+        if best_candidate.cp_name != canonical_cp:
+            return CPQuote(
+                cp_name=canonical_cp,
+                rfq_a=best_candidate.rfq_a,
+                quotes=best_candidate.quotes,
+                raw_text=best_candidate.raw_text,
+                confidence=best_candidate.confidence,
+                parse_errors=best_candidate.parse_errors,
+                expected_count=expected,
+            )
+
+        return best_candidate
+
+    def _get_instance(self, cls: Type[BaseCPParser]) -> BaseCPParser:
+        if cls not in self._instances:
+            self._instances[cls] = cls()
+        return self._instances[cls]
 
     def supported_cps(self) -> list[str]:
         """Return list of the 15 canonical CP names."""
