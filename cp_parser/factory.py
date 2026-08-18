@@ -95,6 +95,7 @@ class CPParserFactory:
         cp_name: str,
         raw_text: str,
         rfq_a: Optional[datetime] = None,
+        expected: int = 8,
     ) -> CPQuote:
         """
         Parse a raw Bloomberg Chat message for the given counterparty.
@@ -106,13 +107,14 @@ class CPParserFactory:
                         (either table text or free-form message).
             rfq_a     : Timestamp of the CP's response message.
                         If None, RFQ.A will be null in the output.
+            expected  : Expected number of quotes for the active session.
 
         Returns:
             CPQuote with parsed TenorQuotes, confidence score,
             and any parse errors. Never raises.
         """
         parser = self._get_parser(cp_name)
-        return parser.parse(raw_text, rfq_a)
+        return parser.parse(raw_text, rfq_a, expected=expected)
 
     def supported_cps(self) -> list[str]:
         """Return list of the 15 canonical CP names."""

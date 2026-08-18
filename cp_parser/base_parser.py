@@ -23,14 +23,22 @@ class BaseCPParser(abc.ABC):
         self,
         raw_text: str,
         rfq_a: Optional[datetime] = None,
+        expected: int = 8,
     ) -> CPQuote:
         """
-        Entry point.  Wraps _parse() with top-level error handling so a
+        Entry point. Wraps _parse() with top-level error handling so a
         catastrophic parse failure never crashes the caller — it returns a
         CPQuote with confidence=0.0 and a populated parse_errors list.
         """
         try:
-            return self._parse(raw_text.strip(), rfq_a)
+            quote = self._parse(raw_text.strip(), rfq_a)
+            if expected != 8 and quote.expected_count != expected:
+                # Recalculate confidence for custom expected counts
+                n = len(quote.quotes)
+                confidence = (n / expected) * (0.95 if not quote.parse_errors else 0.75)
+                quote.confidence = round(min(confidence, 1.0), 2)
+                quote.expected_count = expected
+            return quote
         except Exception as exc:  # noqa: BLE001
             return CPQuote(
                 cp_name=self.CP_NAME,
@@ -38,6 +46,7 @@ class BaseCPParser(abc.ABC):
                 quotes=[],
                 raw_text=raw_text,
                 confidence=0.0,
+                expected_count=expected,
                 parse_errors=[f"Fatal parse error: {exc}"],
             )
 
@@ -74,5 +83,7 @@ class BaseCPParser(abc.ABC):
             quotes=quotes,
             raw_text=raw_text,
             confidence=round(confidence, 2),
+            expected_count=expected,
             parse_errors=errors,
         )
+

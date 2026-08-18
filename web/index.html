@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>RFQ Review Dashboard — Counterparty Response Parser</title>
-  <meta name="description" content="Parse, review, and approve counterparty RFQ responses from Bloomberg Chat">
+  <title>RFQ Performance Automation Platform — Group Treasury & Tax (GCEM)</title>
+  <meta name="description" content="Parse, benchmark, review, and approve counterparty RFQ responses with dynamic tenors and Bloomberg benchmark integration">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -16,12 +16,23 @@
     <div class="header__logo">
       <div class="header__icon">RFQ</div>
       <div>
-        <div class="header__title">RFQ Review Dashboard</div>
-        <div class="header__subtitle">Counterparty Response Parser v1.0</div>
+        <div class="header__title">Counterparty RFQ Automation Platform</div>
+        <div class="header__subtitle">GCEM · Crude Oil Brent APO Put Spread</div>
       </div>
     </div>
+
+    <!-- Navigation Tabs -->
+    <nav class="nav-tabs">
+      <button class="nav-tab active" data-tab="parserTab">💬 CP Parser</button>
+      <button class="nav-tab" data-tab="bbgTab">📈 BBG Benchmark <span class="tab-badge" id="bbgBadge">0/8</span></button>
+      <button class="nav-tab" data-tab="summaryTab">📊 Live Comparison <span class="tab-badge" id="approvedBadge">0 CP</span></button>
+    </nav>
+
+    <!-- Header Status & Session Actions -->
     <div class="header__status">
-      <div class="session-count">Approved: <span id="sessionCount">0</span></div>
+      <button id="sessionConfigBtn" class="btn btn-sm btn-outline">
+        ⚙️ <span id="sessionSummaryPill">Aug 18 · 4 Tenors (8 Quotes)</span>
+      </button>
       <div class="status-badge">
         <div class="dot"></div>
         15 CPs Online
@@ -30,131 +41,351 @@
   </header>
 
   <!-- ============================================================ -->
-  <!-- Main Layout                                                   -->
+  <!-- Session Configuration Modal / Drawer                         -->
   <!-- ============================================================ -->
-  <main class="main">
-
-    <!-- ---- Left Panel: Input ---- -->
-    <aside class="panel-input">
-
-      <!-- CP Selector -->
-      <div class="panel-input__section">
-        <label class="label" for="cpSelect">Counterparty</label>
-        <div class="cp-selector">
-          <select id="cpSelect">
-            <option value="">— Select Counterparty —</option>
-          </select>
-        </div>
+  <div class="modal-backdrop" id="sessionModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title">⚙️ RFQ Session & Tenor Configuration</div>
+        <button class="modal-close" id="closeSessionModal">✕</button>
       </div>
 
-      <!-- Paste Area -->
-      <div class="panel-input__section" style="flex:1;">
-        <label class="label" for="pasteArea">Bloomberg Chat Text</label>
-        <textarea
-          id="pasteArea"
-          class="paste-area"
-          placeholder="Paste the counterparty's response from Bloomberg Chat here...&#10;&#10;For tables: Click 'Copy Formatted Table' in BBG Chat&#10;For text: Select all → Ctrl+C"
-          style="flex:1;"
-        ></textarea>
-      </div>
-
-      <!-- Parse Button -->
-      <div class="btn-group">
-        <button id="parseBtn" class="btn btn-primary" style="flex:1;" disabled>
-          <span class="spinner"></span>
-          <span class="btn-text">⚡ Parse Response</span>
-        </button>
-        <button id="clearBtn" class="btn btn-outline">Clear</button>
-      </div>
-
-      <!-- History Panel -->
-      <div class="history-panel" id="historyPanel" style="display:none;">
-        <div class="history-panel__title">Approved This Session</div>
-        <div id="historyList"></div>
-      </div>
-
-    </aside>
-
-    <!-- ---- Right Panel: Results ---- -->
-    <section class="panel-results" id="resultsPanel">
-
-      <!-- Empty State (shown initially) -->
-      <div class="empty-state" id="emptyState">
-        <div class="empty-state__icon">📊</div>
-        <div class="empty-state__title">Ready to Parse</div>
-        <div class="empty-state__desc">
-          Select a counterparty, paste their Bloomberg Chat response,
-          and click <strong>Parse Response</strong> to extract quotes automatically.
-        </div>
-      </div>
-
-      <!-- Stats Row (hidden initially) -->
-      <div class="stats-row" id="statsRow" style="display:none;">
-        <div class="stat-card">
-          <div class="stat-card__label">Counterparty</div>
-          <div class="stat-card__value accent" id="statCP">—</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-card__label">Quotes Parsed</div>
-          <div class="stat-card__value" id="statQuotes">0/8</div>
-        </div>
-        <div class="stat-card">
-          <div class="stat-card__label">Confidence</div>
-          <div class="stat-card__value" id="statConfidence">0%</div>
-          <div class="confidence-bar">
-            <div class="confidence-bar__fill" id="confidenceBar" style="width:0%"></div>
+      <div class="modal-body">
+        <div class="grid-2col">
+          <div class="form-group">
+            <label class="label">Exercise Date</label>
+            <input type="date" id="sessionDate" class="input-field">
+          </div>
+          <div class="form-group">
+            <label class="label">Session Slot</label>
+            <select id="sessionType" class="input-field">
+              <option value="AM">AM (Morning Session)</option>
+              <option value="PM">PM (Afternoon Session)</option>
+            </select>
           </div>
         </div>
-        <div class="stat-card">
-          <div class="stat-card__label">Status</div>
-          <div class="stat-card__value" id="statStatus">—</div>
+
+        <div class="grid-2col">
+          <div class="form-group">
+            <label class="label">Commodity / Underlying</label>
+            <input type="text" id="sessionCommodity" class="input-field" value="Brent (CO1)">
+          </div>
+          <div class="form-group">
+            <label class="label">RFQ Blast Time (RFQ.T)</label>
+            <input type="text" id="sessionRfqT" class="input-field" value="16:40:21" placeholder="HH:MM:SS">
+          </div>
+        </div>
+
+        <!-- Tenor Manager -->
+        <div class="form-group">
+          <div class="label-row">
+            <label class="label">Active Tenors</label>
+            <span class="text-muted" id="tenorCountLabel">4 tenors selected</span>
+          </div>
+
+          <!-- Quick Presets -->
+          <div class="preset-group">
+            <span class="preset-label">Presets:</span>
+            <button class="btn-preset" data-preset="q1">Q1 (Jan, Feb, Mar, Q1)</button>
+            <button class="btn-preset" data-preset="q2">Q2 (Apr, May, Jun, Q2)</button>
+            <button class="btn-preset" data-preset="h1">H1 (Jan-Jun + Q1 + Q2)</button>
+            <button class="btn-preset" data-preset="full">Full Year (12M + 4Q)</button>
+          </div>
+
+          <!-- Active Tenor Tags -->
+          <div class="tenor-tags-container" id="tenorTags">
+            <!-- Dynamic chips rendered by JS -->
+          </div>
+
+          <!-- Add Tenor Input Form -->
+          <div class="add-tenor-bar">
+            <input type="text" id="newTenorInput" class="input-field" placeholder="Enter tenor e.g. Apr27, Q227, Dec28...">
+            <button id="addTenorBtn" class="btn btn-primary btn-sm">+ Add Tenor</button>
+          </div>
+        </div>
+
+        <!-- Protection Bands -->
+        <div class="form-group">
+          <label class="label">Protection Bands</label>
+          <div class="checkbox-group">
+            <label class="checkbox-label">
+              <input type="checkbox" id="band5Check" checked disabled>
+              <span class="band-tag band-5">-5 (USD 5/bbl Put Spread)</span>
+            </label>
+            <label class="checkbox-label">
+              <input type="checkbox" id="band10Check" checked disabled>
+              <span class="band-tag band-10">-10 (USD 10/bbl Put Spread)</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Summary Notice -->
+        <div class="session-info-card">
+          <div class="session-info-card__title">📐 Dynamic Model Calculation</div>
+          <div class="session-info-card__desc">
+            Expected Quotes per CP = <strong id="calcTenorCount">4</strong> Tenors × <strong id="calcBandCount">2</strong> Bands = <strong class="accent" id="calcTotalExpected">8 structures</strong>.
+            All parser confidence meters, BBG benchmark tables, and Excel exporters will dynamically adapt.
+          </div>
         </div>
       </div>
 
-      <!-- Errors Panel -->
-      <div class="errors-panel" id="errorsPanel">
-        <div class="errors-panel__title">⚠ Parse Warnings</div>
-        <ul class="errors-panel__list" id="errorsList"></ul>
+      <div class="modal-footer">
+        <button id="saveSessionConfigBtn" class="btn btn-primary" style="flex:1;">Apply Configuration</button>
+        <button id="resetSessionBtn" class="btn btn-outline" style="color:var(--red);">Reset Session Data</button>
       </div>
+    </div>
+  </div>
 
-      <!-- Quote Table -->
-      <div class="table-container" id="tableContainer" style="display:none;">
-        <div class="table-header">
-          <div class="table-header__title">Parsed Quotes</div>
-          <div class="table-header__tag" id="tableTag">0 quotes</div>
+  <!-- ============================================================ -->
+  <!-- MAIN TABS CONTAINER                                          -->
+  <!-- ============================================================ -->
+  <main class="main-content">
+
+    <!-- ======================================================== -->
+    <!-- TAB 1: COUNTERPARTY PARSER                               -->
+    <!-- ======================================================== -->
+    <div class="tab-pane active" id="parserTab">
+      <div class="main-grid">
+
+        <!-- ---- Left Panel: Input ---- -->
+        <aside class="panel-input">
+
+          <!-- CP Selector & RFQ.A Arrival Time -->
+          <div class="panel-input__section">
+            <div style="display:grid; grid-template-columns: 1.4fr 1fr; gap:10px;">
+              <div>
+                <label class="label" for="cpSelect">Counterparty (15 CPs)</label>
+                <div class="cp-selector">
+                  <select id="cpSelect">
+                    <option value="">— Select Counterparty —</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <div class="label-row">
+                  <label class="label" for="rfqAInput">RFQ.A Arrival Time</label>
+                </div>
+                <input
+                  type="text"
+                  id="rfqAInput"
+                  class="input-field font-mono"
+                  placeholder="HH:MM:SS (e.g. 16:54:31)"
+                  style="height: 42px; font-size:13px;"
+                />
+              </div>
+            </div>
+          </div>
+
+          <!-- Paste Area -->
+          <div class="panel-input__section" style="flex:1;">
+            <div class="label-row">
+              <label class="label" for="pasteArea">Bloomberg Chat Text</label>
+              <span class="text-muted" id="cpFormatHint">Table or Free-text</span>
+            </div>
+            <textarea
+              id="pasteArea"
+              class="paste-area"
+              placeholder="Paste counterparty message from Bloomberg Chat here...&#10;&#10;• Tables (ANZ, BNP, CITI, JPM...): Click 'Copy Formatted Table' in BBG Chat&#10;• Free-text (MSCG, TOTSA, ENGIE, ICBC, MLIL): Select all → Ctrl+C"
+              style="flex:1;"
+            ></textarea>
+          </div>
+
+          <!-- Parse Button -->
+          <div class="btn-group">
+            <button id="parseBtn" class="btn btn-primary" style="flex:1;" disabled>
+              <span class="spinner"></span>
+              <span class="btn-text">⚡ Parse Response</span>
+            </button>
+            <button id="clearBtn" class="btn btn-outline">Clear</button>
+          </div>
+
+          <!-- Approved List Sidebar -->
+          <div class="history-panel" id="historyPanel">
+            <div class="history-panel__title">Approved This Session (<span id="approvedSidebarCount">0</span>/15)</div>
+            <div id="historyList">
+              <div class="empty-hint">No counterparties approved yet for this session.</div>
+            </div>
+          </div>
+
+        </aside>
+
+        <!-- ---- Right Panel: Results ---- -->
+        <section class="panel-results" id="resultsPanel">
+
+          <!-- Empty State (shown initially) -->
+          <div class="empty-state" id="emptyState">
+            <div class="empty-state__icon">📊</div>
+            <div class="empty-state__title">Ready to Parse</div>
+            <div class="empty-state__desc">
+              Select a counterparty, paste their Bloomberg Chat response,
+              and click <strong>Parse Response</strong> (or press <strong>Ctrl+Enter</strong>).
+            </div>
+          </div>
+
+          <!-- Stats Row -->
+          <div class="stats-row" id="statsRow" style="display:none;">
+            <div class="stat-card">
+              <div class="stat-card__label">Counterparty</div>
+              <div class="stat-card__value accent" id="statCP">—</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-card__label">Quotes Parsed</div>
+              <div class="stat-card__value" id="statQuotes">0/8</div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-card__label">Confidence</div>
+              <div class="stat-card__value" id="statConfidence">0%</div>
+              <div class="confidence-bar">
+                <div class="confidence-bar__fill" id="confidenceBar" style="width:0%"></div>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-card__label">Turnaround Latency</div>
+              <div class="stat-card__value green" id="statTurnaround">—</div>
+            </div>
+          </div>
+
+          <!-- Errors Panel -->
+          <div class="errors-panel" id="errorsPanel">
+            <div class="errors-panel__title">⚠ Parse Warnings & Deviations</div>
+            <ul class="errors-panel__list" id="errorsList"></ul>
+          </div>
+
+          <!-- Quote Table -->
+          <div class="table-container" id="tableContainer" style="display:none;">
+            <div class="table-header">
+              <div>
+                <div class="table-header__title">Parsed Quotes Verification Table</div>
+                <div class="table-header__sub">Click any cell to edit · Changes turn amber</div>
+              </div>
+              <div class="table-header__tag" id="tableTag">0 quotes</div>
+            </div>
+            <table>
+              <thead>
+                <tr>
+                  <th>Tenor</th>
+                  <th>Band</th>
+                  <th>ATM Strike</th>
+                  <th>Lower Strike</th>
+                  <th>Premium ($/bbl)</th>
+                  <th>Swap Ref</th>
+                  <th>Band Width</th>
+                  <th>Δ vs BBG</th>
+                </tr>
+              </thead>
+              <tbody id="quoteTableBody">
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Approve Button -->
+          <div class="btn-group" id="approveGroup" style="display:none;">
+            <button id="approveBtn" class="btn btn-success" style="flex:1;">
+              ✓ Approve & Save for <span id="approveCpName">CP</span>
+            </button>
+            <button id="exportExcelBtn" class="btn btn-primary">📊 Export Excel (.xlsx)</button>
+            <button id="exportBtn" class="btn btn-outline">📥 Export JSON</button>
+          </div>
+
+        </section>
+
+      </div>
+    </div>
+
+    <!-- ======================================================== -->
+    <!-- TAB 2: BLOOMBERG BENCHMARK SETUP                         -->
+    <!-- ======================================================== -->
+    <div class="tab-pane" id="bbgTab">
+      <div class="tab-card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">📈 Bloomberg OVML Market Benchmark Entry</div>
+            <div class="card-subtitle">
+              Enter the indicative baseline valuation from OVML. These values act as the benchmark reference (Columns E, I, J, K in Excel).
+            </div>
+          </div>
+          <div class="card-actions">
+            <button id="saveBbgBtn" class="btn btn-primary btn-sm">💾 Save Benchmark</button>
+          </div>
         </div>
-        <table>
-          <thead>
-            <tr>
-              <th>Tenor</th>
-              <th>Band</th>
-              <th>ATM Strike</th>
-              <th>Lower Strike</th>
-              <th>Premium</th>
-              <th>Swap Ref</th>
-              <th>Band Width</th>
-            </tr>
-          </thead>
-          <tbody id="quoteTableBody">
-          </tbody>
-        </table>
-      </div>
 
-      <!-- Approve Button -->
-      <div class="btn-group" id="approveGroup" style="display:none;">
-        <button id="approveBtn" class="btn btn-success" style="flex:1;">
-          ✓ Approve & Save
-        </button>
-        <button id="exportBtn" class="btn btn-outline">📥 Export JSON</button>
-      </div>
+        <div class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>Tenor</th>
+                <th>Band</th>
+                <th>Upper ATM Strike ($)</th>
+                <th>Lower Strike ($)</th>
+                <th>BBG Premium ($/bbl)</th>
+                <th>Swap Ref ($/bbl)</th>
+                <th>Timestamp (K)</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="bbgTableBody">
+              <!-- Dynamically generated rows based on session tenors & bands -->
+            </tbody>
+          </table>
+        </div>
 
-    </section>
+        <div class="card-footer-tip">
+          💡 <strong>Tip:</strong> If you enter the ATM Strike, the Lower Strike will automatically suggest (ATM − $5) or (ATM − $10).
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================== -->
+    <!-- TAB 3: LIVE COMPARISON & RANKINGS                        -->
+    <!-- ======================================================== -->
+    <div class="tab-pane" id="summaryTab">
+      <div class="tab-card">
+        <div class="card-header">
+          <div>
+            <div class="card-title">📊 Live Cross-Counterparty Comparison & Ranking</div>
+            <div class="card-subtitle">
+              Consolidated evaluation matrix comparing all approved CP quotes against Bloomberg benchmarks and identifying winning quotes.
+            </div>
+          </div>
+          <div class="card-actions">
+            <button id="refreshSummaryBtn" class="btn btn-outline btn-sm">🔄 Refresh</button>
+            <button id="exportSummaryExcelBtn" class="btn btn-primary btn-sm">📊 Export to Master Excel (.xlsx)</button>
+            <button id="exportSummaryJsonBtn" class="btn btn-outline btn-sm">📥 Export JSON</button>
+          </div>
+        </div>
+
+        <!-- Leaderboard Stats -->
+        <div class="summary-grid" id="summaryLeaderboard">
+          <!-- Dynamically populated CP leaderboard ranking cards -->
+        </div>
+
+        <!-- Full Cross-Matrix Table -->
+        <div class="table-container" style="margin-top:20px;">
+          <div class="table-header">
+            <div class="table-header__title">Structure-by-Structure Price Matrix ($/bbl)</div>
+            <div class="table-header__tag" id="matrixTag">Active Session</div>
+          </div>
+          <div class="matrix-table-wrap">
+            <table id="matrixTable">
+              <thead id="matrixHead">
+                <!-- Dynamically generated header -->
+              </thead>
+              <tbody id="matrixBody">
+                <!-- Dynamically generated matrix rows -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+      </div>
+    </div>
 
   </main>
 
-  <!-- Toast Container -->
+  <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="app.js"></script>
 </body>
 </html>
+

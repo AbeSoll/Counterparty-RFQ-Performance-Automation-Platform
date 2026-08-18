@@ -1,50 +1,213 @@
 /**
- * app.js — RFQ Review Dashboard Frontend Logic
- * ==============================================
- * Handles CP selection, parse requests, results display,
- * inline editing, approval, and export.
+ * app.js — RFQ Review Dashboard Frontend Logic (Session-Driven)
+ * =============================================================
+ * Handles dynamic session config (+ add tenor), BBG benchmarks,
+ * CP response parsing, inline verification, live cross-CP comparison matrix,
+ * and direct Master Excel (.xlsx) exportation.
  */
 
 // ================================================================
 // State
 // ================================================================
 const state = {
-  currentResult: null,      // Latest parse result from API
-  modifiedFields: new Set(), // Track which cells user edited
-  sessionCount: 0,
+  session: {
+    session_id: '',
+    date: '',
+    session_type: 'AM',
+    commodity: 'Brent (CO1)',
+    tenors: ['Jan27', 'Feb27', 'Mar27', 'Q127'],
+    bands: ['-5', '-10'],
+    rfq_t: '16:40:21',
+    expected_quote_count: 8,
+    bbg_benchmarks: {},
+  },
+  approvedCPs: {},           // cp_name -> CPQuote dict
+  currentParseResult: null,  // latest CP quote parsed
+  modifiedFields: new Set(), // tracked edits
 };
 
 // ================================================================
 // DOM Elements
 // ================================================================
 const $ = (sel) => document.querySelector(sel);
-const cpSelect     = $('#cpSelect');
-const pasteArea    = $('#pasteArea');
-const parseBtn     = $('#parseBtn');
-const clearBtn     = $('#clearBtn');
-const emptyState   = $('#emptyState');
-const statsRow     = $('#statsRow');
-const tableContainer = $('#tableContainer');
-const quoteTableBody = $('#quoteTableBody');
-const tableTag     = $('#tableTag');
-const errorsPanel  = $('#errorsPanel');
-const errorsList   = $('#errorsList');
-const approveGroup = $('#approveGroup');
-const approveBtn   = $('#approveBtn');
-const exportBtn    = $('#exportBtn');
-const historyPanel = $('#historyPanel');
-const historyList  = $('#historyList');
-const sessionCount = $('#sessionCount');
+const $$ = (sel) => document.querySelectorAll(sel);
+
+// Header & Tabs
+const navTabs              = $$('.nav-tab');
+const tabPanes             = $$('.tab-pane');
+const sessionSummaryPill   = $('#sessionSummaryPill');
+const sessionConfigBtn     = $('#sessionConfigBtn');
+const bbgBadge             = $('#bbgBadge');
+const approvedBadge        = $('#approvedBadge');
+const approvedSidebarCount = $('#approvedSidebarCount');
+
+// Modal Elements
+const sessionModal         = $('#sessionModal');
+const closeSessionModal    = $('#closeSessionModal');
+const sessionDate          = $('#sessionDate');
+const sessionType          = $('#sessionType');
+const sessionCommodity     = $('#sessionCommodity');
+const sessionRfqT          = $('#sessionRfqT');
+const tenorTagsContainer   = $('#tenorTags');
+const newTenorInput        = $('#newTenorInput');
+const addTenorBtn          = $('#addTenorBtn');
+const tenorCountLabel      = $('#tenorCountLabel');
+const calcTenorCount       = $('#calcTenorCount');
+const calcBandCount        = $('#calcBandCount');
+const calcTotalExpected    = $('#calcTotalExpected');
+const saveSessionConfigBtn = $('#saveSessionConfigBtn');
+const resetSessionBtn      = $('#resetSessionBtn');
+
+// Parser Tab
+const cpSelect             = $('#cpSelect');
+const rfqAInput            = $('#rfqAInput');
+const pasteArea            = $('#pasteArea');
+const parseBtn             = $('#parseBtn');
+const clearBtn             = $('#clearBtn');
+const emptyState           = $('#emptyState');
+const statsRow             = $('#statsRow');
+const statCP               = $('#statCP');
+const statQuotes           = $('#statQuotes');
+const statConfidence       = $('#statConfidence');
+const confidenceBar        = $('#confidenceBar');
+const statTurnaround       = $('#statTurnaround');
+const errorsPanel          = $('#errorsPanel');
+const errorsList           = $('#errorsList');
+const tableContainer       = $('#tableContainer');
+const quoteTableBody       = $('#quoteTableBody');
+const tableTag             = $('#tableTag');
+const approveGroup         = $('#approveGroup');
+const approveBtn           = $('#approveBtn');
+const approveCpName        = $('#approveCpName');
+const exportExcelBtn       = $('#exportExcelBtn');
+const exportBtn            = $('#exportBtn');
+const historyList          = $('#historyList');
+
+// BBG Tab
+const bbgTableBody         = $('#bbgTableBody');
+const saveBbgBtn           = $('#saveBbgBtn');
+
+// Summary Tab
+const summaryLeaderboard   = $('#summaryLeaderboard');
+const matrixHead           = $('#matrixHead');
+const matrixBody           = $('#matrixBody');
+const refreshSummaryBtn    = $('#refreshSummaryBtn');
+const exportSummaryExcelBtn = $('#exportSummaryExcelBtn');
+const exportSummaryJsonBtn = $('#exportSummaryJsonBtn');
 
 // ================================================================
-// Init
+// Initialization
 // ================================================================
 async function init() {
-  // Load supported 15 CPs
+  // 1. Setup Tab Navigation
+  navTabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      navTabs.forEach(t => t.classList.remove('active'));
+      tabPanes.forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      const targetId = tab.dataset.tab;
+      $(`#${targetId}`)?.classList.add('active');
+
+      if (targetId === 'summaryTab') {
+        loadSummaryMatrix();
+      } else if (targetId === 'bbgTab') {
+        renderBbgTable();
+      }
+    });
+  });
+
+  // 2. Setup Session Modal Triggers
+  sessionConfigBtn.addEventListener('click', openSessionModal);
+  closeSessionModal.addEventListener('click', closeSessionModalFn);
+  sessionModal.addEventListener('click', (e) => {
+    if (e.target === sessionModal) closeSessionModalFn();
+  });
+
+  // 3. Tenor Manager Listeners
+  addTenorBtn.addEventListener('click', handleAddTenor);
+  newTenorInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAddTenor();
+    }
+  });
+
+  // Presets
+  $$('.btn-preset').forEach(btn => {
+    btn.addEventListener('click', () => applyTenorPreset(btn.dataset.preset));
+  });
+
+  sessionRfqT.addEventListener('blur', () => {
+    sessionRfqT.value = formatTimeString(sessionRfqT.value);
+  });
+
+  saveSessionConfigBtn.addEventListener('click', handleSaveSessionConfig);
+  resetSessionBtn.addEventListener('click', handleResetSession);
+
+  // Default RFQ.A to current time
+  if (rfqAInput) {
+    rfqAInput.value = formatTimeString(new Date().toTimeString().slice(0, 8));
+    rfqAInput.addEventListener('blur', () => {
+      rfqAInput.value = formatTimeString(rfqAInput.value);
+      rfqAInput.dataset.userEdited = 'true';
+    });
+  }
+
+  // 4. Parser Tab Listeners
+  const checkReady = () => {
+    parseBtn.disabled = !(cpSelect.value && pasteArea.value.trim());
+  };
+  cpSelect.addEventListener('change', checkReady);
+  pasteArea.addEventListener('input', () => {
+    checkReady();
+    // Auto-detect timestamp from pasted chat if not manually typed by user
+    if (rfqAInput && rfqAInput.dataset.userEdited !== 'true') {
+      const text = pasteArea.value;
+      // Match patterns like [16:54:31] or 16:54:31 or 16:54
+      const match = text.match(/\[?\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b\]?/);
+      if (match && match[1]) {
+        const h = match[1].padStart(2, '0');
+        const m = match[2];
+        const s = match[3] || '00';
+        rfqAInput.value = `${h}:${m}:${s}`;
+      }
+    }
+  });
+
+  parseBtn.addEventListener('click', handleParse);
+  clearBtn.addEventListener('click', handleClearParser);
+  approveBtn.addEventListener('click', handleApprove);
+  exportExcelBtn?.addEventListener('click', handleExportExcel);
+  exportBtn?.addEventListener('click', handleExportJson);
+
+  // Keyboard shortcut: Ctrl+Enter to parse
+  pasteArea.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+      e.preventDefault();
+      if (!parseBtn.disabled) handleParse();
+    }
+  });
+
+  // 5. BBG Tab Listeners
+  saveBbgBtn.addEventListener('click', handleSaveBbgBenchmarks);
+
+  // 6. Summary Tab Listeners
+  refreshSummaryBtn.addEventListener('click', loadSummaryMatrix);
+  exportSummaryExcelBtn?.addEventListener('click', handleExportExcel);
+  exportSummaryJsonBtn?.addEventListener('click', handleExportJson);
+
+  // 7. Load Initial Session & CPs from Backend
+  await loadSupportedCPs();
+  await loadSessionData();
+}
+
+// ================================================================
+// Load CPs & Session
+// ================================================================
+async function loadSupportedCPs() {
   try {
     const res = await fetch('/api/supported-cps');
     const data = await res.json();
-
     cpSelect.innerHTML = '<option value="">— Select Counterparty —</option>';
     for (const cp of data.cps) {
       const opt = document.createElement('option');
@@ -55,45 +218,416 @@ async function init() {
   } catch (e) {
     showToast('Failed to load CPs from server', 'error');
   }
+}
 
-  // Enable parse button when both fields have content
-  const checkReady = () => {
-    parseBtn.disabled = !(cpSelect.value && pasteArea.value.trim());
-  };
-  cpSelect.addEventListener('change', checkReady);
-  pasteArea.addEventListener('input', checkReady);
-
-  // Parse button
-  parseBtn.addEventListener('click', handleParse);
-
-  // Keyboard shortcut: Ctrl+Enter to parse
-  pasteArea.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-      e.preventDefault();
-      if (!parseBtn.disabled) handleParse();
+async function loadSessionData() {
+  try {
+    const res = await fetch('/api/session');
+    const data = await res.json();
+    if (data.session) {
+      state.session = data.session;
+      updateSessionPill();
+      renderTenorTags();
+      renderBbgTable();
     }
-  });
-
-  // Clear button
-  clearBtn.addEventListener('click', handleClear);
-
-  // Approve button
-  approveBtn.addEventListener('click', handleApprove);
-
-  // Export button
-  exportBtn.addEventListener('click', handleExport);
+    if (data.approved_cps) {
+      state.approvedCPs = {};
+      data.approved_cps.forEach(cp => {
+        state.approvedCPs[cp.cp_name.toUpperCase()] = cp;
+      });
+      renderApprovedSidebar();
+    }
+  } catch (e) {
+    console.error('Failed to load session:', e);
+  }
 }
 
 // ================================================================
-// Parse Handler
+// Session Modal & Dynamic Tenor Manager
+// ================================================================
+function openSessionModal() {
+  sessionDate.value = state.session.date || new Date().toISOString().slice(0, 10);
+  sessionType.value = state.session.session_type || 'AM';
+  sessionCommodity.value = state.session.commodity || 'Brent (CO1)';
+  sessionRfqT.value = state.session.rfq_t || '16:40:21';
+  renderTenorTags();
+  sessionModal.classList.add('visible');
+}
+
+function closeSessionModalFn() {
+  sessionModal.classList.remove('visible');
+}
+
+function renderTenorTags() {
+  tenorTagsContainer.innerHTML = '';
+  state.session.tenors.forEach(t => {
+    const tag = document.createElement('span');
+    tag.className = 'tenor-tag';
+    tag.innerHTML = `
+      <span>${escHtml(t)}</span>
+      <span class="tenor-tag__remove" data-tenor="${escHtml(t)}" title="Remove tenor">✕</span>
+    `;
+    tag.querySelector('.tenor-tag__remove').addEventListener('click', () => {
+      removeTenor(t);
+    });
+    tenorTagsContainer.appendChild(tag);
+  });
+
+  const tCount = state.session.tenors.length;
+  const bCount = state.session.bands.length;
+  const total = tCount * bCount;
+
+  tenorCountLabel.textContent = `${tCount} tenors selected`;
+  calcTenorCount.textContent = tCount;
+  calcBandCount.textContent = bCount;
+  calcTotalExpected.textContent = `${total} structures`;
+}
+
+function handleAddTenor() {
+  const raw = newTenorInput.value.trim();
+  if (!raw) return;
+
+  const formatted = formatTenorInput(raw);
+  if (!state.session.tenors.includes(formatted)) {
+    state.session.tenors.push(formatted);
+    renderTenorTags();
+    newTenorInput.value = '';
+  } else {
+    showToast(`Tenor '${formatted}' already in list`, 'error');
+  }
+}
+
+function removeTenor(tenor) {
+  if (state.session.tenors.length <= 1) {
+    showToast('Session must have at least 1 tenor', 'error');
+    return;
+  }
+  state.session.tenors = state.session.tenors.filter(t => t !== tenor);
+  renderTenorTags();
+}
+
+function formatTenorInput(raw) {
+  const s = raw.trim();
+  if (/^q[1-4]/i.test(s)) {
+    return s.toUpperCase().replace(/\s+|-/g, '');
+  }
+  return s.charAt(0).toUpperCase() + s.slice(1).replace(/\s+|-/g, '');
+}
+
+function applyTenorPreset(preset) {
+  if (preset === 'q1') {
+    state.session.tenors = ['Jan27', 'Feb27', 'Mar27', 'Q127'];
+  } else if (preset === 'q2') {
+    state.session.tenors = ['Apr27', 'May27', 'Jun27', 'Q227'];
+  } else if (preset === 'h1') {
+    state.session.tenors = ['Jan27', 'Feb27', 'Mar27', 'Apr27', 'May27', 'Jun27', 'Q127', 'Q227'];
+  } else if (preset === 'full') {
+    state.session.tenors = [
+      'Jan27', 'Feb27', 'Mar27', 'Apr27', 'May27', 'Jun27',
+      'Jul27', 'Aug27', 'Sep27', 'Oct27', 'Nov27', 'Dec27',
+      'Q127', 'Q227', 'Q327', 'Q427'
+    ];
+  }
+  renderTenorTags();
+  showToast(`Applied preset: ${preset.toUpperCase()}`, 'success');
+}
+
+async function handleSaveSessionConfig() {
+  const payload = {
+    date: sessionDate.value,
+    session_type: sessionType.value,
+    commodity: sessionCommodity.value,
+    rfq_t: sessionRfqT.value,
+    tenors: state.session.tenors,
+    bands: state.session.bands,
+  };
+
+  try {
+    const res = await fetch('/api/session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (data.session) {
+      state.session = data.session;
+      updateSessionPill();
+      renderBbgTable();
+      closeSessionModalFn();
+      showToast(`Session updated: ${state.session.expected_quote_count} quotes expected`, 'success');
+    }
+  } catch (e) {
+    showToast('Failed to save session config', 'error');
+  }
+}
+
+async function handleResetSession() {
+  if (!confirm('Are you sure you want to clear all approved CPs and start a fresh session?')) return;
+
+  try {
+    const res = await fetch('/api/reset-session', { method: 'POST' });
+    const data = await res.json();
+    state.approvedCPs = {};
+    state.session.bbg_benchmarks = {};
+    renderApprovedSidebar();
+    renderBbgTable();
+    handleClearParser();
+    closeSessionModalFn();
+    showToast('Session reset successfully', 'success');
+  } catch (e) {
+    showToast('Reset failed', 'error');
+  }
+}
+
+function updateSessionPill() {
+  const tCount = state.session.tenors.length;
+  const expected = state.session.expected_quote_count;
+  const dStr = state.session.date ? state.session.date.slice(5) : '';
+  sessionSummaryPill.textContent = `${dStr} (${state.session.session_type}) · ${tCount} Tenors (${expected} Quotes)`;
+}
+
+// ================================================================
+// BBG Benchmark Tab (Option 1 Input Table)
+// ================================================================
+function formatTimeString(val) {
+  const s = String(val || '').trim();
+  if (!s) return '16:34:59';
+
+  // Already in HH:MM:SS or H:MM:SS
+  if (/^\d{1,2}:\d{2}:\d{2}$/.test(s)) {
+    const parts = s.split(':');
+    return `${parts[0].padStart(2, '0')}:${parts[1]}:${parts[2]}`;
+  }
+
+  // In HH:MM or H:MM -> append :00
+  if (/^\d{1,2}:\d{2}$/.test(s)) {
+    const parts = s.split(':');
+    return `${parts[0].padStart(2, '0')}:${parts[1]}:00`;
+  }
+
+  // Single or double digit hour e.g. "13" -> "13:00:00", "9" -> "09:00:00"
+  if (/^\d{1,2}$/.test(s)) {
+    return `${s.padStart(2, '0')}:00:00`;
+  }
+
+  // 4 digits e.g. "1640" -> "16:40:00"
+  if (/^\d{4}$/.test(s)) {
+    return `${s.slice(0, 2)}:${s.slice(2, 4)}:00`;
+  }
+
+  // 6 digits e.g. "164021" -> "16:40:21"
+  if (/^\d{6}$/.test(s)) {
+    return `${s.slice(0, 2)}:${s.slice(2, 4)}:${s.slice(4, 6)}`;
+  }
+
+  return s;
+}
+
+function calcLowerStrike(atmStr, width) {
+  const s = String(atmStr).trim();
+  if (!s) return '';
+  const num = parseFloat(s);
+  if (isNaN(num)) return '';
+
+  // Detect decimal places from user input (e.g. "74.715" -> 3 decimals, "80.63" -> 2 decimals)
+  const decMatch = s.match(/\.(\d+)/);
+  const decimals = decMatch ? decMatch[1].length : 2;
+
+  // Subtract without floating point drift and without truncating/rounding off user precision
+  const diff = num - width;
+  const factor = Math.pow(10, decimals);
+  const result = Math.round(diff * factor) / factor;
+  return result.toFixed(decimals);
+}
+
+function renderBbgTable() {
+  bbgTableBody.innerHTML = '';
+  const tenors = state.session.tenors;
+  const bands  = state.session.bands;
+  const bbgMap = state.session.bbg_benchmarks || {};
+
+  let filledCount = 0;
+  const totalRows = tenors.length * bands.length;
+
+  for (const t of tenors) {
+    for (const b of bands) {
+      const key = `${t}|${b}`;
+      const saved = bbgMap[key] || {};
+      if (saved.premium && parseFloat(saved.premium) > 0) filledCount++;
+
+      const bandClass = b === '-5' ? 'band-5' : 'band-10';
+      const tr = document.createElement('tr');
+      tr.dataset.key = key;
+      tr.dataset.tenor = t;
+      tr.dataset.band = b;
+
+      tr.innerHTML = `
+        <td style="font-weight:700; color:var(--text-primary);">${escHtml(t)}</td>
+        <td><span class="band-tag ${bandClass}">${escHtml(b)}</span></td>
+        <td><input class="input-field bbg-cell" style="width:115px;" type="number" step="any" data-field="atm_strike" value="${saved.atm_strike !== undefined ? saved.atm_strike : ''}" placeholder="e.g. 74.715"></td>
+        <td><input class="input-field bbg-cell" style="width:115px;" type="number" step="any" data-field="lower_strike" value="${saved.lower_strike !== undefined ? saved.lower_strike : ''}" placeholder="auto-calc"></td>
+        <td><input class="input-field bbg-cell" style="width:115px; font-weight:700; color:var(--accent);" type="number" step="any" data-field="premium" value="${saved.premium !== undefined ? saved.premium : ''}" placeholder="e.g. 2.54"></td>
+        <td><input class="input-field bbg-cell" style="width:115px;" type="number" step="any" data-field="swap_ref" value="${saved.swap_ref !== undefined ? saved.swap_ref : ''}" placeholder="auto-sync"></td>
+        <td><input class="input-field bbg-cell" style="width:115px;" type="text" data-field="timestamp" value="${saved.timestamp || '16:34:59'}" placeholder="HH:MM:SS"></td>
+        <td><span class="status-indicator">${saved.premium ? '✓ Ready' : '—'}</span></td>
+      `;
+
+      // Smart synchronization across same tenor
+      const atmInput  = tr.querySelector('[data-field="atm_strike"]');
+      const lwrInput  = tr.querySelector('[data-field="lower_strike"]');
+      const swapInput = tr.querySelector('[data-field="swap_ref"]');
+      const tsInput   = tr.querySelector('[data-field="timestamp"]');
+
+      atmInput.addEventListener('input', () => {
+        const rawAtm = atmInput.value.trim();
+        if (!rawAtm) return;
+        const atmNum = parseFloat(rawAtm);
+        if (isNaN(atmNum)) return;
+
+        // Find all rows for this same tenor (e.g. Jan27 -5 and Jan27 -10)
+        const tenorRows = bbgTableBody.querySelectorAll(`tr[data-tenor="${t}"]`);
+        tenorRows.forEach(row => {
+          const rowBand = row.dataset.band;
+          const width = rowBand === '-5' ? 5.0 : 10.0;
+          const rowAtmInput  = row.querySelector('[data-field="atm_strike"]');
+          const rowLwrInput  = row.querySelector('[data-field="lower_strike"]');
+          const rowSwapInput = row.querySelector('[data-field="swap_ref"]');
+
+          // Auto-sync Upper ATM Strike
+          if (rowAtmInput && rowAtmInput !== atmInput) {
+            rowAtmInput.value = rawAtm;
+          }
+
+          // Exact Lower Strike without bundarkan (e.g. 74.715 - 5 = 69.715, 74.715 - 10 = 64.715)
+          if (rowLwrInput) {
+            rowLwrInput.value = calcLowerStrike(rawAtm, width);
+          }
+
+          // Auto-sync Swap Ref to Upper Strike for both bands
+          if (rowSwapInput) {
+            rowSwapInput.value = rawAtm;
+          }
+        });
+      });
+
+      // Swap Ref Sync across same tenor
+      swapInput.addEventListener('input', () => {
+        const rawSwap = swapInput.value.trim();
+        const tenorRows = bbgTableBody.querySelectorAll(`tr[data-tenor="${t}"]`);
+        tenorRows.forEach(row => {
+          const rowSwapInput = row.querySelector('[data-field="swap_ref"]');
+          if (rowSwapInput && rowSwapInput !== swapInput) {
+            rowSwapInput.value = rawSwap;
+          }
+        });
+      });
+
+      // Table-wide Timestamp live sync
+      tsInput.addEventListener('input', () => {
+        const rawTs = tsInput.value.trim();
+        // Sync across ALL rows in the table
+        const allTsInputs = bbgTableBody.querySelectorAll('input[data-field="timestamp"]');
+        allTsInputs.forEach(input => {
+          if (input !== tsInput) {
+            input.value = rawTs;
+          }
+        });
+      });
+
+      // Auto-format timestamp to HH:MM:SS on blur / change (e.g. 13:00 -> 13:00:00)
+      tsInput.addEventListener('blur', () => {
+        const formatted = formatTimeString(tsInput.value);
+        const allTsInputs = bbgTableBody.querySelectorAll('input[data-field="timestamp"]');
+        allTsInputs.forEach(input => {
+          input.value = formatted;
+        });
+      });
+
+      bbgTableBody.appendChild(tr);
+    }
+  }
+
+  bbgBadge.textContent = `${filledCount}/${totalRows}`;
+  bbgBadge.style.color = filledCount === totalRows ? 'var(--green)' : 'var(--text-muted)';
+}
+
+async function handleSaveBbgBenchmarks() {
+  const benchmarks = {};
+  const rows = bbgTableBody.querySelectorAll('tr');
+
+  rows.forEach(tr => {
+    const key = tr.dataset.key;
+    const parts = key.split('|');
+    const tenor = parts[0];
+    const band  = parts[1];
+
+    const atm   = parseFloat(tr.querySelector('[data-field="atm_strike"]')?.value) || 0;
+    const lower = parseFloat(tr.querySelector('[data-field="lower_strike"]')?.value) || 0;
+    const prem  = parseFloat(tr.querySelector('[data-field="premium"]')?.value) || 0;
+    const swap  = parseFloat(tr.querySelector('[data-field="swap_ref"]')?.value) || 0;
+    const ts    = tr.querySelector('[data-field="timestamp"]')?.value || '';
+
+    benchmarks[key] = {
+      tenor, band, atm_strike: atm, lower_strike: lower, premium: prem, swap_ref: swap, timestamp: ts
+    };
+  });
+
+  try {
+    const res = await fetch('/api/bbg-benchmark', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ benchmarks }),
+    });
+    const data = await res.json();
+    state.session.bbg_benchmarks = benchmarks;
+    renderBbgTable();
+    showToast(`Saved ${data.benchmark_count} Bloomberg benchmark quotes`, 'success');
+  } catch (e) {
+    showToast('Failed to save benchmarks: ' + e.message, 'error');
+  }
+}
+
+function calcLatency(rfqTStr, rfqAStr) {
+  if (!rfqTStr || !rfqAStr) return '—';
+  try {
+    const parseSec = (tStr) => {
+      let clean = String(tStr).trim();
+      if (clean.includes('T')) clean = clean.split('T')[1].slice(0, 8);
+      const parts = clean.split(':').map(Number);
+      if (parts.length >= 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+      if (parts.length === 2) return parts[0] * 3600 + parts[1] * 60;
+      return 0;
+    };
+
+    const secT = parseSec(rfqTStr);
+    const secA = parseSec(rfqAStr);
+    let diff = secA - secT;
+    if (diff < 0) diff += 86400; // handle midnight rollover
+
+    const mins = Math.floor(diff / 60);
+    const secs = diff % 60;
+    if (mins >= 60) {
+      const hrs = Math.floor(mins / 60);
+      const rm = mins % 60;
+      return `+${hrs}h ${rm}m`;
+    }
+    return `+${mins}m ${secs}s`;
+  } catch (e) {
+    return '—';
+  }
+}
+
+// ================================================================
+// Parser Tab (CP Quotes)
 // ================================================================
 async function handleParse() {
   const cpName  = cpSelect.value;
   const rawText = pasteArea.value.trim();
-
   if (!cpName || !rawText) return;
 
-  // Show loading state
+  const rawRfqA = rfqAInput?.value ? formatTimeString(rfqAInput.value) : formatTimeString(new Date().toTimeString().slice(0, 8));
+  if (rfqAInput) rfqAInput.value = rawRfqA;
+
   parseBtn.classList.add('loading');
   parseBtn.disabled = true;
 
@@ -101,72 +635,64 @@ async function handleParse() {
     const res = await fetch('/api/parse', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ cp_name: cpName, raw_text: rawText }),
+      body: JSON.stringify({
+        cp_name: cpName,
+        raw_text: rawText,
+        rfq_a: rawRfqA,
+      }),
     });
 
     const data = await res.json();
-
     if (data.error) {
       showToast(data.error, 'error');
       return;
     }
 
-    state.currentResult = data;
+    state.currentParseResult = data;
+    state.currentParseResult.rfq_a = rawRfqA;
     state.modifiedFields.clear();
-    renderResults(data);
-    showToast(`Parsed ${data.quotes.length}/8 quotes for ${data.cp_name}`, 'success');
+    renderParseResults(data);
+    showToast(`Parsed ${data.quotes.length}/${data.expected_count} quotes for ${data.cp_name}`, 'success');
 
   } catch (e) {
-    showToast('Parse request failed: ' + e.message, 'error');
+    showToast('Parse error: ' + e.message, 'error');
   } finally {
     parseBtn.classList.remove('loading');
     parseBtn.disabled = false;
   }
 }
 
-// ================================================================
-// Render Results
-// ================================================================
-function renderResults(data) {
-  // Hide empty state, show results
+function renderParseResults(data) {
   emptyState.style.display = 'none';
   statsRow.style.display = 'grid';
   tableContainer.style.display = 'block';
   approveGroup.style.display = 'flex';
+  approveCpName.textContent = data.cp_name;
 
-  // Stats
-  $('#statCP').textContent = data.cp_name;
-
-  const quoteCount = data.quotes.length;
-  const quoteStat = $('#statQuotes');
-  quoteStat.textContent = `${quoteCount}/8`;
-  quoteStat.className = 'stat-card__value ' +
-    (quoteCount === 8 ? 'green' : quoteCount >= 6 ? 'amber' : 'red');
+  // Stats Card
+  statCP.textContent = data.cp_name;
+  const expected = data.expected_count || state.session.expected_quote_count;
+  const qCount = data.quotes.length;
+  statQuotes.textContent = `${qCount}/${expected}`;
+  statQuotes.className = 'stat-card__value ' +
+    (qCount >= expected ? 'green' : qCount >= expected * 0.75 ? 'amber' : 'red');
 
   const conf = Math.round((data.confidence || 0) * 100);
-  const confStat = $('#statConfidence');
-  confStat.textContent = conf + '%';
-  confStat.className = 'stat-card__value ' +
+  statConfidence.textContent = `${conf}%`;
+  statConfidence.className = 'stat-card__value ' +
     (conf >= 80 ? 'green' : conf >= 50 ? 'amber' : 'red');
 
-  const confBar = $('#confidenceBar');
-  confBar.style.width = conf + '%';
-  confBar.className = 'confidence-bar__fill ' +
+  confidenceBar.style.width = `${conf}%`;
+  confidenceBar.className = 'confidence-bar__fill ' +
     (conf >= 80 ? 'high' : conf >= 50 ? 'medium' : 'low');
 
-  const statusStat = $('#statStatus');
-  if (data.is_complete && !data.parse_errors.length) {
-    statusStat.textContent = '✓ Ready';
-    statusStat.className = 'stat-card__value green';
-  } else if (quoteCount > 0) {
-    statusStat.textContent = '⚠ Review';
-    statusStat.className = 'stat-card__value amber';
-  } else {
-    statusStat.textContent = '✗ Failed';
-    statusStat.className = 'stat-card__value red';
-  }
+  // Turnaround Latency Card
+  const arrivalTime = data.rfq_a || (rfqAInput?.value) || '16:54:31';
+  const latencyStr = calcLatency(state.session.rfq_t, arrivalTime);
+  statTurnaround.textContent = latencyStr;
+  statTurnaround.className = 'stat-card__value green';
 
-  // Errors
+  // Errors Panel
   if (data.parse_errors && data.parse_errors.length > 0) {
     errorsPanel.classList.add('visible');
     errorsList.innerHTML = data.parse_errors
@@ -176,11 +702,13 @@ function renderResults(data) {
     errorsPanel.classList.remove('visible');
   }
 
-  // Table
-  tableTag.textContent = `${quoteCount} quotes`;
+  // Quote Table
+  tableTag.textContent = `${qCount} quotes`;
+  quoteTableBody.innerHTML = '';
 
-  // Sort: group by tenor, then -5 before -10
-  const tenorOrder = {};
+  const bbgMap = state.session.bbg_benchmarks || {};
+
+  // Sort quotes matching active session tenors
   const sortedQuotes = [...data.quotes].sort((a, b) => {
     const ta = a.tenor;
     const tb = b.tenor;
@@ -188,79 +716,70 @@ function renderResults(data) {
     return a.band === '-5' ? -1 : 1;
   });
 
-  quoteTableBody.innerHTML = '';
-  for (let i = 0; i < sortedQuotes.length; i++) {
-    const q = sortedQuotes[i];
+  sortedQuotes.forEach((q, idx) => {
+    const key = `${q.tenor}|${q.band}`;
     const bandClass = q.band === '-5' ? 'band-5' : 'band-10';
     const bandWidth = (q.atm_strike - q.lower_strike).toFixed(2);
+
+    // Delta vs BBG
+    let deltaHtml = '<span class="delta-tag delta-zero">—</span>';
+    if (bbgMap[key] && bbgMap[key].premium > 0) {
+      const diff = q.premium - bbgMap[key].premium;
+      const diffStr = (diff >= 0 ? '+' : '') + diff.toFixed(3);
+      const diffClass = diff < 0 ? 'delta-neg' : diff > 0 ? 'delta-pos' : 'delta-zero';
+      deltaHtml = `<span class="delta-tag ${diffClass}">${diffStr}</span>`;
+    }
 
     const row = document.createElement('tr');
     row.innerHTML = `
       <td style="font-weight:700; color:var(--text-primary);">${escHtml(q.tenor)}</td>
       <td><span class="band-tag ${bandClass}">${escHtml(q.band)}</span></td>
-      <td><input class="editable" type="number" step="0.01" data-idx="${i}" data-field="atm_strike"   value="${q.atm_strike}"></td>
-      <td><input class="editable" type="number" step="0.01" data-idx="${i}" data-field="lower_strike" value="${q.lower_strike}"></td>
-      <td><input class="editable" type="number" step="0.01" data-idx="${i}" data-field="premium"      value="${q.premium}"></td>
-      <td><input class="editable" type="number" step="0.01" data-idx="${i}" data-field="swap_ref"     value="${q.swap_ref}"></td>
+      <td><input class="editable" type="number" step="0.01" data-idx="${idx}" data-field="atm_strike" value="${q.atm_strike}"></td>
+      <td><input class="editable" type="number" step="0.01" data-idx="${idx}" data-field="lower_strike" value="${q.lower_strike}"></td>
+      <td><input class="editable" style="color:var(--accent);" type="number" step="0.01" data-idx="${idx}" data-field="premium" value="${q.premium}"></td>
+      <td><input class="editable" type="number" step="0.01" data-idx="${idx}" data-field="swap_ref" value="${q.swap_ref}"></td>
       <td style="font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--text-muted);">${bandWidth}</td>
+      <td>${deltaHtml}</td>
     `;
     quoteTableBody.appendChild(row);
-  }
+  });
 
-  // Attach edit listeners
+  // Attach Edit Listeners
   quoteTableBody.querySelectorAll('.editable').forEach(input => {
     input.addEventListener('input', handleCellEdit);
   });
 }
 
-// ================================================================
-// Cell Edit Handler
-// ================================================================
 function handleCellEdit(e) {
   const input = e.target;
-  const idx   = parseInt(input.dataset.idx);
+  const idx = parseInt(input.dataset.idx);
   const field = input.dataset.field;
-  const val   = parseFloat(input.value);
+  const val = parseFloat(input.value);
 
   if (isNaN(val)) return;
 
-  // Mark as modified
   input.classList.add('modified');
   state.modifiedFields.add(`${idx}.${field}`);
 
-  // Update the underlying data
-  const sortedQuotes = [...state.currentResult.quotes].sort((a, b) => {
-    if (a.tenor !== b.tenor) return a.tenor.localeCompare(b.tenor);
-    return a.band === '-5' ? -1 : 1;
-  });
-
-  if (sortedQuotes[idx]) {
-    sortedQuotes[idx][field] = val;
+  if (state.currentParseResult && state.currentParseResult.quotes[idx]) {
+    state.currentParseResult.quotes[idx][field] = val;
   }
 
-  // Recalculate band width in same row
+  // Recalculate band width & delta
   const row = input.closest('tr');
   if (row) {
-    const atmInput   = row.querySelector('[data-field="atm_strike"]');
-    const lowerInput = row.querySelector('[data-field="lower_strike"]');
-    if (atmInput && lowerInput) {
-      const diff = (parseFloat(atmInput.value) - parseFloat(lowerInput.value)).toFixed(2);
-      const lastTd = row.querySelector('td:last-child');
-      if (lastTd) lastTd.textContent = diff;
-    }
+    const atm = parseFloat(row.querySelector('[data-field="atm_strike"]')?.value || 0);
+    const lwr = parseFloat(row.querySelector('[data-field="lower_strike"]')?.value || 0);
+    const widthTd = row.children[6];
+    if (widthTd) widthTd.textContent = (atm - lwr).toFixed(2);
   }
 }
 
-// ================================================================
-// Approve Handler
-// ================================================================
 async function handleApprove() {
-  if (!state.currentResult) return;
+  if (!state.currentParseResult) return;
 
-  // Collect current values from editable inputs (may have been modified)
   const quotes = [];
-  const rows = quoteTableBody.querySelectorAll('tr');
-  rows.forEach(row => {
+  quoteTableBody.querySelectorAll('tr').forEach(row => {
     const tenor = row.querySelector('td:first-child')?.textContent || '';
     const band  = row.querySelector('.band-tag')?.textContent || '';
     const atm   = parseFloat(row.querySelector('[data-field="atm_strike"]')?.value) || 0;
@@ -271,9 +790,12 @@ async function handleApprove() {
     quotes.push({ tenor, band, atm_strike: atm, lower_strike: lower, premium: prem, swap_ref: swap });
   });
 
+  const rawRfqA = rfqAInput?.value ? formatTimeString(rfqAInput.value) : (state.currentParseResult.rfq_a || '16:54:31');
+
   const payload = {
-    cp_name: state.currentResult.cp_name,
-    confidence: state.currentResult.confidence,
+    cp_name: state.currentParseResult.cp_name,
+    confidence: state.currentParseResult.confidence,
+    rfq_a: rawRfqA,
     quotes: quotes,
     modifications: state.modifiedFields.size,
   };
@@ -286,55 +808,24 @@ async function handleApprove() {
     });
     const data = await res.json();
 
-    state.sessionCount = data.session_count;
-    sessionCount.textContent = data.session_count;
-
-    // Add to history
-    addHistoryItem(payload.cp_name, quotes.length, state.modifiedFields.size);
-
-    showToast(`${payload.cp_name} approved (${quotes.length} quotes)`, 'success');
-
-    // Reset for next CP
-    handleClear();
+    state.approvedCPs[payload.cp_name.toUpperCase()] = payload;
+    renderApprovedSidebar();
+    showToast(`${payload.cp_name} approved & saved to session (${quotes.length} quotes, RFQ.A: ${rawRfqA})`, 'success');
+    handleClearParser();
   } catch (e) {
-    showToast('Approve failed: ' + e.message, 'error');
+    showToast('Approve error: ' + e.message, 'error');
   }
 }
 
-// ================================================================
-// Export Handler
-// ================================================================
-async function handleExport() {
-  try {
-    const res = await fetch('/api/export', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    });
-    const data = await res.json();
-
-    // Download as JSON file
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href     = url;
-    a.download = `rfq_export_${new Date().toISOString().slice(0,10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-
-    showToast(`Exported ${data.sessions.length} sessions`, 'success');
-  } catch (e) {
-    showToast('Export failed: ' + e.message, 'error');
-  }
-}
-
-// ================================================================
-// Clear Handler
-// ================================================================
-function handleClear() {
+function handleClearParser() {
   cpSelect.value = '';
   pasteArea.value = '';
+  if (rfqAInput) {
+    rfqAInput.value = formatTimeString(new Date().toTimeString().slice(0, 8));
+    rfqAInput.dataset.userEdited = 'false';
+  }
   parseBtn.disabled = true;
-  state.currentResult = null;
+  state.currentParseResult = null;
   state.modifiedFields.clear();
 
   emptyState.style.display = 'flex';
@@ -344,44 +835,275 @@ function handleClear() {
   errorsPanel.classList.remove('visible');
 }
 
-// ================================================================
-// History
-// ================================================================
-function addHistoryItem(cpName, quoteCount, modifications) {
-  historyPanel.style.display = 'block';
+function renderApprovedSidebar() {
+  const keys = Object.keys(state.approvedCPs);
+  approvedSidebarCount.textContent = keys.length;
+  approvedBadge.textContent = `${keys.length} CP`;
 
-  const item = document.createElement('div');
-  item.className = 'history-item';
-  item.innerHTML = `
-    <span class="history-item__cp">${escHtml(cpName)}</span>
-    <span class="history-item__info">
-      ${quoteCount} quotes${modifications > 0 ? ` · ${modifications} edits` : ''} ·
-      ${new Date().toLocaleTimeString()}
-    </span>
-  `;
-  historyList.prepend(item);
+  if (keys.length === 0) {
+    historyList.innerHTML = '<div class="empty-hint">No counterparties approved yet for this session.</div>';
+    return;
+  }
+
+  historyList.innerHTML = '';
+  keys.forEach(cp => {
+    const item = state.approvedCPs[cp];
+    const div = document.createElement('div');
+    div.className = 'history-item';
+    div.innerHTML = `
+      <div class="history-item__left" title="Click to view/edit quotes">
+        <span class="history-item__cp">${escHtml(cp)}</span>
+        <span class="history-item__info">
+          ${item.quotes ? item.quotes.length : 0} quotes · ${item.rfq_a || 'Approved'}
+        </span>
+      </div>
+      <button class="history-item__remove" title="Remove ${escHtml(cp)} from session" data-cp="${escHtml(cp)}">✕</button>
+    `;
+
+    // Click left to inspect/load into parser
+    div.querySelector('.history-item__left').addEventListener('click', () => {
+      handleLoadApprovedCP(cp);
+    });
+
+    // Click remove button
+    div.querySelector('.history-item__remove').addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleRemoveCP(cp);
+    });
+
+    historyList.appendChild(div);
+  });
+}
+
+async function handleRemoveCP(cpName) {
+  if (!confirm(`Are you sure you want to remove ${cpName} from the session?`)) return;
+
+  try {
+    const res = await fetch('/api/remove-cp', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ cp_name: cpName }),
+    });
+    const data = await res.json();
+    delete state.approvedCPs[cpName.toUpperCase()];
+    renderApprovedSidebar();
+    
+    // If currently on summary tab, refresh live comparison
+    const summaryTab = $('#summaryTab');
+    if (summaryTab && summaryTab.classList.contains('active')) {
+      loadSummaryMatrix();
+    }
+    
+    // If currently parsing this CP, clear view
+    if (state.currentParseResult && state.currentParseResult.cp_name.toUpperCase() === cpName.toUpperCase()) {
+      handleClearParser();
+    }
+
+    showToast(`Removed ${cpName} from session`, 'success');
+  } catch (e) {
+    showToast(`Failed to remove ${cpName}: ` + e.message, 'error');
+  }
+}
+
+function handleLoadApprovedCP(cpName) {
+  const item = state.approvedCPs[cpName.toUpperCase()];
+  if (!item) return;
+
+  // Switch to parser tab
+  const parserTab = document.querySelector('.nav-tab[data-tab="parserTab"]');
+  if (parserTab) parserTab.click();
+
+  cpSelect.value = cpName;
+  if (rfqAInput && item.rfq_a) {
+    rfqAInput.value = item.rfq_a;
+    rfqAInput.dataset.userEdited = 'true';
+  }
+
+  state.currentParseResult = {
+    cp_name: cpName,
+    confidence: item.confidence || 0.95,
+    rfq_a: item.rfq_a,
+    quotes: item.quotes || [],
+    parse_errors: [],
+    is_complete: true,
+  };
+  state.modifiedFields.clear();
+  renderParseResults(state.currentParseResult);
+  showToast(`Loaded saved quotes for ${cpName}`, 'success');
 }
 
 // ================================================================
-// Toast Notifications
+// Summary & Comparison Matrix Tab
 // ================================================================
+async function loadSummaryMatrix() {
+  try {
+    const res = await fetch('/api/summary');
+    const data = await res.json();
+    renderSummaryDashboard(data);
+  } catch (e) {
+    showToast('Failed to load summary matrix', 'error');
+  }
+}
+
+function renderSummaryDashboard(data) {
+  // 1. Leaderboard Cards
+  summaryLeaderboard.innerHTML = '';
+  const summaries = data.cp_summaries || [];
+
+  if (summaries.length === 0) {
+    summaryLeaderboard.innerHTML = `
+      <div class="empty-hint" style="grid-column:1/-1; padding:30px;">
+        No counterparties have been approved for this session yet.<br/>
+        Go to the <strong>CP Parser</strong> tab to parse and approve quotes from CPs.
+      </div>
+    `;
+  } else {
+    summaries.forEach((cp, rank) => {
+      const card = document.createElement('div');
+      card.className = 'summary-cp-card';
+
+      const dBBG = cp.avg_delta_bbg !== null ? (cp.avg_delta_bbg >= 0 ? '+' : '') + cp.avg_delta_bbg.toFixed(3) : '—';
+      const dBest = cp.avg_delta_best !== null ? '+' + cp.avg_delta_best.toFixed(3) : '—';
+
+      card.innerHTML = `
+        <div class="summary-cp-card__top">
+          <div class="summary-cp-card__name">#${rank + 1} ${escHtml(cp.cp_name)}</div>
+          <div class="summary-cp-card__badge">${cp.win_count} Best Quotes</div>
+        </div>
+        <div class="summary-cp-card__row">
+          <span class="summary-cp-card__lbl">Avg Δ vs BBG</span>
+          <span class="summary-cp-card__val ${cp.avg_delta_bbg < 0 ? 'delta-neg' : 'delta-pos'}">${dBBG}</span>
+        </div>
+        <div class="summary-cp-card__row">
+          <span class="summary-cp-card__lbl">Avg Δ vs Best</span>
+          <span class="summary-cp-card__val">${dBest}</span>
+        </div>
+        <div class="summary-cp-card__row">
+          <span class="summary-cp-card__lbl">Quotes Covered</span>
+          <span class="summary-cp-card__val">${cp.quote_count}</span>
+        </div>
+        <div class="summary-cp-card__row">
+          <span class="summary-cp-card__lbl">Confidence</span>
+          <span class="summary-cp-card__val">${Math.round(cp.confidence * 100)}%</span>
+        </div>
+      `;
+      summaryLeaderboard.appendChild(card);
+    });
+  }
+
+  // 2. Cross-Matrix Table
+  const structures = data.structures || [];
+  const approved = data.approved_cps || {};
+  const bestQuotes = data.best_quotes || {};
+  const bbg = (data.session && data.session.bbg_benchmarks) || {};
+  const cpNames = Object.keys(approved);
+
+  // Build Head
+  let headHtml = `<tr><th>Tenor</th><th>Band</th><th class="matrix-bbg-cell">BBG Benchmark</th>`;
+  cpNames.forEach(cp => {
+    headHtml += `<th>${escHtml(cp)}</th>`;
+  });
+  headHtml += `</tr>`;
+  matrixHead.innerHTML = headHtml;
+
+  // Build Body
+  matrixBody.innerHTML = '';
+  structures.forEach(s => {
+    const key = s.key;
+    const bandClass = s.band === '-5' ? 'band-5' : 'band-10';
+    const bbgVal = bbg[key] && bbg[key].premium ? bbg[key].premium.toFixed(2) : '—';
+    const bestInfo = bestQuotes[key];
+
+    let rowHtml = `
+      <tr>
+        <td style="font-weight:700;">${escHtml(s.tenor)}</td>
+        <td><span class="band-tag ${bandClass}">${escHtml(s.band)}</span></td>
+        <td class="matrix-bbg-cell font-mono">${bbgVal}</td>
+    `;
+
+    cpNames.forEach(cp => {
+      const cpQuotes = (approved[cp] && approved[cp].quotes) || [];
+      const match = cpQuotes.find(q => q.tenor.toLowerCase() === s.tenor.toLowerCase() && q.band === s.band);
+      if (match) {
+        const isBest = bestInfo && bestInfo.best_cp === cp;
+        const cellClass = isBest ? 'matrix-cell-best font-mono' : 'font-mono';
+        rowHtml += `<td class="${cellClass}">${match.premium.toFixed(2)}${isBest ? ' ★' : ''}</td>`;
+      } else {
+        rowHtml += `<td class="text-muted font-mono">—</td>`;
+      }
+    });
+
+    rowHtml += `</tr>`;
+    matrixBody.innerHTML += rowHtml;
+  });
+}
+
+// ================================================================
+// Export Handlers (Excel & JSON)
+// ================================================================
+async function handleExportExcel() {
+  try {
+    showToast('Generating Master Excel Workbook...', 'success');
+    const res = await fetch('/api/export-excel', { method: 'POST' });
+    if (!res.ok) {
+      throw new Error(`Server returned ${res.status}`);
+    }
+
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    
+    // Extract filename from header or use default
+    const disposition = res.headers.get('Content-Disposition');
+    let filename = `FY2027_PCHP_CP_PR_${state.session.date || 'session'}.xlsx`;
+    if (disposition && disposition.includes('filename=')) {
+      filename = disposition.split('filename=')[1].replace(/"/g, '').trim();
+    }
+    
+    a.download = filename;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast(`✓ Master Excel workbook downloaded: ${filename}`, 'success');
+  } catch (e) {
+    showToast('Excel export failed: ' + e.message, 'error');
+  }
+}
+
+async function handleExportJson() {
+  try {
+    const res = await fetch('/api/export', { method: 'POST' });
+    const data = await res.json();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `rfq_session_${state.session.session_id || 'export'}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('Session exported successfully', 'success');
+  } catch (e) {
+    showToast('Export failed', 'error');
+  }
+}
+
+// ================================================================
+// Utility Helpers
+// ================================================================
+function escHtml(str) {
+  if (!str) return '';
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
 function showToast(message, type = 'success') {
   const container = $('#toastContainer');
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
   toast.textContent = message;
   container.appendChild(toast);
-
-  setTimeout(() => toast.remove(), 3000);
-}
-
-// ================================================================
-// Utilities
-// ================================================================
-function escHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+  setTimeout(() => toast.remove(), 3200);
 }
 
 // ================================================================

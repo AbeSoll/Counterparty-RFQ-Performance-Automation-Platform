@@ -26,15 +26,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cp_parser import CPParserFactory
 
+from cp_parser.models import SessionConfig
+from excel_writer import export_session_to_excel
+
 # ---------------------------------------------------------------------------
-# Config
+# Config & In-Memory State
 # ---------------------------------------------------------------------------
 PORT = 8080
 WEB_DIR = Path(__file__).resolve().parent / "web"
 factory = CPParserFactory()
 
-# In-memory session store (approved quotes)
-approved_sessions: list[dict] = []
+# Active Session State
+current_session = SessionConfig(
+    session_id=datetime.now().strftime("%Y%m%d-AM"),
+    date=datetime.now().strftime("%Y-%m-%d"),
+    session_type="AM",
+    commodity="Brent (CO1)",
+    tenors=["Jan27", "Feb27", "Mar27", "Q127"],
+    bands=["-5", "-10"],
+    rfq_t="16:40:21",
+    bbg_benchmarks={},
+)
+
+# Store approved CP responses for current session {cp_name: CPQuote_dict}
+approved_cps: dict[str, dict] = {}
 
 
 # ---------------------------------------------------------------------------
@@ -67,21 +82,37 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 "cps": factory.supported_cps(),
             })
 
-        if path == "/api/sessions":
-            return self._json_response({
-                "sessions": approved_sessions,
-            })
+        if path == "/api/session":
+            return self._handle_get_session()
+
+        if path == "/api/summary":
+            return self._handle_get_summary()
 
         return super().do_GET()
 
     def do_POST(self):
         path = urlparse(self.path).path
 
+        if path == "/api/session":
+            return self._handle_update_session()
+
+        if path == "/api/bbg-benchmark":
+            return self._handle_save_bbg_benchmark()
+
         if path == "/api/parse":
             return self._handle_parse()
 
         if path == "/api/approve":
             return self._handle_approve()
+
+        if path == "/api/reset-session":
+            return self._handle_reset_session()
+
+        if path == "/api/remove-cp":
+            return self._handle_remove_cp()
+
+        if path == "/api/export-excel":
+            return self._handle_export_excel()
 
         if path == "/api/export":
             return self._handle_export()
@@ -92,34 +123,221 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     # API Handlers
     # ------------------------------------------------------------------ #
 
+    def _handle_get_session(self):
+        """GET /api/session — return current session configuration & approved CPs."""
+        return self._json_response({
+            "session": current_session.to_dict(),
+            "approved_cps": list(approved_cps.values()),
+            "approved_count": len(approved_cps),
+        })
+
+    def _handle_update_session(self):
+        """POST /api/session — update active tenors, bands, date, session type."""
+        global current_session
+        body = self._read_body()
+
+        if "date" in body:
+            current_session.date = str(body["date"])
+        if "session_type" in body:
+            current_session.session_type = str(body["session_type"])
+        if "commodity" in body:
+            current_session.commodity = str(body["commodity"])
+        if "rfq_t" in body:
+            current_session.rfq_t = str(body["rfq_t"])
+        if "tenors" in body and isinstance(body["tenors"], list):
+            # Clean and normalize tenors
+            clean_tenors = []
+            for t in body["tenors"]:
+                t_str = str(t).strip()
+                if t_str and t_str not in clean_tenors:
+                    clean_tenors.append(t_str)
+            if clean_tenors:
+                current_session.tenors = clean_tenors
+        if "bands" in body and isinstance(body["bands"], list):
+            current_session.bands = [str(b).strip() for b in body["bands"] if str(b).strip()]
+
+        current_session.session_id = f"{current_session.date.replace('-', '')}-{current_session.session_type}"
+        return self._json_response({
+            "status": "updated",
+            "session": current_session.to_dict(),
+        })
+
+    def _handle_save_bbg_benchmark(self):
+        """POST /api/bbg-benchmark — save Bloomberg benchmark readings."""
+        body = self._read_body()
+        benchmarks = body.get("benchmarks", {})
+        current_session.bbg_benchmarks = benchmarks
+        return self._json_response({
+            "status": "saved",
+            "benchmark_count": len(benchmarks),
+            "benchmarks": benchmarks,
+        })
+
     def _handle_parse(self):
-        """POST /api/parse  — parse raw CP text."""
+        """POST /api/parse — parse raw CP text with dynamic expected count."""
         body = self._read_body()
         cp_name  = body.get("cp_name", "")
         raw_text = body.get("raw_text", "")
+        rfq_a_str = body.get("rfq_a")
 
         if not cp_name or not raw_text.strip():
             return self._json_response(
                 {"error": "cp_name and raw_text are required"}, status=400
             )
 
-        result = factory.parse(cp_name, raw_text.strip(), datetime.now())
+        rfq_a = None
+        if rfq_a_str:
+            try:
+                rfq_a = datetime.fromisoformat(rfq_a_str)
+            except ValueError:
+                rfq_a = datetime.now()
+        else:
+            rfq_a = datetime.now()
+
+        expected = current_session.expected_quote_count
+        result = factory.parse(cp_name, raw_text.strip(), rfq_a, expected=expected)
         return self._json_response(result.to_dict())
 
     def _handle_approve(self):
-        """POST /api/approve  — save approved (possibly edited) quotes."""
+        """POST /api/approve — save approved quotes for the current CP."""
         body = self._read_body()
+        cp_name = body.get("cp_name", "")
+        if not cp_name:
+            return self._json_response({"error": "Missing cp_name"}, status=400)
+
         body["approved_at"] = datetime.now().isoformat()
-        approved_sessions.append(body)
+        approved_cps[cp_name.upper()] = body
+
         return self._json_response({
             "status": "approved",
-            "session_count": len(approved_sessions),
+            "cp_name": cp_name,
+            "approved_count": len(approved_cps),
         })
 
-    def _handle_export(self):
-        """POST /api/export  — return all approved sessions as downloadable JSON."""
+    def _handle_reset_session(self):
+        """POST /api/reset-session — clear approved CPs for a fresh session."""
+        approved_cps.clear()
+        current_session.bbg_benchmarks.clear()
         return self._json_response({
-            "sessions": approved_sessions,
+            "status": "reset",
+            "approved_count": 0,
+        })
+
+    def _handle_remove_cp(self):
+        """POST /api/remove-cp — remove a specific approved counterparty from session."""
+        body = self._read_body()
+        cp_name = body.get("cp_name", "").upper().strip()
+        if cp_name in approved_cps:
+            del approved_cps[cp_name]
+        return self._json_response({
+            "status": "removed",
+            "cp_name": cp_name,
+            "approved_count": len(approved_cps),
+        })
+
+    def _handle_get_summary(self):
+        """GET /api/summary — compute cross-CP comparison matrix & rankings."""
+        tenors = current_session.tenors
+        bands  = current_session.bands
+        bbg    = current_session.bbg_benchmarks
+
+        # Build structure keys (e.g. "Jan27|-5")
+        structures = []
+        for t in tenors:
+            for b in bands:
+                structures.append({"tenor": t, "band": b, "key": f"{t}|{b}"})
+
+        # Calculate best quote per structure across all approved CPs
+        best_quotes = {} # key -> min premium
+        for s in structures:
+            key = s["key"]
+            premiums = []
+            for cp_name, cp_data in approved_cps.items():
+                for q in cp_data.get("quotes", []):
+                    if q.get("tenor", "").lower() == s["tenor"].lower() and q.get("band") == s["band"]:
+                        try:
+                            p = float(q.get("premium", 0))
+                            if p > 0:
+                                premiums.append((p, cp_name))
+                        except (ValueError, TypeError):
+                            pass
+            if premiums:
+                best_val, best_cp = min(premiums, key=lambda x: x[0])
+                best_quotes[key] = {"best_premium": best_val, "best_cp": best_cp}
+
+        # Calculate CP stats (average delta vs BBG, average delta vs Best)
+        cp_summaries = []
+        for cp_name, cp_data in approved_cps.items():
+            deltas_bbg = []
+            deltas_best = []
+            win_count = 0
+
+            for q in cp_data.get("quotes", []):
+                t = q.get("tenor", "")
+                b = q.get("band", "")
+                key = f"{t}|{b}"
+                prem = float(q.get("premium", 0))
+
+                # Compare vs BBG
+                if key in bbg:
+                    bbg_prem = float(bbg[key].get("premium", 0))
+                    if bbg_prem > 0:
+                        deltas_bbg.append(round(prem - bbg_prem, 4))
+
+                # Compare vs Best
+                if key in best_quotes:
+                    best_prem = best_quotes[key]["best_premium"]
+                    deltas_best.append(round(prem - best_prem, 4))
+                    if prem == best_prem:
+                        win_count += 1
+
+            avg_delta_bbg = round(sum(deltas_bbg) / len(deltas_bbg), 4) if deltas_bbg else None
+            avg_delta_best = round(sum(deltas_best) / len(deltas_best), 4) if deltas_best else None
+
+            cp_summaries.append({
+                "cp_name": cp_name,
+                "quote_count": len(cp_data.get("quotes", [])),
+                "confidence": cp_data.get("confidence", 0),
+                "avg_delta_bbg": avg_delta_bbg,
+                "avg_delta_best": avg_delta_best,
+                "win_count": win_count,
+                "rfq_a": cp_data.get("rfq_a"),
+            })
+
+        # Rank CPs by win count descending, then avg_delta_best ascending
+        cp_summaries.sort(key=lambda x: (-x["win_count"], x["avg_delta_best"] if x["avg_delta_best"] is not None else 999))
+
+        return self._json_response({
+            "session": current_session.to_dict(),
+            "structures": structures,
+            "best_quotes": best_quotes,
+            "cp_summaries": cp_summaries,
+            "approved_cps": approved_cps,
+        })
+
+    def _handle_export_excel(self):
+        """POST /api/export-excel — populate and stream the master Excel workbook."""
+        try:
+            out_path = export_session_to_excel(current_session.to_dict(), approved_cps)
+            with open(out_path, "rb") as f:
+                data = f.read()
+
+            filename = out_path.name
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(data)
+        except Exception as exc:
+            return self._json_response({"error": str(exc)}, status=500)
+
+    def _handle_export(self):
+        """POST /api/export — return all session data as downloadable JSON."""
+        return self._json_response({
+            "session": current_session.to_dict(),
+            "approved_cps": approved_cps,
             "exported_at": datetime.now().isoformat(),
         })
 

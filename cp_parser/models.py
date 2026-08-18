@@ -33,12 +33,13 @@ class TenorQuote:
 class CPQuote:
     """Complete parsed response from one counterparty for one RFQ session."""
 
-    cp_name:      str
-    rfq_a:        Optional[datetime]   # timestamp of CP message
-    quotes:       List[TenorQuote]
-    raw_text:     str                  # original message preserved verbatim
-    confidence:   float                # 0.0 = needs full review | 1.0 = fully confident
-    parse_errors: List[str] = field(default_factory=list)
+    cp_name:        str
+    rfq_a:          Optional[datetime]   # timestamp of CP message
+    quotes:         List[TenorQuote]
+    raw_text:       str                  # original message preserved verbatim
+    confidence:     float                # 0.0 = needs full review | 1.0 = fully confident
+    parse_errors:   List[str] = field(default_factory=list)
+    expected_count: int = 8              # dynamically driven by active session config
 
     # ------------------------------------------------------------------ #
     # Convenience helpers                                                  #
@@ -46,8 +47,8 @@ class CPQuote:
 
     @property
     def is_complete(self) -> bool:
-        """True if all 8 expected quotes (4 tenors × 2 bands) are present."""
-        return len(self.quotes) == 8
+        """True if all expected quotes for the session are present."""
+        return len(self.quotes) >= self.expected_count and self.expected_count > 0
 
     @property
     def quote_count(self) -> int:
@@ -55,38 +56,34 @@ class CPQuote:
 
     def get_quote(self, tenor: str, band: str) -> Optional[TenorQuote]:
         for q in self.quotes:
-            if q.tenor == tenor and q.band == band:
+            if q.tenor.lower() == tenor.lower() and q.band == band:
                 return q
         return None
 
     def summary(self) -> str:
         lines = [
-            f"CP: {self.cp_name}  |  Quotes: {self.quote_count}/8  "
+            f"CP: {self.cp_name}  |  Quotes: {self.quote_count}/{self.expected_count}  "
             f"|  Confidence: {self.confidence:.0%}  "
             f"|  Complete: {self.is_complete}",
         ]
-        for tenor in EXPECTED_TENORS:
-            for band in EXPECTED_BANDS:
-                q = self.get_quote(tenor, band)
-                if q:
-                    lines.append(
-                        f"  {tenor:6s} {band:3s}  ATM={q.atm_strike:6.2f}  "
-                        f"LwrPut={q.lower_strike:6.2f}  "
-                        f"Prem={q.premium:5.2f}  Swap={q.swap_ref:6.2f}"
-                    )
-                else:
-                    lines.append(f"  {tenor:6s} {band:3s}  *** MISSING ***")
+        for q in self.quotes:
+            lines.append(
+                f"  {q.tenor:6s} {q.band:3s}  ATM={q.atm_strike:6.2f}  "
+                f"LwrPut={q.lower_strike:6.2f}  "
+                f"Prem={q.premium:5.2f}  Swap={q.swap_ref:6.2f}"
+            )
         if self.parse_errors:
             lines.append("  Errors: " + " | ".join(self.parse_errors))
         return "\n".join(lines)
 
     def to_dict(self) -> dict:
         return {
-            "cp_name":     self.cp_name,
-            "rfq_a":       self.rfq_a.isoformat() if self.rfq_a else None,
-            "confidence":  self.confidence,
-            "is_complete": self.is_complete,
-            "parse_errors": self.parse_errors,
+            "cp_name":        self.cp_name,
+            "rfq_a":          self.rfq_a.isoformat() if self.rfq_a else None,
+            "confidence":     self.confidence,
+            "is_complete":    self.is_complete,
+            "expected_count": self.expected_count,
+            "parse_errors":   self.parse_errors,
             "quotes": [
                 {
                     "tenor":        q.tenor,
@@ -96,7 +93,69 @@ class CPQuote:
                     "premium":      q.premium,
                     "swap_ref":     q.swap_ref,
                     "quote_type":   q.quote_type,
+                    "band_width":   q.band_width,
                 }
                 for q in self.quotes
             ],
         }
+
+
+# ===========================================================================
+# Session Configuration (Dynamic Tenors, Bands & BBG Benchmarks)
+# ===========================================================================
+
+@dataclass
+class BBGBenchmarkQuote:
+    """Benchmark quote from Bloomberg OVML for a specific tenor and band."""
+    tenor:        str
+    band:         str
+    atm_strike:   float
+    lower_strike: float
+    premium:      float
+    swap_ref:     float
+    timestamp:    str = ""     # e.g. "16:34:59"
+
+    def to_dict(self) -> dict:
+        return {
+            "tenor":        self.tenor,
+            "band":         self.band,
+            "atm_strike":   self.atm_strike,
+            "lower_strike": self.lower_strike,
+            "premium":      self.premium,
+            "swap_ref":     self.swap_ref,
+            "timestamp":    self.timestamp,
+        }
+
+
+@dataclass
+class SessionConfig:
+    """
+    Defines the parameters for a specific RFQ pricing exercise.
+    Controls how many tenors and bands are expected, and holds BBG benchmarks.
+    """
+    session_id:     str                  # e.g. "20260818-AM"
+    date:           str                  # e.g. "2026-08-18"
+    session_type:   str = "AM"           # "AM" or "PM"
+    commodity:      str = "Brent (CO1)"
+    tenors:         List[str] = field(default_factory=lambda: ["Jan27", "Feb27", "Mar27", "Q127"])
+    bands:          List[str] = field(default_factory=lambda: ["-5", "-10"])
+    rfq_t:          str = ""             # e.g. "16:40:21"
+    bbg_benchmarks: dict = field(default_factory=dict) # key: "Jan27|-5" -> dict
+
+    @property
+    def expected_quote_count(self) -> int:
+        return len(self.tenors) * len(self.bands)
+
+    def to_dict(self) -> dict:
+        return {
+            "session_id":           self.session_id,
+            "date":                 self.date,
+            "session_type":         self.session_type,
+            "commodity":            self.commodity,
+            "tenors":               self.tenors,
+            "bands":                self.bands,
+            "rfq_t":                self.rfq_t,
+            "expected_quote_count": self.expected_quote_count,
+            "bbg_benchmarks":       self.bbg_benchmarks,
+        }
+
