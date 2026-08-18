@@ -195,7 +195,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             rfq_a = datetime.now()
 
         expected = current_session.expected_quote_count
-        result = factory.parse(cp_name, raw_text.strip(), rfq_a, expected=expected)
+        result = factory.parse(
+            cp_name,
+            raw_text.strip(),
+            rfq_a,
+            expected=expected,
+            active_tenors=current_session.tenors,
+        )
         return self._json_response(result.to_dict())
 
     def _handle_approve(self):

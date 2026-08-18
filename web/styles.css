@@ -521,6 +521,21 @@ tbody td {
   color: #a78bfa;
 }
 
+.badge-avg {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
 /* Editable cells */
 .editable {
   font-family: 'JetBrains Mono', monospace;

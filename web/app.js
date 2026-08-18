@@ -733,9 +733,12 @@ function renderParseResults(data) {
       deltaHtml = `<span class="delta-tag ${diffClass}">${diffStr}</span>`;
     }
 
+    const isAvg = q.is_synthetic || (q.quote_type && q.quote_type.startsWith('Avg'));
+    const tenorBadge = isAvg ? ` <span class="badge-avg" title="${escHtml(q.quote_type || 'Auto-averaged from monthly legs')}">Avg</span>` : '';
+
     const row = document.createElement('tr');
     row.innerHTML = `
-      <td style="font-weight:700; color:var(--text-primary);">${escHtml(q.tenor)}</td>
+      <td style="font-weight:700; color:var(--text-primary);">${escHtml(q.tenor)}${tenorBadge}</td>
       <td><span class="band-tag ${bandClass}">${escHtml(q.band)}</span></td>
       <td><input class="editable" type="number" step="0.01" data-idx="${idx}" data-field="atm_strike" value="${q.atm_strike}"></td>
       <td><input class="editable" type="number" step="0.01" data-idx="${idx}" data-field="lower_strike" value="${q.lower_strike}"></td>

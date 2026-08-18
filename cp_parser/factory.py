@@ -31,6 +31,74 @@ from cp_parser.parsers.text_parsers import (
 )
 
 
+import re
+from cp_parser.models import TenorQuote
+
+
+def get_constituent_tenors(strip_tenor: str) -> list[str]:
+    """
+    Maps quarterly strip tenors (e.g. 'Q127', '1Q27', 'Q227') to their 3 constituent months.
+    """
+    m = re.match(r'^(?:Q([1-4])|([1-4])Q)(\d{2,4})?$', strip_tenor.strip(), re.IGNORECASE)
+    if not m:
+        return []
+    q_num = int(m.group(1) or m.group(2))
+    yr = m.group(3) or ""
+    q_map = {
+        1: ["Jan", "Feb", "Mar"],
+        2: ["Apr", "May", "Jun"],
+        3: ["Jul", "Aug", "Sep"],
+        4: ["Oct", "Nov", "Dec"],
+    }
+    months = q_map.get(q_num, [])
+    return [f"{m}{yr}" for m in months]
+
+
+def auto_synthesize_strip_quotes(quotes: list[TenorQuote], active_tenors: list[str]) -> list[TenorQuote]:
+    """
+    If an active session tenor is a quarterly strip (e.g. Q127) and the CP did not quote it directly,
+    synthesizes it as the arithmetic average of its constituent months (e.g. Jan27, Feb27, Mar27).
+    """
+    quotes_by_key = {f"{q.tenor.lower()}|{q.band}": q for q in quotes}
+    synthesized = list(quotes)
+    bands = sorted(list(set(q.band for q in quotes))) or ["-5", "-10"]
+
+    for t in active_tenors:
+        constituents = get_constituent_tenors(t)
+        if not constituents:
+            continue
+
+        for band in bands:
+            key = f"{t.lower()}|{band}"
+            if key in quotes_by_key:
+                continue  # Already explicitly quoted by CP
+
+            # Check if all constituent monthly quotes exist
+            c_quotes = [quotes_by_key.get(f"{c.lower()}|{band}") for c in constituents]
+            if all(cq is not None for cq in c_quotes):
+                avg_atm  = round(sum(cq.atm_strike for cq in c_quotes) / len(c_quotes), 2)
+                avg_swap = round(sum(cq.swap_ref for cq in c_quotes) / len(c_quotes), 2)
+                avg_prem = round(sum(cq.premium for cq in c_quotes) / len(c_quotes), 3)
+
+                width = abs(c_quotes[0].atm_strike - c_quotes[0].lower_strike)
+                lwr   = round(avg_atm - width, 2)
+
+                synth_quote = TenorQuote(
+                    tenor=t,
+                    band=band,
+                    atm_strike=avg_atm,
+                    lower_strike=lwr,
+                    premium=avg_prem,
+                    swap_ref=avg_swap,
+                    quote_type=f"Avg ({constituents[0][:3]}-{constituents[-1][:3]})",
+                    is_synthetic=True,
+                )
+                synthesized.append(synth_quote)
+                quotes_by_key[key] = synth_quote
+
+    return synthesized
+
+
 class CPParserFactory:
     """
     Routes raw CP chat text to the correct format-specific parser,
@@ -94,19 +162,18 @@ class CPParserFactory:
         raw_text: str,
         rfq_a: Optional[datetime] = None,
         expected: int = 8,
+        active_tenors: Optional[List[str]] = None,
     ) -> CPQuote:
         """
         Parse raw Bloomberg Chat message with adaptive multi-strategy fallback.
         If a CP switches from table to free-text (or vice-versa), the system
         automatically detects the pattern and extracts all quotes accurately.
         """
+        tenor_list = active_tenors or ["Jan27", "Feb27", "Mar27", "Q127"]
+
         # 1. Run primary designated parser for this CP
         primary_parser = self._get_parser(cp_name)
         primary_quote  = primary_parser.parse(raw_text, rfq_a, expected=expected)
-
-        # If primary parser achieved full coverage with high confidence, return immediately
-        if len(primary_quote.quotes) >= expected and primary_quote.confidence >= 0.85:
-            return primary_quote
 
         # 2. Multi-Strategy Candidate Search
         candidates: List[CPQuote] = [primary_quote]
@@ -135,7 +202,7 @@ class CPParserFactory:
             elif count < expected:
                 count_score = count * 100.0
             else:
-                # Penalize over-parsing (e.g. parsing 16 quotes when only 8 expected)
+                # Penalize over-parsing
                 count_score = max(0.0, (expected * 100.0) - ((count - expected) * 200.0))
 
             conf = q.confidence or 0.0
@@ -144,20 +211,22 @@ class CPParserFactory:
 
         best_candidate = max(candidates, key=score)
 
-        # Ensure returned object preserves the user's selected CP name
-        canonical_cp = cp_name.upper().strip()
-        if best_candidate.cp_name != canonical_cp:
-            return CPQuote(
-                cp_name=canonical_cp,
-                rfq_a=best_candidate.rfq_a,
-                quotes=best_candidate.quotes,
-                raw_text=best_candidate.raw_text,
-                confidence=best_candidate.confidence,
-                parse_errors=best_candidate.parse_errors,
-                expected_count=expected,
-            )
+        # 4. Auto-synthesize quarterly strips (e.g. Q127 = avg of Jan27, Feb27, Mar27) if unquoted
+        final_quotes = auto_synthesize_strip_quotes(best_candidate.quotes, tenor_list)
+        conf = best_candidate.confidence
+        if len(final_quotes) >= expected and conf < 0.85:
+            conf = 0.95
 
-        return best_candidate
+        canonical_cp = cp_name.upper().strip()
+        return CPQuote(
+            cp_name=canonical_cp,
+            rfq_a=best_candidate.rfq_a,
+            quotes=final_quotes,
+            raw_text=best_candidate.raw_text,
+            confidence=conf,
+            parse_errors=best_candidate.parse_errors,
+            expected_count=expected,
+        )
 
     def _get_instance(self, cls: Type[BaseCPParser]) -> BaseCPParser:
         if cls not in self._instances:

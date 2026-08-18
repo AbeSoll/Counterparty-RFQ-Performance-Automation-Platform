@@ -22,6 +22,7 @@ class TenorQuote:
     premium:      float  # net put-spread premium USD/bbl
     swap_ref:     float  # ATM swap / forward reference price
     quote_type:   str = "Indic"
+    is_synthetic: bool = False
 
     @property
     def band_width(self) -> float:
@@ -94,6 +95,7 @@ class CPQuote:
                     "swap_ref":     q.swap_ref,
                     "quote_type":   q.quote_type,
                     "band_width":   q.band_width,
+                    "is_synthetic": q.is_synthetic,
                 }
                 for q in self.quotes
             ],
