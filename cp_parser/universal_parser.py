@@ -53,11 +53,19 @@ class UniversalAdaptiveParser(BaseCPParser):
         r'.*?(?:prem|premium|offer|price|p)[:\s]+(\d{1,2}(?:\.\d{1,4})?)'
     )
 
-    # 3. Compact notation: "Jan27 -5: 2.71, Jan27 -10: 4.75"
-    RE_BAND_COMPACT = re.compile(
-        r'(?i)\b([a-z]{3}[\s\-_]*\'?\d{0,2}|q[1-4][\s\-_]*\'?\d{0,2})'
-        r'[\s\-_]+(?:band\s*)?([-\$]?\s*(?:5|10))'
-        r'[:\s@=]+(\d{1,2}(?:\.\d{1,4})?)'
+    # 3. Section Header Regexes (e.g. "$10 wide PS with same ATM strikes as above", "$5 wide PS", "10$ put spread")
+    RE_SECTION_10 = re.compile(
+        r'(?i)(?:\$?\s*10(?:\s*usd|\$)?\s*(?:wide|protection|band|ps|put\s*spread)|(?:-10|\b10\b)\s*(?:wide|ps|put\s*spread))'
+    )
+    RE_SECTION_5 = re.compile(
+        r'(?i)(?:\$?\s*5(?:\s*usd|\$)?\s*(?:wide|protection|band|ps|put\s*spread)|(?:-5|\b5\b)\s*(?:wide|ps|put\s*spread))'
+    )
+
+    # 4. Tenor + Single Price (e.g. "Jan27 4.50" or "Jan27 @ 4.50" or "Jan27: 4.50")
+    RE_TENOR_SINGLE = re.compile(
+        r'(?i)^\s*([a-z]{3}[\s\-_]*\'?\d{0,2}|q[1-4][\s\-_]*\'?\d{0,2})'
+        r'[\s:—–\-@\=]+'
+        r'(\d{1,2}(?:\.\d{1,4})?)\s*$'
     )
 
     def _parse(self, raw_text: str, rfq_a: Optional[datetime]) -> CPQuote:
@@ -69,7 +77,7 @@ class UniversalAdaptiveParser(BaseCPParser):
         if len(table_quotes) >= 4:
             return self._make_quote(self.CP_NAME, rfq_a, table_quotes, raw_text, errors)
 
-        # Strategy B: Line-by-Line Token Stream Regex
+        # Strategy B: Line-by-Line Token Stream Regex with Contextual Section Memory
         text_quotes = self._parse_line_tokens(raw_text)
         if len(text_quotes) >= len(table_quotes):
             return self._make_quote(self.CP_NAME, rfq_a, text_quotes, raw_text, errors)
@@ -166,13 +174,24 @@ class UniversalAdaptiveParser(BaseCPParser):
 
     def _parse_line_tokens(self, raw_text: str) -> List[TenorQuote]:
         """
-        Tokenizes lines and extracts structures via universal regexes.
+        Tokenizes lines and extracts structures via universal regexes with contextual section memory.
         """
         quotes: List[TenorQuote] = []
         lines = [l.strip() for l in raw_text.splitlines() if l.strip()]
 
+        current_band: Optional[str] = None
+        atm_memory: Dict[str, float] = {}
+
         for line in lines:
-            # 1. Try Slash strikes (e.g. "Jan27 75.63/80.63 P 2.71")
+            # Check section header
+            if self.RE_SECTION_10.search(line):
+                current_band = "-10"
+                continue
+            elif self.RE_SECTION_5.search(line):
+                current_band = "-5"
+                continue
+
+            # 1. Try Slash strikes (e.g. "Jan27 74/69 @ 2.66" or "Feb27 73.50/68.50 @ 2.62")
             m_slash = self.RE_SLASH_STRIKES.search(line)
             if m_slash:
                 t_raw, k1_str, k2_str, prem_str = m_slash.groups()
@@ -184,6 +203,7 @@ class UniversalAdaptiveParser(BaseCPParser):
                     lwr = min(k1, k2)
                     prem = float(prem_str)
                     band = detect_band(atm, lwr)
+                    atm_memory[tenor] = atm
                     # Look for swap in line
                     m_swap = re.search(r'(?i)swap[:\s]+(\d{2,3}(?:\.\d{1,4})?)', line)
                     swap = float(m_swap.group(1)) if m_swap else atm
@@ -200,6 +220,21 @@ class UniversalAdaptiveParser(BaseCPParser):
                     lwr = float(lwr_str)
                     prem = float(prem_str)
                     band = detect_band(atm, lwr)
+                    atm_memory[tenor] = atm
+                    quotes.append(TenorQuote(tenor, band, atm, lwr, prem, atm))
+                    continue
+
+            # 3. Try Tenor + Single Price (inherits ATM and band from section/memory e.g. "Jan27 4.50")
+            m_single = self.RE_TENOR_SINGLE.search(line)
+            if m_single:
+                t_raw, prem_str = m_single.groups()
+                tenor = normalize_tenor(t_raw)
+                if tenor:
+                    prem = float(prem_str)
+                    band = current_band or "-10"
+                    atm = atm_memory.get(tenor, 0.0)
+                    width = 5.0 if band == "-5" else 10.0
+                    lwr = round(atm - width, 4) if atm > 0 else 0.0
                     quotes.append(TenorQuote(tenor, band, atm, lwr, prem, atm))
                     continue
 

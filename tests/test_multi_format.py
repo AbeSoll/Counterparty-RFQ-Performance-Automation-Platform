@@ -162,6 +162,50 @@ def test_jpm_unrounded_swap_ref_exact_strikes():
     assert q_q15.lower_strike == 69.22
 
 
+def test_contextual_10_wide_with_same_atm_strikes():
+    """ANZ sends $5 wide with explicit strikes, followed by '$10 wide PS with same ATM strikes as above'."""
+    text = """
+    17:03:35 Indic ICE BRENT APO PS
+    Jan27 74/69 @ 2.66
+    Feb27 73.50/68.50 @ 2.62
+    Mar27 73/68 @ 2.56
+
+    $10 wide PS with same ATM strikes as above
+    Jan27 4.50
+    Feb27 4.42
+    Mar27 4.35
+    """
+    res = factory.parse("ANZ", text, rfq_a=datetime(2026, 8, 18, 17, 3, 35), expected=6)
+    assert res.cp_name == "ANZ"
+    assert len(res.quotes) == 6
+
+    # Verify -5 band quotes
+    q_jan5 = res.get_quote("Jan27", "-5")
+    assert q_jan5 is not None
+    assert q_jan5.atm_strike == 74.0
+    assert q_jan5.lower_strike == 69.0
+    assert q_jan5.premium == 2.66
+
+    # Verify -10 band quotes (inherited ATM and calculated -10 lower strike)
+    q_jan10 = res.get_quote("Jan27", "-10")
+    assert q_jan10 is not None
+    assert q_jan10.atm_strike == 74.0
+    assert q_jan10.lower_strike == 64.0
+    assert q_jan10.premium == 4.50
+
+    q_feb10 = res.get_quote("Feb27", "-10")
+    assert q_feb10 is not None
+    assert q_feb10.atm_strike == 73.50
+    assert q_feb10.lower_strike == 63.50
+    assert q_feb10.premium == 4.42
+
+    q_mar10 = res.get_quote("Mar27", "-10")
+    assert q_mar10 is not None
+    assert q_mar10.atm_strike == 73.0
+    assert q_mar10.lower_strike == 63.0
+    assert q_mar10.premium == 4.35
+
+
 if __name__ == "__main__":
     print("Running Multi-Format Adaptive Parser Tests...")
     test_citi_switches_to_freetext()
@@ -174,6 +218,8 @@ if __name__ == "__main__":
     print("[PASS] MACQ 7-column single-row table")
     test_jpm_unrounded_swap_ref_exact_strikes()
     print("[PASS] JPM unrounded Swap Ref exact strike derivation")
+    test_contextual_10_wide_with_same_atm_strikes()
+    print("[PASS] Contextual $10 wide section with inherited ATM strikes")
     test_totsa_labeled_format()
     print("[PASS] TOTSA custom labeled format")
     print("\n[ALL MULTI-FORMAT ADAPTIVE TESTS PASSED!]")
