@@ -137,17 +137,29 @@ class UniversalAdaptiveParser(BaseCPParser):
 
             elif len(prems) == 1:
                 prem = prems[0]
-                if len(strikes) >= 2:
-                    s_max = max(strikes[:2])
-                    s_min = min(strikes[:2])
-                    swap  = strikes[2] if len(strikes) >= 3 else s_max
+                if len(strikes) >= 3:
+                    # [Swap Ref, Put 1, Put 2] e.g. JPM table
+                    swap  = strikes[0]
+                    put1  = strikes[1]
+                    put2  = strikes[2]
+                    band  = detect_band(put1, put2)
+                    atm   = swap
+                    width = 5.0 if band == "-5" else 10.0
+                    lower = round(swap - width, 4)
+                    quotes.append(TenorQuote(tenor, band, atm, lower, prem, swap))
+                elif len(strikes) == 2:
+                    s_max = max(strikes)
+                    s_min = min(strikes)
                     band  = detect_band(s_max, s_min)
-                    quotes.append(TenorQuote(tenor, band, s_max, s_min, prem, swap))
+                    atm   = s_max
+                    width = 5.0 if band == "-5" else 10.0
+                    lower = round(atm - width, 4)
+                    quotes.append(TenorQuote(tenor, band, atm, lower, prem, atm))
                 elif len(strikes) == 1:
                     atm = strikes[0]
                     line_str = " ".join(tokens)
                     band = "-10" if ("-10" in line_str or "10" in line_str and "5" not in line_str) else "-5"
-                    lwr = atm - (10.0 if band == "-10" else 5.0)
+                    lwr = round(atm - (10.0 if band == "-10" else 5.0), 4)
                     quotes.append(TenorQuote(tenor, band, atm, lwr, prem, atm))
 
         return quotes

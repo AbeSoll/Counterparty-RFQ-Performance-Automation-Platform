@@ -708,11 +708,14 @@ function renderParseResults(data) {
 
   const bbgMap = state.session.bbg_benchmarks || {};
 
-  // Sort quotes matching active session tenors
+  // Sort quotes matching active session tenors in chronological order (Jan27, Feb27, Mar27, Q127...)
+  const sessionTenors = state.session.tenors || ['Jan27', 'Feb27', 'Mar27', 'Q127'];
   const sortedQuotes = [...data.quotes].sort((a, b) => {
-    const ta = a.tenor;
-    const tb = b.tenor;
-    if (ta !== tb) return ta.localeCompare(tb);
+    const idxA = sessionTenors.indexOf(a.tenor);
+    const idxB = sessionTenors.indexOf(b.tenor);
+    const orderA = idxA >= 0 ? idxA : 999;
+    const orderB = idxB >= 0 ? idxB : 999;
+    if (orderA !== orderB) return orderA - orderB;
     return a.band === '-5' ? -1 : 1;
   });
 

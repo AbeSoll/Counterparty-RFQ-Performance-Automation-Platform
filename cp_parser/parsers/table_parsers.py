@@ -230,11 +230,19 @@ class JPMParser(BaseCPParser):
             if not tenor:
                 continue
             try:
-                swap  = clean_price(row[1])
-                atm   = clean_price(row[2])
-                lower = clean_price(row[3])
-                prem  = clean_price(row[4])
-                band  = detect_band(atm, lower)
+                swap = clean_price(row[1])
+                put1 = clean_price(row[2])
+                put2 = clean_price(row[3])
+                prem = clean_price(row[4])
+
+                # Detect protection band from quoted strikes difference
+                band = detect_band(put1, put2)
+
+                # Derive exact unrounded strikes directly from unrounded Swap Ref
+                atm   = swap
+                width = 5.0 if band == "-5" else 10.0
+                lower = round(swap - width, 4)
+
                 quotes.append(TenorQuote(tenor, band, atm, lower, prem, swap))
             except (ValueError, IndexError) as e:
                 errors.append(f"JPM row error ({tenor}): {e}")
