@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RFQ Review Dashboard — Counterparty Response Parser</title>
+  <meta name="description" content="Parse, review, and approve counterparty RFQ responses from Bloomberg Chat">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+  <!-- ============================================================ -->
+  <!-- Header                                                        -->
+  <!-- ============================================================ -->
+  <header class="header">
+    <div class="header__logo">
+      <div class="header__icon">RFQ</div>
+      <div>
+        <div class="header__title">RFQ Review Dashboard</div>
+        <div class="header__subtitle">Counterparty Response Parser v1.0</div>
+      </div>
+    </div>
+    <div class="header__status">
+      <div class="session-count">Approved: <span id="sessionCount">0</span></div>
+      <div class="status-badge">
+        <div class="dot"></div>
+        15 CPs Online
+      </div>
+    </div>
+  </header>
+
+  <!-- ============================================================ -->
+  <!-- Main Layout                                                   -->
+  <!-- ============================================================ -->
+  <main class="main">
+
+    <!-- ---- Left Panel: Input ---- -->
+    <aside class="panel-input">
+
+      <!-- CP Selector -->
+      <div class="panel-input__section">
+        <label class="label" for="cpSelect">Counterparty</label>
+        <div class="cp-selector">
+          <select id="cpSelect">
+            <option value="">— Select Counterparty —</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Paste Area -->
+      <div class="panel-input__section" style="flex:1;">
+        <label class="label" for="pasteArea">Bloomberg Chat Text</label>
+        <textarea
+          id="pasteArea"
+          class="paste-area"
+          placeholder="Paste the counterparty's response from Bloomberg Chat here...&#10;&#10;For tables: Click 'Copy Formatted Table' in BBG Chat&#10;For text: Select all → Ctrl+C"
+          style="flex:1;"
+        ></textarea>
+      </div>
+
+      <!-- Parse Button -->
+      <div class="btn-group">
+        <button id="parseBtn" class="btn btn-primary" style="flex:1;" disabled>
+          <span class="spinner"></span>
+          <span class="btn-text">⚡ Parse Response</span>
+        </button>
+        <button id="clearBtn" class="btn btn-outline">Clear</button>
+      </div>
+
+      <!-- History Panel -->
+      <div class="history-panel" id="historyPanel" style="display:none;">
+        <div class="history-panel__title">Approved This Session</div>
+        <div id="historyList"></div>
+      </div>
+
+    </aside>
+
+    <!-- ---- Right Panel: Results ---- -->
+    <section class="panel-results" id="resultsPanel">
+
+      <!-- Empty State (shown initially) -->
+      <div class="empty-state" id="emptyState">
+        <div class="empty-state__icon">📊</div>
+        <div class="empty-state__title">Ready to Parse</div>
+        <div class="empty-state__desc">
+          Select a counterparty, paste their Bloomberg Chat response,
+          and click <strong>Parse Response</strong> to extract quotes automatically.
+        </div>
+      </div>
+
+      <!-- Stats Row (hidden initially) -->
+      <div class="stats-row" id="statsRow" style="display:none;">
+        <div class="stat-card">
+          <div class="stat-card__label">Counterparty</div>
+          <div class="stat-card__value accent" id="statCP">—</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card__label">Quotes Parsed</div>
+          <div class="stat-card__value" id="statQuotes">0/8</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card__label">Confidence</div>
+          <div class="stat-card__value" id="statConfidence">0%</div>
+          <div class="confidence-bar">
+            <div class="confidence-bar__fill" id="confidenceBar" style="width:0%"></div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card__label">Status</div>
+          <div class="stat-card__value" id="statStatus">—</div>
+        </div>
+      </div>
+
+      <!-- Errors Panel -->
+      <div class="errors-panel" id="errorsPanel">
+        <div class="errors-panel__title">⚠ Parse Warnings</div>
+        <ul class="errors-panel__list" id="errorsList"></ul>
+      </div>
+
+      <!-- Quote Table -->
+      <div class="table-container" id="tableContainer" style="display:none;">
+        <div class="table-header">
+          <div class="table-header__title">Parsed Quotes</div>
+          <div class="table-header__tag" id="tableTag">0 quotes</div>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Tenor</th>
+              <th>Band</th>
+              <th>ATM Strike</th>
+              <th>Lower Strike</th>
+              <th>Premium</th>
+              <th>Swap Ref</th>
+              <th>Band Width</th>
+            </tr>
+          </thead>
+          <tbody id="quoteTableBody">
+          </tbody>
+        </table>
+      </div>
+
+      <!-- Approve Button -->
+      <div class="btn-group" id="approveGroup" style="display:none;">
+        <button id="approveBtn" class="btn btn-success" style="flex:1;">
+          ✓ Approve & Save
+        </button>
+        <button id="exportBtn" class="btn btn-outline">📥 Export JSON</button>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

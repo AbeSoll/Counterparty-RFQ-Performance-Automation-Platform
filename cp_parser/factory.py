@@ -39,7 +39,26 @@ class CPParserFactory:
         result  = factory.parse("CITI", raw_text, rfq_a_timestamp)
     """
 
-    # Primary name → parser class mapping
+    # Primary 15 canonical counterparties for UI selection & reporting
+    CANONICAL_CPS = [
+        "ANZ",
+        "BNP",
+        "CIMB",
+        "CITI",
+        "ENGIE",
+        "ICBC",
+        "JPM",
+        "MACQ",
+        "MERC",
+        "MLIL",
+        "MSCG",
+        "NATIXIS",
+        "SCB",
+        "SUMI",
+        "TOTSA",
+    ]
+
+    # Primary name & alias → parser class mapping
     _REGISTRY: Dict[str, Type[BaseCPParser]] = {
         "ANZ":       ANZParser,
         "BNP":       BNPParser,
@@ -54,9 +73,9 @@ class CPParserFactory:
         "MS":        MSParser,
         "MORGAN STANLEY": MSParser,
         "NATIXIS":   NATIXISParser,
+        "SCB":       SCBParser,
         "SCBB":      SCBParser,
         "SCBB/S":    SCBParser,
-        "SCB":       SCBParser,
         "SUMI":      SUMITOMOParser,
         "SUMITOMO":  SUMITOMOParser,
         "TOTSA":     TOTSAParser,
@@ -81,8 +100,8 @@ class CPParserFactory:
         Parse a raw Bloomberg Chat message for the given counterparty.
 
         Args:
-            cp_name   : Counterparty identifier (e.g. "CITI", "MSCG").
-                        Case-insensitive.
+            cp_name   : Counterparty identifier (e.g. "CITI", "MSCG", "SCB").
+                        Case-insensitive. Handles aliases automatically.
             raw_text  : Raw text pasted from Bloomberg Chat
                         (either table text or free-form message).
             rfq_a     : Timestamp of the CP's response message.
@@ -96,8 +115,8 @@ class CPParserFactory:
         return parser.parse(raw_text, rfq_a)
 
     def supported_cps(self) -> list[str]:
-        """Return list of all supported CP names."""
-        return sorted(self._REGISTRY.keys())
+        """Return list of the 15 canonical CP names."""
+        return sorted(self.CANONICAL_CPS)
 
     def is_supported(self, cp_name: str) -> bool:
         return cp_name.upper().strip() in self._REGISTRY
