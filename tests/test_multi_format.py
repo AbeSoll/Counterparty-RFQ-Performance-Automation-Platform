@@ -175,9 +175,9 @@ def test_contextual_10_wide_with_same_atm_strikes():
     Feb27 4.42
     Mar27 4.35
     """
-    res = factory.parse("ANZ", text, rfq_a=datetime(2026, 8, 18, 17, 3, 35), expected=6)
+    res = factory.parse("ANZ", text, rfq_a=datetime(2026, 8, 18, 17, 3, 35), active_tenors=["Jan27", "Feb27", "Mar27", "Q127"])
     assert res.cp_name == "ANZ"
-    assert len(res.quotes) == 6
+    assert len(res.quotes) == 8
 
     # Verify -5 band quotes
     q_jan5 = res.get_quote("Jan27", "-5")
@@ -204,6 +204,12 @@ def test_contextual_10_wide_with_same_atm_strikes():
     assert q_mar10.atm_strike == 73.0
     assert q_mar10.lower_strike == 63.0
     assert q_mar10.premium == 4.35
+
+    # Verify synthesized Q127
+    q_q15 = res.get_quote("Q127", "-5")
+    assert q_q15 is not None
+    assert q_q15.is_synthetic is True
+    assert round(q_q15.premium, 3) == 2.613
 
 
 if __name__ == "__main__":

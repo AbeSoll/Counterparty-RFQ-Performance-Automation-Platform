@@ -100,6 +100,8 @@ const isdaFilterGroup       = $('#isdaFilterGroup');
 const countAll              = $('#countAll');
 const countIsda             = $('#countIsda');
 const countNonIsda          = $('#countNonIsda');
+const summaryStatusText     = $('#summaryStatusText');
+const rankingTag            = $('#rankingTag');
 
 // ================================================================
 // Initialization
@@ -981,9 +983,12 @@ async function loadSummaryMatrix() {
   try {
     const res = await fetch('/api/summary');
     const data = await res.json();
+    if (!res.ok || data.error) {
+      throw new Error(data.detail || data.error || `Summary API failed (${res.status})`);
+    }
     renderSummaryDashboard(data);
   } catch (e) {
-    showToast('Failed to load summary matrix', 'error');
+    showToast('Failed to load summary matrix: ' + e.message, 'error');
   }
 }
 
@@ -1007,6 +1012,18 @@ function renderSummaryDashboard(data) {
     filteredSummaries = allSummaries.filter(c => c.isda_category === 'Non-ISDA');
   }
 
+  if (summaryStatusText) {
+    summaryStatusText.textContent = currentFilter === 'all'
+      ? 'Auto-sorted by competitiveness and responsiveness'
+      : `Auto-sorted (${currentFilter.toUpperCase()}) by competitiveness and responsiveness`;
+  }
+  if (rankingTag) {
+    const basis = Array.isArray(data.ranking_basis) && data.ranking_basis.length > 0
+      ? data.ranking_basis.join(' · ')
+      : 'Ranked by competitiveness and responsiveness';
+    rankingTag.textContent = basis;
+  }
+
   // 1. Render Executive Performance Summary Table (Image 1 & 2 Design)
   if (perfHead && perfBody) {
     if (filteredSummaries.length === 0) {
@@ -1028,26 +1045,27 @@ function renderSummaryDashboard(data) {
       perfHead.innerHTML = headHtml;
 
       // Metric Rows (Image 1 & 2 Layout)
-      let rBbg = '<tr><td class="metric-title">Average Δ vs BBG</td>';
-      let rBest = '<tr><td class="metric-title">Average Δ vs Best</td>';
+      let rBbg = '<tr><td class="metric-title">Avg Premium Delta vs BBG ($/bbl)</td>';
+      let rBest = '<tr><td class="metric-title">Avg Premium Delta vs Best ($/bbl)</td>';
       let rResp = '<tr><td class="metric-title">Responsiveness (RFQ.A − RFQ.T)</td>';
-      let rWon = '<tr><td class="metric-title">Best Quotes Won</td>';
+      let rWon = '<tr><td class="metric-title">Winning Structures</td>';
       let rRank = '<tr class="rank-row"><td class="metric-title" style="font-weight:800; color:var(--text-primary);">Overall Rank</td>';
 
       filteredSummaries.forEach((cp) => {
         const overallRank = allSummaries.findIndex(c => c.cp_name === cp.cp_name) + 1;
         const dBBG = cp.avg_delta_bbg !== null ? (cp.avg_delta_bbg >= 0 ? '+' : '') + cp.avg_delta_bbg.toFixed(2) : '—';
         const dBBGClass = cp.avg_delta_bbg !== null && cp.avg_delta_bbg <= 0 ? 'delta-neg' : 'delta-pos';
-        const dBest = cp.avg_delta_best !== null ? '+' + cp.avg_delta_best.toFixed(2) : '—';
+        const dBest = cp.avg_delta_best !== null ? (cp.avg_delta_best >= 0 ? '+' : '') + cp.avg_delta_best.toFixed(2) : '—';
+        const dBestClass = cp.avg_delta_best !== null && cp.avg_delta_best <= 0 ? 'delta-neg' : 'delta-pos';
         
         let respClass = 'font-mono';
         if (cp.is_slow) respClass += ' resp-slow';
         else if (cp.responsiveness_sec && cp.responsiveness_sec <= 600) respClass += ' resp-fast';
 
         rBbg += `<td class="font-mono ${dBBGClass}">${dBBG}</td>`;
-        rBest += `<td class="font-mono">${dBest}</td>`;
+        rBest += `<td class="font-mono ${dBestClass}">${dBest}</td>`;
         rResp += `<td class="${respClass}">${cp.responsiveness_str || '—'}</td>`;
-        rWon += `<td class="font-mono" style="font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.win_count} / ${cp.quote_count}</td>`;
+        rWon += `<td class="font-mono" style="font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.win_count} / ${structures.length}</td>`;
         rRank += `<td class="${overallRank === 1 ? 'rank-1' : ''}">#${overallRank}</td>`;
       });
 
@@ -1081,7 +1099,8 @@ function renderSummaryDashboard(data) {
   structures.forEach(s => {
     const key = s.key;
     const bandClass = s.band === '-5' ? 'band-5' : 'band-10';
-    const bbgVal = bbg[key] && bbg[key].premium ? bbg[key].premium.toFixed(2) : '—';
+    const bbgNum = Number(bbg[key] && bbg[key].premium);
+    const bbgVal = Number.isFinite(bbgNum) ? bbgNum.toFixed(2) : '—';
     const bestInfo = bestQuotes[key];
 
     let rowHtml = `
@@ -1099,7 +1118,9 @@ function renderSummaryDashboard(data) {
       if (match) {
         const isBest = bestInfo && bestInfo.best_cp === cp;
         const cellClass = isBest ? 'matrix-cell-best font-mono' : 'font-mono';
-        rowHtml += `<td class="${cellClass}">${match.premium.toFixed(2)}${isBest ? ' ★' : ''}</td>`;
+        const premNum = Number(match.premium);
+        const premTxt = Number.isFinite(premNum) ? premNum.toFixed(2) : '—';
+        rowHtml += `<td class="${cellClass}">${premTxt}${isBest ? ' ★' : ''}</td>`;
       } else {
         rowHtml += `<td class="text-muted font-mono">—</td>`;
       }
