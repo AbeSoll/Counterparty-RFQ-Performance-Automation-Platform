@@ -1,0 +1,198 @@
+{
+  "session": {
+    "session_id": "20260811-AM",
+    "date": "2026-08-11",
+    "session_type": "AM",
+    "commodity": "Brent (CO1)",
+    "tenors": [
+      "Jan27",
+      "Feb27",
+      "Mar27",
+      "Q127"
+    ],
+    "bands": [
+      "-5",
+      "-10"
+    ],
+    "rfq_t": "10:15:00",
+    "bbg_benchmarks": {
+      "Jan27|-5": {
+        "premium": 2.7,
+        "swap": 80.7
+      },
+      "Jan27|-10": {
+        "premium": 4.6,
+        "swap": 80.7
+      },
+      "Feb27|-5": {
+        "premium": 2.65,
+        "swap": 80.2
+      },
+      "Feb27|-10": {
+        "premium": 4.55,
+        "swap": 80.2
+      },
+      "Mar27|-5": {
+        "premium": 2.6,
+        "swap": 79.8
+      },
+      "Mar27|-10": {
+        "premium": 4.5,
+        "swap": 79.8
+      },
+      "Q127|-5": {
+        "premium": 2.65,
+        "swap": 80.23
+      },
+      "Q127|-10": {
+        "premium": 4.55,
+        "swap": 80.23
+      }
+    }
+  },
+  "approved_cps": {
+    "TOTSA": {
+      "cp_name": "TOTSA",
+      "rfq_a": "10:23:45",
+      "confidence": 0.95,
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 80.8,
+          "lower_strike": 75.8,
+          "premium": 2.59,
+          "swap_ref": 80.7
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.8,
+          "lower_strike": 70.8,
+          "premium": 4.45,
+          "swap_ref": 80.7
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.3,
+          "lower_strike": 75.3,
+          "premium": 2.55,
+          "swap_ref": 80.2
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.3,
+          "lower_strike": 70.3,
+          "premium": 4.4,
+          "swap_ref": 80.2
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.9,
+          "lower_strike": 74.9,
+          "premium": 2.52,
+          "swap_ref": 79.8
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.9,
+          "lower_strike": 69.9,
+          "premium": 4.38,
+          "swap_ref": 79.8
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.3,
+          "lower_strike": 75.3,
+          "premium": 2.55,
+          "swap_ref": 80.23
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.3,
+          "lower_strike": 70.3,
+          "premium": 4.41,
+          "swap_ref": 80.23
+        }
+      ]
+    },
+    "SUMI": {
+      "cp_name": "SUMI",
+      "rfq_a": "10:24:12",
+      "confidence": 0.95,
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 80.7,
+          "lower_strike": 75.7,
+          "premium": 2.62,
+          "swap_ref": 80.7
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.7,
+          "lower_strike": 70.7,
+          "premium": 4.48,
+          "swap_ref": 80.7
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.2,
+          "lower_strike": 75.2,
+          "premium": 2.58,
+          "swap_ref": 80.2
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.2,
+          "lower_strike": 70.2,
+          "premium": 4.43,
+          "swap_ref": 80.2
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.8,
+          "lower_strike": 74.8,
+          "premium": 2.54,
+          "swap_ref": 79.8
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.8,
+          "lower_strike": 69.8,
+          "premium": 4.4,
+          "swap_ref": 79.8
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.2,
+          "lower_strike": 75.2,
+          "premium": 2.58,
+          "swap_ref": 80.23
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.2,
+          "lower_strike": 70.2,
+          "premium": 4.44,
+          "swap_ref": 80.23
+        }
+      ]
+    }
+  },
+  "saved_at": "2026-08-20T05:16:38.114640"
+}

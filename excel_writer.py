@@ -48,37 +48,65 @@ DEFAULT_STRUCTURE_BLOCKS = [
 ]
 
 # CP Row Offsets within each 15-row block (0-indexed offset from header_row)
+# Row 0 = ANZ, Row 1 = BNP, Row 2 = CITI, ... Row 14 = ICBC
 CP_ROW_OFFSETS = {
-    "INDIC":   0,
-    "ANZ":     1,
-    "BNP":     2,
-    "CITI":    3,
-    "CIMB":    4,
-    "CIMB/I":  4,
-    "JPM":     5,
-    "MACQ":    6,
-    "MLIL":    7,
-    "BOFA":    7,
-    "MSCG":    8,
-    "MS":      8,
-    "PTLCL":   8,
-    "SCB":     9,
-    "SCBB":    9,
-    "SCBB/S":  9,
-    "TOTSA":   10,
-    "NATIXIS": 11,
-    "ENGIE":   12,
-    "SUMI":    13,
-    "SUMITOMO": 13,
-    "MERC":    14,
-    "MERCURIA": 14,
-    "ICBC":    14,
+    "ANZ":      0,
+    "BNP":      1,
+    "CITI":     2,
+    "CIMB":     3,
+    "CIMB/I":   3,
+    "JPM":      4,
+    "MACQ":     5,
+    "MLIL":     6,
+    "BOFA":     6,
+    "MSCG":     7,
+    "MS":       7,
+    "PTLCL":    7,
+    "SCB":      8,
+    "SCBB":     8,
+    "SCBB/S":   8,
+    "SCB/S":    8,
+    "TOTSA":    9,
+    "TOTAL":    9,
+    "NATIXIS":  10,
+    "ENGIE":    11,
+    "SUMI":     12,
+    "SUMITOMO": 12,
+    "MERC":     13,
+    "MERCURIA": 13,
+    "ICBC":     14,
 }
 
 # XML Namespaces
 MAIN_NS = "http://purl.oclc.org/ooxml/spreadsheetml/main"
 RELS_NS = "http://purl.oclc.org/package/2006/relationships"
 R_NS    = "http://purl.oclc.org/ooxml/officeDocument/relationships"
+
+# Register OpenXML namespaces to prevent ElementTree from generating non-standard 'ns0:' prefixes
+OPENXML_NAMESPACES = [
+    ("", "http://purl.oclc.org/ooxml/spreadsheetml/main"),
+    ("r", "http://purl.oclc.org/ooxml/officeDocument/relationships"),
+    ("v", "urn:schemas-microsoft-com:vml"),
+    ("mc", "http://schemas.openxmlformats.org/markup-compatibility/2006"),
+    ("x14", "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"),
+    ("x14ac", "http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac"),
+    ("x15", "http://schemas.microsoft.com/office/spreadsheetml/2010/11/main"),
+    ("x15ac", "http://schemas.microsoft.com/office/spreadsheetml/2010/11/ac"),
+    ("x16r2", "http://schemas.microsoft.com/office/spreadsheetml/2015/02/main"),
+    ("xcalcf", "http://schemas.microsoft.com/office/spreadsheetml/2018/calcfeatures"),
+    ("xdr", "http://purl.oclc.org/ooxml/drawingml/spreadsheetDrawing"),
+    ("a", "http://purl.oclc.org/ooxml/drawingml/main"),
+    ("a14", "http://schemas.microsoft.com/office/drawing/2010/main"),
+    ("a16", "http://schemas.microsoft.com/office/drawing/2014/main"),
+    ("xr", "http://schemas.microsoft.com/office/spreadsheetml/2014/revision"),
+    ("xr2", "http://schemas.microsoft.com/office/spreadsheetml/2015/revision2"),
+    ("xr3", "http://schemas.microsoft.com/office/spreadsheetml/2016/revision3"),
+    ("xr6", "http://schemas.microsoft.com/office/spreadsheetml/2016/revision6"),
+    ("xr10", "http://schemas.microsoft.com/office/spreadsheetml/2016/revision10"),
+]
+
+for prefix, uri in OPENXML_NAMESPACES:
+    ET.register_namespace(prefix, uri)
 
 
 # ---------------------------------------------------------------------------
@@ -149,7 +177,6 @@ class RFQExcelWriter:
     ) -> Path:
         with zipfile.ZipFile(self.template_path, "r") as zin:
             shared_strings = self._read_shared_strings(zin)
-            base_sheet_xml = zin.read("xl/worksheets/sheet5.xml").decode("utf-8")
             wb_xml = zin.read("xl/workbook.xml").decode("utf-8")
             wb_rels_xml = zin.read("xl/_rels/workbook.xml.rels").decode("utf-8")
             content_types_xml = zin.read("[Content_Types].xml").decode("utf-8")
@@ -165,6 +192,12 @@ class RFQExcelWriter:
                 rid = m.group(2)
                 if rid in rel_map:
                     sheet_map[name] = rel_map[rid]
+
+            # Resolve prototype template sheet (prefer TemplateByDay)
+            prototype_file = "xl/worksheets/sheet3.xml"
+            if "TemplateByDay" in sheet_map:
+                prototype_file = f"xl/{sheet_map['TemplateByDay']}"
+            base_sheet_xml = zin.read(prototype_file).decode("utf-8")
 
             # Find maximum existing sheet number and relationship ID number
             all_sheet_nums = [int(m) for m in re.findall(r'sheet(\d+)\.xml', str(zin.namelist()))]
@@ -273,9 +306,12 @@ class RFQExcelWriter:
         ss_content = z.read("xl/sharedStrings.xml").decode("utf-8")
         root = ET.fromstring(ss_content)
         strings = []
-        for si in root.iter():
-            if si.tag.endswith("t"):
-                strings.append(si.text or "")
+        for si in root:
+            t_parts = []
+            for elem in si.iter():
+                if elem.tag.endswith("t") and elem.text:
+                    t_parts.append(elem.text)
+            strings.append("".join(t_parts))
         return strings
 
     def _build_shared_strings_xml(self, strings: List[str]) -> str:
@@ -303,7 +339,7 @@ class RFQExcelWriter:
         root = ET.fromstring(base_xml)
         
         # Build cell update map: {cell_ref: (value_type, value)}
-        # e.g., {"N18": ("n", 2.77), "O18": ("n", 80.5), "R18": ("n", "17:43:09")}
+        # e.g., {"N18": ("n", 2.77), "O18": ("n", 80.5), "R18": ("d", "17:43:09")}
         cell_updates: Dict[str, tuple[str, Any]] = {}
 
         exercise_date = session_data.get("date", datetime.now().strftime("%Y-%m-%d"))
@@ -319,9 +355,15 @@ class RFQExcelWriter:
             h_row     = block["header_row"]
             bbg_key   = f"{tenor}|{band}"
 
-            # Set Exercise Date (Col C) and Session (Col B)
-            cell_updates[f"C{h_row}"] = ("s", exercise_date)
+            # Format tenor display e.g. "Jan-27", "Feb-27", "Mar-27", "Q1-27"
+            m = re.match(r"^([A-Za-z0-9]+?)(\d{2})$", tenor)
+            tenor_disp = f"{m.group(1)}-{m.group(2)}" if m else tenor
+
+            # Set Clip (Col A), Dealer Session (Col B), Exercise Date (Col C), Tenor (Col E)
+            cell_updates[f"A{h_row}"] = ("n", b_num)
             cell_updates[f"B{h_row}"] = ("s", "AM" if session_slot == "AM" else "PM")
+            cell_updates[f"C{h_row}"] = ("d", exercise_date)
+            cell_updates[f"E{h_row}"] = ("s", tenor_disp)
 
             # Set BBG Benchmark Header Values
             bbg_quote = bbg_map.get(bbg_key, {})
@@ -330,7 +372,7 @@ class RFQExcelWriter:
                 lwr = float(bbg_quote.get("lower_strike", 0))
                 prem = float(bbg_quote.get("premium", 0))
                 swap = float(bbg_quote.get("swap_ref", 0))
-                ts   = bbg_quote.get("timestamp", "16:34:59")
+                ts   = bbg_quote.get("timestamp", "16:35:00")
 
                 if atm > 0 and lwr > 0:
                     cell_updates[f"H{h_row}"] = ("s", f"{atm:.3f}/{lwr:.3f}")
@@ -339,7 +381,7 @@ class RFQExcelWriter:
                 if swap > 0:
                     cell_updates[f"J{h_row}"] = ("n", swap)
                 if ts:
-                    cell_updates[f"K{h_row}"] = ("s", ts)
+                    cell_updates[f"K{h_row}"] = ("d", ts)
 
             # Set CP Values for each CP in this block
             for cp_name, cp_quote_dict in approved_cps.items():
@@ -360,7 +402,7 @@ class RFQExcelWriter:
 
                 # Write RFQ.T (Col Q) and Quote Type (Col P)
                 cell_updates[f"P{target_row}"] = ("s", "Indic")
-                cell_updates[f"Q{target_row}"] = ("s", rfq_t)
+                cell_updates[f"Q{target_row}"] = ("d", rfq_t)
 
                 if match_q:
                     prem = float(match_q.get("premium", 0))
@@ -377,7 +419,7 @@ class RFQExcelWriter:
                             t_part = datetime.fromisoformat(rfq_a).strftime("%H:%M:%S")
                         except Exception:
                             t_part = str(rfq_a)
-                        cell_updates[f"R{target_row}"] = ("s", t_part)
+                        cell_updates[f"R{target_row}"] = ("d", t_part)
 
         # 2. Apply updates to the XML tree
         # Helper to find or add shared string index
@@ -412,14 +454,33 @@ class RFQExcelWriter:
                     if val_type == "s":
                         cell.set("t", "s")
                         v_elem.text = str(get_str_idx(str(val)))
+                    elif val_type == "d":
+                        cell.set("t", "d")
+                        v_elem.text = str(val)
                     else:
                         if "t" in cell.attrib:
                             del cell.attrib["t"] # numeric cells have no 't' or t="n"
                         v_elem.text = str(val)
 
-        # Convert back to XML string
+        # Convert back to XML string with standard XML declaration
         new_xml = ET.tostring(root, encoding="utf-8").decode("utf-8")
+        new_xml = self._restore_root_namespaces(new_xml, base_xml)
+        if not new_xml.startswith("<?xml"):
+            new_xml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + new_xml
         return new_xml, shared_strings
+
+    def _restore_root_namespaces(self, generated_xml: str, template_xml: str) -> str:
+        """Keep all namespace declarations required by the original worksheet."""
+        generated_match = re.search(r"<worksheet\b[^>]*>", generated_xml)
+        template_match = re.search(r"<worksheet\b[^>]*>", template_xml)
+        if not generated_match or not template_match:
+            return generated_xml
+
+        return (
+            generated_xml[:generated_match.start()]
+            + template_match.group(0)
+            + generated_xml[generated_match.end():]
+        )
 
     def _escape_xml(self, s: str) -> str:
         return (
