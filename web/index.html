@@ -354,13 +354,38 @@
           </div>
         </div>
 
-        <!-- Leaderboard Stats -->
-        <div class="summary-grid" id="summaryLeaderboard">
-          <!-- Dynamically populated CP leaderboard ranking cards -->
+        <!-- Filter Bar: ISDA vs Non-ISDA -->
+        <div style="display:flex; justify-content:space-between; align-items:center; margin: 12px 0 16px 0; flex-wrap:wrap; gap:10px;">
+          <div class="pill-group" id="isdaFilterGroup">
+            <button class="pill-btn active" data-filter="all">All Counterparties (<span id="countAll">0</span>)</button>
+            <button class="pill-btn" data-filter="isda">ISDA Banks (<span id="countIsda">0</span>)</button>
+            <button class="pill-btn" data-filter="non-isda">Non-ISDA Merchants (<span id="countNonIsda">0</span>)</button>
+          </div>
+          <div style="font-size:12px; color:var(--text-muted);">
+            ⚡ <span id="summaryStatusText">Auto-sorted by Best Overall Quotes</span>
+          </div>
+        </div>
+
+        <!-- Executive Performance Table (Image 1 & 2 Layout) -->
+        <div class="table-container" style="margin-bottom:20px;">
+          <div class="table-header">
+            <div class="table-header__title">🏆 Executive Ranking & Performance Summary (Image 1 & 2 Design)</div>
+            <div class="table-header__tag" id="rankingTag">Ranked by Competitiveness & Responsiveness</div>
+          </div>
+          <div class="matrix-table-wrap">
+            <table id="perfSummaryTable" class="perf-summary-table">
+              <thead id="perfHead">
+                <!-- Dynamically generated CP header columns -->
+              </thead>
+              <tbody id="perfBody">
+                <!-- Dynamically generated metric rows -->
+              </tbody>
+            </table>
+          </div>
         </div>
 
         <!-- Full Cross-Matrix Table -->
-        <div class="table-container" style="margin-top:20px;">
+        <div class="table-container">
           <div class="table-header">
             <div class="table-header__title">Structure-by-Structure Price Matrix ($/bbl)</div>
             <div class="table-header__tag" id="matrixTag">Active Session</div>

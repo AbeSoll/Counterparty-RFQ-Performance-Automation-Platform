@@ -307,14 +307,38 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             avg_delta_bbg = round(sum(deltas_bbg) / len(deltas_bbg), 4) if deltas_bbg else None
             avg_delta_best = round(sum(deltas_best) / len(deltas_best), 4) if deltas_best else None
 
+            # Responsiveness calculation (seconds between RFQ.T and RFQ.A)
+            latency_sec = None
+            latency_str = "—"
+            if cp_data.get("rfq_a") and current_session.rfq_t:
+                try:
+                    t_parts = [int(p) for p in current_session.rfq_t.split(":")[:3]]
+                    a_parts = [int(p) for p in cp_data["rfq_a"].split(":")[:3]]
+                    t_sec = t_parts[0]*3600 + t_parts[1]*60 + (t_parts[2] if len(t_parts)>2 else 0)
+                    a_sec = a_parts[0]*3600 + a_parts[1]*60 + (a_parts[2] if len(a_parts)>2 else 0)
+                    diff = max(0, a_sec - t_sec)
+                    latency_sec = diff
+                    hrs = diff // 3600
+                    mins = (diff % 3600) // 60
+                    secs = diff % 60
+                    latency_str = f"{hrs:02d}:{mins:02d}:{secs:02d}"
+                except Exception:
+                    pass
+
+            isda_cat = get_isda_category(cp_name)
+
             cp_summaries.append({
                 "cp_name": cp_name,
+                "isda_category": isda_cat,
                 "quote_count": len(cp_data.get("quotes", [])),
                 "confidence": cp_data.get("confidence", 0),
                 "avg_delta_bbg": avg_delta_bbg,
                 "avg_delta_best": avg_delta_best,
                 "win_count": win_count,
                 "rfq_a": cp_data.get("rfq_a"),
+                "responsiveness_sec": latency_sec,
+                "responsiveness_str": latency_str,
+                "is_slow": (latency_sec is not None and latency_sec > 1200),
             })
 
         # Rank CPs by win count descending, then avg_delta_best ascending
@@ -327,6 +351,102 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             "cp_summaries": cp_summaries,
             "approved_cps": approved_cps,
         })
+
+    def _compute_summary_data(self) -> dict:
+        tenors = current_session.tenors
+        bands  = current_session.bands
+        bbg    = current_session.bbg_benchmarks
+
+        def clean_t(t: str) -> str:
+            return str(t or "").replace(" Avg", "").replace(" avg", "").strip().lower()
+
+        structures = []
+        for t in tenors:
+            for b in bands:
+                structures.append({"tenor": t, "band": b, "key": f"{t}|{b}"})
+
+        best_quotes = {}
+        for s in structures:
+            key = s["key"]
+            premiums = []
+            s_tenor_clean = clean_t(s["tenor"])
+            for cp_name, cp_data in approved_cps.items():
+                for q in cp_data.get("quotes", []):
+                    if clean_t(q.get("tenor", "")) == s_tenor_clean and q.get("band") == s["band"]:
+                        try:
+                            p = float(q.get("premium", 0))
+                            if p > 0:
+                                premiums.append((p, cp_name))
+                        except (ValueError, TypeError):
+                            pass
+            if premiums:
+                best_val, best_cp = min(premiums, key=lambda x: x[0])
+                best_quotes[key] = {"best_premium": best_val, "best_cp": best_cp}
+
+        cp_summaries = []
+        for cp_name, cp_data in approved_cps.items():
+            deltas_bbg = []
+            deltas_best = []
+            win_count = 0
+
+            for s in structures:
+                key = s["key"]
+                s_tenor_clean = clean_t(s["tenor"])
+                for q in cp_data.get("quotes", []):
+                    if clean_t(q.get("tenor", "")) == s_tenor_clean and q.get("band") == s["band"]:
+                        try:
+                            prem = float(q.get("premium", 0))
+                            if prem <= 0:
+                                continue
+                            if key in bbg and bbg[key].get("premium"):
+                                bbg_prem = float(bbg[key]["premium"])
+                                deltas_bbg.append(prem - bbg_prem)
+                            if key in best_quotes:
+                                best_p = best_quotes[key]["best_premium"]
+                                deltas_best.append(prem - best_p)
+                                if best_quotes[key]["best_cp"] == cp_name:
+                                    win_count += 1
+                        except (ValueError, TypeError):
+                            pass
+
+            avg_delta_bbg = round(sum(deltas_bbg) / len(deltas_bbg), 4) if deltas_bbg else None
+            avg_delta_best = round(sum(deltas_best) / len(deltas_best), 4) if deltas_best else None
+
+            latency_sec = None
+            latency_str = "—"
+            if cp_data.get("rfq_a") and current_session.rfq_t:
+                try:
+                    t_parts = [int(p) for p in current_session.rfq_t.split(":")[:3]]
+                    a_parts = [int(p) for p in cp_data["rfq_a"].split(":")[:3]]
+                    t_sec = t_parts[0]*3600 + t_parts[1]*60 + (t_parts[2] if len(t_parts)>2 else 0)
+                    a_sec = a_parts[0]*3600 + a_parts[1]*60 + (a_parts[2] if len(a_parts)>2 else 0)
+                    diff = max(0, a_sec - t_sec)
+                    latency_sec = diff
+                    hrs = diff // 3600
+                    mins = (diff % 3600) // 60
+                    secs = diff % 60
+                    latency_str = f"{hrs:02d}:{mins:02d}:{secs:02d}"
+                except Exception:
+                    pass
+
+            isda_cat = get_isda_category(cp_name)
+
+            cp_summaries.append({
+                "cp_name": cp_name,
+                "isda_category": isda_cat,
+                "quote_count": len(cp_data.get("quotes", [])),
+                "confidence": cp_data.get("confidence", 0),
+                "avg_delta_bbg": avg_delta_bbg,
+                "avg_delta_best": avg_delta_best,
+                "win_count": win_count,
+                "rfq_a": cp_data.get("rfq_a"),
+                "responsiveness_sec": latency_sec,
+                "responsiveness_str": latency_str,
+                "is_slow": (latency_sec is not None and latency_sec > 1200),
+            })
+
+        cp_summaries.sort(key=lambda x: (-x["win_count"], x["avg_delta_best"] if x["avg_delta_best"] is not None else 999))
+        return {"structures": structures, "best_quotes": best_quotes, "cp_summaries": cp_summaries}
 
     def _handle_export_excel(self):
         """POST /api/export-excel — populate and stream the master Excel workbook."""
@@ -374,6 +494,40 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Origin", "*")
         self.end_headers()
         self.wfile.write(body)
+
+
+# ---------------------------------------------------------------------------
+# Summary helpers
+# ---------------------------------------------------------------------------
+
+def get_isda_category(cp_name: str) -> str:
+    """Return the correct peer group for a counterparty."""
+    normalized = str(cp_name or "").upper().strip()
+    isda_names = {
+        "ANZ", "BNP", "CIMB", "CIMB/I", "CITI", "JPM", "MACQ", "MLIL",
+        "MSCG", "MS", "MORGAN STANLEY", "NATIXIS", "SCB", "SCBB", "SCBB/S"
+    }
+    return "ISDA" if normalized in isda_names else "Non-ISDA"
+
+
+def generate_executive_narrative(session, approved_cps, cp_summaries, best_quotes):
+    """Generate a short plain-language summary without the extra management commentary workflow."""
+    session_name = session.get("session_id") or "current session"
+    ranked = sorted(cp_summaries, key=lambda x: (
+        -(x.get("win_count", 0)),
+        x.get("avg_delta_best") if x.get("avg_delta_best") is not None else 999,
+        x.get("responsiveness_sec") if x.get("responsiveness_sec") is not None else 999999,
+    ))
+    if not ranked:
+        return f"No approved counterparty data available for {session_name}."
+
+    top = ranked[0]
+    return (
+        f"Session {session_name}: {top.get('cp_name')} leads the ranking with "
+        f"{top.get('win_count', 0)} best quotes won. "
+        f"Average delta vs best = {top.get('avg_delta_best', '—')} and responsiveness = "
+        f"{top.get('responsiveness_str', '—')}."
+    )
 
 
 # ---------------------------------------------------------------------------

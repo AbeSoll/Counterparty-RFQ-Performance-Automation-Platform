@@ -88,12 +88,18 @@ const bbgTableBody         = $('#bbgTableBody');
 const saveBbgBtn           = $('#saveBbgBtn');
 
 // Summary Tab
-const summaryLeaderboard   = $('#summaryLeaderboard');
+const perfSummaryTable      = $('#perfSummaryTable');
+const perfHead              = $('#perfHead');
+const perfBody              = $('#perfBody');
 const matrixHead           = $('#matrixHead');
 const matrixBody           = $('#matrixBody');
 const refreshSummaryBtn    = $('#refreshSummaryBtn');
 const exportSummaryExcelBtn = $('#exportSummaryExcelBtn');
 const exportSummaryJsonBtn = $('#exportSummaryJsonBtn');
+const isdaFilterGroup       = $('#isdaFilterGroup');
+const countAll              = $('#countAll');
+const countIsda             = $('#countIsda');
+const countNonIsda          = $('#countNonIsda');
 
 // ================================================================
 // Initialization
@@ -163,7 +169,6 @@ async function init() {
     // Auto-detect timestamp from pasted chat if not manually typed by user
     if (rfqAInput && rfqAInput.dataset.userEdited !== 'true') {
       const text = pasteArea.value;
-      // Match patterns like [16:54:31] or 16:54:31 or 16:54
       const match = text.match(/\[?\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b\]?/);
       if (match && match[1]) {
         const h = match[1].padStart(2, '0');
@@ -195,6 +200,18 @@ async function init() {
   refreshSummaryBtn.addEventListener('click', loadSummaryMatrix);
   exportSummaryExcelBtn?.addEventListener('click', handleExportExcel);
   exportSummaryJsonBtn?.addEventListener('click', handleExportJson);
+
+  // Filter pills
+  isdaFilterGroup?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.pill-btn');
+    if (!btn) return;
+    isdaFilterGroup.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.currentFilter = btn.dataset.filter || 'all';
+    if (state.lastSummaryData) {
+      renderSummaryDashboard(state.lastSummaryData);
+    }
+  });
 
   // 7. Load Initial Session & CPs from Backend
   await loadSupportedCPs();
@@ -971,65 +988,93 @@ async function loadSummaryMatrix() {
 }
 
 function renderSummaryDashboard(data) {
-  // 1. Leaderboard Cards
-  summaryLeaderboard.innerHTML = '';
-  const summaries = data.cp_summaries || [];
+  state.lastSummaryData = data;
+  const allSummaries = data.cp_summaries || [];
+  const currentFilter = state.currentFilter || 'all';
 
-  if (summaries.length === 0) {
-    summaryLeaderboard.innerHTML = `
-      <div class="empty-hint" style="grid-column:1/-1; padding:30px;">
-        No counterparties have been approved for this session yet.<br/>
-        Go to the <strong>CP Parser</strong> tab to parse and approve quotes from CPs.
-      </div>
-    `;
-  } else {
-    summaries.forEach((cp, rank) => {
-      const card = document.createElement('div');
-      card.className = 'summary-cp-card';
+  // Update filter pill counts
+  const isdaCount = allSummaries.filter(c => c.isda_category === 'ISDA').length;
+  const nonIsdaCount = allSummaries.filter(c => c.isda_category === 'Non-ISDA').length;
+  if (countAll) countAll.textContent = allSummaries.length;
+  if (countIsda) countIsda.textContent = isdaCount;
+  if (countNonIsda) countNonIsda.textContent = nonIsdaCount;
 
-      const dBBG = cp.avg_delta_bbg !== null ? (cp.avg_delta_bbg >= 0 ? '+' : '') + cp.avg_delta_bbg.toFixed(3) : '—';
-      const dBest = cp.avg_delta_best !== null ? '+' + cp.avg_delta_best.toFixed(3) : '—';
-
-      card.innerHTML = `
-        <div class="summary-cp-card__top">
-          <div class="summary-cp-card__name">#${rank + 1} ${escHtml(cp.cp_name)}</div>
-          <div class="summary-cp-card__badge">${cp.win_count} Best Quotes</div>
-        </div>
-        <div class="summary-cp-card__row">
-          <span class="summary-cp-card__lbl">Avg Δ vs BBG</span>
-          <span class="summary-cp-card__val ${cp.avg_delta_bbg < 0 ? 'delta-neg' : 'delta-pos'}">${dBBG}</span>
-        </div>
-        <div class="summary-cp-card__row">
-          <span class="summary-cp-card__lbl">Avg Δ vs Best</span>
-          <span class="summary-cp-card__val">${dBest}</span>
-        </div>
-        <div class="summary-cp-card__row">
-          <span class="summary-cp-card__lbl">Quotes Covered</span>
-          <span class="summary-cp-card__val">${cp.quote_count}</span>
-        </div>
-        <div class="summary-cp-card__row">
-          <span class="summary-cp-card__lbl">Confidence</span>
-          <span class="summary-cp-card__val">${Math.round(cp.confidence * 100)}%</span>
-        </div>
-      `;
-      summaryLeaderboard.appendChild(card);
-    });
+  // Filter summaries based on pill
+  let filteredSummaries = allSummaries;
+  if (currentFilter === 'isda') {
+    filteredSummaries = allSummaries.filter(c => c.isda_category === 'ISDA');
+  } else if (currentFilter === 'non-isda') {
+    filteredSummaries = allSummaries.filter(c => c.isda_category === 'Non-ISDA');
   }
 
-  // 2. Cross-Matrix Table
+  // 1. Render Executive Performance Summary Table (Image 1 & 2 Design)
+  if (perfHead && perfBody) {
+    if (filteredSummaries.length === 0) {
+      perfHead.innerHTML = '<tr><th class="metric-col-head">Performance Metric</th><th>Status</th></tr>';
+      perfBody.innerHTML = '<tr><td class="metric-title">No Data</td><td class="empty-hint">No approved counterparties match the selected filter.</td></tr>';
+    } else {
+      // Header row
+      let headHtml = '<tr><th class="metric-col-head">Performance Metric</th>';
+      filteredSummaries.forEach((cp, idx) => {
+        const badgeClass = cp.isda_category === 'ISDA' ? 'badge-isda' : 'badge-nonisda';
+        headHtml += `
+          <th>
+            <div style="font-size:14px; font-weight:800; color:var(--text-primary);">${escHtml(cp.cp_name)}</div>
+            <div style="margin-top:4px;"><span class="${badgeClass}">${cp.isda_category}</span></div>
+          </th>
+        `;
+      });
+      headHtml += '</tr>';
+      perfHead.innerHTML = headHtml;
+
+      // Metric Rows (Image 1 & 2 Layout)
+      let rBbg = '<tr><td class="metric-title">Average Δ vs BBG</td>';
+      let rBest = '<tr><td class="metric-title">Average Δ vs Best</td>';
+      let rResp = '<tr><td class="metric-title">Responsiveness (RFQ.A − RFQ.T)</td>';
+      let rWon = '<tr><td class="metric-title">Best Quotes Won</td>';
+      let rRank = '<tr class="rank-row"><td class="metric-title" style="font-weight:800; color:var(--text-primary);">Overall Rank</td>';
+
+      filteredSummaries.forEach((cp) => {
+        const overallRank = allSummaries.findIndex(c => c.cp_name === cp.cp_name) + 1;
+        const dBBG = cp.avg_delta_bbg !== null ? (cp.avg_delta_bbg >= 0 ? '+' : '') + cp.avg_delta_bbg.toFixed(2) : '—';
+        const dBBGClass = cp.avg_delta_bbg !== null && cp.avg_delta_bbg <= 0 ? 'delta-neg' : 'delta-pos';
+        const dBest = cp.avg_delta_best !== null ? '+' + cp.avg_delta_best.toFixed(2) : '—';
+        
+        let respClass = 'font-mono';
+        if (cp.is_slow) respClass += ' resp-slow';
+        else if (cp.responsiveness_sec && cp.responsiveness_sec <= 600) respClass += ' resp-fast';
+
+        rBbg += `<td class="font-mono ${dBBGClass}">${dBBG}</td>`;
+        rBest += `<td class="font-mono">${dBest}</td>`;
+        rResp += `<td class="${respClass}">${cp.responsiveness_str || '—'}</td>`;
+        rWon += `<td class="font-mono" style="font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.win_count} / ${cp.quote_count}</td>`;
+        rRank += `<td class="${overallRank === 1 ? 'rank-1' : ''}">#${overallRank}</td>`;
+      });
+
+      rBbg += '</tr>';
+      rBest += '</tr>';
+      rResp += '</tr>';
+      rWon += '</tr>';
+      rRank += '</tr>';
+
+      perfBody.innerHTML = rBbg + rBest + rResp + rWon + rRank;
+    }
+  }
+
+  // 2. Cross-Matrix Table (Columns sorted in exact ranking order!)
   const structures = data.structures || [];
   const approved = data.approved_cps || {};
   const bestQuotes = data.best_quotes || {};
   const bbg = (data.session && data.session.bbg_benchmarks) || {};
-  const cpNames = Object.keys(approved);
+  const cpNamesSorted = filteredSummaries.map(c => c.cp_name);
 
   // Build Head
-  let headHtml = `<tr><th>Tenor</th><th>Band</th><th class="matrix-bbg-cell">BBG Benchmark</th>`;
-  cpNames.forEach(cp => {
-    headHtml += `<th>${escHtml(cp)}</th>`;
+  let matrixHeadHtml = `<tr><th>Tenor</th><th>Band</th><th class="matrix-bbg-cell">BBG Benchmark</th>`;
+  cpNamesSorted.forEach(cp => {
+    matrixHeadHtml += `<th>${escHtml(cp)}</th>`;
   });
-  headHtml += `</tr>`;
-  matrixHead.innerHTML = headHtml;
+  matrixHeadHtml += `</tr>`;
+  matrixHead.innerHTML = matrixHeadHtml;
 
   // Build Body
   matrixBody.innerHTML = '';
@@ -1048,7 +1093,7 @@ function renderSummaryDashboard(data) {
 
     const cleanT = (t) => (t || '').replace(/\s*Avg$/i, '').trim().toLowerCase();
 
-    cpNames.forEach(cp => {
+    cpNamesSorted.forEach(cp => {
       const cpQuotes = (approved[cp] && approved[cp].quotes) || [];
       const match = cpQuotes.find(q => cleanT(q.tenor) === cleanT(s.tenor) && q.band === s.band);
       if (match) {
