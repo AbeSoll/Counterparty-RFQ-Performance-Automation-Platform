@@ -247,6 +247,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         bands  = current_session.bands
         bbg    = current_session.bbg_benchmarks
 
+        def clean_t(t: str) -> str:
+            return str(t or "").replace(" Avg", "").replace(" avg", "").strip().lower()
+
         # Build structure keys (e.g. "Jan27|-5")
         structures = []
         for t in tenors:
@@ -258,9 +261,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         for s in structures:
             key = s["key"]
             premiums = []
+            s_tenor_clean = clean_t(s["tenor"])
             for cp_name, cp_data in approved_cps.items():
                 for q in cp_data.get("quotes", []):
-                    if q.get("tenor", "").lower() == s["tenor"].lower() and q.get("band") == s["band"]:
+                    if clean_t(q.get("tenor", "")) == s_tenor_clean and q.get("band") == s["band"]:
                         try:
                             p = float(q.get("premium", 0))
                             if p > 0:
@@ -278,24 +282,27 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             deltas_best = []
             win_count = 0
 
-            for q in cp_data.get("quotes", []):
-                t = q.get("tenor", "")
-                b = q.get("band", "")
-                key = f"{t}|{b}"
-                prem = float(q.get("premium", 0))
-
-                # Compare vs BBG
-                if key in bbg:
-                    bbg_prem = float(bbg[key].get("premium", 0))
-                    if bbg_prem > 0:
-                        deltas_bbg.append(round(prem - bbg_prem, 4))
-
-                # Compare vs Best
-                if key in best_quotes:
-                    best_prem = best_quotes[key]["best_premium"]
-                    deltas_best.append(round(prem - best_prem, 4))
-                    if prem == best_prem:
-                        win_count += 1
+            for s in structures:
+                key = s["key"]
+                s_tenor_clean = clean_t(s["tenor"])
+                for q in cp_data.get("quotes", []):
+                    if clean_t(q.get("tenor", "")) == s_tenor_clean and q.get("band") == s["band"]:
+                        try:
+                            prem = float(q.get("premium", 0))
+                            if prem <= 0:
+                                continue
+                            # BBG delta
+                            if key in bbg and bbg[key].get("premium"):
+                                bbg_prem = float(bbg[key]["premium"])
+                                deltas_bbg.append(prem - bbg_prem)
+                            # Best delta
+                            if key in best_quotes:
+                                best_p = best_quotes[key]["best_premium"]
+                                deltas_best.append(prem - best_p)
+                                if best_quotes[key]["best_cp"] == cp_name:
+                                    win_count += 1
+                        except (ValueError, TypeError):
+                            pass
 
             avg_delta_bbg = round(sum(deltas_bbg) / len(deltas_bbg), 4) if deltas_bbg else None
             avg_delta_best = round(sum(deltas_best) / len(deltas_best), 4) if deltas_best else None

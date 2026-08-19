@@ -737,6 +737,10 @@ function renderParseResults(data) {
     const tenorBadge = isAvg ? ` <span class="badge-avg" title="${escHtml(q.quote_type || 'Auto-averaged from monthly legs')}">Avg</span>` : '';
 
     const row = document.createElement('tr');
+    row.dataset.tenor = q.tenor;
+    row.dataset.band = q.band;
+    row.dataset.quoteType = q.quote_type || 'Indic';
+    row.dataset.isSynthetic = isAvg ? 'true' : 'false';
     row.innerHTML = `
       <td style="font-weight:700; color:var(--text-primary);">${escHtml(q.tenor)}${tenorBadge}</td>
       <td><span class="band-tag ${bandClass}">${escHtml(q.band)}</span></td>
@@ -786,14 +790,29 @@ async function handleApprove() {
 
   const quotes = [];
   quoteTableBody.querySelectorAll('tr').forEach(row => {
-    const tenor = row.querySelector('td:first-child')?.textContent || '';
-    const band  = row.querySelector('.band-tag')?.textContent || '';
+    let rawTenor = row.dataset.tenor;
+    if (!rawTenor) {
+      rawTenor = row.querySelector('td:first-child')?.textContent || '';
+    }
+    const tenor = rawTenor.replace(/\s*Avg$/i, '').trim();
+    const band  = row.dataset.band || row.querySelector('.band-tag')?.textContent?.trim() || '';
     const atm   = parseFloat(row.querySelector('[data-field="atm_strike"]')?.value) || 0;
     const lower = parseFloat(row.querySelector('[data-field="lower_strike"]')?.value) || 0;
     const prem  = parseFloat(row.querySelector('[data-field="premium"]')?.value) || 0;
     const swap  = parseFloat(row.querySelector('[data-field="swap_ref"]')?.value) || 0;
+    const quoteType = row.dataset.quoteType || 'Indic';
+    const isSynthetic = row.dataset.isSynthetic === 'true';
 
-    quotes.push({ tenor, band, atm_strike: atm, lower_strike: lower, premium: prem, swap_ref: swap });
+    quotes.push({
+      tenor,
+      band,
+      atm_strike: atm,
+      lower_strike: lower,
+      premium: prem,
+      swap_ref: swap,
+      quote_type: quoteType,
+      is_synthetic: isSynthetic,
+    });
   });
 
   const rawRfqA = rfqAInput?.value ? formatTimeString(rfqAInput.value) : (state.currentParseResult.rfq_a || '16:54:31');
@@ -1027,9 +1046,11 @@ function renderSummaryDashboard(data) {
         <td class="matrix-bbg-cell font-mono">${bbgVal}</td>
     `;
 
+    const cleanT = (t) => (t || '').replace(/\s*Avg$/i, '').trim().toLowerCase();
+
     cpNames.forEach(cp => {
       const cpQuotes = (approved[cp] && approved[cp].quotes) || [];
-      const match = cpQuotes.find(q => q.tenor.toLowerCase() === s.tenor.toLowerCase() && q.band === s.band);
+      const match = cpQuotes.find(q => cleanT(q.tenor) === cleanT(s.tenor) && q.band === s.band);
       if (match) {
         const isBest = bestInfo && bestInfo.best_cp === cp;
         const cellClass = isBest ? 'matrix-cell-best font-mono' : 'font-mono';
