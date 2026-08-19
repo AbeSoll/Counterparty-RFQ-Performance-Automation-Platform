@@ -194,6 +194,12 @@ async function init() {
   exportExcelBtn?.addEventListener('click', handleExportExcel);
   exportBtn?.addEventListener('click', handleExportJson);
 
+  // 5. Master Excel Live Sync Trigger
+  const masterSyncBadge = $('#masterSyncBadge');
+  if (masterSyncBadge) {
+    masterSyncBadge.addEventListener('click', handleSyncMasterExcel);
+  }
+
   // Keyboard shortcut: Ctrl+Enter to parse
   pasteArea.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -787,7 +793,10 @@ async function handleSaveBbgBenchmarks() {
     const data = await res.json();
     state.session.bbg_benchmarks = benchmarks;
     renderBbgTable();
-    showToast(`Saved ${data.benchmark_count} Bloomberg benchmark quotes`, 'success');
+    if (data.excel_sync) {
+      updateMasterSyncBadge(data.excel_sync);
+    }
+    showToast(`Saved ${data.benchmark_count} Bloomberg benchmark quotes · Master Excel Synced`, 'success');
   } catch (e) {
     showToast('Failed to save benchmarks: ' + e.message, 'error');
   }
@@ -1042,7 +1051,16 @@ async function handleApprove() {
     state.approvedCPs[payload.cp_name.toUpperCase()] = payload;
     renderApprovedSidebar();
     await loadSessionList();
-    showToast(`${payload.cp_name} approved & saved to session (${quotes.length} quotes, RFQ.A: ${rawRfqA})`, 'success');
+    if (data.excel_sync) {
+      updateMasterSyncBadge(data.excel_sync);
+      if (data.excel_sync.locked) {
+        showToast(`${payload.cp_name} approved. Note: Master Excel file is open on desktop.`, 'warning');
+      } else {
+        showToast(`${payload.cp_name} approved · Auto-synced to Master Excel (FY2027 PCHP CP P&R Analysis.xlsx)`, 'success');
+      }
+    } else {
+      showToast(`${payload.cp_name} approved & saved to session (${quotes.length} quotes, RFQ.A: ${rawRfqA})`, 'success');
+    }
     handleClearParser();
   } catch (e) {
     showToast('Approve error: ' + e.message, 'error');
@@ -1434,6 +1452,46 @@ function showConfirmDialog({ title = 'Confirm Action', message = 'Are you sure?'
 
     modal.classList.add('visible');
   });
+}
+
+function updateMasterSyncBadge(syncResult) {
+  const dot = $('#masterSyncDot');
+  const text = $('#masterSyncText');
+  if (!dot || !text) return;
+
+  if (syncResult && syncResult.locked) {
+    dot.style.background = '#f59e0b';
+    text.textContent = 'Excel: Open in Desktop';
+  } else if (syncResult && syncResult.success === false) {
+    dot.style.background = '#ef4444';
+    text.textContent = 'Excel: Sync Failed';
+  } else {
+    dot.style.background = '#10b981';
+    text.textContent = 'Excel: Live Synced';
+  }
+}
+
+async function handleSyncMasterExcel() {
+  const dot = $('#masterSyncDot');
+  const text = $('#masterSyncText');
+  if (dot) dot.style.background = '#3b82f6';
+  if (text) text.textContent = 'Excel: Syncing...';
+
+  try {
+    const res = await fetch('/api/sync-master-excel', { method: 'POST' });
+    const data = await res.json();
+    updateMasterSyncBadge(data);
+    if (data.success) {
+      showToast('Master Excel (FY2027 PCHP CP P&R Analysis.xlsx) live synced successfully', 'success');
+    } else if (data.locked) {
+      showToast(data.message, 'warning');
+    } else {
+      showToast(data.message || 'Sync failed', 'error');
+    }
+  } catch (err) {
+    updateMasterSyncBadge({ success: false });
+    showToast('Failed to sync master workbook: ' + err.message, 'error');
+  }
 }
 
 function showToast(message, type = 'success') {

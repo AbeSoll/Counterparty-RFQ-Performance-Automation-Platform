@@ -28,7 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cp_parser import CPParserFactory
 
 from cp_parser.models import SessionConfig
-from excel_writer import export_session_to_excel, export_monthly_to_excel
+from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly_to_excel
 from session_manager import SessionManager
 
 # ---------------------------------------------------------------------------
@@ -234,6 +234,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/export-monthly-excel":
             return self._handle_export_monthly_excel()
 
+        if path == "/api/sync-master-excel":
+            return self._handle_sync_master_excel()
+
         if path == "/api/generate-commentary":
             return self._handle_generate_commentary()
 
@@ -381,11 +384,27 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         current_session.session_id = f"{current_session.date.replace('-', '')}-{current_session.session_type}"
         session_manager.save_session(current_session.to_dict(), approved_cps)
+        sync_res = self._auto_sync_master()
 
         return self._json_response({
             "status": "updated",
             "session": current_session.to_dict(),
+            "excel_sync": sync_res,
         })
+
+    def _auto_sync_master(self) -> dict:
+        """Helper to automatically synchronize the current session to the master Excel workbook in-place."""
+        try:
+            writer = RFQExcelWriter()
+            res = writer.sync_to_master(current_session.to_dict(), approved_cps)
+            return res
+        except Exception as e:
+            return {"success": False, "locked": False, "message": str(e)}
+
+    def _handle_sync_master_excel(self):
+        """POST /api/sync-master-excel — force immediate sync to master Excel workbook."""
+        sync_res = self._auto_sync_master()
+        return self._json_response(sync_res)
 
     def _handle_save_bbg_benchmark(self):
         """POST /api/bbg-benchmark — save Bloomberg benchmark readings."""
@@ -393,11 +412,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         benchmarks = body.get("benchmarks", {})
         current_session.bbg_benchmarks = benchmarks
         session_manager.save_session(current_session.to_dict(), approved_cps)
+        sync_res = self._auto_sync_master()
 
         return self._json_response({
             "status": "saved",
             "benchmark_count": len(benchmarks),
             "benchmarks": benchmarks,
+            "excel_sync": sync_res,
         })
 
     def _handle_parse(self):
@@ -432,7 +453,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         return self._json_response(result.to_dict())
 
     def _handle_approve(self):
-        """POST /api/approve — save approved quotes for the current CP."""
+        """POST /api/approve — save approved quotes for the current CP and auto-sync master Excel."""
         body = self._read_body()
         cp_name = body.get("cp_name", "")
         if not cp_name:
@@ -441,11 +462,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         body["approved_at"] = datetime.now().isoformat()
         approved_cps[cp_name.upper()] = body
         session_manager.save_session(current_session.to_dict(), approved_cps)
+        sync_res = self._auto_sync_master()
 
         return self._json_response({
             "status": "approved",
             "cp_name": cp_name,
             "approved_count": len(approved_cps),
+            "excel_sync": sync_res,
         })
 
     def _handle_reset_session(self):
@@ -460,17 +483,21 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         })
 
     def _handle_remove_cp(self):
-        """POST /api/remove-cp — remove a specific approved counterparty from session."""
+        """POST /api/remove-cp — remove a specific approved counterparty from session and auto-sync."""
         body = self._read_body()
         cp_name = body.get("cp_name", "").upper().strip()
         if cp_name in approved_cps:
             del approved_cps[cp_name]
             session_manager.save_session(current_session.to_dict(), approved_cps)
+            sync_res = self._auto_sync_master()
+        else:
+            sync_res = {"success": True, "message": "No change"}
 
         return self._json_response({
             "status": "removed",
             "cp_name": cp_name,
             "approved_count": len(approved_cps),
+            "excel_sync": sync_res,
         })
 
     def _handle_get_summary(self):

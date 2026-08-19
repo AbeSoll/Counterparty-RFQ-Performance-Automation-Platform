@@ -170,6 +170,84 @@ class RFQExcelWriter:
         ]
         return self._export_sessions_to_package(sessions_list, output_path)
 
+    def sync_to_master(
+        self,
+        session_data: dict,
+        approved_cps: dict,
+        master_path: Optional[Path] = None,
+    ) -> dict:
+        """
+        Direct Live Auto-Sync: Updates the single canonical master Excel workbook in-place.
+        Returns a dict: {"success": bool, "path": str, "locked": bool, "message": str}
+        """
+        target_path = Path(master_path or self.template_path)
+        if not target_path.exists():
+            return {
+                "success": False,
+                "path": str(target_path),
+                "locked": False,
+                "message": f"Master workbook not found at {target_path}",
+            }
+
+        # Check if the target file is locked by Excel
+        try:
+            with open(target_path, "a+b"):
+                pass
+        except PermissionError:
+            return {
+                "success": False,
+                "path": str(target_path),
+                "locked": True,
+                "message": "Master Excel file is currently open in Microsoft Excel. Please close it to auto-sync.",
+            }
+        except Exception as e:
+            return {
+                "success": False,
+                "path": str(target_path),
+                "locked": False,
+                "message": str(e),
+            }
+
+        # Write to temp file in the same directory, then atomically replace
+        tmp_target = target_path.with_suffix(".tmp_sync.xlsx")
+        try:
+            self._export_sessions_to_package(
+                sessions_to_export=[(session_data, approved_cps)],
+                output_path=tmp_target,
+            )
+            # Atomically replace target
+            shutil.move(str(tmp_target), str(target_path))
+            return {
+                "success": True,
+                "path": str(target_path),
+                "locked": False,
+                "message": "Master workbook synchronized successfully.",
+            }
+        except PermissionError:
+            if tmp_target.exists():
+                try:
+                    tmp_target.unlink()
+                except Exception:
+                    pass
+            return {
+                "success": False,
+                "path": str(target_path),
+                "locked": True,
+                "message": "Master Excel file is currently open in Microsoft Excel. Please close it to auto-sync.",
+            }
+        except Exception as e:
+            if tmp_target.exists():
+                try:
+                    tmp_target.unlink()
+                except Exception:
+                    pass
+            return {
+                "success": False,
+                "path": str(target_path),
+                "locked": False,
+                "message": f"Error syncing master workbook: {e}",
+            }
+
     def _export_sessions_to_package(
         self,
         sessions_to_export: List[tuple[dict, dict]],
