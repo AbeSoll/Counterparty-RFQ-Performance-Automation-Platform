@@ -1,0 +1,45 @@
+"""
+tests/test_monthly_excel_export.py — Unit test for Monthly Master Excel generation
+"""
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from excel_writer import export_monthly_to_excel
+from session_manager import SessionManager
+
+
+class TestMonthlyExcelExport(unittest.TestCase):
+
+    def setUp(self):
+        self.sm = SessionManager()
+
+    def test_export_monthly_master(self):
+        aug_sessions = self.sm.get_monthly_sessions("2026-08")
+        self.assertGreaterEqual(len(aug_sessions), 2)
+
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tmp:
+            tmp_path = Path(tmp.name)
+
+        try:
+            out_file = export_monthly_to_excel("2026-08", aug_sessions, output_path=tmp_path)
+            self.assertTrue(out_file.exists())
+            self.assertGreater(out_file.stat().st_size, 10000)
+
+            # Inspect generated zip archive
+            with zipfile.ZipFile(out_file, "r") as z:
+                wb_xml = z.read("xl/workbook.xml").decode("utf-8")
+                # Ensure dated sheets exist in workbook
+                self.assertIn("6_Aug_26", wb_xml)
+                self.assertIn("11_Aug_26", wb_xml)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -28,7 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cp_parser import CPParserFactory
 
 from cp_parser.models import SessionConfig
-from excel_writer import export_session_to_excel
+from excel_writer import export_session_to_excel, export_monthly_to_excel
+from session_manager import SessionManager
 
 # ---------------------------------------------------------------------------
 # Config & In-Memory State
@@ -36,21 +37,39 @@ from excel_writer import export_session_to_excel
 PORT = 8080
 WEB_DIR = Path(__file__).resolve().parent / "web"
 factory = CPParserFactory()
+session_manager = SessionManager()
 
-# Active Session State
-current_session = SessionConfig(
-    session_id=datetime.now().strftime("%Y%m%d-AM"),
-    date=datetime.now().strftime("%Y-%m-%d"),
-    session_type="AM",
-    commodity="Brent (CO1)",
-    tenors=["Jan27", "Feb27", "Mar27", "Q127"],
-    bands=["-5", "-10"],
-    rfq_t="16:40:21",
-    bbg_benchmarks={},
-)
-
-# Store approved CP responses for current session {cp_name: CPQuote_dict}
-approved_cps: dict[str, dict] = {}
+# Load Latest Session or Initialize Fresh
+latest_sessions = session_manager.list_sessions()
+if latest_sessions:
+    initial_data = session_manager.load_session(latest_sessions[0]["session_id"])
+    if initial_data:
+        current_session = SessionConfig.from_dict(initial_data.get("session", {}))
+        approved_cps = initial_data.get("approved_cps", {})
+    else:
+        current_session = SessionConfig(
+            session_id=datetime.now().strftime("%Y%m%d-AM"),
+            date=datetime.now().strftime("%Y-%m-%d"),
+            session_type="AM",
+            commodity="Brent (CO1)",
+            tenors=["Jan27", "Feb27", "Mar27", "Q127"],
+            bands=["-5", "-10"],
+            rfq_t="16:40:21",
+            bbg_benchmarks={},
+        )
+        approved_cps = {}
+else:
+    current_session = SessionConfig(
+        session_id=datetime.now().strftime("%Y%m%d-AM"),
+        date=datetime.now().strftime("%Y-%m-%d"),
+        session_type="AM",
+        commodity="Brent (CO1)",
+        tenors=["Jan27", "Feb27", "Mar27", "Q127"],
+        bands=["-5", "-10"],
+        rfq_t="16:40:21",
+        bbg_benchmarks={},
+    )
+    approved_cps = {}
 
 # Canonical Category Definitions
 ISDA_CPS = {"ANZ", "BNP", "CIMB", "CIMB/I", "CITI", "JPM", "MACQ", "MLIL", "BOFA", "MSCG", "MS", "MORGAN STANLEY", "SCB", "SCBB", "SCBB/S", "TOTSA"}
@@ -165,6 +184,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 "cps": factory.supported_cps(),
             })
 
+        if path == "/api/sessions":
+            return self._handle_list_sessions()
+
         if path == "/api/session":
             return self._handle_get_session()
 
@@ -178,6 +200,15 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+
+        if path == "/api/sessions/load":
+            return self._handle_load_session()
+
+        if path == "/api/sessions/new":
+            return self._handle_new_session()
+
+        if path == "/api/sessions/delete":
+            return self._handle_delete_session()
 
         if path == "/api/session":
             return self._handle_update_session()
@@ -200,6 +231,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/export-excel":
             return self._handle_export_excel()
 
+        if path == "/api/export-monthly-excel":
+            return self._handle_export_monthly_excel()
+
         if path == "/api/generate-commentary":
             return self._handle_generate_commentary()
 
@@ -211,6 +245,106 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     # ------------------------------------------------------------------ #
     # API Handlers
     # ------------------------------------------------------------------ #
+
+    def _handle_list_sessions(self):
+        """GET /api/sessions — return all saved sessions and the currently active session ID."""
+        return self._json_response({
+            "sessions": session_manager.list_sessions(),
+            "active_session_id": current_session.session_id,
+        })
+
+    def _handle_load_session(self):
+        """POST /api/sessions/load — switch active session to a saved session ID."""
+        global current_session, approved_cps
+        body = self._read_body()
+        session_id = body.get("session_id", "")
+        if not session_id:
+            return self._json_response({"error": "session_id required"}, status=400)
+
+        data = session_manager.load_session(session_id)
+        if not data:
+            return self._json_response({"error": f"Session {session_id} not found"}, status=404)
+
+        current_session = SessionConfig.from_dict(data.get("session", {}))
+        approved_cps = data.get("approved_cps", {})
+
+        return self._json_response({
+            "status": "loaded",
+            "session": current_session.to_dict(),
+            "approved_count": len(approved_cps),
+            "approved_cps": list(approved_cps.values()),
+        })
+
+    def _handle_new_session(self):
+        """POST /api/sessions/new — initialize a fresh pricing session."""
+        global current_session, approved_cps
+        body = self._read_body()
+        date_str = body.get("date") or datetime.now().strftime("%Y-%m-%d")
+        session_type = body.get("session_type") or "AM"
+        commodity = body.get("commodity") or "Brent (CO1)"
+        tenors = body.get("tenors") or ["Jan27", "Feb27", "Mar27", "Q127"]
+        bands = body.get("bands") or ["-5", "-10"]
+        rfq_t = body.get("rfq_t") or ""
+
+        sess_id = f"{date_str.replace('-', '')}-{session_type}"
+        current_session = SessionConfig(
+            session_id=sess_id,
+            date=date_str,
+            session_type=session_type,
+            commodity=commodity,
+            tenors=tenors,
+            bands=bands,
+            rfq_t=rfq_t,
+            bbg_benchmarks={},
+        )
+        approved_cps = {}
+        session_manager.save_session(current_session.to_dict(), approved_cps)
+
+        return self._json_response({
+            "status": "created",
+            "session": current_session.to_dict(),
+            "approved_count": 0,
+            "approved_cps": [],
+        })
+
+    def _handle_delete_session(self):
+        """POST /api/sessions/delete — delete a saved session."""
+        global current_session, approved_cps
+        body = self._read_body()
+        session_id = body.get("session_id", "")
+        if not session_id:
+            return self._json_response({"error": "session_id required"}, status=400)
+
+        session_manager.delete_session(session_id)
+
+        # If deleted active session, switch to first available session or create fresh
+        if current_session.session_id == session_id:
+            available = session_manager.list_sessions()
+            if available:
+                new_active = session_manager.load_session(available[0]["session_id"])
+                if new_active:
+                    current_session = SessionConfig.from_dict(new_active.get("session", {}))
+                    approved_cps = new_active.get("approved_cps", {})
+            else:
+                current_session = SessionConfig(
+                    session_id=datetime.now().strftime("%Y%m%d-AM"),
+                    date=datetime.now().strftime("%Y-%m-%d"),
+                    session_type="AM",
+                    commodity="Brent (CO1)",
+                    tenors=["Jan27", "Feb27", "Mar27", "Q127"],
+                    bands=["-5", "-10"],
+                    rfq_t="16:40:21",
+                    bbg_benchmarks={},
+                )
+                approved_cps = {}
+
+        return self._json_response({
+            "status": "deleted",
+            "session_id": session_id,
+            "active_session": current_session.to_dict(),
+            "approved_cps": list(approved_cps.values()),
+            "approved_count": len(approved_cps),
+        })
 
     def _handle_get_session(self):
         """GET /api/session — return current session configuration & approved CPs."""
@@ -246,6 +380,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             current_session.bands = [str(b).strip() for b in body["bands"] if str(b).strip()]
 
         current_session.session_id = f"{current_session.date.replace('-', '')}-{current_session.session_type}"
+        session_manager.save_session(current_session.to_dict(), approved_cps)
+
         return self._json_response({
             "status": "updated",
             "session": current_session.to_dict(),
@@ -256,6 +392,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         body = self._read_body()
         benchmarks = body.get("benchmarks", {})
         current_session.bbg_benchmarks = benchmarks
+        session_manager.save_session(current_session.to_dict(), approved_cps)
+
         return self._json_response({
             "status": "saved",
             "benchmark_count": len(benchmarks),
@@ -302,6 +440,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         body["approved_at"] = datetime.now().isoformat()
         approved_cps[cp_name.upper()] = body
+        session_manager.save_session(current_session.to_dict(), approved_cps)
 
         return self._json_response({
             "status": "approved",
@@ -313,6 +452,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         """POST /api/reset-session — clear approved CPs for a fresh session."""
         approved_cps.clear()
         current_session.bbg_benchmarks.clear()
+        session_manager.save_session(current_session.to_dict(), approved_cps)
+
         return self._json_response({
             "status": "reset",
             "approved_count": 0,
@@ -324,6 +465,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         cp_name = body.get("cp_name", "").upper().strip()
         if cp_name in approved_cps:
             del approved_cps[cp_name]
+            session_manager.save_session(current_session.to_dict(), approved_cps)
+
         return self._json_response({
             "status": "removed",
             "cp_name": cp_name,
@@ -615,6 +758,36 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
         except Exception as exc:
+            return self._json_response({"error": str(exc)}, status=500)
+
+    def _handle_export_monthly_excel(self):
+        """POST /api/export-monthly-excel — bundle all sessions in month into master Excel."""
+        try:
+            body = self._read_body()
+            month_str = body.get("month") or current_session.date[:7]
+            monthly_sessions = session_manager.get_monthly_sessions(month_str)
+
+            # Ensure active session is included/persisted
+            monthly_sessions[current_session.session_id] = {
+                "session": current_session.to_dict(),
+                "approved_cps": approved_cps,
+            }
+
+            out_path = export_monthly_to_excel(month_str, monthly_sessions)
+            with open(out_path, "rb") as f:
+                data = f.read()
+
+            filename = out_path.name
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.end_headers()
+            self.wfile.write(data)
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
             return self._json_response({"error": str(exc)}, status=500)
 
     def _handle_export(self):

@@ -21,10 +21,18 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 
-# ---------------------------------------------------------------------------
-# Default Constants & Grid Mapping
-# ---------------------------------------------------------------------------
-TEMPLATE_WORKBOOK = Path(__file__).resolve().parent / "FY2027 PCHP CP P&R Analysis.xlsx"
+def find_template_workbook() -> Path:
+    candidates = [
+        Path(__file__).resolve().parent / "instructions" / "FY2027 PCHP CP P&R Analysis.xlsx",
+        Path(__file__).resolve().parent / "FY2027 PCHP CP P&R Analysis.xlsx",
+    ]
+    for c in candidates:
+        if c.exists():
+            return c
+    return candidates[0]
+
+
+TEMPLATE_WORKBOOK = find_template_workbook()
 
 # The 8 canonical structure blocks in the session sheet
 # (4 tenors × 2 bands)
@@ -93,89 +101,165 @@ class RFQExcelWriter:
         output_path: Optional[Path] = None,
     ) -> Path:
         """
-        Create a populated workbook copy containing the new dated session sheet.
-
-        Args:
-            session_data: dict with date, session_type, tenors, bands, bbg_benchmarks, rfq_t
-            approved_cps: dict mapping CP_NAME -> CPQuote dict with quotes
-            output_path: optional target path for the populated workbook
-
-        Returns:
-            Path to the saved versioned workbook.
+        Create a populated workbook copy containing the updated/new dated session sheet.
         """
-        # Determine Session Sheet Name (e.g., "18_Aug_26")
         dt_str = session_data.get("date", datetime.now().strftime("%Y-%m-%d"))
         try:
             dt = datetime.strptime(dt_str, "%Y-%m-%d")
         except ValueError:
             dt = datetime.now()
-        
+
         sheet_name = f"{dt.day}_{dt.strftime('%b')}_{dt.strftime('%y')}"
         timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
-        
+
         if output_path is None:
             output_dir = self.template_path.parent / "exports"
             output_dir.mkdir(exist_ok=True)
             output_path = output_dir / f"FY2027_PCHP_CP_PR_{sheet_name}_{timestamp_str}.xlsx"
 
-        # Read template archive
+        return self._export_sessions_to_package([(session_data, approved_cps)], output_path)
+
+    def export_monthly_master(
+        self,
+        month_str: str,
+        sessions_dict: Dict[str, dict],
+        output_path: Optional[Path] = None,
+    ) -> Path:
+        """
+        Create a consolidated monthly master workbook bundling all dated sessions of that month.
+        """
+        timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
+        clean_month = month_str.replace("-", "_")
+
+        if output_path is None:
+            output_dir = self.template_path.parent / "exports"
+            output_dir.mkdir(exist_ok=True)
+            output_path = output_dir / f"FY2027_PCHP_CP_PR_Master_{clean_month}_{timestamp_str}.xlsx"
+
+        sessions_list = [
+            (data.get("session", {}), data.get("approved_cps", {}))
+            for data in sessions_dict.values()
+        ]
+        return self._export_sessions_to_package(sessions_list, output_path)
+
+    def _export_sessions_to_package(
+        self,
+        sessions_to_export: List[tuple[dict, dict]],
+        output_path: Path,
+    ) -> Path:
         with zipfile.ZipFile(self.template_path, "r") as zin:
-            # Read shared strings
             shared_strings = self._read_shared_strings(zin)
-
-            # Determine base template sheet (use sheet5.xml / 11_Aug_26 or sheet4.xml / 6_Aug_26)
             base_sheet_xml = zin.read("xl/worksheets/sheet5.xml").decode("utf-8")
-            
-            # Populate the session sheet XML
-            new_sheet_xml, shared_strings = self._populate_sheet_xml(
-                base_sheet_xml,
-                sheet_name,
-                session_data,
-                approved_cps,
-                shared_strings,
-            )
-
-            # Read and update workbook.xml to register the new sheet
             wb_xml = zin.read("xl/workbook.xml").decode("utf-8")
             wb_rels_xml = zin.read("xl/_rels/workbook.xml.rels").decode("utf-8")
-            
-            # Next sheet index
-            existing_sheets = re.findall(r'<sheet [^>]*name="([^"]+)"', wb_xml)
-            new_sheet_num = 9
-            while f"sheet{new_sheet_num}.xml" in zin.namelist():
-                new_sheet_num += 1
+            content_types_xml = zin.read("[Content_Types].xml").decode("utf-8")
 
-            new_rel_id = f"rId{new_sheet_num + 5}"
-            
-            # If sheet with same name exists, rename it with session type
-            if sheet_name in existing_sheets:
-                sheet_name = f"{sheet_name}_{session_data.get('session_type', 'AM')}"
+            # Parse existing sheet relationships
+            rel_map = {}
+            for m in re.finditer(r'<Relationship Id="([^"]+)"[^>]*Target="([^"]+)"', wb_rels_xml):
+                rel_map[m.group(1)] = m.group(2)
 
-            # Update workbook.xml
-            new_sheet_entry = f'<sheet name="{sheet_name}" sheetId="{new_sheet_num}" r:id="{new_rel_id}"/>'
-            wb_xml_updated = wb_xml.replace("</sheets>", f"{new_sheet_entry}</sheets>")
+            sheet_map = {}
+            for m in re.finditer(r'<sheet [^>]*name="([^"]+)"[^>]*r:id="([^"]+)"', wb_xml):
+                name = m.group(1)
+                rid = m.group(2)
+                if rid in rel_map:
+                    sheet_map[name] = rel_map[rid]
 
-            # Update workbook.xml.rels
-            new_rel_entry = f'<Relationship Id="{new_rel_id}" Type="http://purl.oclc.org/ooxml/officeDocument/relationships/worksheet" Target="worksheets/sheet{new_sheet_num}.xml"/>'
-            wb_rels_updated = wb_rels_xml.replace("</Relationships>", f"{new_rel_entry}</Relationships>")
+            # Find maximum existing sheet number and relationship ID number
+            all_sheet_nums = [int(m) for m in re.findall(r'sheet(\d+)\.xml', str(zin.namelist()))]
+            max_sheet_num = max(all_sheet_nums) if all_sheet_nums else 8
+
+            all_rids = [int(m) for m in re.findall(r'rId(\d+)', wb_rels_xml)]
+            max_rid_num = max(all_rids) if all_rids else 12
+
+            updated_existing_sheets = {}
+            new_sheets_to_add = {}
+            new_sheet_entries = []
+            new_rel_entries = []
+            new_content_type_overrides = []
+
+            for session_data, approved_cps in sessions_to_export:
+                dt_str = session_data.get("date", datetime.now().strftime("%Y-%m-%d"))
+                try:
+                    dt = datetime.strptime(dt_str, "%Y-%m-%d")
+                except ValueError:
+                    dt = datetime.now()
+
+                sheet_name = f"{dt.day}_{dt.strftime('%b')}_{dt.strftime('%y')}"
+
+                if sheet_name in sheet_map:
+                    # Update existing sheet in place
+                    target_file = f"xl/{sheet_map[sheet_name]}"
+                    existing_base_xml = zin.read(target_file).decode("utf-8")
+                    populated_xml, shared_strings = self._populate_sheet_xml(
+                        existing_base_xml,
+                        sheet_name,
+                        session_data,
+                        approved_cps,
+                        shared_strings,
+                    )
+                    updated_existing_sheets[target_file] = populated_xml
+                else:
+                    # Create a new sheet
+                    max_sheet_num += 1
+                    max_rid_num += 1
+                    new_sheet_fname = f"xl/worksheets/sheet{max_sheet_num}.xml"
+                    new_rel_id = f"rId{max_rid_num}"
+
+                    populated_xml, shared_strings = self._populate_sheet_xml(
+                        base_sheet_xml,
+                        sheet_name,
+                        session_data,
+                        approved_cps,
+                        shared_strings,
+                    )
+
+                    new_sheets_to_add[new_sheet_fname] = populated_xml
+                    new_sheet_entries.append(f'<sheet name="{sheet_name}" sheetId="{max_sheet_num}" r:id="{new_rel_id}"/>')
+                    new_rel_entries.append(f'<Relationship Id="{new_rel_id}" Type="http://purl.oclc.org/ooxml/officeDocument/relationships/worksheet" Target="worksheets/sheet{max_sheet_num}.xml"/>')
+                    new_content_type_overrides.append(f'<Override PartName="/{new_sheet_fname}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>')
+
+            # Clean and update Content_Types.xml (remove calcChain, add new worksheets)
+            content_types_updated = re.sub(r'<Override PartName="/xl/calcChain\.xml"[^>]*/>', '', content_types_xml)
+            if new_content_type_overrides:
+                content_types_updated = content_types_updated.replace("</Types>", f'{"".join(new_content_type_overrides)}</Types>')
+
+            # Update workbook.xml (add new sheets before </sheets>)
+            wb_xml_updated = wb_xml
+            if new_sheet_entries:
+                wb_xml_updated = wb_xml.replace("</sheets>", f'{"".join(new_sheet_entries)}</sheets>')
+
+            # Clean and update workbook.xml.rels (remove calcChain rel, add new sheet rels)
+            wb_rels_updated = re.sub(r'<Relationship [^>]*Target="calcChain\.xml"[^>]*/>', '', wb_rels_xml)
+            if new_rel_entries:
+                wb_rels_updated = wb_rels_updated.replace("</Relationships>", f'{"".join(new_rel_entries)}</Relationships>')
 
             # Build updated sharedStrings.xml
             ss_updated_xml = self._build_shared_strings_xml(shared_strings)
 
-            # Write new ZIP archive
+            # Write clean ZIP package
             with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as zout:
                 for item in zin.infolist():
-                    if item.filename == "xl/workbook.xml":
+                    # Skip old calcChain completely
+                    if item.filename == "xl/calcChain.xml":
+                        continue
+                    elif item.filename == "[Content_Types].xml":
+                        zout.writestr(item, content_types_updated.encode("utf-8"))
+                    elif item.filename == "xl/workbook.xml":
                         zout.writestr(item, wb_xml_updated.encode("utf-8"))
                     elif item.filename == "xl/_rels/workbook.xml.rels":
                         zout.writestr(item, wb_rels_updated.encode("utf-8"))
                     elif item.filename == "xl/sharedStrings.xml":
                         zout.writestr(item, ss_updated_xml.encode("utf-8"))
+                    elif item.filename in updated_existing_sheets:
+                        zout.writestr(item, updated_existing_sheets[item.filename].encode("utf-8"))
                     else:
                         zout.writestr(item, zin.read(item.filename))
-                
-                # Write the new worksheet XML
-                zout.writestr(f"xl/worksheets/sheet{new_sheet_num}.xml", new_sheet_xml.encode("utf-8"))
+
+                # Write any new worksheets
+                for fname, xml_str in new_sheets_to_add.items():
+                    zout.writestr(fname, xml_str.encode("utf-8"))
 
         return output_path
 
@@ -360,6 +444,18 @@ def export_session_to_excel(
     """
     writer = RFQExcelWriter()
     return writer.export_session(session_data, approved_cps, output_path)
+
+
+def export_monthly_to_excel(
+    month_str: str,
+    sessions_dict: Dict[str, dict],
+    output_path: Optional[Path] = None,
+) -> Path:
+    """
+    Convenience wrapper to export all sessions in a month to a consolidated master Excel workbook.
+    """
+    writer = RFQExcelWriter()
+    return writer.export_monthly_master(month_str, sessions_dict, output_path)
 
 
 # ---------------------------------------------------------------------------

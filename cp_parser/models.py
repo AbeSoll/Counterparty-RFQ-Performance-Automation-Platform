@@ -161,3 +161,16 @@ class SessionConfig:
             "bbg_benchmarks":       self.bbg_benchmarks,
         }
 
+    @classmethod
+    def from_dict(cls, data: dict) -> SessionConfig:
+        return cls(
+            session_id=data.get("session_id", datetime.now().strftime("%Y%m%d-AM")),
+            date=data.get("date", datetime.now().strftime("%Y-%m-%d")),
+            session_type=data.get("session_type", "AM"),
+            commodity=data.get("commodity", "Brent (CO1)"),
+            tenors=data.get("tenors", ["Jan27", "Feb27", "Mar27", "Q127"]),
+            bands=data.get("bands", ["-5", "-10"]),
+            rfq_t=data.get("rfq_t", ""),
+            bbg_benchmarks=data.get("bbg_benchmarks", {}),
+        )
+

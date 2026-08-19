@@ -57,6 +57,7 @@ const calcBandCount        = $('#calcBandCount');
 const calcTotalExpected    = $('#calcTotalExpected');
 const saveSessionConfigBtn = $('#saveSessionConfigBtn');
 const resetSessionBtn      = $('#resetSessionBtn');
+const deleteSessionBtn     = $('#deleteSessionBtn');
 
 // Parser Tab
 const cpSelect             = $('#cpSelect');
@@ -83,6 +84,10 @@ const exportExcelBtn       = $('#exportExcelBtn');
 const exportBtn            = $('#exportBtn');
 const historyList          = $('#historyList');
 
+// Topbar Session Selector
+const sessionSelect         = $('#sessionSelect');
+const btnNewSession         = $('#btnNewSession');
+
 // BBG Tab
 const bbgTableBody         = $('#bbgTableBody');
 const saveBbgBtn           = $('#saveBbgBtn');
@@ -94,6 +99,7 @@ const perfBody              = $('#perfBody');
 const matrixHead           = $('#matrixHead');
 const matrixBody           = $('#matrixBody');
 const refreshSummaryBtn    = $('#refreshSummaryBtn');
+const exportMonthlyExcelBtn = $('#exportMonthlyExcelBtn');
 const exportSummaryExcelBtn = $('#exportSummaryExcelBtn');
 const exportSummaryJsonBtn = $('#exportSummaryJsonBtn');
 const isdaFilterGroup       = $('#isdaFilterGroup');
@@ -151,6 +157,7 @@ async function init() {
 
   saveSessionConfigBtn.addEventListener('click', handleSaveSessionConfig);
   resetSessionBtn.addEventListener('click', handleResetSession);
+  deleteSessionBtn?.addEventListener('click', handleDeleteSession);
 
   // Default RFQ.A to current time
   if (rfqAInput) {
@@ -200,8 +207,13 @@ async function init() {
 
   // 6. Summary Tab Listeners
   refreshSummaryBtn.addEventListener('click', loadSummaryMatrix);
+  exportMonthlyExcelBtn?.addEventListener('click', handleExportMonthlyExcel);
   exportSummaryExcelBtn?.addEventListener('click', handleExportExcel);
   exportSummaryJsonBtn?.addEventListener('click', handleExportJson);
+
+  // Topbar Session Selector Listeners
+  sessionSelect?.addEventListener('change', handleSwitchSession);
+  btnNewSession?.addEventListener('click', handleNewSessionClick);
 
   // Filter pills
   isdaFilterGroup?.addEventListener('click', (e) => {
@@ -217,7 +229,117 @@ async function init() {
 
   // 7. Load Initial Session & CPs from Backend
   await loadSupportedCPs();
+  await loadSessionList();
   await loadSessionData();
+}
+
+// ================================================================
+// Multi-Day Session Management
+// ================================================================
+async function loadSessionList() {
+  try {
+    const res = await fetch('/api/sessions');
+    const data = await res.json();
+    if (data.sessions && sessionSelect) {
+      sessionSelect.innerHTML = '';
+      data.sessions.forEach(s => {
+        const opt = document.createElement('option');
+        opt.value = s.session_id;
+        const badge = s.approved_count > 0 ? ` (${s.approved_count} CPs)` : ' (Empty)';
+        opt.textContent = `${s.date} [${s.session_type}]${badge}`;
+        if (s.session_id === data.active_session_id) {
+          opt.selected = true;
+        }
+        sessionSelect.appendChild(opt);
+      });
+    }
+  } catch (err) {
+    console.error('Failed to load session list:', err);
+  }
+}
+
+async function handleSwitchSession() {
+  const sessionId = sessionSelect.value;
+  if (!sessionId) return;
+  showToast(`Loading session ${sessionId}...`, 'info');
+  try {
+    const res = await fetch('/api/sessions/load', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: sessionId })
+    });
+    const data = await res.json();
+    if (data.error) {
+      showToast(data.error, 'error');
+      return;
+    }
+    if (data.session) {
+      state.session = data.session;
+      updateSessionPill();
+      renderTenorTags();
+      renderBbgTable();
+    }
+    state.approvedCPs = {};
+    if (data.approved_cps) {
+      data.approved_cps.forEach(cp => {
+        state.approvedCPs[cp.cp_name.toUpperCase()] = cp;
+      });
+    }
+    renderApprovedSidebar();
+    showToast(`Switched to ${sessionId} (${data.approved_count} CPs approved)`, 'success');
+    if ($('#summaryTab')?.classList.contains('active')) {
+      loadSummaryMatrix();
+    }
+  } catch (err) {
+    showToast('Failed to switch session: ' + err.message, 'error');
+  }
+}
+
+async function handleNewSessionClick() {
+  openSessionModal();
+  sessionDate.value = new Date().toISOString().slice(0, 10);
+  sessionType.value = 'AM';
+  sessionRfqT.value = '16:40:21';
+  showToast('Configure and click Save to create a new session', 'info');
+}
+
+async function handleExportMonthlyExcel() {
+  if (!exportMonthlyExcelBtn) return;
+  const originalText = exportMonthlyExcelBtn.textContent;
+  exportMonthlyExcelBtn.textContent = '⏳ Generating Master...';
+  exportMonthlyExcelBtn.disabled = true;
+
+  try {
+    const monthStr = state.session.date ? state.session.date.slice(0, 7) : '2026-08';
+    const res = await fetch('/api/export-monthly-excel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ month: monthStr }),
+    });
+
+    if (!res.ok) {
+      const errData = await res.json();
+      throw new Error(errData.error || `HTTP ${res.status}`);
+    }
+
+    const blob = await res.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.style.display = 'none';
+    a.href = url;
+    a.download = `FY2027_PCHP_CP_PR_Master_${monthStr.replace('-', '_')}.xlsx`;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+    document.body.removeChild(a);
+
+    showToast(`Master Monthly Workbook for ${monthStr} exported successfully!`, 'success');
+  } catch (err) {
+    showToast('Export failed: ' + err.message, 'error');
+  } finally {
+    exportMonthlyExcelBtn.textContent = originalText;
+    exportMonthlyExcelBtn.disabled = false;
+  }
 }
 
 // ================================================================
@@ -373,6 +495,7 @@ async function handleSaveSessionConfig() {
       updateSessionPill();
       renderBbgTable();
       closeSessionModalFn();
+      await loadSessionList();
       showToast(`Session updated: ${state.session.expected_quote_count} quotes expected`, 'success');
     }
   } catch (e) {
@@ -381,7 +504,13 @@ async function handleSaveSessionConfig() {
 }
 
 async function handleResetSession() {
-  if (!confirm('Are you sure you want to clear all approved CPs and start a fresh session?')) return;
+  const confirmed = await showConfirmDialog({
+    title: 'Clear Session Quotes',
+    message: 'Are you sure you want to clear all approved counterparty quotes from this session?',
+    actionText: 'Clear Quotes',
+    isDanger: true,
+  });
+  if (!confirmed) return;
 
   try {
     const res = await fetch('/api/reset-session', { method: 'POST' });
@@ -392,9 +521,57 @@ async function handleResetSession() {
     renderBbgTable();
     handleClearParser();
     closeSessionModalFn();
-    showToast('Session reset successfully', 'success');
+    await loadSessionList();
+    showToast('Session quotes cleared successfully', 'success');
   } catch (e) {
     showToast('Reset failed', 'error');
+  }
+}
+
+async function handleDeleteSession() {
+  const currentId = state.session.session_id;
+  const confirmed = await showConfirmDialog({
+    title: 'Delete Pricing Session',
+    message: `Are you sure you want to permanently delete session "${currentId}"? This will remove the file from storage.`,
+    actionText: 'Delete Session',
+    isDanger: true,
+  });
+  if (!confirmed) return;
+
+  try {
+    const res = await fetch('/api/sessions/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: currentId }),
+    });
+    const data = await res.json();
+    if (data.error) {
+      showToast(data.error, 'error');
+      return;
+    }
+
+    if (data.active_session) {
+      state.session = data.active_session;
+      updateSessionPill();
+      renderTenorTags();
+      renderBbgTable();
+    }
+    state.approvedCPs = {};
+    if (data.approved_cps) {
+      data.approved_cps.forEach(cp => {
+        state.approvedCPs[cp.cp_name.toUpperCase()] = cp;
+      });
+    }
+    renderApprovedSidebar();
+    handleClearParser();
+    closeSessionModalFn();
+    await loadSessionList();
+    showToast(`Session ${currentId} deleted successfully`, 'success');
+    if ($('#summaryTab')?.classList.contains('active')) {
+      loadSummaryMatrix();
+    }
+  } catch (err) {
+    showToast('Failed to delete session: ' + err.message, 'error');
   }
 }
 
@@ -864,6 +1041,7 @@ async function handleApprove() {
 
     state.approvedCPs[payload.cp_name.toUpperCase()] = payload;
     renderApprovedSidebar();
+    await loadSessionList();
     showToast(`${payload.cp_name} approved & saved to session (${quotes.length} quotes, RFQ.A: ${rawRfqA})`, 'success');
     handleClearParser();
   } catch (e) {
@@ -930,7 +1108,13 @@ function renderApprovedSidebar() {
 }
 
 async function handleRemoveCP(cpName) {
-  if (!confirm(`Are you sure you want to remove ${cpName} from the session?`)) return;
+  const confirmed = await showConfirmDialog({
+    title: 'Remove Counterparty Quote',
+    message: `Are you sure you want to remove ${cpName} quotes from the current session?`,
+    actionText: 'Remove CP',
+    isDanger: true,
+  });
+  if (!confirmed) return;
 
   try {
     const res = await fetch('/api/remove-cp', {
@@ -941,6 +1125,7 @@ async function handleRemoveCP(cpName) {
     const data = await res.json();
     delete state.approvedCPs[cpName.toUpperCase()];
     renderApprovedSidebar();
+    await loadSessionList();
     
     // If currently on summary tab, refresh live comparison
     const summaryTab = $('#summaryTab');
@@ -1207,6 +1392,48 @@ function escHtml(str) {
   const div = document.createElement('div');
   div.textContent = str;
   return div.innerHTML;
+}
+
+function showConfirmDialog({ title = 'Confirm Action', message = 'Are you sure?', actionText = 'Confirm', isDanger = true } = {}) {
+  return new Promise((resolve) => {
+    const modal = $('#confirmModal');
+    const titleEl = $('#confirmModalTitleText');
+    const msgEl = $('#confirmModalMessage');
+    const cancelBtn = $('#confirmModalCancelBtn');
+    const actionBtn = $('#confirmModalActionBtn');
+    const closeBtn = $('#confirmModalClose');
+
+    if (!modal || !actionBtn) {
+      resolve(true);
+      return;
+    }
+
+    if (titleEl) titleEl.textContent = title;
+    if (msgEl) msgEl.textContent = message;
+    actionBtn.textContent = actionText;
+
+    if (isDanger) {
+      actionBtn.style.background = 'var(--red)';
+      actionBtn.style.color = '#ffffff';
+    } else {
+      actionBtn.style.background = 'var(--accent)';
+      actionBtn.style.color = '#ffffff';
+    }
+
+    const cleanup = (result) => {
+      modal.classList.remove('visible');
+      cancelBtn.onclick = null;
+      actionBtn.onclick = null;
+      closeBtn.onclick = null;
+      resolve(result);
+    };
+
+    cancelBtn.onclick = () => cleanup(false);
+    closeBtn.onclick = () => cleanup(false);
+    actionBtn.onclick = () => cleanup(true);
+
+    modal.classList.add('visible');
+  });
 }
 
 function showToast(message, type = 'success') {

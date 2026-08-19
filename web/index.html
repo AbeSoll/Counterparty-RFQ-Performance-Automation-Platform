@@ -30,6 +30,11 @@
 
     <!-- Header Status & Session Actions -->
     <div class="header__status">
+      <div class="session-selector-wrap">
+        <label for="sessionSelect" class="session-label">📅 Session:</label>
+        <select id="sessionSelect" class="session-select"></select>
+        <button id="btnNewSession" class="btn btn-xs btn-outline" title="Start a fresh pricing session">+ New</button>
+      </div>
       <button id="sessionConfigBtn" class="btn btn-sm btn-outline">
         ⚙️ <span id="sessionSummaryPill">Aug 18 · 4 Tenors (8 Quotes)</span>
       </button>
@@ -129,9 +134,10 @@
         </div>
       </div>
 
-      <div class="modal-footer">
-        <button id="saveSessionConfigBtn" class="btn btn-primary" style="flex:1;">Apply Configuration</button>
-        <button id="resetSessionBtn" class="btn btn-outline" style="color:var(--red);">Reset Session Data</button>
+      <div class="modal-footer" style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+        <button id="saveSessionConfigBtn" class="btn btn-primary" style="flex:1; min-width:180px;">Apply & Save Configuration</button>
+        <button id="resetSessionBtn" class="btn btn-outline" title="Clear approved CP quotes from current session">Clear Quotes</button>
+        <button id="deleteSessionBtn" class="btn btn-outline" style="color:var(--red); border-color:rgba(248,113,113,0.3);" title="Permanently delete this entire session file">🗑️ Delete Session</button>
       </div>
     </div>
   </div>
@@ -349,7 +355,8 @@
           </div>
           <div class="card-actions">
             <button id="refreshSummaryBtn" class="btn btn-outline btn-sm">🔄 Refresh</button>
-            <button id="exportSummaryExcelBtn" class="btn btn-primary btn-sm">📊 Export to Master Excel (.xlsx)</button>
+            <button id="exportMonthlyExcelBtn" class="btn btn-primary btn-sm" style="background: linear-gradient(135deg, #10b981, #059669); border-color: #10b981; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);">📑 Export Monthly Master (.xlsx)</button>
+            <button id="exportSummaryExcelBtn" class="btn btn-outline btn-sm">📊 Export Day Sheet (.xlsx)</button>
             <button id="exportSummaryJsonBtn" class="btn btn-outline btn-sm">📥 Export JSON</button>
           </div>
         </div>
@@ -405,7 +412,25 @@
       </div>
     </div>
 
-  </main>
+  <!-- Custom Confirmation Modal (Enterprise Non-blocking) -->
+  <div class="modal-backdrop" id="confirmModal" style="z-index: 2000;">
+    <div class="modal-card" style="max-width: 440px; border-color: rgba(248, 113, 113, 0.4); box-shadow: 0 25px 60px rgba(0, 0, 0, 0.7);">
+      <div class="modal-header">
+        <div class="modal-title" style="display:flex; align-items:center; gap:8px; color:var(--red);">
+          <span>⚠️</span>
+          <span id="confirmModalTitleText">Confirm Action</span>
+        </div>
+        <button class="modal-close" id="confirmModalClose">✕</button>
+      </div>
+      <div class="modal-body" style="padding: 20px 24px;">
+        <p id="confirmModalMessage" style="color:var(--text-secondary); font-size:13.5px; line-height:1.6; margin:0;"></p>
+      </div>
+      <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:10px;">
+        <button id="confirmModalCancelBtn" class="btn btn-outline">Cancel</button>
+        <button id="confirmModalActionBtn" class="btn" style="background:var(--red); color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:600; cursor:pointer;">Confirm</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Toast Notification Container -->
   <div class="toast-container" id="toastContainer"></div>
