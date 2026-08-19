@@ -155,6 +155,10 @@ async function init() {
   // Default RFQ.A to current time
   if (rfqAInput) {
     rfqAInput.value = formatTimeString(new Date().toTimeString().slice(0, 8));
+    rfqAInput.dataset.userEdited = 'false';
+    rfqAInput.addEventListener('input', () => {
+      rfqAInput.dataset.userEdited = 'true';
+    });
     rfqAInput.addEventListener('blur', () => {
       rfqAInput.value = formatTimeString(rfqAInput.value);
       rfqAInput.dataset.userEdited = 'true';
@@ -168,15 +172,11 @@ async function init() {
   cpSelect.addEventListener('change', checkReady);
   pasteArea.addEventListener('input', () => {
     checkReady();
-    // Auto-detect timestamp from pasted chat if not manually typed by user
-    if (rfqAInput && rfqAInput.dataset.userEdited !== 'true') {
-      const text = pasteArea.value;
-      const match = text.match(/\[?\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b\]?/);
-      if (match && match[1]) {
-        const h = match[1].padStart(2, '0');
-        const m = match[2];
-        const s = match[3] || '00';
-        rfqAInput.value = `${h}:${m}:${s}`;
+    // Auto-detect timestamp from pasted chat and sync RFQ.A.
+    if (rfqAInput) {
+      const detected = extractTimestampFromText(pasteArea.value);
+      if (detected) {
+        rfqAInput.value = detected;
       }
     }
   });
@@ -440,6 +440,16 @@ function formatTimeString(val) {
   }
 
   return s;
+}
+
+function extractTimestampFromText(text) {
+  const src = String(text || '');
+  const match = src.match(/\[?\b([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b\]?/);
+  if (!match || !match[1]) return null;
+  const h = match[1].padStart(2, '0');
+  const m = match[2];
+  const s = match[3] || '00';
+  return `${h}:${m}:${s}`;
 }
 
 function calcLowerStrike(atmStr, width) {
@@ -995,6 +1005,8 @@ async function loadSummaryMatrix() {
 function renderSummaryDashboard(data) {
   state.lastSummaryData = data;
   const allSummaries = data.cp_summaries || [];
+  const structures = data.structures || [];
+  const totalStructures = structures.length;
   const currentFilter = state.currentFilter || 'all';
 
   // Update filter pill counts
@@ -1027,24 +1039,32 @@ function renderSummaryDashboard(data) {
   // 1. Render Executive Performance Summary Table (Image 1 & 2 Design)
   if (perfHead && perfBody) {
     if (filteredSummaries.length === 0) {
-      perfHead.innerHTML = '<tr><th class="metric-col-head">Performance Metric</th><th>Status</th></tr>';
+      perfHead.innerHTML = '<tr><th class="metric-col-head">PERFORMANCE METRIC</th><th>Status</th></tr>';
       perfBody.innerHTML = '<tr><td class="metric-title">No Data</td><td class="empty-hint">No approved counterparties match the selected filter.</td></tr>';
+      perfSummaryTable.classList.remove('perf-summary-table--many-cps');
     } else {
+      // Toggle compact styling when many CPs are displayed (e.g. All Counterparties) so all columns fit on screen
+      if (filteredSummaries.length > 8) {
+        perfSummaryTable.classList.add('perf-summary-table--many-cps');
+      } else {
+        perfSummaryTable.classList.remove('perf-summary-table--many-cps');
+      }
+
       // Header row
-      let headHtml = '<tr><th class="metric-col-head">Performance Metric</th>';
-      filteredSummaries.forEach((cp, idx) => {
+      let headHtml = '<tr><th class="metric-col-head">PERFORMANCE METRIC</th>';
+      filteredSummaries.forEach((cp) => {
         const badgeClass = cp.isda_category === 'ISDA' ? 'badge-isda' : 'badge-nonisda';
         headHtml += `
           <th>
-            <div style="font-size:14px; font-weight:800; color:var(--text-primary);">${escHtml(cp.cp_name)}</div>
-            <div style="margin-top:4px;"><span class="${badgeClass}">${cp.isda_category}</span></div>
+            <div class="cp-header-name">${escHtml(cp.cp_name)}</div>
+            <div style="margin-top:3px;"><span class="${badgeClass}">${cp.isda_category}</span></div>
           </th>
         `;
       });
       headHtml += '</tr>';
       perfHead.innerHTML = headHtml;
 
-      // Metric Rows (Image 1 & 2 Layout)
+      // Metric Rows (Exact format requested by user)
       let rBbg = '<tr><td class="metric-title">Avg Premium Delta vs BBG ($/bbl)</td>';
       let rBest = '<tr><td class="metric-title">Avg Premium Delta vs Best ($/bbl)</td>';
       let rResp = '<tr><td class="metric-title">Responsiveness (RFQ.A − RFQ.T)</td>';
@@ -1057,7 +1077,7 @@ function renderSummaryDashboard(data) {
         const dBBGClass = cp.avg_delta_bbg !== null && cp.avg_delta_bbg <= 0 ? 'delta-neg' : 'delta-pos';
         const dBest = cp.avg_delta_best !== null ? (cp.avg_delta_best >= 0 ? '+' : '') + cp.avg_delta_best.toFixed(2) : '—';
         const dBestClass = cp.avg_delta_best !== null && cp.avg_delta_best <= 0 ? 'delta-neg' : 'delta-pos';
-        
+
         let respClass = 'font-mono';
         if (cp.is_slow) respClass += ' resp-slow';
         else if (cp.responsiveness_sec && cp.responsiveness_sec <= 600) respClass += ' resp-fast';
@@ -1065,7 +1085,7 @@ function renderSummaryDashboard(data) {
         rBbg += `<td class="font-mono ${dBBGClass}">${dBBG}</td>`;
         rBest += `<td class="font-mono ${dBestClass}">${dBest}</td>`;
         rResp += `<td class="${respClass}">${cp.responsiveness_str || '—'}</td>`;
-        rWon += `<td class="font-mono" style="font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.win_count} / ${structures.length}</td>`;
+        rWon += `<td class="font-mono" style="font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.win_count} / ${totalStructures}</td>`;
         rRank += `<td class="${overallRank === 1 ? 'rank-1' : ''}">#${overallRank}</td>`;
       });
 
@@ -1080,7 +1100,6 @@ function renderSummaryDashboard(data) {
   }
 
   // 2. Cross-Matrix Table (Columns sorted in exact ranking order!)
-  const structures = data.structures || [];
   const approved = data.approved_cps || {};
   const bestQuotes = data.best_quotes || {};
   const bbg = (data.session && data.session.bbg_benchmarks) || {};

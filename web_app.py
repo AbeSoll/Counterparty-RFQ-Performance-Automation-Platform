@@ -53,8 +53,8 @@ current_session = SessionConfig(
 approved_cps: dict[str, dict] = {}
 
 # Canonical Category Definitions
-ISDA_CPS = {"ANZ", "BNP", "CIMB", "CIMB/I", "CITI", "JPM", "MACQ", "MLIL", "BOFA", "MSCG", "MS", "MORGAN STANLEY", "NATIXIS", "SCB", "SCBB", "SCBB/S"}
-NON_ISDA_CPS = {"SUMI", "SUMITOMO", "TOTSA", "MERC", "MERCURIA", "ICBC", "ENGIE"}
+ISDA_CPS = {"ANZ", "BNP", "CIMB", "CIMB/I", "CITI", "JPM", "MACQ", "MLIL", "BOFA", "MSCG", "MS", "MORGAN STANLEY", "SCB", "SCBB", "SCBB/S", "TOTSA"}
+NON_ISDA_CPS = {"SUMI", "SUMITOMO", "MERC", "MERCURIA", "ICBC", "ENGIE", "NATIXIS"}
 
 
 def get_isda_category(cp_name: str) -> str:

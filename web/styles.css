@@ -1154,11 +1154,12 @@ tbody td {
 .perf-summary-table {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
 }
 
 .perf-summary-table th {
   background: #131d31;
-  padding: 10px 14px;
+  padding: 8px 6px;
   font-size: 12px;
   font-weight: 700;
   color: var(--text-primary);
@@ -1167,19 +1168,29 @@ tbody td {
   white-space: nowrap;
 }
 
+.perf-summary-table th .cp-header-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
 .perf-summary-table th.metric-col-head {
   text-align: left;
-  min-width: 190px;
+  width: 220px;
   background: #0f172a;
-  position: sticky;
-  left: 0;
-  z-index: 2;
   border-right: 1px solid var(--border-subtle);
+  white-space: normal;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
 }
 
 .perf-summary-table td {
-  padding: 9px 14px;
-  font-size: 12.5px;
+  padding: 8px 6px;
+  font-size: 12px;
   text-align: center;
   border-bottom: 1px solid var(--border-subtle);
   white-space: nowrap;
@@ -1188,23 +1199,61 @@ tbody td {
 .perf-summary-table td.metric-title {
   text-align: left;
   font-weight: 600;
+  font-size: 12px;
   color: var(--text-secondary);
   background: #0f172a;
-  position: sticky;
-  left: 0;
-  z-index: 1;
   border-right: 1px solid var(--border-subtle);
+  white-space: normal;
+  line-height: 1.25;
 }
 
 .perf-summary-table tr.rank-row td {
   font-weight: 800;
-  font-size: 14px;
+  font-size: 13px;
   background: rgba(56, 189, 248, 0.04);
 }
 
 .perf-summary-table tr.rank-row td.rank-1 {
   color: #34d399;
-  background: rgba(16, 185, 129, 0.12);
+  background: rgba(16, 185, 129, 0.15);
+  font-weight: 900;
+}
+
+/* Compact scale-down mode when many CPs (e.g. 9 to 15 CPs) are displayed so all fit on screen without horizontal scroll */
+.perf-summary-table.perf-summary-table--many-cps th.metric-col-head,
+.perf-summary-table.perf-summary-table--many-cps td.metric-title {
+  width: 175px;
+  font-size: 11px;
+  padding: 6px 8px;
+  line-height: 1.2;
+}
+
+.perf-summary-table.perf-summary-table--many-cps th {
+  padding: 6px 2px;
+}
+
+.perf-summary-table.perf-summary-table--many-cps th .cp-header-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.perf-summary-table.perf-summary-table--many-cps .badge-isda,
+.perf-summary-table.perf-summary-table--many-cps .badge-nonisda {
+  font-size: 8.5px;
+  padding: 1px 3px;
+  letter-spacing: 0;
+}
+
+.perf-summary-table.perf-summary-table--many-cps td {
+  padding: 6px 2px;
+  font-size: 11px;
+  letter-spacing: -0.02em;
+}
+
+.perf-summary-table.perf-summary-table--many-cps tr.rank-row td {
+  font-size: 11.5px;
+  padding: 6px 2px;
 }
 
 .resp-slow {
