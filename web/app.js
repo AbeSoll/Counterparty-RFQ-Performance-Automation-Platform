@@ -204,6 +204,10 @@ async function init() {
   $('#btnIngestExcel')?.addEventListener('click', handleIngestMasterExcel);
   $('#btnIngestExcelQuick')?.addEventListener('click', handleIngestMasterExcel);
 
+  // 7. Theme Toggle (Day / Night Mode)
+  initTheme();
+  $('#themeToggleBtn')?.addEventListener('click', toggleTheme);
+
   // Keyboard shortcut: Ctrl+Enter to parse
   pasteArea.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -252,16 +256,41 @@ async function loadSessionList() {
     const data = await res.json();
     if (data.sessions && sessionSelect) {
       sessionSelect.innerHTML = '';
+
+      // Group sessions by Month (e.g. "August 2026")
+      const monthGroups = {};
       data.sessions.forEach(s => {
-        const opt = document.createElement('option');
-        opt.value = s.session_id;
-        const badge = s.approved_count > 0 ? ` (${s.approved_count} CPs)` : ' (Empty)';
-        opt.textContent = `${s.date} [${s.session_type}]${badge}`;
-        if (s.session_id === data.active_session_id) {
-          opt.selected = true;
+        let monthLabel = 'Other Sessions';
+        if (s.date && s.date.length >= 7) {
+          try {
+            const parts = s.date.split('-');
+            if (parts.length >= 2) {
+              const dt = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parts[2] ? parseInt(parts[2]) : 1);
+              monthLabel = dt.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+            }
+          } catch (e) {
+            monthLabel = s.date.slice(0, 7);
+          }
         }
-        sessionSelect.appendChild(opt);
+        if (!monthGroups[monthLabel]) monthGroups[monthLabel] = [];
+        monthGroups[monthLabel].push(s);
       });
+
+      for (const [monthLabel, sessions] of Object.entries(monthGroups)) {
+        const groupEl = document.createElement('optgroup');
+        groupEl.label = `📅 ${monthLabel}`;
+        sessions.forEach(s => {
+          const opt = document.createElement('option');
+          opt.value = s.session_id;
+          const badge = s.approved_count > 0 ? ` (${s.approved_count} CPs)` : ' (Empty)';
+          opt.textContent = `${s.date} [${s.session_type}]${badge}`;
+          if (s.session_id === data.active_session_id) {
+            opt.selected = true;
+          }
+          groupEl.appendChild(opt);
+        });
+        sessionSelect.appendChild(groupEl);
+      }
     }
   } catch (err) {
     console.error('Failed to load session list:', err);
@@ -309,7 +338,7 @@ async function handleNewSessionClick() {
   openSessionModal();
   sessionDate.value = new Date().toISOString().slice(0, 10);
   sessionType.value = 'AM';
-  sessionRfqT.value = '16:40:21';
+  sessionRfqT.value = '00:00:00';
   showToast('Configure and click Save to create a new session', 'info');
 }
 
@@ -1543,6 +1572,36 @@ function showToast(message, type = 'success') {
   toast.textContent = message;
   container.appendChild(toast);
   setTimeout(() => toast.remove(), 3200);
+}
+
+function initTheme() {
+  const saved = localStorage.getItem('rfq_theme') || 'dark';
+  applyTheme(saved);
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem('rfq_theme', theme);
+  const btn = $('#themeToggleBtn');
+  const txt = $('#themeToggleText');
+  if (theme === 'light') {
+    if (btn) {
+      btn.title = 'Switch to Night Mode';
+      btn.innerHTML = '🌙 <span id="themeToggleText">Night Mode</span>';
+    }
+  } else {
+    if (btn) {
+      btn.title = 'Switch to Day Mode';
+      btn.innerHTML = '☀️ <span id="themeToggleText">Day Mode</span>';
+    }
+  }
+}
+
+function toggleTheme() {
+  const curr = document.documentElement.getAttribute('data-theme') || 'dark';
+  const next = curr === 'light' ? 'dark' : 'light';
+  applyTheme(next);
+  showToast(`Switched to ${next === 'light' ? 'Day' : 'Night'} Mode`, 'info');
 }
 
 // ================================================================

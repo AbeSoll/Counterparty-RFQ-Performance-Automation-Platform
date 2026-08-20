@@ -1,10 +1,9 @@
 {
   "session": {
-    "session_id": "20260811-AM",
+    "session_id": "20260811-PM",
     "date": "2026-08-11",
-    "session_type": "AM",
+    "session_type": "PM",
     "commodity": "Brent (CO1)",
-    "rfq_t": "16:40:21",
     "tenors": [
       "Jan27",
       "Feb27",
@@ -15,6 +14,7 @@
       "-5",
       "-10"
     ],
+    "rfq_t": "17:31:00",
     "expected_quote_count": 8,
     "bbg_benchmarks": {
       "Jan27|-5": {
@@ -1413,5 +1413,5 @@
       "approved_at": "2026-08-20T08:03:33.436631"
     }
   },
-  "saved_at": "2026-08-20T08:03:33.439617"
+  "saved_at": "2026-08-20T10:21:18.991731"
 }

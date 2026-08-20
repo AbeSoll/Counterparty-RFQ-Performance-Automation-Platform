@@ -47,6 +47,59 @@
   --ease:           cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* ---- Light Theme (Day Mode) Tokens ---- */
+[data-theme="light"] {
+  --bg-primary:    #f1f5f9;
+  --bg-secondary:  #ffffff;
+  --bg-card:       rgba(255, 255, 255, 0.95);
+  --bg-glass:      rgba(241, 245, 249, 0.9);
+  --bg-input:      #f8fafc;
+  --bg-hover:      rgba(2, 132, 199, 0.08);
+
+  --border-subtle: rgba(203, 213, 225, 0.9);
+  --border-active: rgba(2, 132, 199, 0.5);
+
+  --text-primary:   #0f172a;
+  --text-secondary: #475569;
+  --text-muted:     #64748b;
+
+  --accent:         #0284c7;
+  --accent-glow:    rgba(2, 132, 199, 0.2);
+  --accent-hover:   #0369a1;
+
+  --green:          #059669;
+  --green-bg:       rgba(5, 150, 105, 0.12);
+  --amber:          #d97706;
+  --amber-bg:       rgba(217, 119, 6, 0.12);
+  --red:            #dc2626;
+  --red-bg:         rgba(220, 38, 38, 0.12);
+}
+
+[data-theme="light"] select option,
+[data-theme="light"] select optgroup {
+  background: #ffffff;
+  color: #0f172a;
+}
+
+[data-theme="light"] .header {
+  background: rgba(255, 255, 255, 0.9);
+  border-bottom-color: rgba(203, 213, 225, 0.8);
+}
+
+[data-theme="light"] .matrix-table th {
+  background: #f8fafc;
+}
+
+[data-theme="light"] .matrix-table td {
+  border-bottom-color: rgba(226, 232, 240, 0.8);
+}
+
+[data-theme="light"] .modal-card {
+  background: #ffffff;
+  border-color: rgba(203, 213, 225, 0.8);
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.15);
+}
+
 /* ---- Reset ---- */
 *, *::before, *::after {
   box-sizing: border-box;
@@ -140,7 +193,7 @@ body::before {
   display: flex;
   align-items: center;
   gap: 8px;
-  background: rgba(15, 23, 42, 0.7);
+  background: var(--bg-glass);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
   padding: 4px 10px;
@@ -172,10 +225,10 @@ body::before {
   padding: 2px 4px;
 }
 
-.session-select option {
-  background: #0f172a;
+.session-select option,
+.session-select optgroup {
+  background: var(--bg-secondary);
   color: var(--text-primary);
-  font-family: inherit;
 }
 
 .status-badge {
