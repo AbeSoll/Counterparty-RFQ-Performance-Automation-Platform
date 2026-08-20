@@ -47,24 +47,24 @@
   --ease:           cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* ---- Light Theme (Day Mode) Tokens ---- */
+/* ---- Light Theme (Day Mode) Tokens & Overrides ---- */
 [data-theme="light"] {
-  --bg-primary:    #f1f5f9;
+  --bg-primary:    #ffffff;
   --bg-secondary:  #ffffff;
-  --bg-card:       rgba(255, 255, 255, 0.95);
-  --bg-glass:      rgba(241, 245, 249, 0.9);
-  --bg-input:      #f8fafc;
+  --bg-card:       #ffffff;
+  --bg-glass:      #f8fafc;
+  --bg-input:      #ffffff;
   --bg-hover:      rgba(2, 132, 199, 0.08);
 
-  --border-subtle: rgba(203, 213, 225, 0.9);
-  --border-active: rgba(2, 132, 199, 0.5);
+  --border-subtle: #e2e8f0;
+  --border-active: #0284c7;
 
   --text-primary:   #0f172a;
-  --text-secondary: #475569;
+  --text-secondary: #334155;
   --text-muted:     #64748b;
 
   --accent:         #0284c7;
-  --accent-glow:    rgba(2, 132, 199, 0.2);
+  --accent-glow:    rgba(2, 132, 199, 0.15);
   --accent-hover:   #0369a1;
 
   --green:          #059669;
@@ -75,29 +75,156 @@
   --red-bg:         rgba(220, 38, 38, 0.12);
 }
 
-[data-theme="light"] select option,
-[data-theme="light"] select optgroup {
-  background: #ffffff;
-  color: #0f172a;
+[data-theme="light"] body {
+  background: #ffffff !important;
+}
+
+[data-theme="light"] body::before {
+  display: none;
 }
 
 [data-theme="light"] .header {
-  background: rgba(255, 255, 255, 0.9);
-  border-bottom-color: rgba(203, 213, 225, 0.8);
+  background: #ffffff !important;
+  border-bottom: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+
+[data-theme="light"] .panel-input {
+  background: #f8fafc !important;
+  border-right: 1px solid #e2e8f0;
+}
+
+[data-theme="light"] .panel-output {
+  background: #ffffff !important;
+}
+
+[data-theme="light"] .stat-card {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+[data-theme="light"] .table-container {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+[data-theme="light"] thead th {
+  background: #f1f5f9 !important;
+  color: #475569 !important;
+  border-bottom: 1px solid #cbd5e1;
+}
+
+[data-theme="light"] .tab-card {
+  background: #ffffff !important;
+}
+
+[data-theme="light"] .matrix-table {
+  background: #ffffff !important;
 }
 
 [data-theme="light"] .matrix-table th {
-  background: #f8fafc;
+  background: #f1f5f9 !important;
+  color: #475569 !important;
+  border-bottom: 1px solid #cbd5e1;
 }
 
 [data-theme="light"] .matrix-table td {
-  border-bottom-color: rgba(226, 232, 240, 0.8);
+  border-bottom: 1px solid #e2e8f0;
+}
+
+[data-theme="light"] .approved-sidebar-item {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+}
+
+[data-theme="light"] .nav-tab {
+  color: #64748b;
+}
+
+[data-theme="light"] .nav-tab:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+[data-theme="light"] .nav-tab.active {
+  background: #e0f2fe;
+  color: #0284c7;
+}
+
+[data-theme="light"] .modal-backdrop {
+  background: rgba(15, 23, 42, 0.4);
 }
 
 [data-theme="light"] .modal-card {
-  background: #ffffff;
-  border-color: rgba(203, 213, 225, 0.8);
+  background: #ffffff !important;
+  border: 1px solid #cbd5e1;
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.15);
+}
+
+[data-theme="light"] .input-field,
+[data-theme="light"] .paste-area,
+[data-theme="light"] select,
+[data-theme="light"] input[type="text"],
+[data-theme="light"] input[type="date"],
+[data-theme="light"] input[type="number"] {
+  background: #ffffff !important;
+  border-color: #cbd5e1 !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] select option,
+[data-theme="light"] select optgroup {
+  background: #ffffff !important;
+  color: #0f172a !important;
+}
+
+[data-theme="light"] .session-selector-wrap {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1;
+}
+
+[data-theme="light"] .status-badge {
+  background: #f1f5f9 !important;
+  border-color: #cbd5e1;
+  color: #334155 !important;
+}
+
+[data-theme="light"] .executive-summary-card {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+[data-theme="light"] .empty-state__icon {
+  background: #f1f5f9 !important;
+  border-color: #e2e8f0;
+}
+
+[data-theme="light"] .card-footer-tip {
+  background: #f8fafc !important;
+  border-color: #e2e8f0;
+}
+
+[data-theme="light"] .pill-group {
+  background: #f1f5f9 !important;
+  border: 1px solid #cbd5e1 !important;
+}
+
+[data-theme="light"] .pill-btn {
+  color: #475569 !important;
+}
+
+[data-theme="light"] .pill-btn:hover {
+  color: #0f172a !important;
+  background: #e2e8f0 !important;
+}
+
+[data-theme="light"] .pill-btn.active {
+  background: #0284c7 !important;
+  color: #ffffff !important;
 }
 
 /* ---- Reset ---- */
