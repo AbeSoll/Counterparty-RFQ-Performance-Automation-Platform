@@ -28,14 +28,65 @@ class SessionManager:
         safe_id = re.sub(r'[^a-zA-Z0-9_\-]', '_', session_id)
         return self.storage_dir / f"{safe_id}.json"
 
+    @staticmethod
+    def _canonicalize_approved_cps(approved_cps: dict) -> dict:
+        canonical_map = {
+            "ANZ": "ANZ",
+            "BNP": "BNP",
+            "CITI": "CITI",
+            "CITIBANK": "CITI",
+            "CIMB": "CIMB/I",
+            "CIMB/I": "CIMB/I",
+            "CIMBI": "CIMB/I",
+            "JPM": "JPM",
+            "JP MORGAN": "JPM",
+            "JPMORGAN": "JPM",
+            "MACQ": "MACQ",
+            "MACQUARIE": "MACQ",
+            "MLIL": "MLIL",
+            "BOFA": "MLIL",
+            "BAML": "MLIL",
+            "MERRILL": "MLIL",
+            "MSCG": "MSCG",
+            "MS": "MSCG",
+            "MORGAN STANLEY": "MSCG",
+            "SCB": "SCBB/S",
+            "SCBB": "SCBB/S",
+            "SCBB/S": "SCBB/S",
+            "SCBBS": "SCBB/S",
+            "SCB/S": "SCBB/S",
+            "STANDARD CHARTERED": "SCBB/S",
+            "TOTSA": "TOTSA",
+            "TOTAL": "TOTSA",
+            "TOTALENERGIES": "TOTSA",
+            "NATIXIS": "NATIXIS",
+            "ENGIE": "ENGIE",
+            "SUMI": "SUMI",
+            "SUMITOMO": "SUMI",
+            "MERC": "MERC",
+            "MERCURIA": "MERC",
+            "ICBC": "ICBC",
+        }
+        clean_dict = {}
+        for raw_k, v in (approved_cps or {}).items():
+            if not isinstance(v, dict):
+                continue
+            k_clean = str(raw_k).strip().upper()
+            canonical_name = canonical_map.get(k_clean, k_clean)
+            v_copy = dict(v)
+            v_copy["cp_name"] = canonical_name
+            clean_dict[canonical_name] = v_copy
+        return clean_dict
+
     def save_session(self, session_dict: dict, approved_cps: dict) -> Path:
         """Persist a session's config and approved counterparty quotes."""
         session_id = session_dict.get("session_id") or datetime.now().strftime("%Y%m%d-AM")
         file_path = self._get_path(session_id)
 
+        clean_cps = self._canonicalize_approved_cps(approved_cps)
         data = {
             "session": session_dict,
-            "approved_cps": approved_cps,
+            "approved_cps": clean_cps,
             "saved_at": datetime.now().isoformat(),
         }
 
@@ -52,7 +103,10 @@ class SessionManager:
 
         try:
             with open(file_path, "r", encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+            if "approved_cps" in data and isinstance(data["approved_cps"], dict):
+                data["approved_cps"] = self._canonicalize_approved_cps(data["approved_cps"])
+            return data
         except Exception:
             return None
 

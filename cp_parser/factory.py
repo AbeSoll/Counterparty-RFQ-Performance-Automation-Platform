@@ -105,24 +105,63 @@ class CPParserFactory:
     with adaptive fallback to handle format changes (e.g. table vs free-text).
     """
 
-    # Primary 15 canonical counterparties for UI selection & reporting
+    # Primary 15 canonical counterparties matching Excel workbook order & naming 1-to-1
     CANONICAL_CPS = [
         "ANZ",
         "BNP",
-        "CIMB",
         "CITI",
-        "ENGIE",
-        "ICBC",
+        "CIMB/I",
         "JPM",
         "MACQ",
-        "MERC",
         "MLIL",
         "MSCG",
-        "NATIXIS",
-        "SCB",
-        "SUMI",
+        "SCBB/S",
         "TOTSA",
+        "NATIXIS",
+        "ENGIE",
+        "SUMI",
+        "MERC",
+        "ICBC",
     ]
+
+    # Map of all CP aliases to the official 15 canonical Excel names
+    _CANONICAL_MAP: Dict[str, str] = {
+        "ANZ": "ANZ",
+        "BNP": "BNP",
+        "CITI": "CITI",
+        "CITIBANK": "CITI",
+        "CIMB": "CIMB/I",
+        "CIMB/I": "CIMB/I",
+        "CIMBI": "CIMB/I",
+        "JPM": "JPM",
+        "JP MORGAN": "JPM",
+        "JPMORGAN": "JPM",
+        "MACQ": "MACQ",
+        "MACQUARIE": "MACQ",
+        "MLIL": "MLIL",
+        "BOFA": "MLIL",
+        "BAML": "MLIL",
+        "MERRILL": "MLIL",
+        "MSCG": "MSCG",
+        "MS": "MSCG",
+        "MORGAN STANLEY": "MSCG",
+        "SCB": "SCBB/S",
+        "SCBB": "SCBB/S",
+        "SCBB/S": "SCBB/S",
+        "SCBBS": "SCBB/S",
+        "SCB/S": "SCBB/S",
+        "STANDARD CHARTERED": "SCBB/S",
+        "TOTSA": "TOTSA",
+        "TOTAL": "TOTSA",
+        "TOTALENERGIES": "TOTSA",
+        "NATIXIS": "NATIXIS",
+        "ENGIE": "ENGIE",
+        "SUMI": "SUMI",
+        "SUMITOMO": "SUMI",
+        "MERC": "MERC",
+        "MERCURIA": "MERC",
+        "ICBC": "ICBC",
+    }
 
     # Primary name & alias → parser class mapping
     _REGISTRY: Dict[str, Type[BaseCPParser]] = {
@@ -155,6 +194,12 @@ class CPParserFactory:
     _instances: Dict[Type[BaseCPParser], BaseCPParser] = {}
 
     # ------------------------------------------------------------------ #
+
+    @classmethod
+    def normalize_cp_name(cls, cp_name: str) -> str:
+        """Normalize any alias or variant to the canonical 15 Excel CP names."""
+        clean = str(cp_name or "").strip().upper()
+        return cls._CANONICAL_MAP.get(clean, clean)
 
     def parse(
         self,
@@ -217,7 +262,7 @@ class CPParserFactory:
         if len(final_quotes) >= expected and conf < 0.85:
             conf = 0.95
 
-        canonical_cp = cp_name.upper().strip()
+        canonical_cp = self.normalize_cp_name(cp_name)
         return CPQuote(
             cp_name=canonical_cp,
             rfq_a=best_candidate.rfq_a,
@@ -234,8 +279,8 @@ class CPParserFactory:
         return self._instances[cls]
 
     def supported_cps(self) -> list[str]:
-        """Return list of the 15 canonical CP names."""
-        return sorted(self.CANONICAL_CPS)
+        """Return the 15 canonical CP names matching Excel workbook order 1-to-1."""
+        return list(self.CANONICAL_CPS)
 
     def is_supported(self, cp_name: str) -> bool:
         return cp_name.upper().strip() in self._REGISTRY

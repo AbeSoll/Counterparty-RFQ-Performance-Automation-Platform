@@ -34,6 +34,7 @@
         <label for="sessionSelect" class="session-label">📅 Session:</label>
         <select id="sessionSelect" class="session-select"></select>
         <button id="btnNewSession" class="btn btn-xs btn-outline" title="Start a fresh pricing session">+ New</button>
+        <button id="btnIngestExcelQuick" class="btn btn-xs btn-outline" style="border-color:rgba(16,185,129,0.4); color:#10b981;" title="Scan & Ingest historical sheets from Master Excel">📥 Ingest</button>
       </div>
       <button id="sessionConfigBtn" class="btn btn-sm btn-outline">
         ⚙️ <span id="sessionSummaryPill">Aug 18 · 4 Tenors (8 Quotes)</span>
@@ -140,6 +141,7 @@
 
       <div class="modal-footer" style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
         <button id="saveSessionConfigBtn" class="btn btn-primary" style="flex:1; min-width:180px;">Apply & Save Configuration</button>
+        <button id="btnIngestExcel" class="btn btn-outline" style="color:#10b981; border-color:rgba(16,185,129,0.3);" title="Import historical sheets directly from Master Excel">📥 Ingest from Excel</button>
         <button id="resetSessionBtn" class="btn btn-outline" title="Clear approved CP quotes from current session">Clear Quotes</button>
         <button id="deleteSessionBtn" class="btn btn-outline" style="color:var(--red); border-color:rgba(248,113,113,0.3);" title="Permanently delete this entire session file">🗑️ Delete Session</button>
       </div>
@@ -275,12 +277,11 @@
                 <tr>
                   <th>Tenor</th>
                   <th>Band</th>
-                  <th>ATM Strike</th>
-                  <th>Lower Strike</th>
                   <th>Premium ($/bbl)</th>
-                  <th>Swap Ref</th>
-                  <th>Band Width</th>
+                  <th>Swap Ref (ATM)</th>
+                  <th>BBG Benchmark</th>
                   <th>Δ vs BBG</th>
+                  <th>Quote Type</th>
                 </tr>
               </thead>
               <tbody id="quoteTableBody">

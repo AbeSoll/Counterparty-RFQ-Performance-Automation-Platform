@@ -29,6 +29,7 @@ from cp_parser import CPParserFactory
 
 from cp_parser.models import SessionConfig
 from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly_to_excel
+from excel_reader import RFQExcelReader
 from session_manager import SessionManager
 
 # ---------------------------------------------------------------------------
@@ -38,6 +39,12 @@ PORT = 8080
 WEB_DIR = Path(__file__).resolve().parent / "web"
 factory = CPParserFactory()
 session_manager = SessionManager()
+
+# Startup Auto-Scan: Ingest existing dated sheets from Master Excel into session storage
+try:
+    RFQExcelReader().ingest_all_dated_sheets()
+except Exception as e:
+    sys.stderr.write(f"  [Startup Ingest Warning] {e}\n")
 
 # Load Latest Session or Initialize Fresh
 latest_sessions = session_manager.list_sessions()
@@ -237,6 +244,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/sync-master-excel":
             return self._handle_sync_master_excel()
 
+        if path == "/api/ingest-master-excel":
+            return self._handle_ingest_master_excel()
+
         if path == "/api/generate-commentary":
             return self._handle_generate_commentary()
 
@@ -406,6 +416,19 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         sync_res = self._auto_sync_master()
         return self._json_response(sync_res)
 
+    def _handle_ingest_master_excel(self):
+        """POST /api/ingest-master-excel — scan master Excel and ingest all dated sheets into session storage."""
+        try:
+            reader = RFQExcelReader()
+            results = reader.ingest_all_dated_sheets()
+            return self._json_response({
+                "status": "ingested",
+                "imported_count": len(results),
+                "sheets": results,
+            })
+        except Exception as e:
+            return self._json_response({"error": str(e)}, status=500)
+
     def _handle_save_bbg_benchmark(self):
         """POST /api/bbg-benchmark — save Bloomberg benchmark readings."""
         body = self._read_body()
@@ -424,7 +447,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def _handle_parse(self):
         """POST /api/parse — parse raw CP text with dynamic expected count."""
         body = self._read_body()
-        cp_name  = body.get("cp_name", "")
+        raw_cp   = body.get("cp_name", "")
+        cp_name  = factory.normalize_cp_name(raw_cp)
         raw_text = body.get("raw_text", "")
         rfq_a_str = body.get("rfq_a")
 
@@ -453,14 +477,22 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         return self._json_response(result.to_dict())
 
     def _handle_approve(self):
-        """POST /api/approve — save approved quotes for the current CP and auto-sync master Excel."""
+        """POST /api/approve — save approved quotes for the canonical CP and auto-sync master Excel."""
         body = self._read_body()
-        cp_name = body.get("cp_name", "")
+        raw_cp = body.get("cp_name", "")
+        cp_name = factory.normalize_cp_name(raw_cp)
         if not cp_name:
             return self._json_response({"error": "Missing cp_name"}, status=400)
 
+        body["cp_name"] = cp_name
         body["approved_at"] = datetime.now().isoformat()
-        approved_cps[cp_name.upper()] = body
+
+        # Remove any legacy aliases or case duplicates (e.g. "CIMB" when saving "CIMB/I")
+        legacy_keys = [k for k in list(approved_cps.keys()) if factory.normalize_cp_name(k) == cp_name]
+        for k in legacy_keys:
+            del approved_cps[k]
+
+        approved_cps[cp_name] = body
         session_manager.save_session(current_session.to_dict(), approved_cps)
         sync_res = self._auto_sync_master()
 
@@ -485,9 +517,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def _handle_remove_cp(self):
         """POST /api/remove-cp — remove a specific approved counterparty from session and auto-sync."""
         body = self._read_body()
-        cp_name = body.get("cp_name", "").upper().strip()
-        if cp_name in approved_cps:
-            del approved_cps[cp_name]
+        raw_cp = body.get("cp_name", "")
+        cp_name = factory.normalize_cp_name(raw_cp)
+
+        to_remove = [k for k in list(approved_cps.keys()) if factory.normalize_cp_name(k) == cp_name or k.upper().strip() == raw_cp.upper().strip()]
+        if to_remove:
+            for k in to_remove:
+                del approved_cps[k]
             session_manager.save_session(current_session.to_dict(), approved_cps)
             sync_res = self._auto_sync_master()
         else:

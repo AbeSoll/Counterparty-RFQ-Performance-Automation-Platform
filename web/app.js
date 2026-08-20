@@ -200,6 +200,10 @@ async function init() {
     masterSyncBadge.addEventListener('click', handleSyncMasterExcel);
   }
 
+  // 6. Ingest from Excel Trigger
+  $('#btnIngestExcel')?.addEventListener('click', handleIngestMasterExcel);
+  $('#btnIngestExcelQuick')?.addEventListener('click', handleIngestMasterExcel);
+
   // Keyboard shortcut: Ctrl+Enter to parse
   pasteArea.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
@@ -937,11 +941,13 @@ function renderParseResults(data) {
   sortedQuotes.forEach((q, idx) => {
     const key = `${q.tenor}|${q.band}`;
     const bandClass = q.band === '-5' ? 'band-5' : 'band-10';
-    const bandWidth = (q.atm_strike - q.lower_strike).toFixed(2);
+
+    // BBG Benchmark value
+    const bbgPrem = (bbgMap[key] && bbgMap[key].premium > 0) ? parseFloat(bbgMap[key].premium).toFixed(3) : '—';
 
     // Delta vs BBG
     let deltaHtml = '<span class="delta-tag delta-zero">—</span>';
-    if (bbgMap[key] && bbgMap[key].premium > 0) {
+    if (bbgMap[key] && bbgMap[key].premium > 0 && q.premium > 0) {
       const diff = q.premium - bbgMap[key].premium;
       const diffStr = (diff >= 0 ? '+' : '') + diff.toFixed(3);
       const diffClass = diff < 0 ? 'delta-neg' : diff > 0 ? 'delta-pos' : 'delta-zero';
@@ -950,6 +956,9 @@ function renderParseResults(data) {
 
     const isAvg = q.is_synthetic || (q.quote_type && q.quote_type.startsWith('Avg'));
     const tenorBadge = isAvg ? ` <span class="badge-avg" title="${escHtml(q.quote_type || 'Auto-averaged from monthly legs')}">Avg</span>` : '';
+    const quoteTypeBadge = isAvg
+      ? `<span class="badge-avg" style="font-size:11px;">Synthetic</span>`
+      : `<span style="font-size:12px; color:var(--text-muted);">${escHtml(q.quote_type || 'Indic')}</span>`;
 
     const row = document.createElement('tr');
     row.dataset.tenor = q.tenor;
@@ -959,12 +968,11 @@ function renderParseResults(data) {
     row.innerHTML = `
       <td style="font-weight:700; color:var(--text-primary);">${escHtml(q.tenor)}${tenorBadge}</td>
       <td><span class="band-tag ${bandClass}">${escHtml(q.band)}</span></td>
-      <td><input class="editable" type="number" step="0.01" data-idx="${idx}" data-field="atm_strike" value="${q.atm_strike}"></td>
-      <td><input class="editable" type="number" step="0.01" data-idx="${idx}" data-field="lower_strike" value="${q.lower_strike}"></td>
-      <td><input class="editable" style="color:var(--accent);" type="number" step="0.01" data-idx="${idx}" data-field="premium" value="${q.premium}"></td>
-      <td><input class="editable" type="number" step="0.01" data-idx="${idx}" data-field="swap_ref" value="${q.swap_ref}"></td>
-      <td style="font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--text-muted);">${bandWidth}</td>
-      <td>${deltaHtml}</td>
+      <td><input class="editable font-mono" style="color:var(--accent); font-weight:700;" type="number" step="0.001" data-idx="${idx}" data-field="premium" value="${q.premium}"></td>
+      <td><input class="editable font-mono" type="number" step="0.01" data-idx="${idx}" data-field="swap_ref" value="${q.swap_ref}"></td>
+      <td style="font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--text-secondary);">${bbgPrem}</td>
+      <td class="delta-cell">${deltaHtml}</td>
+      <td>${quoteTypeBadge}</td>
     `;
     quoteTableBody.appendChild(row);
   });
@@ -990,13 +998,21 @@ function handleCellEdit(e) {
     state.currentParseResult.quotes[idx][field] = val;
   }
 
-  // Recalculate band width & delta
+  // Recalculate delta vs BBG dynamically if premium changed
   const row = input.closest('tr');
   if (row) {
-    const atm = parseFloat(row.querySelector('[data-field="atm_strike"]')?.value || 0);
-    const lwr = parseFloat(row.querySelector('[data-field="lower_strike"]')?.value || 0);
-    const widthTd = row.children[6];
-    if (widthTd) widthTd.textContent = (atm - lwr).toFixed(2);
+    const tenor = row.dataset.tenor;
+    const band = row.dataset.band;
+    const key = `${tenor}|${band}`;
+    const prem = parseFloat(row.querySelector('[data-field="premium"]')?.value || 0);
+    const bbgMap = state.session.bbg_benchmarks || {};
+    const deltaCell = row.querySelector('.delta-cell');
+    if (deltaCell && bbgMap[key] && bbgMap[key].premium > 0 && prem > 0) {
+      const diff = prem - bbgMap[key].premium;
+      const diffStr = (diff >= 0 ? '+' : '') + diff.toFixed(3);
+      const diffClass = diff < 0 ? 'delta-neg' : diff > 0 ? 'delta-pos' : 'delta-zero';
+      deltaCell.innerHTML = `<span class="delta-tag ${diffClass}">${diffStr}</span>`;
+    }
   }
 }
 
@@ -1011,8 +1027,6 @@ async function handleApprove() {
     }
     const tenor = rawTenor.replace(/\s*Avg$/i, '').trim();
     const band  = row.dataset.band || row.querySelector('.band-tag')?.textContent?.trim() || '';
-    const atm   = parseFloat(row.querySelector('[data-field="atm_strike"]')?.value) || 0;
-    const lower = parseFloat(row.querySelector('[data-field="lower_strike"]')?.value) || 0;
     const prem  = parseFloat(row.querySelector('[data-field="premium"]')?.value) || 0;
     const swap  = parseFloat(row.querySelector('[data-field="swap_ref"]')?.value) || 0;
     const quoteType = row.dataset.quoteType || 'Indic';
@@ -1021,8 +1035,8 @@ async function handleApprove() {
     quotes.push({
       tenor,
       band,
-      atm_strike: atm,
-      lower_strike: lower,
+      atm_strike: swap,
+      lower_strike: band === '-10' ? swap - 10 : swap - 5,
       premium: prem,
       swap_ref: swap,
       quote_type: quoteType,
@@ -1491,6 +1505,34 @@ async function handleSyncMasterExcel() {
   } catch (err) {
     updateMasterSyncBadge({ success: false });
     showToast('Failed to sync master workbook: ' + err.message, 'error');
+  }
+}
+
+async function handleIngestMasterExcel() {
+  const btn1 = $('#btnIngestExcel');
+  const btn2 = $('#btnIngestExcelQuick');
+  if (btn1) btn1.textContent = '📥 Ingesting...';
+  if (btn2) btn2.textContent = '📥 Ingesting...';
+
+  try {
+    const res = await fetch('/api/ingest-master-excel', { method: 'POST' });
+    const data = await res.json();
+    if (data.error) {
+      showToast('Ingest error: ' + data.error, 'error');
+      return;
+    }
+
+    await loadSessionList();
+    await loadSessionData();
+    closeSessionModalFn();
+
+    const sheetNames = (data.sheets || []).map(s => s.sheet_name).join(', ');
+    showToast(`Ingested ${data.imported_count} session(s) from Master Excel: ${sheetNames}`, 'success');
+  } catch (err) {
+    showToast('Failed to ingest from Master Excel: ' + err.message, 'error');
+  } finally {
+    if (btn1) btn1.textContent = '📥 Ingest from Excel';
+    if (btn2) btn2.textContent = '📥 Ingest';
   }
 }
 

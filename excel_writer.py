@@ -446,10 +446,16 @@ class RFQExcelWriter:
             # Set BBG Benchmark Header Values
             bbg_quote = bbg_map.get(bbg_key, {})
             if bbg_quote:
-                atm = float(bbg_quote.get("atm_strike", 0))
-                lwr = float(bbg_quote.get("lower_strike", 0))
-                prem = float(bbg_quote.get("premium", 0))
-                swap = float(bbg_quote.get("swap_ref", 0))
+                def _safe_float(val: Any) -> float:
+                    try:
+                        return float(val) if str(val).strip() else 0.0
+                    except (ValueError, TypeError):
+                        return 0.0
+
+                atm = _safe_float(bbg_quote.get("atm_strike"))
+                lwr = _safe_float(bbg_quote.get("lower_strike"))
+                prem = _safe_float(bbg_quote.get("premium"))
+                swap = _safe_float(bbg_quote.get("swap_ref"))
                 ts   = bbg_quote.get("timestamp", "16:35:00")
 
                 if atm > 0 and lwr > 0:

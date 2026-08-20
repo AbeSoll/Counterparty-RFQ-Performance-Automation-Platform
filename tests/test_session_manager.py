@@ -32,8 +32,8 @@ class TestSessionManager(unittest.TestCase):
             "bbg_benchmarks": {}
         }
         approved = {
-            "SCB": {
-                "cp_name": "SCB",
+            "SCBB/S": {
+                "cp_name": "SCBB/S",
                 "rfq_a": "16:55:00",
                 "quotes": [{"tenor": "Jan27", "band": "-5", "premium": 2.50}]
             }
@@ -45,7 +45,7 @@ class TestSessionManager(unittest.TestCase):
         loaded = self.sm.load_session("20260818-AM")
         self.assertIsNotNone(loaded)
         self.assertEqual(loaded["session"]["session_id"], "20260818-AM")
-        self.assertIn("SCB", loaded["approved_cps"])
+        self.assertIn("SCBB/S", loaded["approved_cps"])
 
     def test_list_and_monthly_sessions(self):
         sessions = self.sm.list_sessions()

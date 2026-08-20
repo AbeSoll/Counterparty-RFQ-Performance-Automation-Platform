@@ -178,7 +178,7 @@ class CITIParser(BaseCPParser):
 # Strikes not provided — derived from swap_ref ± band
 # ===========================================================================
 class CIMBParser(BaseCPParser):
-    CP_NAME = "CIMB"
+    CP_NAME = "CIMB/I"
     FORMAT_DESCRIPTION = "BBG table — Tenor|Swap|+5OTM|+10OTM  (1 row/tenor, no strikes)"
 
     def _parse(self, raw_text: str, rfq_a: Optional[datetime]) -> CPQuote:
@@ -413,7 +413,7 @@ class MERCURIAParser(BaseCPParser):
 #   StartDate | EndDate | ATM | Lower | Premium   (two separate tables)
 # ===========================================================================
 class SCBParser(BaseCPParser):
-    CP_NAME = "SCBB"
+    CP_NAME = "SCBB/S"
     FORMAT_DESCRIPTION = "BBG table — auto-detects compact or date-range format"
 
     # Regex to detect a date like "01-Jan-27" or "01/01/27"
