@@ -1,0 +1,67 @@
+# Counterparty RFQ Performance Automation Platform
+
+Local-first RFQ review platform for commodity-option indicative pricing. It parses counterparty responses, records Bloomberg benchmarks, calculates daily and selected-session monthly rankings, and exports a validated master Excel workbook.
+
+## Recommended stack and why
+
+The current stack is intentionally small:
+
+- Python standard library HTTP API and calculation engine
+- Vanilla HTML/CSS/JavaScript dashboard
+- SQLite as the transactional source of truth
+- JSON files as compatibility backups only
+- OOXML-based `.xlsx` import/export, with Microsoft Excel used for final workbook recalculation
+
+SQLite is recommended for the present single-workstation/local-team workflow because it provides transactions, constraints, normalized querying, soft deletion, and audit records without operating a database server. It is not a permanent requirement: move the repository layer to PostgreSQL when the platform becomes a simultaneous multi-user or centrally hosted service. Excel should remain an input/output and review artefact—not the application database.
+
+## Canonical calculation rules
+
+All API and Excel reporting uses [analytics_engine.py](analytics_engine.py) and [business_rules.py](business_rules.py):
+
+- Price delta vs BBG = CP premium minus BBG premium, averaged over valid quote observations.
+- Price delta vs best = CP premium minus the minimum eligible CP premium for the same structure.
+- Quotes within `0.0001` of the minimum are shared winners.
+- Synthetic/derived quotes are excluded from official results by default.
+- Responsiveness = `RFQ.A - RFQ.T`, once per CP per session; midnight rollover is supported.
+- Monthly aggregation is quote-weighted for pricing and session-weighted for response times.
+- Monthly rank weights are 25% vs BBG, 25% vs best, 40% responsiveness, and 10% FO Insight.
+- Until every active CP has an FO Insight score, the ranking is labelled provisional and the measurable 90% is proportionally normalized. Partial ratings are excluded to avoid favouring unrated CPs.
+- Parser confidence is quality-control information and is not a commercial ranking tie-breaker.
+
+Current classifications are 10 ISDA (`ANZ`, `BNP`, `CITI`, `CIMB/I`, `JPM`, `MACQ`, `MLIL`, `MSCG`, `SCBB/S`, `TOTSA`) and 5 Non-ISDA (`NATIXIS`, `ENGIE`, `SUMI`, `MERC`, `ICBC`). Business-approved changes belong in one place: `business_rules.py`.
+
+## Run
+
+```powershell
+Copy-Item .env.example .env
+$env:RFQ_BIND_HOST = "127.0.0.1"
+$env:RFQ_PORT = "8080"
+python web_app.py
+```
+
+Open `http://localhost:8080`. The application no longer imports or changes the workbook merely by starting. Workbook ingestion is an explicit user action.
+
+## Test
+
+```powershell
+python -m unittest discover -s tests -v
+node --check web/app.js
+```
+
+Tests cover golden daily results, selected monthly combinations, synthetic quote policy, ties, midnight response times, classifications, SQLite normalized records/audit/soft deletion, AM/PM identity, Excel ingestion, and dashboard-to-`Live_Summary` parity.
+
+## Excel behaviour
+
+- AM and PM exercises on the same date receive separate worksheets.
+- `Live_Summary` is rebuilt as a dependency-free value snapshot from the same canonical engine as the dashboard, eliminating legacy `#REF!` links.
+- The workbook is marked for full formula recalculation when opened in Excel.
+- Monthly export uses the month/session combination selected in the dashboard.
+
+## Security and operations
+
+- The server binds to localhost by default and CORS is disabled unless `RFQ_ALLOWED_ORIGIN` is explicitly set.
+- The Power Automate signed URL must be supplied through `RFQ_POWER_AUTOMATE_WEBHOOK_URL`; it must never be committed.
+- HTTPS certificate validation remains enabled and webhook requests have a timeout.
+- Rotate the previously exposed Power Automate URL before enabling Teams notifications. Removing it from the current files does not revoke the old signed URL or erase Git history.
+- Back up `data/rfq_platform.db` and the master workbook before production use. SQLite WAL sidecar files are ignored by Git.
+

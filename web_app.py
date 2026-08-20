@@ -17,10 +17,28 @@ import os
 import sys
 import time
 import webbrowser
+from functools import wraps
+from threading import RLock
 from datetime import datetime
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
+
+
+def _load_local_env() -> None:
+    """Load ignored local settings without overriding managed environment values."""
+    env_path = Path(__file__).resolve().parent / ".env"
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_local_env()
 
 # Ensure cp_parser is importable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,6 +46,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cp_parser import CPParserFactory
 
 from cp_parser.models import SessionConfig
+from analytics_engine import calculate_session_summary
+from business_rules import get_cp_classification
 from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly_to_excel
 from excel_reader import RFQExcelReader
 from session_manager import SessionManager
@@ -35,16 +55,16 @@ from session_manager import SessionManager
 # ---------------------------------------------------------------------------
 # Config & In-Memory State
 # ---------------------------------------------------------------------------
-PORT = 8080
+HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
+PORT = int(os.environ.get("RFQ_PORT", "8080"))
+ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
 factory = CPParserFactory()
 session_manager = SessionManager()
+state_lock = RLock()
 
-# Startup Auto-Scan: Ingest existing dated sheets from Master Excel into session storage
-try:
-    RFQExcelReader().ingest_all_dated_sheets()
-except Exception as e:
-    sys.stderr.write(f"  [Startup Ingest Warning] {e}\n")
+# Excel ingestion is deliberately explicit via /api/ingest-master-excel.
+# Importing this module must never mutate session data or the master workbook.
 
 # Load Latest Session or Initialize Fresh
 latest_sessions = session_manager.list_sessions()
@@ -55,7 +75,7 @@ if latest_sessions:
         approved_cps = initial_data.get("approved_cps", {})
     else:
         current_session = SessionConfig(
-            session_id=datetime.now().strftime("%Y%m%d"),
+            session_id=session_manager.next_session_id(datetime.now().strftime("%Y-%m-%d"), "AM"),
             date=datetime.now().strftime("%Y-%m-%d"),
             commodity="Brent (CO1)",
             tenors=["Jan27", "Feb27", "Mar27", "Q127"],
@@ -66,7 +86,7 @@ if latest_sessions:
         approved_cps = {}
 else:
     current_session = SessionConfig(
-        session_id=datetime.now().strftime("%Y%m%d"),
+        session_id=session_manager.next_session_id(datetime.now().strftime("%Y-%m-%d"), "AM"),
         date=datetime.now().strftime("%Y-%m-%d"),
         commodity="Brent (CO1)",
         tenors=["Jan27", "Feb27", "Mar27", "Q127"],
@@ -76,14 +96,18 @@ else:
     )
     approved_cps = {}
 
-# Canonical Category Definitions
-ISDA_CPS = {"ANZ", "BNP", "CIMB", "CIMB/I", "CITI", "JPM", "MACQ", "MLIL", "BOFA", "MSCG", "MS", "MORGAN STANLEY", "SCB", "SCBB", "SCBB/S", "TOTSA"}
-NON_ISDA_CPS = {"SUMI", "SUMITOMO", "MERC", "MERCURIA", "ICBC", "ENGIE", "NATIXIS"}
-
-
 def get_isda_category(cp_name: str) -> str:
-    key = str(cp_name or "").upper().strip()
-    return "ISDA" if key in ISDA_CPS else "Non-ISDA"
+    """Backward-compatible public helper backed by canonical business rules."""
+    return get_cp_classification(cp_name)
+
+
+def synchronized(method):
+    """Serialize access to the active in-process session state."""
+    @wraps(method)
+    def wrapper(*args, **kwargs):
+        with state_lock:
+            return method(*args, **kwargs)
+    return wrapper
 
 
 def format_seconds_to_hms(seconds: int) -> str:
@@ -177,6 +201,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     # Routing
     # ------------------------------------------------------------------ #
 
+    @synchronized
     def do_GET(self):
         path = urlparse(self.path).path
 
@@ -212,6 +237,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         return super().do_GET()
 
+    @synchronized
     def do_POST(self):
         path = urlparse(self.path).path
 
@@ -257,6 +283,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/generate-commentary":
             return self._handle_generate_commentary()
 
+        if path == "/api/insight-ratings":
+            return self._handle_save_insight_ratings()
+
         if path == "/api/export":
             return self._handle_export()
 
@@ -300,16 +329,32 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         global current_session, approved_cps
         body = self._read_body()
         date_str = body.get("date") or datetime.now().strftime("%Y-%m-%d")
-        session_type = body.get("session_type") or "AM"
+        try:
+            datetime.strptime(str(date_str), "%Y-%m-%d")
+        except ValueError:
+            return self._json_response({"error": "date must use YYYY-MM-DD"}, status=400)
+        session_type = str(body.get("session_type") or "AM").upper()
+        if session_type not in {"AM", "PM"}:
+            return self._json_response({"error": "session_type must be AM or PM"}, status=400)
         commodity = body.get("commodity") or "Brent (CO1)"
         tenors = body.get("tenors") or ["Jan27", "Feb27", "Mar27", "Q127"]
         bands = body.get("bands") or ["-5", "-10"]
         rfq_t = body.get("rfq_t") or ""
+        if not isinstance(tenors, list) or not tenors or not isinstance(bands, list) or not bands:
+            return self._json_response(
+                {"error": "tenors and bands must be non-empty arrays"}, status=400
+            )
+        if rfq_t:
+            try:
+                datetime.strptime(str(rfq_t), "%H:%M:%S")
+            except ValueError:
+                return self._json_response({"error": "rfq_t must use HH:MM:SS"}, status=400)
 
-        sess_id = date_str.replace('-', '')
+        sess_id = session_manager.next_session_id(date_str, session_type)
         current_session = SessionConfig(
             session_id=sess_id,
             date=date_str,
+            session_type=session_type,
             commodity=commodity,
             tenors=tenors,
             bands=bands,
@@ -346,7 +391,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     approved_cps = new_active.get("approved_cps", {})
             else:
                 current_session = SessionConfig(
-                    session_id=datetime.now().strftime("%Y%m%d"),
+                    session_id=session_manager.next_session_id(datetime.now().strftime("%Y-%m-%d"), "AM"),
                     date=datetime.now().strftime("%Y-%m-%d"),
                     commodity="Brent (CO1)",
                     tenors=["Jan27", "Feb27", "Mar27", "Q127"],
@@ -377,10 +422,18 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         global current_session
         body = self._read_body()
 
-        if "date" in body:
-            current_session.date = str(body["date"])
-        if "session_type" in body:
-            current_session.session_type = str(body["session_type"])
+        requested_date = str(body.get("date", current_session.date))
+        requested_type = str(body.get("session_type", current_session.session_type)).upper()
+        if requested_date != current_session.date or requested_type != current_session.session_type:
+            return self._json_response(
+                {
+                    "error": (
+                        "Session date and AM/PM slot are immutable after creation. "
+                        "Create a new session for a different exercise slot."
+                    )
+                },
+                status=409,
+            )
         if "commodity" in body:
             current_session.commodity = str(body["commodity"])
         if "rfq_t" in body:
@@ -397,7 +450,6 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if "bands" in body and isinstance(body["bands"], list):
             current_session.bands = [str(b).strip() for b in body["bands"] if str(b).strip()]
 
-        current_session.session_id = current_session.date.replace('-', '')
         session_manager.save_session(current_session.to_dict(), approved_cps)
         sync_res = self._auto_sync_master()
 
@@ -408,10 +460,21 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         })
 
     def _auto_sync_master(self) -> dict:
-        """Helper to automatically synchronize the current session to the master Excel workbook in-place."""
+        """Synchronize the complete active month to preserve cumulative parity."""
         try:
             writer = RFQExcelWriter()
-            res = writer.sync_to_master(current_session.to_dict(), approved_cps)
+            month_str = current_session.date[:7]
+            monthly_sessions = session_manager.get_monthly_sessions(month_str)
+            monthly_sessions[current_session.session_id] = {
+                "session": current_session.to_dict(),
+                "approved_cps": approved_cps,
+            }
+            insight_scores = session_manager.get_month_insight_scores(monthly_sessions)
+            res = writer.sync_month_to_master(
+                month_str,
+                monthly_sessions,
+                insight_scores=insight_scores,
+            )
             return res
         except Exception as e:
             return {"success": False, "locked": False, "message": str(e)}
@@ -542,272 +605,82 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         })
 
     def _handle_get_summary(self):
-        """GET /api/summary — compute cross-CP comparison matrix & rankings."""
+        """GET /api/summary — calculate the active session using canonical rules."""
         try:
-            tenors = current_session.tenors
-            bands  = current_session.bands
-            bbg    = current_session.bbg_benchmarks
-
-            def clean_t(t: str) -> str:
-                return str(t or "").replace(" Avg", "").replace(" avg", "").strip().lower()
-
-            structures = []
-            for t in tenors:
-                for b in bands:
-                    structures.append({"tenor": t, "band": b, "key": f"{t}|{b}"})
-
-            best_quotes = {}
-            for s in structures:
-                key = s["key"]
-                premiums = []
-                s_tenor_clean = clean_t(s["tenor"])
-                for cp_name, cp_data in approved_cps.items():
-                    for q in cp_data.get("quotes", []):
-                        if clean_t(q.get("tenor", "")) == s_tenor_clean and q.get("band") == s["band"]:
-                            try:
-                                p = float(q.get("premium", 0))
-                                if p > 0:
-                                    premiums.append((p, cp_name))
-                            except (ValueError, TypeError):
-                                pass
-                if premiums:
-                    best_val, best_cp = min(premiums, key=lambda x: x[0])
-                    best_quotes[key] = {"best_premium": best_val, "best_cp": best_cp}
-
-            cp_summaries = []
-            for cp_name, cp_data in approved_cps.items():
-                deltas_bbg = []
-                deltas_best = []
-                win_count = 0
-
-                if not isinstance(cp_data, dict):
-                    continue
-
-                for s in structures:
-                    key = s["key"]
-                    s_tenor_clean = clean_t(s["tenor"])
-                    for q in cp_data.get("quotes", []):
-                        if clean_t(q.get("tenor", "")) == s_tenor_clean and q.get("band") == s["band"]:
-                            try:
-                                prem = float(q.get("premium", 0))
-                                if prem <= 0:
-                                    continue
-                                if key in bbg and bbg[key].get("premium"):
-                                    bbg_prem = float(bbg[key]["premium"])
-                                    deltas_bbg.append(prem - bbg_prem)
-                                if key in best_quotes:
-                                    best_p = best_quotes[key]["best_premium"]
-                                    deltas_best.append(prem - best_p)
-                                    if best_quotes[key]["best_cp"] == cp_name:
-                                        win_count += 1
-                            except (ValueError, TypeError):
-                                pass
-
-                avg_delta_bbg = round(sum(deltas_bbg) / len(deltas_bbg), 4) if deltas_bbg else None
-                avg_delta_best = round(sum(deltas_best) / len(deltas_best), 4) if deltas_best else None
-
-                latency_sec = None
-                latency_str = "—"
-                if cp_data.get("rfq_a") and current_session.rfq_t:
-                    try:
-                        t_parts = [int(p) for p in current_session.rfq_t.split(":")[:3]]
-                        a_parts = [int(p) for p in str(cp_data["rfq_a"]).split(":")[:3]]
-                        t_sec = t_parts[0]*3600 + t_parts[1]*60 + (t_parts[2] if len(t_parts)>2 else 0)
-                        a_sec = a_parts[0]*3600 + a_parts[1]*60 + (a_parts[2] if len(a_parts)>2 else 0)
-                        diff = max(0, a_sec - t_sec)
-                        latency_sec = diff
-                        hrs = diff // 3600
-                        mins = (diff % 3600) // 60
-                        secs = diff % 60
-                        latency_str = f"{hrs:02d}:{mins:02d}:{secs:02d}"
-                    except Exception:
-                        pass
-
-                isda_cat = get_isda_category(cp_name)
-
-                cp_summaries.append({
-                    "cp_name": cp_name,
-                    "isda_category": isda_cat,
-                    "quote_count": len(cp_data.get("quotes", [])),
-                    "confidence": cp_data.get("confidence", 0),
-                    "avg_delta_bbg": avg_delta_bbg,
-                    "avg_delta_best": avg_delta_best,
-                    "win_count": win_count,
-                    "rfq_a": cp_data.get("rfq_a"),
-                    "responsiveness_sec": latency_sec,
-                    "responsiveness_str": latency_str,
-                    "is_slow": (latency_sec is not None and latency_sec > 1200),
-                })
-
-            def ranking_key(item: dict) -> tuple:
-                # Lower delta and faster responsiveness should rank higher after win count.
-                responsiveness = item["responsiveness_sec"] if item["responsiveness_sec"] is not None else 10**9
-                avg_delta_best = item["avg_delta_best"] if item["avg_delta_best"] is not None else 10**6
-                confidence = float(item.get("confidence", 0) or 0)
-                return (
-                    -int(item.get("win_count", 0)),
-                    float(avg_delta_best),
-                    int(responsiveness),
-                    -confidence,
-                    str(item.get("cp_name", "")),
-                )
-
-            cp_summaries.sort(key=ranking_key)
-
-            return self._json_response({
-                "session": current_session.to_dict(),
-                "structures": structures,
-                "best_quotes": best_quotes,
-                "cp_summaries": cp_summaries,
-                "approved_cps": approved_cps,
-                "ranking_basis": [
-                    "Best quotes won (descending)",
-                    "Average delta vs best (ascending)",
-                    "Responsiveness RFQ.A - RFQ.T (ascending)",
-                    "Parser confidence (descending)",
-                ],
-            })
+            query = parse_qs(urlparse(self.path).query)
+            include_synthetic = query.get("include_synthetic", ["false"])[0].lower() == "true"
+            result = calculate_session_summary(
+                current_session.to_dict(),
+                approved_cps,
+                include_synthetic=include_synthetic,
+            )
+            return self._json_response(result)
         except Exception as exc:
             import traceback
             traceback.print_exc()
-            return self._json_response({
-                "error": "summary failed",
-                "detail": str(exc),
-                "approved_cps": list(approved_cps.values()),
-                "cp_summaries": [],
-                "structures": [],
-                "ranking_basis": [],
-            }, status=500)
+            return self._json_response(
+                {
+                    "error": "summary failed",
+                    "detail": str(exc),
+                    "approved_cps": list(approved_cps.values()),
+                    "cp_summaries": [],
+                    "structures": [],
+                    "ranking_basis": [],
+                },
+                status=500,
+            )
 
     def _handle_get_monthly_summary(self):
-        """GET /api/monthly-summary?month=YYYY-MM — return aggregated monthly performance analytics."""
+        """GET /api/monthly-summary with optional same-month session selection."""
         try:
             query = parse_qs(urlparse(self.path).query)
             month_str = query.get("month", [""])[0]
             if not month_str:
                 month_str = current_session.date[:7] if current_session.date else datetime.now().strftime("%Y-%m")
 
-            # Ensure current active session is persisted so metrics reflect any live edits
-            if current_session.session_id and approved_cps:
-                try:
-                    session_manager.save_session(current_session.to_dict(), approved_cps)
-                except Exception:
-                    pass
+            raw_ids = query.get("session_id", []) + query.get("session_ids", [])
+            selected_ids = []
+            for raw_value in raw_ids:
+                selected_ids.extend(part.strip() for part in raw_value.split(",") if part.strip())
+            include_synthetic = query.get("include_synthetic", ["false"])[0].lower() == "true"
 
-            metrics = session_manager.get_monthly_cumulative_metrics(month_str)
+            metrics = session_manager.get_monthly_cumulative_metrics(
+                month_str,
+                selected_session_ids=selected_ids or None,
+                include_synthetic=include_synthetic,
+            )
             return self._json_response(metrics)
         except Exception as exc:
             import traceback
             traceback.print_exc()
             return self._json_response({"error": str(exc)}, status=500)
 
-    def _compute_summary_data(self) -> dict:
-        tenors = current_session.tenors
-        bands  = current_session.bands
-        bbg    = current_session.bbg_benchmarks
-
-        def clean_t(t: str) -> str:
-            return str(t or "").replace(" Avg", "").replace(" avg", "").strip().lower()
-
-        structures = []
-        for t in tenors:
-            for b in bands:
-                structures.append({"tenor": t, "band": b, "key": f"{t}|{b}"})
-
-        best_quotes = {}
-        for s in structures:
-            key = s["key"]
-            premiums = []
-            s_tenor_clean = clean_t(s["tenor"])
-            for cp_name, cp_data in approved_cps.items():
-                for q in cp_data.get("quotes", []):
-                    if clean_t(q.get("tenor", "")) == s_tenor_clean and q.get("band") == s["band"]:
-                        try:
-                            p = float(q.get("premium", 0))
-                            if p > 0:
-                                premiums.append((p, cp_name))
-                        except (ValueError, TypeError):
-                            pass
-            if premiums:
-                best_val, best_cp = min(premiums, key=lambda x: x[0])
-                best_quotes[key] = {"best_premium": best_val, "best_cp": best_cp}
-
-        cp_summaries = []
-        for cp_name, cp_data in approved_cps.items():
-            deltas_bbg = []
-            deltas_best = []
-            win_count = 0
-
-            for s in structures:
-                key = s["key"]
-                s_tenor_clean = clean_t(s["tenor"])
-                for q in cp_data.get("quotes", []):
-                    if clean_t(q.get("tenor", "")) == s_tenor_clean and q.get("band") == s["band"]:
-                        try:
-                            prem = float(q.get("premium", 0))
-                            if prem <= 0:
-                                continue
-                            if key in bbg and bbg[key].get("premium"):
-                                bbg_prem = float(bbg[key]["premium"])
-                                deltas_bbg.append(prem - bbg_prem)
-                            if key in best_quotes:
-                                best_p = best_quotes[key]["best_premium"]
-                                deltas_best.append(prem - best_p)
-                                if best_quotes[key]["best_cp"] == cp_name:
-                                    win_count += 1
-                        except (ValueError, TypeError):
-                            pass
-
-            avg_delta_bbg = round(sum(deltas_bbg) / len(deltas_bbg), 4) if deltas_bbg else None
-            avg_delta_best = round(sum(deltas_best) / len(deltas_best), 4) if deltas_best else None
-
-            latency_sec = None
-            latency_str = "—"
-            if cp_data.get("rfq_a") and current_session.rfq_t:
-                try:
-                    t_parts = [int(p) for p in current_session.rfq_t.split(":")[:3]]
-                    a_parts = [int(p) for p in cp_data["rfq_a"].split(":")[:3]]
-                    t_sec = t_parts[0]*3600 + t_parts[1]*60 + (t_parts[2] if len(t_parts)>2 else 0)
-                    a_sec = a_parts[0]*3600 + a_parts[1]*60 + (a_parts[2] if len(a_parts)>2 else 0)
-                    diff = max(0, a_sec - t_sec)
-                    latency_sec = diff
-                    hrs = diff // 3600
-                    mins = (diff % 3600) // 60
-                    secs = diff % 60
-                    latency_str = f"{hrs:02d}:{mins:02d}:{secs:02d}"
-                except Exception:
-                    pass
-
-            isda_cat = get_isda_category(cp_name)
-
-            cp_summaries.append({
-                "cp_name": cp_name,
-                "isda_category": isda_cat,
-                "quote_count": len(cp_data.get("quotes", [])),
-                "confidence": cp_data.get("confidence", 0),
-                "avg_delta_bbg": avg_delta_bbg,
-                "avg_delta_best": avg_delta_best,
-                "win_count": win_count,
-                "rfq_a": cp_data.get("rfq_a"),
-                "responsiveness_sec": latency_sec,
-                "responsiveness_str": latency_str,
-                "is_slow": (latency_sec is not None and latency_sec > 1200),
-            })
-
-        def ranking_key(item: dict) -> tuple:
-            responsiveness = item["responsiveness_sec"] if item["responsiveness_sec"] is not None else 10**9
-            avg_delta_best = item["avg_delta_best"] if item["avg_delta_best"] is not None else 10**6
-            confidence = float(item.get("confidence", 0) or 0)
-            return (
-                -int(item.get("win_count", 0)),
-                float(avg_delta_best),
-                int(responsiveness),
-                -confidence,
-                str(item.get("cp_name", "")),
+    def _handle_save_insight_ratings(self):
+        """POST /api/insight-ratings — save auditable FO insight scores."""
+        body = self._read_body()
+        session_id = str(body.get("session_id") or current_session.session_id)
+        ratings = body.get("ratings", {})
+        if not isinstance(ratings, dict) or not ratings:
+            return self._json_response({"error": "ratings object is required"}, status=400)
+        try:
+            session_manager.save_insight_scores(
+                session_id,
+                ratings,
+                rated_by=str(body.get("rated_by") or ""),
             )
+        except ValueError as exc:
+            return self._json_response({"error": str(exc)}, status=400)
+        return self._json_response(
+            {"status": "saved", "session_id": session_id, "rating_count": len(ratings)}
+        )
 
-        cp_summaries.sort(key=ranking_key)
-        return {"structures": structures, "best_quotes": best_quotes, "cp_summaries": cp_summaries}
+    def _compute_summary_data(self) -> dict:
+        result = calculate_session_summary(current_session.to_dict(), approved_cps)
+        return {
+            "structures": result["structures"],
+            "best_quotes": result["best_quotes"],
+            "cp_summaries": result["cp_summaries"],
+        }
 
     def _handle_generate_commentary(self):
         """GET/POST /api/generate-commentary — generate executive management commentary."""
@@ -856,7 +729,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Access-Control-Allow-Origin", "*")
+            if ALLOWED_ORIGIN:
+                self.send_header("Access-Control-Allow-Origin", ALLOWED_ORIGIN)
             self.send_header("Access-Control-Expose-Headers", "Content-Disposition, Content-Type, Content-Length")
             self.end_headers()
             self.wfile.write(data)
@@ -868,22 +742,62 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         try:
             parsed_url = urlparse(self.path)
             query = parse_qs(parsed_url.query)
+            body = self._read_body() if self.command == "POST" else {}
             month_str = query.get("month", [None])[0]
-            if not month_str and self.command == "POST":
-                body = self._read_body()
+            if not month_str:
                 month_str = body.get("month")
             if not month_str:
                 month_str = current_session.date[:7]
 
             monthly_sessions = session_manager.get_monthly_sessions(month_str)
 
-            # Ensure active session is included/persisted
-            monthly_sessions[current_session.session_id] = {
-                "session": current_session.to_dict(),
-                "approved_cps": approved_cps,
+            raw_ids = query.get("session_id", []) + query.get("session_ids", [])
+            body_ids = body.get("session_ids", [])
+            if isinstance(body_ids, str):
+                raw_ids.append(body_ids)
+            elif isinstance(body_ids, list):
+                raw_ids.extend(str(value) for value in body_ids)
+            selected_ids = {
+                part.strip()
+                for raw_value in raw_ids
+                for part in str(raw_value).split(",")
+                if part.strip()
             }
+            if selected_ids:
+                monthly_sessions = {
+                    session_id: payload
+                    for session_id, payload in monthly_sessions.items()
+                    if session_id in selected_ids
+                }
 
-            out_path = export_monthly_to_excel(month_str, monthly_sessions)
+            # Include current unsaved edits only when the active session is in
+            # the selected month and optional session combination.
+            if (
+                current_session.date.startswith(month_str)
+                and (not selected_ids or current_session.session_id in selected_ids)
+            ):
+                monthly_sessions[current_session.session_id] = {
+                    "session": current_session.to_dict(),
+                    "approved_cps": approved_cps,
+                }
+
+            if not monthly_sessions:
+                return self._json_response(
+                    {"error": "No sessions found for the selected month/date combination"},
+                    status=404,
+                )
+
+            include_synthetic = (
+                query.get("include_synthetic", [str(body.get("include_synthetic", "false"))])[0]
+                .lower()
+                == "true"
+            )
+            out_path = export_monthly_to_excel(
+                month_str,
+                monthly_sessions,
+                include_synthetic=include_synthetic,
+                insight_scores=session_manager.get_month_insight_scores(monthly_sessions),
+            )
             with open(out_path, "rb") as f:
                 data = f.read()
 
@@ -892,7 +806,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Access-Control-Allow-Origin", "*")
+            if ALLOWED_ORIGIN:
+                self.send_header("Access-Control-Allow-Origin", ALLOWED_ORIGIN)
             self.send_header("Access-Control-Expose-Headers", "Content-Disposition, Content-Type, Content-Length")
             self.end_headers()
             self.wfile.write(data)
@@ -926,7 +841,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        if ALLOWED_ORIGIN:
+            self.send_header("Access-Control-Allow-Origin", ALLOWED_ORIGIN)
         self.end_headers()
         self.wfile.write(body)
 
@@ -941,8 +857,9 @@ def main():
         sys.exit(1)
 
     ThreadingHTTPServer.allow_reuse_address = True
-    server = ThreadingHTTPServer(("0.0.0.0", PORT), DashboardHandler)
-    url = f"http://localhost:{PORT}"
+    server = ThreadingHTTPServer((HOST, PORT), DashboardHandler)
+    display_host = "localhost" if HOST in {"127.0.0.1", "::1"} else HOST
+    url = f"http://{display_host}:{PORT}"
     print(f"\n{'='*60}")
     print(f"  RFQ Review Dashboard")
     print(f"  {url}")

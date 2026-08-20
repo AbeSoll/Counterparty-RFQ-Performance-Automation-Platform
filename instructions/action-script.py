@@ -1,6 +1,7 @@
 {
   "filename": "raw_BBG_data.xlsx",
-  "webhook_url": "https://default3b2e894179484131978ab2dfc72950.91.environment.api.powerplatform.com:443/powerautomate/automations/direct/workflows/de8f3d826ea746b3b5be9e0a2fb7e932/triggers/manual/paths/invoke?api-version=1&sp=%2Ftriggers%2Fmanual%2Frun&sv=1.0&sig=kf-GlPB58HzxtKgywHxdql1Pu8bPmRXWqI3ggJWiPQ8",
+  "webhook_url": "",
+  "webhook_env_var": "RFQ_POWER_AUTOMATE_WEBHOOK_URL",
   "current_date": "2026-09-01",
   "data_period": 2,
   "strike_pairs": [

@@ -84,6 +84,13 @@
             <input type="date" id="sessionDate" class="input-field">
           </div>
           <div class="form-group">
+            <label class="label">Session Slot</label>
+            <select id="sessionType" class="input-field">
+              <option value="AM">AM</option>
+              <option value="PM">PM</option>
+            </select>
+          </div>
+          <div class="form-group">
             <label class="label">RFQ Blast Time (RFQ.T)</label>
             <input type="text" id="sessionRfqT" class="input-field" value="16:40:21"
               placeholder="HH:MM:SS (e.g. 16:40:21)">
@@ -445,6 +452,33 @@
         <!-- VIEW 2: MONTHLY CUMULATIVE SUMMARY CONTAINER   -->
         <!-- ============================================== -->
         <div id="monthlyCumulativeViewContainer" style="display:none;">
+          <!-- Same-month date/session combination controls -->
+          <div class="table-container" style="margin-bottom:16px;">
+            <div class="table-header" style="align-items:flex-start; gap:14px; flex-wrap:wrap;">
+              <div>
+                <div class="table-header__title">Monthly Analysis Scope</div>
+                <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">
+                  Select any AM/PM exercise-day combination within one month.
+                </div>
+              </div>
+              <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-left:auto;">
+                <label style="font-size:12px; color:var(--text-secondary);">
+                  Month
+                  <input id="monthlyMonthPicker" type="month" style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                </label>
+                <label style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px;">
+                  <input id="monthlyIncludeSynthetic" type="checkbox">
+                  Include synthetic/averaged quotes
+                </label>
+                <button id="monthlySelectAllBtn" class="btn btn-sm btn-outline" type="button">Select all</button>
+              </div>
+            </div>
+            <div id="monthlySessionFilters" style="display:flex; gap:8px; flex-wrap:wrap; padding:12px 14px;">
+              <span class="text-muted" style="font-size:12px;">Loading exercise days…</span>
+            </div>
+            <div id="monthlyRankingStatus" style="padding:0 14px 12px; font-size:11.5px; color:var(--text-muted);"></div>
+          </div>
+
           <!-- Monthly KPI Summary Cards -->
           <div class="stats-row" id="monthlyStatsRow" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:18px;">
             <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
@@ -469,6 +503,20 @@
             </div>
           </div>
 
+          <!-- Horizontal comparison requested for cumulative/date combinations -->
+          <div class="table-container" style="margin-bottom:16px;">
+            <div class="table-header">
+              <div class="table-header__title">Cumulative Cross-Counterparty Comparison</div>
+              <div class="table-header__tag">Selected Same-Month Sessions</div>
+            </div>
+            <div class="matrix-table-wrap">
+              <table id="monthlyPerformanceTable" style="width:100%; min-width:1500px;">
+                <thead id="monthlyPerformanceHead"></thead>
+                <tbody id="monthlyPerformanceBody"></tbody>
+              </table>
+            </div>
+          </div>
+
           <!-- Monthly Leaderboard Table -->
           <div class="table-container">
             <div class="table-header">
@@ -482,11 +530,11 @@
                     <th style="width:65px; text-align:center;">Final Rank</th>
                     <th>Counterparty</th>
                     <th>Classification</th>
-                    <th style="text-align:right;">Comp vs BBG (25%)</th>
-                    <th style="text-align:right;">Comp vs Best (25%)</th>
-                    <th style="text-align:center;">Responsiveness (40%)</th>
-                    <th style="text-align:center;">FO Insight (10%)</th>
-                    <th style="text-align:center; font-weight:700; color:var(--accent);">Total Score</th>
+                    <th style="text-align:right;">Comp vs BBG (<span id="monthlyBbgWeight">25%</span>)</th>
+                    <th style="text-align:right;">Comp vs Best (<span id="monthlyBestWeight">25%</span>)</th>
+                    <th style="text-align:center;">Responsiveness (<span id="monthlyRespWeight">40%</span>)</th>
+                    <th style="text-align:center;">FO Insight (<span id="monthlyInsightWeight">10%</span>)</th>
+                    <th style="text-align:center; font-weight:700; color:var(--accent);" title="Lower weighted rank score is better">Rank Score</th>
                     <th style="text-align:center;">Wins (Best Quotes)</th>
                     <th style="text-align:center;">Win Rate (%)</th>
                   </tr>

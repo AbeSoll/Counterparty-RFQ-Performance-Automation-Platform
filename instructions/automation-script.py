@@ -1,6 +1,7 @@
 import datetime
 import openpyxl
 import os
+from pathlib import Path
 import pyautogui
 import time
 import pyperclip
@@ -17,14 +18,30 @@ import json
 from typing import List, Dict, Tuple, Optional
 import traceback
 import keyboard
-import urllib3
- 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+
+def load_local_env():
+    """Load the repository's ignored .env without replacing managed values."""
+    env_path = Path(__file__).resolve().parent.parent / '.env'
+    if not env_path.exists():
+        return
+    for raw_line in env_path.read_text(encoding='utf-8').splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith('#') or '=' not in line:
+            continue
+        key, value = line.split('=', 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+load_local_env()
  
 class ConfigManager:
     """Manages configuration settings"""
-    def __init__(self, config_file='config_Dzul.json'):
-        self.config_file = config_file
+    def __init__(self, config_file=None):
+        self.config_file = config_file or os.environ.get(
+            'RFQ_AUTOMATION_CONFIG',
+            str(Path(__file__).resolve().with_name('action-script.py')),
+        )
         self.config = self.load_config()
    
     def load_config(self) -> dict:
@@ -83,7 +100,11 @@ class BloombergBot:
     def initialize_variables(self):
         """Initialize all variables from config"""
         self.filename = self.config['filename']
-        self.webhook_url = self.config['webhook_url']
+        # Signed webhook URLs are accepted only through the environment/.env.
+        webhook_env_var = self.config.get(
+            'webhook_env_var', 'RFQ_POWER_AUTOMATE_WEBHOOK_URL'
+        )
+        self.webhook_url = os.environ.get(webhook_env_var, '').strip()
        
         # Parse current date
         date_str = self.config['current_date']
@@ -599,14 +620,27 @@ class BloombergBot:
                 ]
             }
            
+            if not self.webhook_url:
+                print(
+                    "Power Automate webhook is not configured. Set "
+                    "RFQ_POWER_AUTOMATE_WEBHOOK_URL in the environment."
+                )
+                return False
+
             print(f"Sending Adaptive Card for {title} to Power Automate...")
-            response = requests.post(self.webhook_url, json=adaptive_card_payload, verify=False)
+            response = requests.post(
+                self.webhook_url,
+                json=adaptive_card_payload,
+                timeout=15,
+            )
            
             if response.status_code in [200, 202]:
                 print(f"✓ Successfully triggered flow for: {title}")
                 return True
             else:
-                print(f"✗ Failed. Status: {response.status_code}, Response: {response.text}")
+                # Avoid logging workflow response bodies because they can
+                # contain operational identifiers or diagnostic material.
+                print(f"✗ Failed. Status: {response.status_code}")
                 return False
                
         except Exception as e:
@@ -728,9 +762,8 @@ def main():
         print(traceback.format_exc())
         keyboard.unhook_all()
         ctypes.windll.user32.MessageBoxW(0, f"Critical error: {str(e)}", "Bloomberg Pricing Bot", 0x10)
- 
+
 if __name__ == '__main__':
     main()
- 
 
- 
+

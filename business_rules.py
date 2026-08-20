@@ -1,0 +1,110 @@
+"""Canonical business rules for RFQ analytics and reporting.
+
+This module is intentionally dependency-free.  The web API, persistence layer,
+analytics engine, and Excel exporter must import these definitions instead of
+maintaining their own counterparty lists or ranking weights.
+"""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+
+CANONICAL_CPS = (
+    "ANZ",
+    "BNP",
+    "CITI",
+    "CIMB/I",
+    "JPM",
+    "MACQ",
+    "MLIL",
+    "MSCG",
+    "SCBB/S",
+    "TOTSA",
+    "NATIXIS",
+    "ENGIE",
+    "SUMI",
+    "MERC",
+    "ICBC",
+)
+
+# This classification matches the current workbook layout and approved UI
+# design (10 ISDA, 5 Non-ISDA).  Changes must be made here and business-approved.
+CP_CLASSIFICATION = {
+    "ANZ": "ISDA",
+    "BNP": "ISDA",
+    "CITI": "ISDA",
+    "CIMB/I": "ISDA",
+    "JPM": "ISDA",
+    "MACQ": "ISDA",
+    "MLIL": "ISDA",
+    "MSCG": "ISDA",
+    "SCBB/S": "ISDA",
+    "TOTSA": "ISDA",
+    "NATIXIS": "Non-ISDA",
+    "ENGIE": "Non-ISDA",
+    "SUMI": "Non-ISDA",
+    "MERC": "Non-ISDA",
+    "ICBC": "Non-ISDA",
+}
+
+CP_ALIASES = {
+    "ANZ": "ANZ",
+    "BNP": "BNP",
+    "CITI": "CITI",
+    "CITIBANK": "CITI",
+    "CIMB": "CIMB/I",
+    "CIMB/I": "CIMB/I",
+    "CIMBI": "CIMB/I",
+    "JPM": "JPM",
+    "JP MORGAN": "JPM",
+    "JPMORGAN": "JPM",
+    "MACQ": "MACQ",
+    "MACQUARIE": "MACQ",
+    "MLIL": "MLIL",
+    "BOFA": "MLIL",
+    "BAML": "MLIL",
+    "MERRILL": "MLIL",
+    "MSCG": "MSCG",
+    "MS": "MSCG",
+    "MORGAN STANLEY": "MSCG",
+    "PTLCL": "MSCG",
+    "SCB": "SCBB/S",
+    "SCBB": "SCBB/S",
+    "SCBB/S": "SCBB/S",
+    "SCBBS": "SCBB/S",
+    "SCB/S": "SCBB/S",
+    "STANDARD CHARTERED": "SCBB/S",
+    "TOTSA": "TOTSA",
+    "TOTAL": "TOTSA",
+    "TOTALENERGIES": "TOTSA",
+    "NATIXIS": "NATIXIS",
+    "ENGIE": "ENGIE",
+    "SUMI": "SUMI",
+    "SUMITOMO": "SUMI",
+    "MERC": "MERC",
+    "MERCURIA": "MERC",
+    "ICBC": "ICBC",
+}
+
+OFFICIAL_RANKING_WEIGHTS = {
+    "bbg": Decimal("0.25"),
+    "best": Decimal("0.25"),
+    "responsiveness": Decimal("0.40"),
+    "insight": Decimal("0.10"),
+}
+
+PRICE_TIE_TOLERANCE = Decimal("0.0001")
+EXCLUDE_SYNTHETIC_FROM_OFFICIAL_RANKING = True
+SLOW_RESPONSE_SECONDS = 20 * 60
+CALCULATION_VERSION = "2.0.0"
+
+
+def canonical_cp_name(value: object) -> str:
+    key = str(value or "").strip().upper()
+    return CP_ALIASES.get(key, key)
+
+
+def get_cp_classification(value: object) -> str:
+    return CP_CLASSIFICATION.get(canonical_cp_name(value), "Unclassified")
+

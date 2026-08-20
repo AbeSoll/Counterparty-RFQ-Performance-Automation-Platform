@@ -24,6 +24,10 @@ const state = {
   approvedCPs: {},           // cp_name -> CPQuote dict
   currentParseResult: null,  // latest CP quote parsed
   modifiedFields: new Set(), // tracked edits
+  isCreatingSession: false,
+  monthlySelectionMonth: '',
+  monthlySelectedSessionIds: new Set(),
+  monthlyAvailableSessions: [],
 };
 
 // ================================================================
@@ -55,6 +59,7 @@ const calcTenorCount       = $('#calcTenorCount');
 const calcBandCount        = $('#calcBandCount');
 const calcTotalExpected    = $('#calcTotalExpected');
 const saveSessionConfigBtn = $('#saveSessionConfigBtn');
+const sessionType = $('#sessionType');
 const resetSessionBtn      = $('#resetSessionBtn');
 const deleteSessionBtn     = $('#deleteSessionBtn');
 
@@ -97,7 +102,6 @@ const matrixHead           = $('#matrixHead');
 const matrixBody           = $('#matrixBody');
 const refreshSummaryBtn    = $('#refreshSummaryBtn');
 const exportMonthlyExcelBtn = $('#exportMonthlyExcelBtn');
-const exportSummaryExcelBtn = $('#exportSummaryExcelBtn');
 const isdaFilterGroup       = $('#isdaFilterGroup');
 const countAll              = $('#countAll');
 const countIsda             = $('#countIsda');
@@ -127,7 +131,10 @@ async function init() {
   });
 
   // 2. Setup Session Modal Triggers
-  sessionConfigBtn.addEventListener('click', openSessionModal);
+  sessionConfigBtn.addEventListener('click', () => {
+    state.isCreatingSession = false;
+    openSessionModal();
+  });
   closeSessionModal.addEventListener('click', closeSessionModalFn);
   sessionModal.addEventListener('click', (e) => {
     if (e.target === sessionModal) closeSessionModalFn();
@@ -282,7 +289,7 @@ async function loadSessionList() {
           const opt = document.createElement('option');
           opt.value = s.session_id;
           const badge = s.approved_count > 0 ? ` (${s.approved_count} CPs)` : ' (Empty)';
-          opt.textContent = `${s.date}${badge}`;
+          opt.textContent = `${s.date} ${s.session_type || 'AM'}${badge}`;
           if (s.session_id === data.active_session_id) {
             opt.selected = true;
           }
@@ -313,6 +320,11 @@ async function handleSwitchSession() {
     }
     if (data.session) {
       state.session = data.session;
+      const activeMonth = (state.session.date || '').slice(0, 7);
+      const monthPicker = $('#monthlyMonthPicker');
+      if (monthPicker && activeMonth) monthPicker.value = activeMonth;
+      state.monthlySelectionMonth = '';
+      state.monthlySelectedSessionIds = new Set();
       updateSessionPill();
       renderTenorTags();
       renderBbgTable();
@@ -334,50 +346,12 @@ async function handleSwitchSession() {
 }
 
 async function handleNewSessionClick() {
+  state.isCreatingSession = true;
   openSessionModal();
   sessionDate.value = new Date().toISOString().slice(0, 10);
   sessionType.value = 'AM';
   sessionRfqT.value = '00:00:00';
   showToast('Configure and click Save to create a new session', 'info');
-}
-
-async function handleExportMonthlyExcel() {
-  if (!exportMonthlyExcelBtn) return;
-  const originalText = exportMonthlyExcelBtn.textContent;
-  exportMonthlyExcelBtn.textContent = '⏳ Generating Master...';
-  exportMonthlyExcelBtn.disabled = true;
-
-  try {
-    const monthStr = state.session.date ? state.session.date.slice(0, 7) : '2026-08';
-    const res = await fetch('/api/export-monthly-excel', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ month: monthStr }),
-    });
-
-    if (!res.ok) {
-      const errData = await res.json();
-      throw new Error(errData.error || `HTTP ${res.status}`);
-    }
-
-    const blob = await res.blob();
-    const url = window.URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.style.display = 'none';
-    a.href = url;
-    a.download = `FY2027_PCHP_CP_PR_Master_${monthStr.replace('-', '_')}.xlsx`;
-    document.body.appendChild(a);
-    a.click();
-    window.URL.revokeObjectURL(url);
-    document.body.removeChild(a);
-
-    showToast(`Master Monthly Workbook for ${monthStr} exported successfully!`, 'success');
-  } catch (err) {
-    showToast('Export failed: ' + err.message, 'error');
-  } finally {
-    exportMonthlyExcelBtn.textContent = originalText;
-    exportMonthlyExcelBtn.disabled = false;
-  }
 }
 
 // ================================================================
@@ -425,7 +399,13 @@ async function loadSessionData() {
 // Session Modal & Dynamic Tenor Manager
 // ================================================================
 function openSessionModal() {
+  const creating = Boolean(state.isCreatingSession);
   sessionDate.value = state.session.date || new Date().toISOString().slice(0, 10);
+  if (sessionType) sessionType.value = state.session.session_type || 'AM';
+  sessionDate.disabled = !creating;
+  if (sessionType) sessionType.disabled = !creating;
+  sessionDate.title = creating ? '' : 'Date is immutable after creation; create a new session to use another date.';
+  if (sessionType) sessionType.title = creating ? '' : 'AM/PM slot is immutable after creation.';
   sessionCommodity.value = state.session.commodity || 'Brent (CO1)';
   sessionRfqT.value = state.session.rfq_t || '16:40:21';
   renderTenorTags();
@@ -434,6 +414,7 @@ function openSessionModal() {
 
 function closeSessionModalFn() {
   sessionModal.classList.remove('visible');
+  state.isCreatingSession = false;
 }
 
 function renderTenorTags() {
@@ -513,6 +494,7 @@ function applyTenorPreset(preset) {
 async function handleSaveSessionConfig() {
   const payload = {
     date: sessionDate.value,
+    session_type: sessionType?.value || 'AM',
     commodity: sessionCommodity.value,
     rfq_t: sessionRfqT.value,
     tenors: state.session.tenors,
@@ -520,14 +502,23 @@ async function handleSaveSessionConfig() {
   };
 
   try {
-    const res = await fetch('/api/session', {
+    const endpoint = state.isCreatingSession ? '/api/sessions/new' : '/api/session';
+    const res = await fetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
     const data = await res.json();
+    if (!res.ok || data.error) {
+      throw new Error(data.error || `Session update failed (${res.status})`);
+    }
     if (data.session) {
       state.session = data.session;
+      state.isCreatingSession = false;
+      const monthPicker = $('#monthlyMonthPicker');
+      if (monthPicker) monthPicker.value = (state.session.date || '').slice(0, 7);
+      state.monthlySelectionMonth = '';
+      state.monthlySelectedSessionIds = new Set();
       updateSessionPill();
       renderBbgTable();
       closeSessionModalFn();
@@ -535,7 +526,7 @@ async function handleSaveSessionConfig() {
       showToast(`Session updated: ${state.session.expected_quote_count} quotes expected`, 'success');
     }
   } catch (e) {
-    showToast('Failed to save session config', 'error');
+    showToast('Failed to save session config: ' + e.message, 'error');
   }
 }
 
@@ -1439,23 +1430,124 @@ function initViewModeSwitcher() {
       btnSingle.classList.remove('active');
       if (singleContainer) singleContainer.style.display = 'none';
       if (monthlyContainer) monthlyContainer.style.display = 'block';
+      const picker = $('#monthlyMonthPicker');
+      if (picker && !picker.value) {
+        picker.value = (state.session.date || new Date().toISOString()).slice(0, 7);
+      }
       loadMonthlyCumulativeSummary();
     };
   }
+
+  const monthPicker = $('#monthlyMonthPicker');
+  monthPicker?.addEventListener('change', () => {
+    state.monthlySelectionMonth = '';
+    state.monthlySelectedSessionIds = new Set();
+    loadMonthlyCumulativeSummary();
+  });
+  $('#monthlyIncludeSynthetic')?.addEventListener('change', loadMonthlyCumulativeSummary);
+  $('#monthlySelectAllBtn')?.addEventListener('click', () => {
+    state.monthlySelectedSessionIds = new Set(
+      state.monthlyAvailableSessions.map(session => session.session_id)
+    );
+    loadMonthlyCumulativeSummary();
+  });
 }
 
 async function loadMonthlyCumulativeSummary() {
-  const monthStr = (state.session.date || new Date().toISOString()).slice(0, 7);
+  const picker = $('#monthlyMonthPicker');
+  const monthStr = picker?.value || (state.session.date || new Date().toISOString()).slice(0, 7);
+  if (picker && !picker.value) picker.value = monthStr;
+
+  const params = new URLSearchParams({ month: monthStr });
+  if ($('#monthlyIncludeSynthetic')?.checked) params.set('include_synthetic', 'true');
+  if (state.monthlySelectionMonth === monthStr && state.monthlySelectedSessionIds.size > 0) {
+    params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
+  }
   try {
-    const res = await fetch(`/api/monthly-summary?month=${encodeURIComponent(monthStr)}`);
+    const res = await fetch(`/api/monthly-summary?${params.toString()}`);
     const data = await res.json();
     if (!res.ok || data.error) {
       throw new Error(data.error || `Monthly summary failed (${res.status})`);
+    }
+    state.monthlyAvailableSessions = data.available_sessions || data.sessions || [];
+    if (state.monthlySelectionMonth !== monthStr) {
+      state.monthlySelectionMonth = monthStr;
+      state.monthlySelectedSessionIds = new Set(
+        state.monthlyAvailableSessions.map(session => session.session_id)
+      );
     }
     renderMonthlyCumulativeDashboard(data);
   } catch (e) {
     showToast('Failed to load monthly summary: ' + e.message, 'error');
   }
+}
+
+function renderMonthlySessionFilters(data) {
+  const container = $('#monthlySessionFilters');
+  if (!container) return;
+  const sessions = data.available_sessions || [];
+  if (sessions.length === 0) {
+    container.innerHTML = '<span class="text-muted" style="font-size:12px;">No saved sessions in this month.</span>';
+    return;
+  }
+
+  container.innerHTML = '';
+  sessions.forEach(session => {
+    const label = document.createElement('label');
+    label.style.cssText = 'display:flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid var(--border-subtle);border-radius:999px;font-size:12px;cursor:pointer;background:var(--surface-sunken);';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = state.monthlySelectedSessionIds.has(session.session_id);
+    input.addEventListener('change', () => {
+      if (input.checked) {
+        state.monthlySelectedSessionIds.add(session.session_id);
+      } else if (state.monthlySelectedSessionIds.size === 1) {
+        input.checked = true;
+        showToast('Select at least one session for cumulative analysis', 'info');
+        return;
+      } else {
+        state.monthlySelectedSessionIds.delete(session.session_id);
+      }
+      loadMonthlyCumulativeSummary();
+    });
+    const text = document.createElement('span');
+    text.textContent = `${session.date || session.session_id} ${session.session_type || ''} · ${session.approved_count || 0} CPs`;
+    label.append(input, text);
+    container.appendChild(label);
+  });
+}
+
+function renderMonthlyHorizontalComparison(rankings) {
+  const head = $('#monthlyPerformanceHead');
+  const body = $('#monthlyPerformanceBody');
+  if (!head || !body) return;
+
+  head.innerHTML = `<tr><th style="min-width:190px;">Performance Metric</th>${rankings.map(r => `
+    <th style="text-align:center; min-width:86px;">
+      <div>${escHtml(r.cp_name)}</div>
+      <span class="${r.isda_category === 'ISDA' ? 'badge-isda' : 'badge-nonisda'}" style="font-size:9px;">${escHtml(r.isda_category)}</span>
+    </th>`).join('')}</tr>`;
+
+  const signed = value => value === null || value === undefined ? '—' : `${value >= 0 ? '+' : ''}${Number(value).toFixed(3)}`;
+  const fixed = (value, places = 1, suffix = '') => value === null || value === undefined ? '—' : `${Number(value).toFixed(places)}${suffix}`;
+  const wins = value => value === null || value === undefined ? '—' : Number(value).toFixed(Number(value) % 1 ? 1 : 0);
+  const metrics = [
+    ['Avg Premium Delta vs BBG ($/bbl)', r => signed(r.avg_delta_bbg)],
+    ['Avg Premium Delta vs Best ($/bbl)', r => signed(r.avg_delta_best)],
+    ['Avg Responsiveness', r => fixed(r.avg_speed_minutes, 1, 'm')],
+    ['Winning Structures', r => `${wins(r.best_quote_count)} / ${r.total_quotes || 0}`],
+    ['Win Rate', r => fixed(r.win_rate_pct, 1, '%')],
+    ['Quote Coverage', r => fixed(r.coverage_pct, 1, '%')],
+    ['Sessions Participated', r => `${r.sessions_participated || 0}`],
+    ['FO Insight', r => r.insight_score === null || r.insight_score === undefined ? '—' : Number(r.insight_score).toFixed(1)],
+    ['Weighted Rank Score', r => typeof r.weighted_score === 'number' ? r.weighted_score.toFixed(2) : '—'],
+    ['Overall Rank', r => typeof r.rank === 'number' ? `#${r.rank}` : '—'],
+  ];
+  body.innerHTML = metrics.map(([label, getValue], rowIndex) => `
+    <tr>
+      <td style="font-weight:${rowIndex === metrics.length - 1 ? '700' : '500'};">${label}</td>
+      ${rankings.map(r => `<td style="text-align:center; font-family:'JetBrains Mono',monospace;${!r.has_activity ? 'opacity:.45;' : ''}">${getValue(r)}</td>`).join('')}
+    </tr>`).join('');
 }
 
 function renderMonthlyCumulativeDashboard(data) {
@@ -1471,6 +1563,21 @@ function renderMonthlyCumulativeDashboard(data) {
   const mTitle = $('#monthlyTableTitle');
   if (mLabel) mLabel.textContent = monthFormatted;
   if (mTitle) mTitle.textContent = monthFormatted;
+  const picker = $('#monthlyMonthPicker');
+  if (picker && picker.value !== monthStr) picker.value = monthStr;
+  renderMonthlySessionFilters(data);
+
+  const statusEl = $('#monthlyRankingStatus');
+  if (statusEl) {
+    const completion = data.insight_completion || {};
+    const status = data.ranking_status === 'official'
+      ? 'Official ranking: FO Insight is complete and included.'
+      : data.ranking_status === 'provisional_incomplete_fo_insight'
+        ? `Provisional ranking: FO Insight is incomplete (${completion.rated_active_cps || 0}/${completion.active_cps || 0} active CPs); the pillar is excluded to avoid bias.`
+        : 'Provisional ranking: no FO Insight rating is available; the 90% measurable weight is proportionally normalised.';
+    const synthetic = data.include_synthetic ? ' Synthetic quotes included.' : ' Synthetic quotes excluded.';
+    statusEl.textContent = `${status} Calculation ${data.calculation_version || ''}.${synthetic}`;
+  }
 
   const summary = data.summary || {};
   const statSessions = $('#statMonthlySessions');
@@ -1479,7 +1586,7 @@ function renderMonthlyCumulativeDashboard(data) {
   const statAvgDelta = $('#statMonthlyAvgDelta');
   const statAvgSpeed = $('#statMonthlyAvgSpeed');
 
-  if (statSessions) statSessions.textContent = `${summary.total_sessions || 0} Days`;
+  if (statSessions) statSessions.textContent = `${summary.total_sessions || 0} Sessions`;
   if (statStructs) statStructs.textContent = `${summary.total_structures || 0} Structures`;
   if (statCPs) statCPs.textContent = `${summary.active_cps_count || 0} / 15 Active`;
 
@@ -1495,10 +1602,22 @@ function renderMonthlyCumulativeDashboard(data) {
     statAvgSpeed.textContent = `${sVal.toFixed(1)} mins`;
   }
 
+  const weights = data.effective_weights || {};
+  const weightLabel = key => `${((weights[key] || 0) * 100).toFixed(1)}%`;
+  const bbgWeight = $('#monthlyBbgWeight');
+  const bestWeight = $('#monthlyBestWeight');
+  const respWeight = $('#monthlyRespWeight');
+  const insightWeight = $('#monthlyInsightWeight');
+  if (bbgWeight) bbgWeight.textContent = weightLabel('bbg');
+  if (bestWeight) bestWeight.textContent = weightLabel('best');
+  if (respWeight) respWeight.textContent = weightLabel('responsiveness');
+  if (insightWeight) insightWeight.textContent = weightLabel('insight');
+
   const tbody = $('#monthlyCumulativeBody');
   if (!tbody) return;
 
   const rankings = data.rankings || [];
+  renderMonthlyHorizontalComparison(rankings);
   if (rankings.length === 0) {
     tbody.innerHTML = '<tr><td colspan="10" class="empty-hint" style="text-align:center; padding:30px;">No session data found for this month.</td></tr>';
     return;
@@ -1506,7 +1625,7 @@ function renderMonthlyCumulativeDashboard(data) {
 
   let rowsHtml = '';
   rankings.forEach(r => {
-    const isISDA = ['ANZ', 'BNP', 'CITI', 'CIMB/I', 'JPM', 'MACQ', 'MLIL', 'MSCG', 'SCBB/S', 'TOTSA'].includes(r.cp_name);
+    const isISDA = r.isda_category === 'ISDA';
     const catBadge = isISDA ? '<span class="badge-isda">ISDA</span>' : '<span class="badge-nonisda">Non-ISDA</span>';
 
     let rankBadge = `<span style="font-weight:700; color:var(--text-muted);">—</span>`;
@@ -1516,9 +1635,9 @@ function renderMonthlyCumulativeDashboard(data) {
     else if (typeof r.rank === 'number') rankBadge = `<span style="font-weight:700;">#${r.rank}</span>`;
 
     let tierClass = 'badge-inactive';
-    if (r.performance_tier.includes('Tier 1')) tierClass = 'badge-active';
-    else if (r.performance_tier.includes('Tier 2')) tierClass = 'badge-isda';
-    else if (r.performance_tier.includes('Tier 3')) tierClass = 'badge-nonisda';
+    if ((r.performance_tier || '').includes('Tier 1')) tierClass = 'badge-active';
+    else if ((r.performance_tier || '').includes('Tier 2')) tierClass = 'badge-isda';
+    else if ((r.performance_tier || '').includes('Tier 3')) tierClass = 'badge-nonisda';
 
     const dBBG = r.avg_delta_bbg !== null ? (r.avg_delta_bbg >= 0 ? '+' : '') + r.avg_delta_bbg.toFixed(3) : '—';
     const dBBGColor = r.avg_delta_bbg !== null && r.avg_delta_bbg <= 0 ? 'color:#34d399;' : r.avg_delta_bbg !== null && r.avg_delta_bbg <= 0.1 ? 'color:#fbbf24;' : 'color:inherit;';
@@ -1530,7 +1649,7 @@ function renderMonthlyCumulativeDashboard(data) {
     const speedStr = r.avg_speed_minutes !== null ? `${r.avg_speed_minutes.toFixed(1)}m` : '—';
     const speedRankBadge = r.rank_resp !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_resp})</span>` : '';
 
-    const insightStr = r.insight_score !== undefined ? `${r.insight_score.toFixed(1)}` : '1.0';
+    const insightStr = r.insight_score !== undefined && r.insight_score !== null ? `${r.insight_score.toFixed(1)}` : '—';
     const insightRankBadge = r.rank_insight !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_insight})</span>` : '';
 
     const scoreStr = typeof r.weighted_score === 'number' ? r.weighted_score.toFixed(2) : (r.weighted_score || '—');
@@ -1563,7 +1682,7 @@ function renderMonthlyCumulativeDashboard(data) {
           ${scoreStr}
         </td>
         <td style="text-align:center; font-family:'JetBrains Mono',monospace; font-weight:700; color:${r.best_quote_count > 0 ? '#34d399' : 'inherit'};">
-          ${r.best_quote_count}
+          ${Number(r.best_quote_count).toFixed(Number(r.best_quote_count) % 1 ? 1 : 0)}
         </td>
         <td style="text-align:center;">
           <div style="display:flex; align-items:center; justify-content:center; gap:6px;">
@@ -1584,9 +1703,14 @@ function renderMonthlyCumulativeDashboard(data) {
 // Export Handlers (Excel)
 // ================================================================
 function handleExportMasterExcel() {
-  const monthStr = (state.session.date || new Date().toISOString()).slice(0, 7);
+  const monthStr = $('#monthlyMonthPicker')?.value || (state.session.date || new Date().toISOString()).slice(0, 7);
+  const params = new URLSearchParams({ month: monthStr, _t: Date.now().toString() });
+  if (state.monthlySelectionMonth === monthStr && state.monthlySelectedSessionIds.size > 0) {
+    params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
+  }
+  if ($('#monthlyIncludeSynthetic')?.checked) params.set('include_synthetic', 'true');
   showToast('Downloading Master Excel Workbook (.xlsx)...', 'info');
-  const downloadUrl = `/api/export-monthly-excel?month=${encodeURIComponent(monthStr)}&_t=${Date.now()}`;
+  const downloadUrl = `/api/export-monthly-excel?${params.toString()}`;
   const iframe = document.createElement('iframe');
   iframe.style.display = 'none';
   iframe.src = downloadUrl;

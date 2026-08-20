@@ -75,9 +75,13 @@ class RFQExcelReader:
     Ingests dated worksheets from the master Excel workbook into the platform.
     """
 
-    def __init__(self, workbook_path: Optional[Path] = None):
+    def __init__(
+        self,
+        workbook_path: Optional[Path] = None,
+        session_manager: Optional[SessionManager] = None,
+    ):
         self.workbook_path = Path(workbook_path or find_template_workbook())
-        self.session_manager = SessionManager()
+        self.session_manager = session_manager or SessionManager()
 
     def _read_shared_strings(self, z: zipfile.ZipFile) -> List[str]:
         if "xl/sharedStrings.xml" not in z.namelist():
@@ -113,8 +117,12 @@ class RFQExcelReader:
                 rid = m.group(2)
                 target = rel_map.get(rid, "")
 
-                # Check if this sheet is a dated sheet (e.g. '6_Aug_26', '11_Aug_26', '20_Aug_26')
-                if re.match(r"^\d{1,2}_[A-Za-z]{3}_\d{2}$", sheet_name):
+                # Dated sheet, optionally carrying an AM/PM and repetition
+                # suffix (for example 6_Aug_26_PM or 6_Aug_26_AM_2).
+                if re.match(
+                    r"^\d{1,2}_[A-Za-z]{3}_\d{2}(?:_(?:AM|PM))?(?:_\d+)?$",
+                    sheet_name,
+                ):
                     target_file = f"xl/{target}"
                     if target_file in z.namelist():
                         parsed = self._parse_sheet(z, target_file, sheet_name, shared_strings)
@@ -122,16 +130,6 @@ class RFQExcelReader:
                             sess_dict = parsed["session"]
                             approved = parsed["approved_cps"]
                             
-                            # Clean up any legacy or duplicate sessions for the SAME date (e.g. '20260806-AM', '20260806-PM')
-                            date_prefix = sess_dict.get("date", "").replace("-", "")
-                            if date_prefix:
-                                for old_file in self.session_manager.storage_dir.glob(f"{date_prefix}*.json"):
-                                    if old_file.stem != sess_dict["session_id"]:
-                                        try:
-                                            old_file.unlink()
-                                        except Exception:
-                                            pass
-
                             self.session_manager.save_session(sess_dict, approved)
                             results.append({
                                 "sheet_name": sheet_name,
@@ -185,7 +183,10 @@ class RFQExcelReader:
                 grid[r][col] = val
 
         # Parse session date from sheet name e.g. '6_Aug_26' -> '2026-08-06'
-        m = re.match(r"^(\d{1,2})_([A-Za-z]{3})_(\d{2})$", sheet_name)
+        m = re.match(
+            r"^(\d{1,2})_([A-Za-z]{3})_(\d{2})(?:_(AM|PM))?(?:_(\d+))?$",
+            sheet_name,
+        )
         if m:
             day, mon, yr = int(m.group(1)), m.group(2), int(m.group(3))
             try:
@@ -196,8 +197,15 @@ class RFQExcelReader:
         else:
             date_str = grid.get(17, {}).get("C", "2026-08-06")
 
-        # Canonical session ID is strictly the date slug (YYYYMMDD)
-        session_id = date_str.replace("-", "")
+        suffix_session_type = m.group(4) if m else None
+        suffix_sequence = int(m.group(5)) if m and m.group(5) else 1
+        detected_session_type = str(
+            suffix_session_type or grid.get(17, {}).get("B", "AM") or "AM"
+        ).strip().upper()
+        if detected_session_type not in {"AM", "PM"}:
+            detected_session_type = "AM"
+        sequence_suffix = f"-{suffix_sequence}" if suffix_sequence > 1 else ""
+        session_id = f"{date_str.replace('-', '')}-{detected_session_type}{sequence_suffix}"
 
         # Extract RFQ.T from row 17 Column Q
         raw_rfq_t = grid.get(17, {}).get("Q", "")
@@ -304,6 +312,7 @@ class RFQExcelReader:
         session_dict = {
             "session_id": session_id,
             "date": date_str,
+            "session_type": detected_session_type,
             "commodity": "Brent (CO1)",
             "rfq_t": detected_rfq_t,
             "tenors": ["Jan27", "Feb27", "Mar27", "Q127"],

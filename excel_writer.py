@@ -21,6 +21,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from analytics_engine import calculate_monthly_summary
+
 
 def find_template_workbook() -> Path:
     candidates = [
@@ -160,6 +162,9 @@ class RFQExcelWriter:
         month_str: str,
         sessions_dict: Dict[str, dict],
         output_path: Optional[Path] = None,
+        *,
+        include_synthetic: bool = False,
+        insight_scores: Optional[Dict[str, Any]] = None,
     ) -> Path:
         """
         Create a consolidated monthly master workbook bundling all dated sessions of that month.
@@ -176,7 +181,13 @@ class RFQExcelWriter:
             (data.get("session", {}), data.get("approved_cps", {}))
             for data in sessions_dict.values()
         ]
-        return self._export_sessions_to_package(sessions_list, output_path)
+        return self._export_sessions_to_package(
+            sessions_list,
+            output_path,
+            live_summary_month=month_str,
+            include_synthetic=include_synthetic,
+            insight_scores=insight_scores,
+        )
 
     def sync_to_master(
         self,
@@ -256,10 +267,78 @@ class RFQExcelWriter:
                 "message": f"Error syncing master workbook: {e}",
             }
 
+    def sync_month_to_master(
+        self,
+        month_str: str,
+        sessions_dict: Dict[str, dict],
+        master_path: Optional[Path] = None,
+        *,
+        insight_scores: Optional[Dict[str, Any]] = None,
+    ) -> dict:
+        """Atomically sync a complete month so Live_Summary stays cumulative."""
+        target_path = Path(master_path or self.template_path)
+        if not target_path.exists():
+            return {
+                "success": False,
+                "path": str(target_path),
+                "locked": False,
+                "message": f"Master workbook not found at {target_path}",
+            }
+        try:
+            with target_path.open("a+b"):
+                pass
+        except PermissionError:
+            return {
+                "success": False,
+                "path": str(target_path),
+                "locked": True,
+                "message": "Master Excel file is open. Close it before synchronizing.",
+            }
+
+        tmp_target = target_path.with_suffix(".tmp_sync.xlsx")
+        try:
+            self.export_monthly_master(
+                month_str,
+                sessions_dict,
+                tmp_target,
+                insight_scores=insight_scores,
+            )
+            shutil.move(str(tmp_target), str(target_path))
+            return {
+                "success": True,
+                "path": str(target_path),
+                "locked": False,
+                "message": f"Master workbook synchronized for {month_str}.",
+            }
+        except PermissionError:
+            return {
+                "success": False,
+                "path": str(target_path),
+                "locked": True,
+                "message": "Master Excel file is open. Close it before synchronizing.",
+            }
+        except Exception as exc:
+            return {
+                "success": False,
+                "path": str(target_path),
+                "locked": False,
+                "message": f"Error syncing monthly master workbook: {exc}",
+            }
+        finally:
+            if tmp_target.exists():
+                try:
+                    tmp_target.unlink()
+                except OSError:
+                    pass
+
     def _export_sessions_to_package(
         self,
         sessions_to_export: List[tuple[dict, dict]],
         output_path: Path,
+        *,
+        live_summary_month: Optional[str] = None,
+        include_synthetic: bool = False,
+        insight_scores: Optional[Dict[str, Any]] = None,
     ) -> Path:
         with zipfile.ZipFile(self.template_path, "r") as zin:
             shared_strings = self._read_shared_strings(zin)
@@ -298,15 +377,29 @@ class RFQExcelWriter:
             new_rel_entries = []
             new_content_type_overrides = []
 
-            # Update Day Sheets for each session
-            for session_data, approved_cps in sessions_to_export:
+            # Update Day Sheets for each session. PM and repeated same-day
+            # sessions receive distinct names instead of overwriting AM data.
+            used_sheet_names = set(sheet_map)
+            assigned_sheet_names = set()
+            for session_index, (session_data, approved_cps) in enumerate(sessions_to_export, start=1):
                 dt_str = session_data.get("date", datetime.now().strftime("%Y-%m-%d"))
                 try:
                     dt = datetime.strptime(dt_str, "%Y-%m-%d")
                 except ValueError:
                     dt = datetime.now()
 
-                sheet_name = f"{dt.day}_{dt.strftime('%b')}_{dt.strftime('%y')}"
+                base_sheet_name = f"{dt.day}_{dt.strftime('%b')}_{dt.strftime('%y')}"
+                slot = str(session_data.get("session_type") or "AM").upper()
+                sheet_name = base_sheet_name if slot == "AM" else f"{base_sheet_name}_{slot}"
+                if sheet_name in assigned_sheet_names:
+                    sequence = 2
+                    candidate = f"{sheet_name}_{sequence}"
+                    while candidate in used_sheet_names:
+                        sequence += 1
+                        candidate = f"{sheet_name}_{sequence}"
+                    sheet_name = candidate
+                used_sheet_names.add(sheet_name)
+                assigned_sheet_names.add(sheet_name)
 
                 if sheet_name in sheet_map:
                     # Update existing day sheet in place
@@ -367,13 +460,80 @@ class RFQExcelWriter:
                     )
                     updated_existing_sheets[target_file] = m_pop_xml
 
+            # Replace the legacy broken cross-sheet formula matrix with a
+            # canonical value snapshot produced by the same analytics engine
+            # as the web dashboard. This guarantees dashboard/Excel parity
+            # and removes every historical #REF! dependency.
+            if "Live_Summary" in sheet_map and sessions_to_export:
+                summary_month = live_summary_month
+                if not summary_month:
+                    dates = sorted(
+                        str(session.get("date", ""))
+                        for session, _ in sessions_to_export
+                        if session.get("date")
+                    )
+                    summary_month = dates[-1][:7] if dates else datetime.now().strftime("%Y-%m")
+                live_sessions: Dict[str, dict] = {}
+                for index, (session, cps) in enumerate(sessions_to_export, start=1):
+                    if not str(session.get("date", "")).startswith(summary_month):
+                        continue
+                    session_id = str(session.get("session_id") or "").strip()
+                    if not session_id:
+                        date_key = str(session.get("date", "")).replace("-", "")
+                        slot = str(session.get("session_type") or "AM").upper()
+                        session_id = f"{date_key}-{slot}"
+                    while session_id in live_sessions:
+                        session_id = f"{session_id}-{index}"
+                    live_sessions[session_id] = {
+                        "session": session,
+                        "approved_cps": cps,
+                    }
+                metrics = calculate_monthly_summary(
+                    summary_month,
+                    live_sessions,
+                    include_synthetic=include_synthetic,
+                    insight_scores=insight_scores,
+                )
+                live_target = f"xl/{sheet_map['Live_Summary']}"
+                updated_existing_sheets[live_target] = self._build_live_summary_xml(metrics)
+
+            # The legacy Random worksheet contains a deleted-range XLOOKUP in
+            # its Tenors column. Trade Date is already present in column E, so
+            # derive the month directly and remove the orphaned #REF! links.
+            if "Random" in sheet_map:
+                random_target = f"xl/{sheet_map['Random']}"
+                random_xml = zin.read(random_target).decode("utf-8")
+                updated_existing_sheets[random_target] = self._repair_random_sheet_refs(
+                    random_xml
+                )
+
+            # Formula caches in the source workbook contain historical #REF!
+            # values even where the current formula is structurally valid.
+            # Remove only cached error results so Excel recalculates them from
+            # the retained formula instead of displaying stale failures.
+            for worksheet_name in (
+                name
+                for name in zin.namelist()
+                if name.startswith("xl/worksheets/sheet") and name.endswith(".xml")
+            ):
+                worksheet_xml = updated_existing_sheets.get(worksheet_name)
+                if worksheet_xml is None:
+                    worksheet_xml = zin.read(worksheet_name).decode("utf-8")
+                cleaned_xml = self._clear_cached_formula_errors(worksheet_xml)
+                if cleaned_xml != worksheet_xml or worksheet_name in updated_existing_sheets:
+                    updated_existing_sheets[worksheet_name] = cleaned_xml
+            for worksheet_name, worksheet_xml in list(new_sheets_to_add.items()):
+                new_sheets_to_add[worksheet_name] = self._clear_cached_formula_errors(
+                    worksheet_xml
+                )
+
             # Clean and update Content_Types.xml (remove calcChain, add new worksheets)
             content_types_updated = re.sub(r'<Override PartName="/xl/calcChain\.xml"[^>]*/>', '', content_types_xml)
             if new_content_type_overrides:
                 content_types_updated = content_types_updated.replace("</Types>", f'{"".join(new_content_type_overrides)}</Types>')
 
             # Update workbook.xml (add new sheets before </sheets>)
-            wb_xml_updated = wb_xml
+            wb_xml_updated = self._force_full_calculation(wb_xml)
             if new_sheet_entries:
                 wb_xml_updated = wb_xml.replace("</sheets>", f'{"".join(new_sheet_entries)}</sheets>')
 
@@ -923,6 +1083,249 @@ class RFQExcelWriter:
 
         return final_xml, shared_strings
 
+    def _force_full_calculation(self, workbook_xml: str) -> str:
+        """Tell Excel to rebuild all retained day/month formulas on open."""
+        calc_pr = (
+            '<calcPr calcId="191029" calcMode="auto" fullCalcOnLoad="1" '
+            'forceFullCalc="1"/>'
+        )
+        if re.search(r"<calcPr\b[^>]*/>", workbook_xml):
+            return re.sub(r"<calcPr\b[^>]*/>", calc_pr, workbook_xml, count=1)
+        return workbook_xml.replace("</workbook>", f"{calc_pr}</workbook>")
+
+    def _repair_random_sheet_refs(self, worksheet_xml: str) -> str:
+        root = ET.fromstring(worksheet_xml)
+        changed = False
+        for cell in root.iter():
+            if not cell.tag.endswith("c"):
+                continue
+            ref = cell.get("r", "")
+            if not re.fullmatch(r"G\d+", ref):
+                continue
+            formula = next((child for child in cell if child.tag.endswith("f")), None)
+            if formula is None or "#REF!" not in str(formula.text or ""):
+                continue
+            row_number = re.sub(r"\D", "", ref)
+            formula.text = f'TEXT(E{row_number},"Mmm")'
+            cell.set("t", "str")
+            cached = next((child for child in cell if child.tag.endswith("v")), None)
+            if cached is not None:
+                cached.text = ""
+            changed = True
+        if not changed:
+            return worksheet_xml
+        generated = ET.tostring(root, encoding="utf-8").decode("utf-8")
+        generated = self._restore_root_namespaces(generated, worksheet_xml)
+        if not generated.startswith("<?xml"):
+            generated = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + generated
+        return generated
+
+    def _clear_cached_formula_errors(self, worksheet_xml: str) -> str:
+        if "#REF!" not in worksheet_xml:
+            return worksheet_xml
+        root = ET.fromstring(worksheet_xml)
+        changed = False
+        for cell in root.iter():
+            if not cell.tag.endswith("c"):
+                continue
+            formula = next((child for child in cell if child.tag.endswith("f")), None)
+            cached = next((child for child in cell if child.tag.endswith("v")), None)
+            if formula is None or cached is None or cached.text != "#REF!":
+                continue
+            cell.remove(cached)
+            if cell.get("t") == "e":
+                del cell.attrib["t"]
+            changed = True
+        if not changed:
+            return worksheet_xml
+        generated = ET.tostring(root, encoding="utf-8").decode("utf-8")
+        generated = self._restore_root_namespaces(generated, worksheet_xml)
+        if not generated.startswith("<?xml"):
+            generated = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n' + generated
+        return generated
+
+    def _build_live_summary_xml(self, metrics: dict) -> str:
+        """Build a dependency-free Live_Summary snapshot from canonical metrics."""
+
+        def column_letter(number: int) -> str:
+            letters = ""
+            while number:
+                number, remainder = divmod(number - 1, 26)
+                letters = chr(65 + remainder) + letters
+            return letters
+
+        def cell_xml(ref: str, value: Any) -> str:
+            if value is None:
+                value = "—"
+            if isinstance(value, bool):
+                return f'<c r="{ref}" t="b"><v>{1 if value else 0}</v></c>'
+            if isinstance(value, (int, float)):
+                return f'<c r="{ref}"><v>{format(value, ".15g")}</v></c>'
+            escaped = self._escape_xml(str(value))
+            preserve = ' xml:space="preserve"' if str(value).strip() != str(value) else ""
+            return f'<c r="{ref}" t="inlineStr"><is><t{preserve}>{escaped}</t></is></c>'
+
+        rows: Dict[int, List[Any]] = {}
+
+        def add_row(row_number: int, values: List[Any]) -> None:
+            rows[row_number] = values
+
+        month = metrics.get("month", "")
+        rankings = list(metrics.get("rankings", []))
+        selected_ids = list(metrics.get("selected_session_ids", []))
+        weights = metrics.get("effective_weights", {})
+        status = metrics.get("ranking_status", "")
+        if status == "official":
+            status_label = "Official — FO Insight complete and included"
+        elif status == "provisional_incomplete_fo_insight":
+            completion = metrics.get("insight_completion", {})
+            status_label = (
+                "Provisional — FO Insight incomplete "
+                f"({completion.get('rated_active_cps', 0)}/{completion.get('active_cps', 0)}); "
+                "pillar excluded"
+            )
+        else:
+            status_label = "Provisional — FO Insight unavailable; measurable weights normalised"
+        weight_text = ", ".join(
+            f"{key}: {float(value) * 100:.2f}%" for key, value in weights.items()
+        )
+
+        add_row(1, ["Live Cross-Counterparty Comparison & Ranking"])
+        add_row(
+            2,
+            [
+                f"Month: {month} | Sessions: {metrics.get('session_count', 0)} | "
+                f"Calculation version: {metrics.get('calculation_version', '')}"
+            ],
+        )
+        add_row(3, [f"Ranking status: {status_label} | Effective weights: {weight_text}"])
+        add_row(4, [f"Selected sessions: {', '.join(selected_ids) or 'None'}"])
+
+        add_row(5, ["Performance Metric"] + [row.get("cp_name", "") for row in rankings])
+
+        def signed(value: Any, places: int = 4) -> str:
+            if value is None:
+                return "—"
+            numeric = float(value)
+            return f"{numeric:+.{places}f}"
+
+        def fixed(value: Any, places: int = 1, suffix: str = "") -> str:
+            if value is None:
+                return "—"
+            return f"{float(value):.{places}f}{suffix}"
+
+        horizontal_metrics = [
+            ("Avg Premium Delta vs BBG ($/bbl)", lambda row: signed(row.get("avg_delta_bbg"))),
+            ("Avg Premium Delta vs Best ($/bbl)", lambda row: signed(row.get("avg_delta_best"))),
+            ("Avg Responsiveness", lambda row: fixed(row.get("avg_speed_minutes"), 1, " min")),
+            ("Winning Structures", lambda row: row.get("best_quote_count", 0)),
+            ("Win Rate", lambda row: fixed(row.get("win_rate_pct"), 1, "%")),
+            ("Quote Coverage", lambda row: fixed(row.get("coverage_pct"), 1, "%")),
+            ("Sessions Participated", lambda row: row.get("sessions_participated", 0)),
+            ("FO Insight", lambda row: fixed(row.get("insight_score"), 1)),
+            (
+                "Weighted Rank Score",
+                lambda row: row.get("weighted_score")
+                if isinstance(row.get("weighted_score"), (int, float))
+                else "—",
+            ),
+            ("Overall Rank", lambda row: f"#{row['rank']}" if isinstance(row.get("rank"), int) else "—"),
+        ]
+        for row_number, (label, getter) in enumerate(horizontal_metrics, start=6):
+            add_row(row_number, [label] + [getter(ranking) for ranking in rankings])
+
+        add_row(18, ["Detailed Monthly Leaderboard"])
+        add_row(
+            19,
+            [
+                "Final Rank",
+                "Counterparty",
+                "Classification",
+                "Avg Delta vs BBG",
+                "BBG Rank",
+                "Avg Delta vs Best",
+                "Best Rank",
+                "Avg Response (min)",
+                "Response Rank",
+                "FO Insight",
+                "Insight Rank",
+                "Weighted Score",
+                "Wins",
+                "Win Rate",
+                "Coverage",
+                "Tier",
+            ],
+        )
+        for row_number, ranking in enumerate(rankings, start=20):
+            add_row(
+                row_number,
+                [
+                    ranking.get("rank", "—"),
+                    ranking.get("cp_name", ""),
+                    ranking.get("isda_category", ""),
+                    ranking.get("avg_delta_bbg"),
+                    ranking.get("rank_bbg", "—"),
+                    ranking.get("avg_delta_best"),
+                    ranking.get("rank_best", "—"),
+                    ranking.get("avg_speed_minutes"),
+                    ranking.get("rank_resp", "—"),
+                    ranking.get("insight_score"),
+                    ranking.get("rank_insight", "—"),
+                    ranking.get("weighted_score", "—"),
+                    ranking.get("best_quote_count", 0),
+                    ranking.get("win_rate_pct", 0),
+                    ranking.get("coverage_pct", 0),
+                    ranking.get("performance_tier", ""),
+                ],
+            )
+
+        session_header_row = 37
+        add_row(session_header_row - 1, ["Included Exercise Sessions"])
+        add_row(session_header_row, ["Session ID", "Date", "Slot", "Approved CPs", "Structures"])
+        for row_number, session in enumerate(metrics.get("sessions", []), start=session_header_row + 1):
+            add_row(
+                row_number,
+                [
+                    session.get("session_id", ""),
+                    session.get("date", ""),
+                    session.get("session_type", ""),
+                    session.get("approved_count", 0),
+                    session.get("requested_structures", 0),
+                ],
+            )
+
+        max_row = max(rows) if rows else 1
+        max_column = max((len(values) for values in rows.values()), default=1)
+        sheet_rows = []
+        for row_number in sorted(rows):
+            cells = "".join(
+                cell_xml(f"{column_letter(column_number)}{row_number}", value)
+                for column_number, value in enumerate(rows[row_number], start=1)
+            )
+            sheet_rows.append(f'<row r="{row_number}">{cells}</row>')
+
+        column_definitions = [
+            '<col min="1" max="1" width="34" customWidth="1"/>',
+            '<col min="2" max="2" width="18" customWidth="1"/>',
+            f'<col min="3" max="{max(3, max_column)}" width="14" customWidth="1"/>',
+        ]
+        dimension = f"A1:{column_letter(max_column)}{max_row}"
+        return (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+            f'<worksheet xmlns="{MAIN_NS}">'
+            f'<dimension ref="{dimension}"/>'
+            '<sheetViews><sheetView workbookViewId="0">'
+            '<pane xSplit="1" ySplit="5" topLeftCell="B6" activePane="bottomRight" state="frozen"/>'
+            '</sheetView></sheetViews>'
+            '<sheetFormatPr defaultRowHeight="15"/>'
+            f'<cols>{"".join(column_definitions)}</cols>'
+            f'<sheetData>{"".join(sheet_rows)}</sheetData>'
+            f'<autoFilter ref="A19:{column_letter(max_column)}{19 + len(rankings)}"/>'
+            '<mergeCells count="4"><mergeCell ref="A1:P1"/><mergeCell ref="A2:P2"/>'
+            '<mergeCell ref="A3:P3"/><mergeCell ref="A4:P4"/></mergeCells>'
+            '</worksheet>'
+        )
+
     def _restore_root_namespaces(self, generated_xml: str, template_xml: str) -> str:
         """Keep all namespace declarations required by the original worksheet."""
         gen_clean = re.sub(r'</?ns\d+:', lambda m: '</' if m.group(0).startswith('</') else '<', generated_xml)
@@ -968,12 +1371,21 @@ def export_monthly_to_excel(
     month_str: str,
     sessions_dict: Dict[str, dict],
     output_path: Optional[Path] = None,
+    *,
+    include_synthetic: bool = False,
+    insight_scores: Optional[Dict[str, Any]] = None,
 ) -> Path:
     """
     Convenience wrapper to export all sessions in a month to a consolidated master Excel workbook.
     """
     writer = RFQExcelWriter()
-    return writer.export_monthly_master(month_str, sessions_dict, output_path)
+    return writer.export_monthly_master(
+        month_str,
+        sessions_dict,
+        output_path,
+        include_synthetic=include_synthetic,
+        insight_scores=insight_scores,
+    )
 
 
 # ---------------------------------------------------------------------------

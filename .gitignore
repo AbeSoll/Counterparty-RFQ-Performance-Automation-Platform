@@ -31,6 +31,9 @@ ENV/
 scratch/
 instructions/exports/
 *.xlsx.tmp
+data/*.db
+data/*.db-shm
+data/*.db-wal
 
 # IDE / OS
 .vscode/

@@ -58,6 +58,24 @@ class TestSessionManager(unittest.TestCase):
         self.assertIn("20260806-AM", aug_sessions)
         self.assertIn("20260811-AM", aug_sessions)
 
+        selected = self.sm.get_monthly_cumulative_metrics(
+            "2026-08", selected_session_ids=["20260806-AM"]
+        )
+        self.assertEqual(selected["selected_session_ids"], ["20260806-AM"])
+        self.assertEqual(
+            {row["session_id"] for row in selected["available_sessions"]},
+            {"20260806-AM", "20260811-AM"},
+        )
+
+    def test_session_identity_supports_am_pm_and_repeated_slots(self):
+        self.assertEqual(self.sm.next_session_id("2026-08-21", "AM"), "20260821-AM")
+        self.sm.save_session(
+            {"session_id": "20260821-AM", "date": "2026-08-21", "session_type": "AM"},
+            {},
+        )
+        self.assertEqual(self.sm.next_session_id("2026-08-21", "PM"), "20260821-PM")
+        self.assertEqual(self.sm.next_session_id("2026-08-21", "AM"), "20260821-AM-2")
+
 
 if __name__ == "__main__":
     unittest.main()

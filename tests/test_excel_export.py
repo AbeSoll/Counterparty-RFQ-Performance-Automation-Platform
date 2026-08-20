@@ -9,6 +9,25 @@ from excel_writer import RFQExcelWriter
 
 
 class TestExcelExport(unittest.TestCase):
+    def test_same_day_am_and_pm_use_distinct_worksheets(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            output_path = Path(tmp_dir) / "same_day.xlsx"
+            sessions = {
+                "20991230-AM": {
+                    "session": {"session_id": "20991230-AM", "date": "2099-12-30", "session_type": "AM"},
+                    "approved_cps": {},
+                },
+                "20991230-PM": {
+                    "session": {"session_id": "20991230-PM", "date": "2099-12-30", "session_type": "PM"},
+                    "approved_cps": {},
+                },
+            }
+            RFQExcelWriter().export_monthly_master("2099-12", sessions, output_path)
+            with zipfile.ZipFile(output_path) as workbook:
+                workbook_xml = workbook.read("xl/workbook.xml").decode("utf-8")
+            self.assertIn('name="30_Dec_99"', workbook_xml)
+            self.assertIn('name="30_Dec_99_PM"', workbook_xml)
+
     def test_new_session_sheet_preserves_template_namespaces(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             output_path = Path(tmp_dir) / "rfq_export.xlsx"
@@ -64,7 +83,7 @@ class TestExcelExport(unittest.TestCase):
 
             with zipfile.ZipFile(output_path) as z:
                 wb_xml = z.read("xl/workbook.xml").decode("utf-8")
-                self.assertIn('name="18_Aug_26"', wb_xml)
+                self.assertIn('name="18_Aug_26_PM"', wb_xml)
                 self.assertNotIn("ns0:", wb_xml)
 
 

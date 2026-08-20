@@ -2,8 +2,8 @@
   "session": {
     "session_id": "20260806",
     "date": "2026-08-06",
-    "session_type": "AM",
     "commodity": "Brent (CO1)",
+    "rfq_t": "16:40:22",
     "tenors": [
       "Jan27",
       "Feb27",
@@ -14,79 +14,78 @@
       "-5",
       "-10"
     ],
-    "rfq_t": "16:40:22",
     "expected_quote_count": 8,
     "bbg_benchmarks": {
       "Jan27|-5": {
         "tenor": "Jan27",
         "band": "-5",
-        "atm_strike": 74.715,
-        "lower_strike": 69.715,
-        "premium": 2.59,
-        "swap_ref": 74.715,
-        "timestamp": "16:35:00"
-      },
-      "Jan27|-10": {
-        "tenor": "Jan27",
-        "band": "-10",
-        "atm_strike": 74.715,
-        "lower_strike": 64.715,
-        "premium": 4.52,
-        "swap_ref": 74.715,
+        "atm_strike": "74.715",
+        "lower_strike": "69.715",
+        "premium": "2.59",
+        "swap_ref": "74.715",
         "timestamp": "16:35:00"
       },
       "Feb27|-5": {
         "tenor": "Feb27",
         "band": "-5",
-        "atm_strike": 74.229,
-        "lower_strike": 69.229,
-        "premium": 2.54,
-        "swap_ref": 74.229,
-        "timestamp": "16:35:00"
-      },
-      "Feb27|-10": {
-        "tenor": "Feb27",
-        "band": "-10",
-        "atm_strike": 74.229,
-        "lower_strike": 64.229,
-        "premium": 4.47,
-        "swap_ref": 74.229,
+        "atm_strike": "74.229",
+        "lower_strike": "69.229",
+        "premium": "2.54",
+        "swap_ref": "74.229",
         "timestamp": "16:35:00"
       },
       "Mar27|-5": {
         "tenor": "Mar27",
         "band": "-5",
-        "atm_strike": 73.814,
-        "lower_strike": 68.814,
-        "premium": 2.49,
-        "swap_ref": 73.814,
-        "timestamp": "16:35:00"
-      },
-      "Mar27|-10": {
-        "tenor": "Mar27",
-        "band": "-10",
-        "atm_strike": 73.814,
-        "lower_strike": 63.814,
-        "premium": 4.4,
-        "swap_ref": 73.814,
+        "atm_strike": "73.814",
+        "lower_strike": "68.814",
+        "premium": "2.49",
+        "swap_ref": "73.814",
         "timestamp": "16:35:00"
       },
       "Q127|-5": {
         "tenor": "Q127",
         "band": "-5",
-        "atm_strike": 74.238,
-        "lower_strike": 69.238,
-        "premium": 2.54,
-        "swap_ref": 74.238,
+        "atm_strike": "74.238",
+        "lower_strike": "69.238",
+        "premium": "2.54",
+        "swap_ref": "74.238",
+        "timestamp": "16:35:00"
+      },
+      "Jan27|-10": {
+        "tenor": "Jan27",
+        "band": "-10",
+        "atm_strike": "74.715",
+        "lower_strike": "64.715",
+        "premium": "4.52",
+        "swap_ref": "74.715",
+        "timestamp": "16:35:00"
+      },
+      "Feb27|-10": {
+        "tenor": "Feb27",
+        "band": "-10",
+        "atm_strike": "74.229",
+        "lower_strike": "64.229",
+        "premium": "4.47",
+        "swap_ref": "74.229",
+        "timestamp": "16:35:00"
+      },
+      "Mar27|-10": {
+        "tenor": "Mar27",
+        "band": "-10",
+        "atm_strike": "73.814",
+        "lower_strike": "63.814",
+        "premium": "4.4",
+        "swap_ref": "73.814",
         "timestamp": "16:35:00"
       },
       "Q127|-10": {
         "tenor": "Q127",
         "band": "-10",
-        "atm_strike": 74.238,
-        "lower_strike": 64.238,
-        "premium": 4.46,
-        "swap_ref": 74.238,
+        "atm_strike": "74.238",
+        "lower_strike": "64.238",
+        "premium": "4.46",
+        "swap_ref": "74.238",
         "timestamp": "16:35:00"
       }
     }
@@ -178,7 +177,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449132"
     },
     "BNP": {
       "cp_name": "BNP",
@@ -266,7 +265,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449138"
     },
     "CITI": {
       "cp_name": "CITI",
@@ -354,7 +353,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449140"
     },
     "CIMB/I": {
       "cp_name": "CIMB/I",
@@ -442,7 +441,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449141"
     },
     "JPM": {
       "cp_name": "JPM",
@@ -530,7 +529,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449143"
     },
     "MACQ": {
       "cp_name": "MACQ",
@@ -618,7 +617,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449144"
     },
     "MLIL": {
       "cp_name": "MLIL",
@@ -706,7 +705,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449145"
     },
     "MSCG": {
       "cp_name": "MSCG",
@@ -794,7 +793,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449146"
     },
     "SCBB/S": {
       "cp_name": "SCBB/S",
@@ -882,7 +881,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449148"
     },
     "TOTSA": {
       "cp_name": "TOTSA",
@@ -970,7 +969,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449149"
     },
     "NATIXIS": {
       "cp_name": "NATIXIS",
@@ -1058,7 +1057,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449150"
     },
     "ENGIE": {
       "cp_name": "ENGIE",
@@ -1146,7 +1145,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449151"
     },
     "SUMI": {
       "cp_name": "SUMI",
@@ -1234,7 +1233,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449153"
     },
     "MERC": {
       "cp_name": "MERC",
@@ -1322,7 +1321,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449154"
     },
     "ICBC": {
       "cp_name": "ICBC",
@@ -1410,8 +1409,8 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T21:22:27.919591"
+      "approved_at": "2026-08-20T23:18:19.449155"
     }
   },
-  "saved_at": "2026-08-20T22:45:21.841185"
+  "saved_at": "2026-08-20T23:18:19.450403"
 }
