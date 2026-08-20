@@ -198,6 +198,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/summary":
             return self._handle_get_summary()
 
+        if path == "/api/monthly-summary":
+            return self._handle_get_monthly_summary()
+
         if path == "/api/generate-commentary":
             return self._handle_generate_commentary()
 
@@ -675,6 +678,28 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 "structures": [],
                 "ranking_basis": [],
             }, status=500)
+
+    def _handle_get_monthly_summary(self):
+        """GET /api/monthly-summary?month=YYYY-MM — return aggregated monthly performance analytics."""
+        try:
+            query = parse_qs(urlparse(self.path).query)
+            month_str = query.get("month", [""])[0]
+            if not month_str:
+                month_str = current_session.date[:7] if current_session.date else datetime.now().strftime("%Y-%m")
+
+            # Ensure current active session is persisted so metrics reflect any live edits
+            if current_session.session_id and approved_cps:
+                try:
+                    session_manager.save_session(current_session.to_dict(), approved_cps)
+                except Exception:
+                    pass
+
+            metrics = session_manager.get_monthly_cumulative_metrics(month_str)
+            return self._json_response(metrics)
+        except Exception as exc:
+            import traceback
+            traceback.print_exc()
+            return self._json_response({"error": str(exc)}, status=500)
 
     def _compute_summary_data(self) -> dict:
         tenors = current_session.tenors

@@ -214,8 +214,15 @@ async function init() {
   saveBbgBtn.addEventListener('click', handleSaveBbgBenchmarks);
 
   // 6. Summary Tab Listeners
-  refreshSummaryBtn.addEventListener('click', loadSummaryMatrix);
+  refreshSummaryBtn.addEventListener('click', () => {
+    loadSummaryMatrix();
+    const monthlyContainer = $('#monthlyCumulativeViewContainer');
+    if (monthlyContainer && monthlyContainer.style.display !== 'none') {
+      loadMonthlyCumulativeSummary();
+    }
+  });
   exportMonthlyExcelBtn?.addEventListener('click', handleExportMasterExcel);
+  initViewModeSwitcher();
 
   // Topbar Session Selector Listeners
   sessionSelect?.addEventListener('change', handleSwitchSession);
@@ -1387,6 +1394,190 @@ function renderSummaryDashboard(data) {
     rowHtml += `</tr>`;
     matrixBody.innerHTML += rowHtml;
   });
+
+  // Update header badges
+  const actDateBadge = $('#activeDateBadge');
+  const mLabel = $('#monthlyLabel');
+  if (actDateBadge) actDateBadge.textContent = state.session.date || '—';
+  if (mLabel) {
+    const mStr = (state.session.date || new Date().toISOString()).slice(0, 7);
+    try {
+      const [y, m] = mStr.split('-');
+      const dt = new Date(parseInt(y), parseInt(m) - 1, 1);
+      mLabel.textContent = dt.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+    } catch (e) {
+      mLabel.textContent = mStr;
+    }
+  }
+
+  // If monthly cumulative view is currently open, refresh it as well
+  const monthlyContainer = $('#monthlyCumulativeViewContainer');
+  if (monthlyContainer && monthlyContainer.style.display !== 'none') {
+    loadMonthlyCumulativeSummary();
+  }
+}
+
+// ================================================================
+// Monthly Cumulative Analytics View Switcher & Loader
+// ================================================================
+function initViewModeSwitcher() {
+  const btnSingle = $('#btnViewSingleDate');
+  const btnMonthly = $('#btnViewMonthlyCumulative');
+  const singleContainer = $('#singleDateViewContainer');
+  const monthlyContainer = $('#monthlyCumulativeViewContainer');
+
+  if (btnSingle && btnMonthly) {
+    btnSingle.onclick = () => {
+      btnSingle.classList.add('active');
+      btnMonthly.classList.remove('active');
+      if (singleContainer) singleContainer.style.display = 'block';
+      if (monthlyContainer) monthlyContainer.style.display = 'none';
+    };
+
+    btnMonthly.onclick = () => {
+      btnMonthly.classList.add('active');
+      btnSingle.classList.remove('active');
+      if (singleContainer) singleContainer.style.display = 'none';
+      if (monthlyContainer) monthlyContainer.style.display = 'block';
+      loadMonthlyCumulativeSummary();
+    };
+  }
+}
+
+async function loadMonthlyCumulativeSummary() {
+  const monthStr = (state.session.date || new Date().toISOString()).slice(0, 7);
+  try {
+    const res = await fetch(`/api/monthly-summary?month=${encodeURIComponent(monthStr)}`);
+    const data = await res.json();
+    if (!res.ok || data.error) {
+      throw new Error(data.error || `Monthly summary failed (${res.status})`);
+    }
+    renderMonthlyCumulativeDashboard(data);
+  } catch (e) {
+    showToast('Failed to load monthly summary: ' + e.message, 'error');
+  }
+}
+
+function renderMonthlyCumulativeDashboard(data) {
+  const monthStr = data.month || '2026-08';
+  let monthFormatted = monthStr;
+  try {
+    const [y, m] = monthStr.split('-');
+    const dt = new Date(parseInt(y), parseInt(m) - 1, 1);
+    monthFormatted = dt.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+  } catch (e) {}
+
+  const mLabel = $('#monthlyLabel');
+  const mTitle = $('#monthlyTableTitle');
+  if (mLabel) mLabel.textContent = monthFormatted;
+  if (mTitle) mTitle.textContent = monthFormatted;
+
+  const summary = data.summary || {};
+  const statSessions = $('#statMonthlySessions');
+  const statStructs = $('#statMonthlyStructures');
+  const statCPs = $('#statMonthlyActiveCPs');
+  const statAvgDelta = $('#statMonthlyAvgDelta');
+  const statAvgSpeed = $('#statMonthlyAvgSpeed');
+
+  if (statSessions) statSessions.textContent = `${summary.total_sessions || 0} Days`;
+  if (statStructs) statStructs.textContent = `${summary.total_structures || 0} Structures`;
+  if (statCPs) statCPs.textContent = `${summary.active_cps_count || 0} / 15 Active`;
+
+  if (statAvgDelta) {
+    const dVal = summary.avg_market_delta_bbg || 0.0;
+    const dStr = (dVal >= 0 ? '+' : '') + dVal.toFixed(3) + ' $/bbl';
+    statAvgDelta.textContent = dStr;
+    statAvgDelta.style.color = dVal <= 0 ? '#34d399' : dVal <= 0.1 ? '#fbbf24' : '#f87171';
+  }
+
+  if (statAvgSpeed) {
+    const sVal = summary.avg_market_speed_mins || 0.0;
+    statAvgSpeed.textContent = `${sVal.toFixed(1)} mins`;
+  }
+
+  const tbody = $('#monthlyCumulativeBody');
+  if (!tbody) return;
+
+  const rankings = data.rankings || [];
+  if (rankings.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="10" class="empty-hint" style="text-align:center; padding:30px;">No session data found for this month.</td></tr>';
+    return;
+  }
+
+  let rowsHtml = '';
+  rankings.forEach(r => {
+    const isISDA = ['ANZ', 'BNP', 'CITI', 'CIMB/I', 'JPM', 'MACQ', 'MLIL', 'MSCG', 'SCBB/S', 'TOTSA'].includes(r.cp_name);
+    const catBadge = isISDA ? '<span class="badge-isda">ISDA</span>' : '<span class="badge-nonisda">Non-ISDA</span>';
+
+    let rankBadge = `<span style="font-weight:700; color:var(--text-muted);">—</span>`;
+    if (r.rank === 1) rankBadge = `<span style="display:inline-block; width:26px; height:26px; line-height:26px; background:#fbbf24; color:#18181b; font-weight:800; border-radius:50%;">1</span>`;
+    else if (r.rank === 2) rankBadge = `<span style="display:inline-block; width:26px; height:26px; line-height:26px; background:#94a3b8; color:#18181b; font-weight:800; border-radius:50%;">2</span>`;
+    else if (r.rank === 3) rankBadge = `<span style="display:inline-block; width:26px; height:26px; line-height:26px; background:#d97706; color:#ffffff; font-weight:800; border-radius:50%;">3</span>`;
+    else if (typeof r.rank === 'number') rankBadge = `<span style="font-weight:700;">#${r.rank}</span>`;
+
+    let tierClass = 'badge-inactive';
+    if (r.performance_tier.includes('Tier 1')) tierClass = 'badge-active';
+    else if (r.performance_tier.includes('Tier 2')) tierClass = 'badge-isda';
+    else if (r.performance_tier.includes('Tier 3')) tierClass = 'badge-nonisda';
+
+    const dBBG = r.avg_delta_bbg !== null ? (r.avg_delta_bbg >= 0 ? '+' : '') + r.avg_delta_bbg.toFixed(3) : '—';
+    const dBBGColor = r.avg_delta_bbg !== null && r.avg_delta_bbg <= 0 ? 'color:#34d399;' : r.avg_delta_bbg !== null && r.avg_delta_bbg <= 0.1 ? 'color:#fbbf24;' : 'color:inherit;';
+    const bbgRankBadge = r.rank_bbg !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_bbg})</span>` : '';
+
+    const dBest = r.avg_delta_best !== null ? (r.avg_delta_best >= 0 ? '+' : '') + r.avg_delta_best.toFixed(3) : '—';
+    const bestRankBadge = r.rank_best !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_best})</span>` : '';
+
+    const speedStr = r.avg_speed_minutes !== null ? `${r.avg_speed_minutes.toFixed(1)}m` : '—';
+    const speedRankBadge = r.rank_resp !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_resp})</span>` : '';
+
+    const insightStr = r.insight_score !== undefined ? `${r.insight_score.toFixed(1)}` : '1.0';
+    const insightRankBadge = r.rank_insight !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_insight})</span>` : '';
+
+    const scoreStr = typeof r.weighted_score === 'number' ? r.weighted_score.toFixed(2) : (r.weighted_score || '—');
+
+    rowsHtml += `
+      <tr style="${!r.has_activity ? 'opacity:0.5;' : ''}">
+        <td style="text-align:center;">${rankBadge}</td>
+        <td style="font-weight:700; font-size:13.5px; color:var(--text-primary);">
+          ${escHtml(r.cp_name)}
+        </td>
+        <td>
+          <div style="display:flex; align-items:center; gap:6px;">
+            ${catBadge}
+            <span class="${tierClass}" style="font-size:11px;">${escHtml(r.performance_tier)}</span>
+          </div>
+        </td>
+        <td style="text-align:right; font-family:'JetBrains Mono',monospace; font-weight:700; ${dBBGColor}">
+          ${dBBG} ${bbgRankBadge}
+        </td>
+        <td style="text-align:right; font-family:'JetBrains Mono',monospace;">
+          ${dBest} ${bestRankBadge}
+        </td>
+        <td style="text-align:center; font-family:'JetBrains Mono',monospace;">
+          ${speedStr} ${speedRankBadge}
+        </td>
+        <td style="text-align:center; font-family:'JetBrains Mono',monospace;">
+          ${insightStr} ${insightRankBadge}
+        </td>
+        <td style="text-align:center; font-family:'JetBrains Mono',monospace; font-weight:800; font-size:13px; color:var(--accent);">
+          ${scoreStr}
+        </td>
+        <td style="text-align:center; font-family:'JetBrains Mono',monospace; font-weight:700; color:${r.best_quote_count > 0 ? '#34d399' : 'inherit'};">
+          ${r.best_quote_count}
+        </td>
+        <td style="text-align:center;">
+          <div style="display:flex; align-items:center; justify-content:center; gap:6px;">
+            <div style="width:45px; height:6px; background:rgba(255,255,255,0.1); border-radius:3px; overflow:hidden;">
+              <div style="width:${Math.min(100, r.win_rate_pct)}%; height:100%; background:${r.win_rate_pct >= 50 ? '#34d399' : r.win_rate_pct >= 20 ? '#3b82f6' : '#fbbf24'};"></div>
+            </div>
+            <span style="font-family:'JetBrains Mono',monospace; font-size:12px; font-weight:700;">${r.win_rate_pct.toFixed(1)}%</span>
+          </div>
+        </td>
+      </tr>
+    `;
+  });
+
+  tbody.innerHTML = rowsHtml;
 }
 
 // ================================================================

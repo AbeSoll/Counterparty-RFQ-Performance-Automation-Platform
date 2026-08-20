@@ -375,53 +375,127 @@
           </div>
         </div>
 
-        <!-- Filter Bar: ISDA vs Non-ISDA -->
-        <div
-          style="display:flex; justify-content:space-between; align-items:center; margin: 12px 0 16px 0; flex-wrap:wrap; gap:10px;">
-          <div class="pill-group" id="isdaFilterGroup">
-            <button class="pill-btn active" data-filter="all">All Counterparties (<span id="countAll">0</span>)</button>
-            <button class="pill-btn" data-filter="isda">ISDA Banks (<span id="countIsda">0</span>)</button>
-            <button class="pill-btn" data-filter="non-isda">Non-ISDA Merchants (<span
-                id="countNonIsda">0</span>)</button>
+        <!-- View Switcher: Single Day vs Monthly Cumulative -->
+        <div style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 16px 0; padding:6px 12px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border-radius:10px; border:1px solid var(--border-subtle, rgba(255,255,255,0.08)); flex-wrap:wrap; gap:10px;">
+          <div class="pill-group" id="viewModeGroup">
+            <button class="pill-btn active" id="btnViewSingleDate" style="font-weight:600; padding:6px 16px;">📅 Single Date Drilldown</button>
+            <button class="pill-btn" id="btnViewMonthlyCumulative" style="font-weight:600; padding:6px 16px;">📊 Monthly Cumulative Summary (<span id="monthlyLabel">Aug 2026</span>)</button>
           </div>
-          <div style="font-size:12px; color:var(--text-muted);">
-            ⚡ <span id="summaryStatusText">Auto-sorted by Best Overall Quotes</span>
+          <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:8px;">
+            <span id="viewModeSubtitle">Active Session: <strong id="activeDateBadge" style="color:var(--accent, #3b82f6);">—</strong></span>
           </div>
         </div>
 
-        <!-- Executive Performance Table (Image 1 & 2 Layout) -->
-        <div class="table-container" style="margin-bottom:20px;">
-          <div class="table-header">
-            <div class="table-header__title">🏆 Executive Ranking & Performance Summary</div>
-            <div class="table-header__tag" id="rankingTag">Ranked by Competitiveness & Responsiveness</div>
+        <!-- ============================================== -->
+        <!-- VIEW 1: SINGLE DATE DRILLDOWN CONTAINER        -->
+        <!-- ============================================== -->
+        <div id="singleDateViewContainer">
+          <!-- Filter Bar: ISDA vs Non-ISDA -->
+          <div
+            style="display:flex; justify-content:space-between; align-items:center; margin: 12px 0 16px 0; flex-wrap:wrap; gap:10px;">
+            <div class="pill-group" id="isdaFilterGroup">
+              <button class="pill-btn active" data-filter="all">All Counterparties (<span id="countAll">0</span>)</button>
+              <button class="pill-btn" data-filter="isda">ISDA Banks (<span id="countIsda">0</span>)</button>
+              <button class="pill-btn" data-filter="non-isda">Non-ISDA Merchants (<span
+                  id="countNonIsda">0</span>)</button>
+            </div>
+            <div style="font-size:12px; color:var(--text-muted);">
+              ⚡ <span id="summaryStatusText">Auto-sorted by Best Overall Quotes</span>
+            </div>
           </div>
-          <div class="matrix-table-wrap">
-            <table id="perfSummaryTable" class="perf-summary-table">
-              <thead id="perfHead">
-                <!-- Dynamically generated CP header columns -->
-              </thead>
-              <tbody id="perfBody">
-                <!-- Dynamically generated metric rows -->
-              </tbody>
-            </table>
+
+          <!-- Executive Performance Table (Image 1 & 2 Layout) -->
+          <div class="table-container" style="margin-bottom:20px;">
+            <div class="table-header">
+              <div class="table-header__title">🏆 Executive Ranking & Performance Summary (Daily)</div>
+              <div class="table-header__tag" id="rankingTag">Ranked by Competitiveness & Responsiveness</div>
+            </div>
+            <div class="matrix-table-wrap">
+              <table id="perfSummaryTable" class="perf-summary-table">
+                <thead id="perfHead">
+                  <!-- Dynamically generated CP header columns -->
+                </thead>
+                <tbody id="perfBody">
+                  <!-- Dynamically generated metric rows -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Full Cross-Matrix Table -->
+          <div class="table-container">
+            <div class="table-header">
+              <div class="table-header__title">Structure-by-Structure Price Matrix ($/bbl)</div>
+              <div class="table-header__tag" id="matrixTag">Active Session</div>
+            </div>
+            <div class="matrix-table-wrap">
+              <table id="matrixTable">
+                <thead id="matrixHead">
+                  <!-- Dynamically generated header -->
+                </thead>
+                <tbody id="matrixBody">
+                  <!-- Dynamically generated matrix rows -->
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
 
-        <!-- Full Cross-Matrix Table -->
-        <div class="table-container">
-          <div class="table-header">
-            <div class="table-header__title">Structure-by-Structure Price Matrix ($/bbl)</div>
-            <div class="table-header__tag" id="matrixTag">Active Session</div>
+        <!-- ============================================== -->
+        <!-- VIEW 2: MONTHLY CUMULATIVE SUMMARY CONTAINER   -->
+        <!-- ============================================== -->
+        <div id="monthlyCumulativeViewContainer" style="display:none;">
+          <!-- Monthly KPI Summary Cards -->
+          <div class="stats-row" id="monthlyStatsRow" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:18px;">
+            <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Total Sessions</div>
+              <div class="stat-card__value" id="statMonthlySessions" style="font-size:22px; font-weight:700; color:var(--accent, #3b82f6); margin-top:4px;">—</div>
+            </div>
+            <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Structures Evaluated</div>
+              <div class="stat-card__value" id="statMonthlyStructures" style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
+            </div>
+            <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Active CPs Quoting</div>
+              <div class="stat-card__value" id="statMonthlyActiveCPs" style="font-size:22px; font-weight:700; color:#10b981; margin-top:4px;">—</div>
+            </div>
+            <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Market Avg Delta vs BBG</div>
+              <div class="stat-card__value font-mono" id="statMonthlyAvgDelta" style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
+            </div>
+            <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Market Avg Speed</div>
+              <div class="stat-card__value font-mono" id="statMonthlyAvgSpeed" style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
+            </div>
           </div>
-          <div class="matrix-table-wrap">
-            <table id="matrixTable">
-              <thead id="matrixHead">
-                <!-- Dynamically generated header -->
-              </thead>
-              <tbody id="matrixBody">
-                <!-- Dynamically generated matrix rows -->
-              </tbody>
-            </table>
+
+          <!-- Monthly Leaderboard Table -->
+          <div class="table-container">
+            <div class="table-header">
+              <div class="table-header__title">🏅 Monthly Cumulative Leaderboard & Ranking (<span id="monthlyTableTitle">Aug 2026</span>)</div>
+              <div class="table-header__tag">Aggregated Across All Exercise Days</div>
+            </div>
+            <div class="matrix-table-wrap">
+              <table id="monthlyCumulativeTable" style="width:100%;">
+                <thead>
+                  <tr>
+                    <th style="width:65px; text-align:center;">Final Rank</th>
+                    <th>Counterparty</th>
+                    <th>Classification</th>
+                    <th style="text-align:right;">Comp vs BBG (25%)</th>
+                    <th style="text-align:right;">Comp vs Best (25%)</th>
+                    <th style="text-align:center;">Responsiveness (40%)</th>
+                    <th style="text-align:center;">FO Insight (10%)</th>
+                    <th style="text-align:center; font-weight:700; color:var(--accent);">Total Score</th>
+                    <th style="text-align:center;">Wins (Best Quotes)</th>
+                    <th style="text-align:center;">Win Rate (%)</th>
+                  </tr>
+                </thead>
+                <tbody id="monthlyCumulativeBody">
+                  <!-- Dynamically populated monthly rankings -->
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
 
