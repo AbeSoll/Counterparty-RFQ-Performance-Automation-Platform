@@ -1382,12 +1382,15 @@ function renderSummaryDashboard(data) {
       const match = cpQuotes.find(q => cleanT(q.tenor) === cleanT(s.tenor) && q.band === s.band);
       if (match) {
         const isBest = bestInfo && bestInfo.best_cp === cp;
-        const cellClass = isBest ? 'matrix-cell-best font-mono' : 'font-mono';
+        const cellClass = isBest ? 'matrix-best-cell font-mono' : 'font-mono';
         const premNum = Number(match.premium);
         const premTxt = Number.isFinite(premNum) ? premNum.toFixed(2) : '—';
-        rowHtml += `<td class="${cellClass}">${premTxt}${isBest ? ' ★' : ''}</td>`;
+        const content = isBest
+          ? `<span class="matrix-best-value">${premTxt}</span> <span class="matrix-best-star">★</span>`
+          : premTxt;
+        rowHtml += `<td class="${cellClass}">${content}</td>`;
       } else {
-        rowHtml += `<td class="text-muted font-mono">—</td>`;
+        rowHtml += `<td class="text-muted font-mono" style="color:var(--text-muted);">—</td>`;
       }
     });
 
