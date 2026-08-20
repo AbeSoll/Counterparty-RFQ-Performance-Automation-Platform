@@ -169,107 +169,12 @@ class SessionManager:
         return monthly
 
     def _ensure_seed_sessions(self):
-        """Seed initial real-world GCEM pricing sessions (06-Aug-2026, 11-Aug-2026, 18-Aug-2026)."""
-        # 1. Seed 2026-08-06 (PM)
-        p1 = self._get_path("20260806-PM")
-        if not p1.exists():
-            s1 = {
-                "session_id": "20260806-PM",
-                "date": "2026-08-06",
-                "session_type": "PM",
-                "commodity": "Brent (CO1)",
-                "tenors": ["Jan27", "Feb27", "Mar27", "Q127"],
-                "bands": ["-5", "-10"],
-                "rfq_t": "16:40:21",
-                "bbg_benchmarks": {
-                    "Jan27|-5": {"premium": 2.59, "swap": 74.27},
-                    "Jan27|-10": {"premium": 4.52, "swap": 74.27},
-                    "Feb27|-5": {"premium": 2.54, "swap": 73.80},
-                    "Feb27|-10": {"premium": 4.47, "swap": 73.80},
-                    "Mar27|-5": {"premium": 2.49, "swap": 73.34},
-                    "Mar27|-10": {"premium": 4.40, "swap": 73.34},
-                    "Q127|-5": {"premium": 2.54, "swap": 73.80},
-                    "Q127|-10": {"premium": 4.46, "swap": 73.80},
-                }
-            }
-            cps1 = {
-                "MACQ": {
-                    "cp_name": "MACQ", "rfq_a": "16:58:32", "confidence": 0.95,
-                    "quotes": [
-                        {"tenor": "Jan27", "band": "-5", "atm_strike": 74.0, "lower_strike": 69.0, "premium": 2.56, "swap_ref": 74.27},
-                        {"tenor": "Jan27", "band": "-10", "atm_strike": 74.0, "lower_strike": 64.0, "premium": 4.43, "swap_ref": 74.27},
-                        {"tenor": "Feb27", "band": "-5", "atm_strike": 73.5, "lower_strike": 68.5, "premium": 2.55, "swap_ref": 73.80},
-                        {"tenor": "Feb27", "band": "-10", "atm_strike": 73.5, "lower_strike": 63.5, "premium": 4.47, "swap_ref": 73.80},
-                        {"tenor": "Mar27", "band": "-5", "atm_strike": 73.0, "lower_strike": 68.0, "premium": 2.49, "swap_ref": 73.34},
-                        {"tenor": "Mar27", "band": "-10", "atm_strike": 73.0, "lower_strike": 63.0, "premium": 4.38, "swap_ref": 73.34},
-                        {"tenor": "Q127", "band": "-5", "atm_strike": 73.5, "lower_strike": 68.5, "premium": 2.53, "swap_ref": 73.80},
-                        {"tenor": "Q127", "band": "-10", "atm_strike": 73.5, "lower_strike": 63.5, "premium": 4.43, "swap_ref": 73.80},
-                    ]
-                },
-                "ANZ": {
-                    "cp_name": "ANZ", "rfq_a": "17:03:34", "confidence": 0.95,
-                    "quotes": [
-                        {"tenor": "Jan27", "band": "-5", "atm_strike": 74.0, "lower_strike": 69.0, "premium": 2.66, "swap_ref": 74.27},
-                        {"tenor": "Jan27", "band": "-10", "atm_strike": 74.0, "lower_strike": 64.0, "premium": 4.50, "swap_ref": 74.27},
-                        {"tenor": "Feb27", "band": "-5", "atm_strike": 73.5, "lower_strike": 68.5, "premium": 2.62, "swap_ref": 73.80},
-                        {"tenor": "Feb27", "band": "-10", "atm_strike": 73.5, "lower_strike": 63.5, "premium": 4.42, "swap_ref": 73.80},
-                        {"tenor": "Mar27", "band": "-5", "atm_strike": 73.0, "lower_strike": 68.0, "premium": 2.56, "swap_ref": 73.34},
-                        {"tenor": "Mar27", "band": "-10", "atm_strike": 73.0, "lower_strike": 63.0, "premium": 4.35, "swap_ref": 73.34},
-                        {"tenor": "Q127", "band": "-5", "atm_strike": 73.5, "lower_strike": 68.5, "premium": 2.61, "swap_ref": 73.80, "is_synthetic": True},
-                        {"tenor": "Q127", "band": "-10", "atm_strike": 73.5, "lower_strike": 63.5, "premium": 4.42, "swap_ref": 73.80, "is_synthetic": True},
-                    ]
-                }
-            }
-            self.save_session(s1, cps1)
-
-        # 2. Seed 2026-08-11 (AM)
-        p2 = self._get_path("20260811-AM")
-        if not p2.exists():
-            s2 = {
-                "session_id": "20260811-AM",
-                "date": "2026-08-11",
-                "session_type": "AM",
-                "commodity": "Brent (CO1)",
-                "tenors": ["Jan27", "Feb27", "Mar27", "Q127"],
-                "bands": ["-5", "-10"],
-                "rfq_t": "10:15:00",
-                "bbg_benchmarks": {
-                    "Jan27|-5": {"premium": 2.70, "swap": 80.70},
-                    "Jan27|-10": {"premium": 4.60, "swap": 80.70},
-                    "Feb27|-5": {"premium": 2.65, "swap": 80.20},
-                    "Feb27|-10": {"premium": 4.55, "swap": 80.20},
-                    "Mar27|-5": {"premium": 2.60, "swap": 79.80},
-                    "Mar27|-10": {"premium": 4.50, "swap": 79.80},
-                    "Q127|-5": {"premium": 2.65, "swap": 80.23},
-                    "Q127|-10": {"premium": 4.55, "swap": 80.23},
-                }
-            }
-            cps2 = {
-                "TOTSA": {
-                    "cp_name": "TOTSA", "rfq_a": "10:23:45", "confidence": 0.95,
-                    "quotes": [
-                        {"tenor": "Jan27", "band": "-5", "atm_strike": 80.8, "lower_strike": 75.8, "premium": 2.59, "swap_ref": 80.70},
-                        {"tenor": "Jan27", "band": "-10", "atm_strike": 80.8, "lower_strike": 70.8, "premium": 4.45, "swap_ref": 80.70},
-                        {"tenor": "Feb27", "band": "-5", "atm_strike": 80.3, "lower_strike": 75.3, "premium": 2.55, "swap_ref": 80.20},
-                        {"tenor": "Feb27", "band": "-10", "atm_strike": 80.3, "lower_strike": 70.3, "premium": 4.40, "swap_ref": 80.20},
-                        {"tenor": "Mar27", "band": "-5", "atm_strike": 79.9, "lower_strike": 74.9, "premium": 2.52, "swap_ref": 79.80},
-                        {"tenor": "Mar27", "band": "-10", "atm_strike": 79.9, "lower_strike": 69.9, "premium": 4.38, "swap_ref": 79.80},
-                        {"tenor": "Q127", "band": "-5", "atm_strike": 80.3, "lower_strike": 75.3, "premium": 2.55, "swap_ref": 80.23},
-                        {"tenor": "Q127", "band": "-10", "atm_strike": 80.3, "lower_strike": 70.3, "premium": 4.41, "swap_ref": 80.23},
-                    ]
-                },
-                "SUMI": {
-                    "cp_name": "SUMI", "rfq_a": "10:24:12", "confidence": 0.95,
-                    "quotes": [
-                        {"tenor": "Jan27", "band": "-5", "atm_strike": 80.7, "lower_strike": 75.7, "premium": 2.62, "swap_ref": 80.70},
-                        {"tenor": "Jan27", "band": "-10", "atm_strike": 80.7, "lower_strike": 70.7, "premium": 4.48, "swap_ref": 80.70},
-                        {"tenor": "Feb27", "band": "-5", "atm_strike": 80.2, "lower_strike": 75.2, "premium": 2.58, "swap_ref": 80.20},
-                        {"tenor": "Feb27", "band": "-10", "atm_strike": 80.2, "lower_strike": 70.2, "premium": 4.43, "swap_ref": 80.20},
-                        {"tenor": "Mar27", "band": "-5", "atm_strike": 79.8, "lower_strike": 74.8, "premium": 2.54, "swap_ref": 79.80},
-                        {"tenor": "Mar27", "band": "-10", "atm_strike": 79.8, "lower_strike": 69.8, "premium": 4.40, "swap_ref": 79.80},
-                        {"tenor": "Q127", "band": "-5", "atm_strike": 80.2, "lower_strike": 75.2, "premium": 2.58, "swap_ref": 80.23},
-                        {"tenor": "Q127", "band": "-10", "atm_strike": 80.2, "lower_strike": 70.2, "premium": 4.44, "swap_ref": 80.23},
-                    ]
-                }
-            }
-            self.save_session(s2, cps2)
+        """If storage directory is empty, ingest real dated sessions from the master Excel workbook."""
+        existing = list(self.storage_dir.glob("*.json"))
+        if not existing:
+            try:
+                from excel_reader import RFQExcelReader
+                reader = RFQExcelReader()
+                reader.ingest_all_dated_sheets()
+            except Exception as e:
+                pass

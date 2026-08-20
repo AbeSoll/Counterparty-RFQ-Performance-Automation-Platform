@@ -48,11 +48,14 @@ class TestSessionManager(unittest.TestCase):
         self.assertIn("SCBB/S", loaded["approved_cps"])
 
     def test_list_and_monthly_sessions(self):
+        self.sm.save_session({"session_id": "20260806-AM", "date": "2026-08-06"}, {"ANZ": {"cp_name": "ANZ"}})
+        self.sm.save_session({"session_id": "20260811-AM", "date": "2026-08-11"}, {"TOTSA": {"cp_name": "TOTSA"}})
+
         sessions = self.sm.list_sessions()
-        self.assertGreaterEqual(len(sessions), 2)  # Seed sessions 06-Aug and 11-Aug
+        self.assertEqual(len(sessions), 2)
 
         aug_sessions = self.sm.get_monthly_sessions("2026-08")
-        self.assertIn("20260806-PM", aug_sessions)
+        self.assertIn("20260806-AM", aug_sessions)
         self.assertIn("20260811-AM", aug_sessions)
 
 

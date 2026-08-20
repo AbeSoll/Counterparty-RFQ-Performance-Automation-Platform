@@ -45,7 +45,6 @@ const approvedSidebarCount = $('#approvedSidebarCount');
 const sessionModal         = $('#sessionModal');
 const closeSessionModal    = $('#closeSessionModal');
 const sessionDate          = $('#sessionDate');
-const sessionType          = $('#sessionType');
 const sessionCommodity     = $('#sessionCommodity');
 const sessionRfqT          = $('#sessionRfqT');
 const tenorTagsContainer   = $('#tenorTags');
@@ -80,8 +79,6 @@ const tableTag             = $('#tableTag');
 const approveGroup         = $('#approveGroup');
 const approveBtn           = $('#approveBtn');
 const approveCpName        = $('#approveCpName');
-const exportExcelBtn       = $('#exportExcelBtn');
-const exportBtn            = $('#exportBtn');
 const historyList          = $('#historyList');
 
 // Topbar Session Selector
@@ -101,7 +98,6 @@ const matrixBody           = $('#matrixBody');
 const refreshSummaryBtn    = $('#refreshSummaryBtn');
 const exportMonthlyExcelBtn = $('#exportMonthlyExcelBtn');
 const exportSummaryExcelBtn = $('#exportSummaryExcelBtn');
-const exportSummaryJsonBtn = $('#exportSummaryJsonBtn');
 const isdaFilterGroup       = $('#isdaFilterGroup');
 const countAll              = $('#countAll');
 const countIsda             = $('#countIsda');
@@ -191,8 +187,6 @@ async function init() {
   parseBtn.addEventListener('click', handleParse);
   clearBtn.addEventListener('click', handleClearParser);
   approveBtn.addEventListener('click', handleApprove);
-  exportExcelBtn?.addEventListener('click', handleExportExcel);
-  exportBtn?.addEventListener('click', handleExportJson);
 
   // 5. Master Excel Live Sync Trigger
   const masterSyncBadge = $('#masterSyncBadge');
@@ -221,9 +215,7 @@ async function init() {
 
   // 6. Summary Tab Listeners
   refreshSummaryBtn.addEventListener('click', loadSummaryMatrix);
-  exportMonthlyExcelBtn?.addEventListener('click', handleExportMonthlyExcel);
-  exportSummaryExcelBtn?.addEventListener('click', handleExportExcel);
-  exportSummaryJsonBtn?.addEventListener('click', handleExportJson);
+  exportMonthlyExcelBtn?.addEventListener('click', handleExportMasterExcel);
 
   // Topbar Session Selector Listeners
   sessionSelect?.addEventListener('change', handleSwitchSession);
@@ -283,7 +275,7 @@ async function loadSessionList() {
           const opt = document.createElement('option');
           opt.value = s.session_id;
           const badge = s.approved_count > 0 ? ` (${s.approved_count} CPs)` : ' (Empty)';
-          opt.textContent = `${s.date} [${s.session_type}]${badge}`;
+          opt.textContent = `${s.date}${badge}`;
           if (s.session_id === data.active_session_id) {
             opt.selected = true;
           }
@@ -427,7 +419,6 @@ async function loadSessionData() {
 // ================================================================
 function openSessionModal() {
   sessionDate.value = state.session.date || new Date().toISOString().slice(0, 10);
-  sessionType.value = state.session.session_type || 'AM';
   sessionCommodity.value = state.session.commodity || 'Brent (CO1)';
   sessionRfqT.value = state.session.rfq_t || '16:40:21';
   renderTenorTags();
@@ -515,7 +506,6 @@ function applyTenorPreset(preset) {
 async function handleSaveSessionConfig() {
   const payload = {
     date: sessionDate.value,
-    session_type: sessionType.value,
     commodity: sessionCommodity.value,
     rfq_t: sessionRfqT.value,
     tenors: state.session.tenors,
@@ -618,7 +608,7 @@ function updateSessionPill() {
   const tCount = state.session.tenors.length;
   const expected = state.session.expected_quote_count;
   const dStr = state.session.date ? state.session.date.slice(5) : '';
-  sessionSummaryPill.textContent = `${dStr} (${state.session.session_type}) · ${tCount} Tenors (${expected} Quotes)`;
+  sessionSummaryPill.textContent = `${dStr} · ${tCount} Tenors (${expected} Quotes)`;
 }
 
 // ================================================================
@@ -1400,52 +1390,20 @@ function renderSummaryDashboard(data) {
 }
 
 // ================================================================
-// Export Handlers (Excel & JSON)
+// Export Handlers (Excel)
 // ================================================================
-async function handleExportExcel() {
-  try {
-    showToast('Generating Master Excel Workbook...', 'success');
-    const res = await fetch('/api/export-excel', { method: 'POST' });
-    if (!res.ok) {
-      throw new Error(`Server returned ${res.status}`);
-    }
-
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    
-    // Extract filename from header or use default
-    const disposition = res.headers.get('Content-Disposition');
-    let filename = `FY2027_PCHP_CP_PR_${state.session.date || 'session'}.xlsx`;
-    if (disposition && disposition.includes('filename=')) {
-      filename = disposition.split('filename=')[1].replace(/"/g, '').trim();
-    }
-    
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast(`✓ Master Excel workbook downloaded: ${filename}`, 'success');
-  } catch (e) {
-    showToast('Excel export failed: ' + e.message, 'error');
-  }
-}
-
-async function handleExportJson() {
-  try {
-    const res = await fetch('/api/export', { method: 'POST' });
-    const data = await res.json();
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `rfq_session_${state.session.session_id || 'export'}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Session exported successfully', 'success');
-  } catch (e) {
-    showToast('Export failed', 'error');
-  }
+function handleExportMasterExcel() {
+  const monthStr = (state.session.date || new Date().toISOString()).slice(0, 7);
+  showToast('Downloading Master Excel Workbook (.xlsx)...', 'info');
+  const downloadUrl = `/api/export-monthly-excel?month=${encodeURIComponent(monthStr)}&_t=${Date.now()}`;
+  const iframe = document.createElement('iframe');
+  iframe.style.display = 'none';
+  iframe.src = downloadUrl;
+  document.body.appendChild(iframe);
+  setTimeout(() => {
+    if (document.body.contains(iframe)) document.body.removeChild(iframe);
+    showToast(`✓ Master Excel Workbook downloaded to your Downloads folder!`, 'success');
+  }, 2500);
 }
 
 // ================================================================

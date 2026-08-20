@@ -1,14 +1,18 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>RFQ Performance Automation Platform — Group Treasury & Tax (GCEM)</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap"
+    rel="stylesheet">
   <link rel="stylesheet" href="styles.css?v=3">
 </head>
+
 <body>
 
   <!-- ============================================================ -->
@@ -26,8 +30,10 @@
     <!-- Navigation Tabs -->
     <nav class="nav-tabs">
       <button class="nav-tab active" data-tab="parserTab">💬 CP Parser</button>
-      <button class="nav-tab" data-tab="bbgTab">📈 BBG Benchmark <span class="tab-badge" id="bbgBadge">0/8</span></button>
-      <button class="nav-tab" data-tab="summaryTab">📊 Live Comparison <span class="tab-badge" id="approvedBadge">0 CP</span></button>
+      <button class="nav-tab" data-tab="bbgTab">📈 BBG Benchmark <span class="tab-badge"
+          id="bbgBadge">0/8</span></button>
+      <button class="nav-tab" data-tab="summaryTab">📊 Live Comparison <span class="tab-badge" id="approvedBadge">0
+          CP</span></button>
     </nav>
 
     <!-- Header Status & Session Actions -->
@@ -36,16 +42,22 @@
         <label for="sessionSelect" class="session-label">📅 Session:</label>
         <select id="sessionSelect" class="session-select"></select>
         <button id="btnNewSession" class="btn btn-xs btn-outline" title="Start a fresh pricing session">+ New</button>
-        <button id="btnIngestExcelQuick" class="btn btn-xs btn-outline" style="border-color:rgba(16,185,129,0.4); color:#10b981;" title="Scan & Ingest historical sheets from Master Excel">📥 Ingest</button>
+        <button id="btnIngestExcelQuick" class="btn btn-xs btn-outline"
+          style="border-color:rgba(16,185,129,0.4); color:#10b981;"
+          title="Scan & Ingest historical sheets from Master Excel">📥 Ingest</button>
       </div>
       <button id="sessionConfigBtn" class="btn btn-sm btn-outline">
         ⚙️ <span id="sessionSummaryPill">Aug 18 · 4 Tenors (8 Quotes)</span>
       </button>
-      <div id="masterSyncBadge" class="status-badge" style="cursor: pointer; display: flex; align-items: center; gap: 6px;" title="Click to sync active session directly to Master Excel (FY2027 PCHP CP P&R Analysis.xlsx)">
+      <div id="masterSyncBadge" class="status-badge"
+        style="cursor: pointer; display: flex; align-items: center; gap: 6px;"
+        title="Click to sync active session directly to Master Excel (FY2027 PCHP CP P&R Analysis.xlsx)">
         <div id="masterSyncDot" class="dot" style="background:#10b981;"></div>
         <span id="masterSyncText">Excel: Live Synced</span>
       </div>
-      <button id="themeToggleBtn" class="btn btn-xs btn-outline" style="cursor: pointer; font-size:12px; padding: 4px 8px; display:flex; align-items:center; gap:4px;" title="Toggle Day / Night Mode">
+      <button id="themeToggleBtn" class="btn btn-xs btn-outline"
+        style="cursor: pointer; font-size:12px; padding: 4px 8px; display:flex; align-items:center; gap:4px;"
+        title="Toggle Day / Night Mode">
         ☀️ <span id="themeToggleText">Day Mode</span>
       </button>
       <div class="status-badge">
@@ -72,23 +84,15 @@
             <input type="date" id="sessionDate" class="input-field">
           </div>
           <div class="form-group">
-            <label class="label">Session Slot</label>
-            <select id="sessionType" class="input-field">
-              <option value="AM">AM (Morning Session)</option>
-              <option value="PM">PM (Afternoon Session)</option>
-            </select>
+            <label class="label">RFQ Blast Time (RFQ.T)</label>
+            <input type="text" id="sessionRfqT" class="input-field" value="16:40:21"
+              placeholder="HH:MM:SS (e.g. 16:40:21)">
           </div>
         </div>
 
-        <div class="grid-2col">
-          <div class="form-group">
-            <label class="label">Commodity / Underlying</label>
-            <input type="text" id="sessionCommodity" class="input-field" value="Brent (CO1)">
-          </div>
-          <div class="form-group">
-            <label class="label">RFQ Blast Time (RFQ.T)</label>
-            <input type="text" id="sessionRfqT" class="input-field" value="00:00:00" placeholder="HH:MM:SS (e.g. 00:00:00)">
-          </div>
+        <div class="form-group">
+          <label class="label">Commodity / Underlying</label>
+          <input type="text" id="sessionCommodity" class="input-field" value="Brent (CO1)">
         </div>
 
         <!-- Tenor Manager -->
@@ -114,7 +118,8 @@
 
           <!-- Add Tenor Input Form -->
           <div class="add-tenor-bar">
-            <input type="text" id="newTenorInput" class="input-field" placeholder="Enter tenor e.g. Apr27, Q227, Dec28...">
+            <input type="text" id="newTenorInput" class="input-field"
+              placeholder="Enter tenor e.g. Apr27, Q227, Dec28...">
             <button id="addTenorBtn" class="btn btn-primary btn-sm">+ Add Tenor</button>
           </div>
         </div>
@@ -138,17 +143,23 @@
         <div class="session-info-card">
           <div class="session-info-card__title">📐 Dynamic Model Calculation</div>
           <div class="session-info-card__desc">
-            Expected Quotes per CP = <strong id="calcTenorCount">4</strong> Tenors × <strong id="calcBandCount">2</strong> Bands = <strong class="accent" id="calcTotalExpected">8 structures</strong>.
+            Expected Quotes per CP = <strong id="calcTenorCount">4</strong> Tenors × <strong
+              id="calcBandCount">2</strong> Bands = <strong class="accent" id="calcTotalExpected">8 structures</strong>.
             All parser confidence meters, BBG benchmark tables, and Excel exporters will dynamically adapt.
           </div>
         </div>
       </div>
 
       <div class="modal-footer" style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-        <button id="saveSessionConfigBtn" class="btn btn-primary" style="flex:1; min-width:180px;">Apply & Save Configuration</button>
-        <button id="btnIngestExcel" class="btn btn-outline" style="color:#10b981; border-color:rgba(16,185,129,0.3);" title="Import historical sheets directly from Master Excel">📥 Ingest from Excel</button>
-        <button id="resetSessionBtn" class="btn btn-outline" title="Clear approved CP quotes from current session">Clear Quotes</button>
-        <button id="deleteSessionBtn" class="btn btn-outline" style="color:var(--red); border-color:rgba(248,113,113,0.3);" title="Permanently delete this entire session file">🗑️ Delete Session</button>
+        <button id="saveSessionConfigBtn" class="btn btn-primary" style="flex:1; min-width:180px;">Apply & Save
+          Configuration</button>
+        <button id="btnIngestExcel" class="btn btn-outline" style="color:#10b981; border-color:rgba(16,185,129,0.3);"
+          title="Import historical sheets directly from Master Excel">📥 Ingest from Excel</button>
+        <button id="resetSessionBtn" class="btn btn-outline" title="Clear approved CP quotes from current session">Clear
+          Quotes</button>
+        <button id="deleteSessionBtn" class="btn btn-outline"
+          style="color:var(--red); border-color:rgba(248,113,113,0.3);"
+          title="Permanently delete this entire session file">🗑️ Delete Session</button>
       </div>
     </div>
   </div>
@@ -182,13 +193,8 @@
                 <div class="label-row">
                   <label class="label" for="rfqAInput">RFQ.A Arrival Time</label>
                 </div>
-                <input
-                  type="text"
-                  id="rfqAInput"
-                  class="input-field font-mono"
-                  placeholder="HH:MM:SS (e.g. 00:00:00)"
-                  style="height: 42px; font-size:13px;"
-                />
+                <input type="text" id="rfqAInput" class="input-field font-mono" placeholder="HH:MM:SS (e.g. 00:00:00)"
+                  style="height: 42px; font-size:13px;" />
               </div>
             </div>
           </div>
@@ -199,12 +205,9 @@
               <label class="label" for="pasteArea">Bloomberg Chat Text</label>
               <span class="text-muted" id="cpFormatHint">Table or Free-text</span>
             </div>
-            <textarea
-              id="pasteArea"
-              class="paste-area"
+            <textarea id="pasteArea" class="paste-area"
               placeholder="Paste counterparty message from Bloomberg Chat here...&#10;&#10;• Tables: Click 'Copy Formatted Table' in BBG Chat&#10;• Free-text: Select all → Ctrl+C"
-              style="flex:1;"
-            ></textarea>
+              style="flex:1;"></textarea>
           </div>
 
           <!-- Parse Button -->
@@ -296,11 +299,9 @@
 
           <!-- Approve Button -->
           <div class="btn-group" id="approveGroup" style="display:none;">
-            <button id="approveBtn" class="btn btn-success" style="flex:1;">
+            <button id="approveBtn" class="btn btn-success" style="flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:700;">
               ✓ Approve & Save for <span id="approveCpName">CP</span>
             </button>
-            <button id="exportExcelBtn" class="btn btn-primary">📊 Export Excel (.xlsx)</button>
-            <button id="exportBtn" class="btn btn-outline">📥 Export JSON</button>
           </div>
 
         </section>
@@ -317,7 +318,8 @@
           <div>
             <div class="card-title">📈 Bloomberg OVML Market Benchmark Entry</div>
             <div class="card-subtitle">
-              Enter the indicative baseline valuation from OVML. These values act as the benchmark reference (Columns E, I, J, K in Excel).
+              Enter the indicative baseline valuation from OVML. These values act as the benchmark reference (Columns E,
+              I, J, K in Excel).
             </div>
           </div>
           <div class="card-actions">
@@ -346,7 +348,8 @@
         </div>
 
         <div class="card-footer-tip">
-          💡 <strong>Tip:</strong> If you enter the ATM Strike, the Lower Strike will automatically suggest (ATM − $5) or (ATM − $10).
+          💡 <strong>Tip:</strong> If you enter the ATM Strike, the Lower Strike will automatically suggest (ATM − $5)
+          or (ATM − $10).
         </div>
       </div>
     </div>
@@ -360,23 +363,26 @@
           <div>
             <div class="card-title">📊 Live Cross-Counterparty Comparison & Ranking</div>
             <div class="card-subtitle">
-              Consolidated evaluation matrix comparing all approved CP quotes against Bloomberg benchmarks and identifying winning quotes.
+              Consolidated evaluation matrix comparing all approved CP quotes against Bloomberg benchmarks and
+              identifying winning quotes.
             </div>
           </div>
           <div class="card-actions">
             <button id="refreshSummaryBtn" class="btn btn-outline btn-sm">🔄 Refresh</button>
-            <button id="exportMonthlyExcelBtn" class="btn btn-primary btn-sm" style="background: linear-gradient(135deg, #10b981, #059669); border-color: #10b981; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);">📑 Export Monthly Master (.xlsx)</button>
-            <button id="exportSummaryExcelBtn" class="btn btn-outline btn-sm">📊 Export Day Sheet (.xlsx)</button>
-            <button id="exportSummaryJsonBtn" class="btn btn-outline btn-sm">📥 Export JSON</button>
+            <button id="exportMonthlyExcelBtn" class="btn btn-primary btn-sm"
+              style="background: linear-gradient(135deg, #10b981, #059669); border-color: #10b981; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);">📑
+              Export Master Workbook (.xlsx)</button>
           </div>
         </div>
 
         <!-- Filter Bar: ISDA vs Non-ISDA -->
-        <div style="display:flex; justify-content:space-between; align-items:center; margin: 12px 0 16px 0; flex-wrap:wrap; gap:10px;">
+        <div
+          style="display:flex; justify-content:space-between; align-items:center; margin: 12px 0 16px 0; flex-wrap:wrap; gap:10px;">
           <div class="pill-group" id="isdaFilterGroup">
             <button class="pill-btn active" data-filter="all">All Counterparties (<span id="countAll">0</span>)</button>
             <button class="pill-btn" data-filter="isda">ISDA Banks (<span id="countIsda">0</span>)</button>
-            <button class="pill-btn" data-filter="non-isda">Non-ISDA Merchants (<span id="countNonIsda">0</span>)</button>
+            <button class="pill-btn" data-filter="non-isda">Non-ISDA Merchants (<span
+                id="countNonIsda">0</span>)</button>
           </div>
           <div style="font-size:12px; color:var(--text-muted);">
             ⚡ <span id="summaryStatusText">Auto-sorted by Best Overall Quotes</span>
@@ -422,30 +428,33 @@
       </div>
     </div>
 
-  <!-- Custom Confirmation Modal (Enterprise Non-blocking) -->
-  <div class="modal-backdrop" id="confirmModal" style="z-index: 2000;">
-    <div class="modal-card" style="max-width: 440px; border-color: rgba(248, 113, 113, 0.4); box-shadow: 0 25px 60px rgba(0, 0, 0, 0.7);">
-      <div class="modal-header">
-        <div class="modal-title" style="display:flex; align-items:center; gap:8px; color:var(--red);">
-          <span>⚠️</span>
-          <span id="confirmModalTitleText">Confirm Action</span>
+    <!-- Custom Confirmation Modal (Enterprise Non-blocking) -->
+    <div class="modal-backdrop" id="confirmModal" style="z-index: 2000;">
+      <div class="modal-card"
+        style="max-width: 440px; border-color: rgba(248, 113, 113, 0.4); box-shadow: 0 25px 60px rgba(0, 0, 0, 0.7);">
+        <div class="modal-header">
+          <div class="modal-title" style="display:flex; align-items:center; gap:8px; color:var(--red);">
+            <span>⚠️</span>
+            <span id="confirmModalTitleText">Confirm Action</span>
+          </div>
+          <button class="modal-close" id="confirmModalClose">✕</button>
         </div>
-        <button class="modal-close" id="confirmModalClose">✕</button>
-      </div>
-      <div class="modal-body" style="padding: 20px 24px;">
-        <p id="confirmModalMessage" style="color:var(--text-secondary); font-size:13.5px; line-height:1.6; margin:0;"></p>
-      </div>
-      <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:10px;">
-        <button id="confirmModalCancelBtn" class="btn btn-outline">Cancel</button>
-        <button id="confirmModalActionBtn" class="btn" style="background:var(--red); color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:600; cursor:pointer;">Confirm</button>
+        <div class="modal-body" style="padding: 20px 24px;">
+          <p id="confirmModalMessage" style="color:var(--text-secondary); font-size:13.5px; line-height:1.6; margin:0;">
+          </p>
+        </div>
+        <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:10px;">
+          <button id="confirmModalCancelBtn" class="btn btn-outline">Cancel</button>
+          <button id="confirmModalActionBtn" class="btn"
+            style="background:var(--red); color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:600; cursor:pointer;">Confirm</button>
+        </div>
       </div>
     </div>
-  </div>
 
-  <!-- Toast Notification Container -->
-  <div class="toast-container" id="toastContainer"></div>
+    <!-- Toast Notification Container -->
+    <div class="toast-container" id="toastContainer"></div>
 
-  <script src="app.js"></script>
+    <script src="app.js"></script>
 </body>
-</html>
 
+</html>

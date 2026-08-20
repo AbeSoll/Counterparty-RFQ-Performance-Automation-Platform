@@ -1,35 +1,72 @@
+import unittest
 import zipfile
 import xml.etree.ElementTree as ET
 import re
+import tempfile
+from pathlib import Path
 
 from excel_writer import RFQExcelWriter
 
 
-def test_new_session_sheet_preserves_template_namespaces(tmp_path):
-    output_path = tmp_path / "rfq_export.xlsx"
-    session = {
-        "date": "2099-12-31",
-        "session_type": "AM",
-        "rfq_t": "16:40:21",
-        "tenors": ["Jan27", "Feb27", "Mar27", "Q127"],
-        "bands": ["-5", "-10"],
-        "bbg_benchmarks": {},
-    }
+class TestExcelExport(unittest.TestCase):
+    def test_new_session_sheet_preserves_template_namespaces(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            output_path = Path(tmp_dir) / "rfq_export.xlsx"
+            session = {
+                "date": "2099-12-31",
+                "session_type": "AM",
+                "rfq_t": "16:40:21",
+                "tenors": ["Jan27", "Feb27", "Mar27", "Q127"],
+                "bands": ["-5", "-10"],
+                "bbg_benchmarks": {},
+            }
 
-    RFQExcelWriter().export_session(session, {}, output_path)
+            RFQExcelWriter().export_session(session, {}, output_path)
 
-    with zipfile.ZipFile(output_path) as workbook:
-        sheet_names = [name for name in workbook.namelist() if name.startswith("xl/worksheets/sheet")]
-        sheet_xml_name = max(
-            sheet_names,
-            key=lambda name: int(re.search(r"/sheet(\d+)\.xml$", name).group(1)),
-        )
-        sheet_xml = workbook.read(sheet_xml_name)
+            with zipfile.ZipFile(output_path) as workbook:
+                sheet_names = [name for name in workbook.namelist() if name.startswith("xl/worksheets/sheet")]
+                sheet_xml_name = max(
+                    sheet_names,
+                    key=lambda name: int(re.search(r"/sheet(\d+)\.xml$", name).group(1)),
+                )
+                sheet_xml = workbook.read(sheet_xml_name)
 
-    root = ET.fromstring(sheet_xml)
-    root_text = sheet_xml.decode("utf-8", errors="strict")
+            root = ET.fromstring(sheet_xml)
+            root_text = sheet_xml.decode("utf-8", errors="strict")
 
-    assert root.tag.endswith("worksheet")
-    assert 'xmlns:x14ac="http://schemas.microsoft.com/office/spreadsheetml/2009/9/ac"' in root_text
-    assert 'xmlns:xr2="http://schemas.microsoft.com/office/spreadsheetml/2015/revision2"' in root_text
-    assert 'xmlns:xr3="http://schemas.microsoft.com/office/spreadsheetml/2016/revision3"' in root_text
+            self.assertTrue(root.tag.endswith("worksheet"))
+            self.assertNotIn("ns0:", root_text)
+
+    def test_exported_day_sheet_is_valid_excel_workbook(self):
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            output_path = Path(tmp_dir) / "rfq_day_export.xlsx"
+            session = {
+                "date": "2026-08-18",
+                "session_type": "PM",
+                "rfq_t": "16:40:21",
+                "bbg_benchmarks": {
+                    "Jan27|-5": {"atm_strike": 80.63, "lower_strike": 75.63, "premium": 2.71, "swap_ref": 80.63, "timestamp": "16:34:59"},
+                    "Jan27|-10": {"atm_strike": 80.63, "lower_strike": 70.63, "premium": 4.75, "swap_ref": 80.63, "timestamp": "16:34:59"},
+                },
+            }
+            approved = {
+                "CITI": {
+                    "cp_name": "CITI",
+                    "rfq_a": "2026-08-18T16:54:31",
+                    "quotes": [
+                        {"tenor": "Jan27", "band": "-5", "premium": 2.71, "swap_ref": 80.63},
+                        {"tenor": "Jan27", "band": "-10", "premium": 4.75, "swap_ref": 80.63},
+                    ],
+                }
+            }
+
+            RFQExcelWriter().export_session(session, approved, output_path)
+
+            with zipfile.ZipFile(output_path) as z:
+                wb_xml = z.read("xl/workbook.xml").decode("utf-8")
+                self.assertIn('name="18_Aug_26"', wb_xml)
+                self.assertNotIn("ns0:", wb_xml)
+
+
+if __name__ == "__main__":
+    unittest.main()

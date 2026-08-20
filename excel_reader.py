@@ -28,6 +28,48 @@ def find_template_workbook() -> Path:
     return candidates[0]
 
 
+def format_excel_time(val: Any) -> str:
+    """Format time string, float day-fraction, or datetime to clean HH:MM:SS."""
+    if val is None:
+        return "16:40:21"
+    s = str(val).strip()
+    if not s or s == "NA":
+        return "16:40:21"
+
+    # Numeric Excel day fraction (e.g. 0.6946875)
+    try:
+        f = float(s)
+        if 0 < f < 1.0:
+            total_sec = round(f * 86400)
+            hrs = total_sec // 3600
+            mins = (total_sec % 3600) // 60
+            secs = total_sec % 60
+            return f"{hrs:02d}:{mins:02d}:{secs:02d}"
+    except ValueError:
+        pass
+
+    if "T" in s:
+        s = s.split("T")[1]
+
+    if ":" in s:
+        parts = s.split(":")
+        try:
+            h = int(float(parts[0]))
+            m = int(float(parts[1]))
+            sec = round(float(parts[2])) if len(parts) > 2 else 0
+            if sec >= 60:
+                m += sec // 60
+                sec = sec % 60
+            if m >= 60:
+                h += m // 60
+                m = m % 60
+            return f"{h:02d}:{m:02d}:{sec:02d}"
+        except Exception:
+            return s.split(".")[0]
+
+    return s
+
+
 class RFQExcelReader:
     """
     Ingests dated worksheets from the master Excel workbook into the platform.
@@ -71,7 +113,7 @@ class RFQExcelReader:
                 rid = m.group(2)
                 target = rel_map.get(rid, "")
 
-                # Check if this sheet is a dated sheet (e.g. '6_Aug_26', '11_Aug_26')
+                # Check if this sheet is a dated sheet (e.g. '6_Aug_26', '11_Aug_26', '20_Aug_26')
                 if re.match(r"^\d{1,2}_[A-Za-z]{3}_\d{2}$", sheet_name):
                     target_file = f"xl/{target}"
                     if target_file in z.namelist():
@@ -79,6 +121,17 @@ class RFQExcelReader:
                         if parsed:
                             sess_dict = parsed["session"]
                             approved = parsed["approved_cps"]
+                            
+                            # Clean up any legacy or duplicate sessions for the SAME date (e.g. '20260806-AM', '20260806-PM')
+                            date_prefix = sess_dict.get("date", "").replace("-", "")
+                            if date_prefix:
+                                for old_file in self.session_manager.storage_dir.glob(f"{date_prefix}*.json"):
+                                    if old_file.stem != sess_dict["session_id"]:
+                                        try:
+                                            old_file.unlink()
+                                        except Exception:
+                                            pass
+
                             self.session_manager.save_session(sess_dict, approved)
                             results.append({
                                 "sheet_name": sheet_name,
@@ -131,8 +184,7 @@ class RFQExcelReader:
                         val = v[0]
                 grid[r][col] = val
 
-        # Parse session date and slot from header
-        # Sheet name e.g. '6_Aug_26' -> '2026-08-06'
+        # Parse session date from sheet name e.g. '6_Aug_26' -> '2026-08-06'
         m = re.match(r"^(\d{1,2})_([A-Za-z]{3})_(\d{2})$", sheet_name)
         if m:
             day, mon, yr = int(m.group(1)), m.group(2), int(m.group(3))
@@ -144,9 +196,12 @@ class RFQExcelReader:
         else:
             date_str = grid.get(17, {}).get("C", "2026-08-06")
 
-        slot_raw = grid.get(17, {}).get("B", "AM").upper().strip()
-        slot = "PM" if "PM" in slot_raw else "AM"
-        session_id = f"{date_str.replace('-', '')}-{slot}"
+        # Canonical session ID is strictly the date slug (YYYYMMDD)
+        session_id = date_str.replace("-", "")
+
+        # Extract RFQ.T from row 17 Column Q
+        raw_rfq_t = grid.get(17, {}).get("Q", "")
+        detected_rfq_t = format_excel_time(raw_rfq_t) if raw_rfq_t else "16:40:21"
 
         blocks = [
             {"band": "-5",  "tenor": "Jan27", "header_row": 17},
@@ -177,8 +232,6 @@ class RFQExcelReader:
             for cp in cp_offsets.values()
         }
 
-        default_rfq_t = "16:40:21"
-
         for blk in blocks:
             h = blk["header_row"]
             tenor = blk["tenor"]
@@ -189,9 +242,8 @@ class RFQExcelReader:
             strike_raw = grid.get(h, {}).get("H", "")
             prem = grid.get(h, {}).get("I", "")
             swap = grid.get(h, {}).get("J", "")
-            ts = grid.get(h, {}).get("K", "16:35:00")
-            if ts and "." in ts:
-                ts = ts.split(".")[0]
+            raw_ts = grid.get(h, {}).get("K", "16:34:59")
+            ts = format_excel_time(raw_ts)
 
             atm_s = "0"
             lwr_s = "0"
@@ -216,11 +268,7 @@ class RFQExcelReader:
                 row_data = grid.get(r, {})
                 cp_prem = row_data.get("N", "")
                 cp_swap = row_data.get("O", "")
-                rfq_t = row_data.get("Q", "")
-                rfq_a = row_data.get("R", "")
-
-                if rfq_t and not default_rfq_t:
-                    default_rfq_t = rfq_t.split(".")[0] if "." in rfq_t else rfq_t
+                cp_rfq_a = row_data.get("R", "")
 
                 if cp_prem:
                     try:
@@ -242,9 +290,9 @@ class RFQExcelReader:
                             "is_synthetic": False,
                         })
 
-                    if rfq_a and rfq_a != "NA":
-                        clean_a = rfq_a.split(".")[0] if "." in rfq_a else rfq_a
-                        cp_quotes[cp]["rfq_a"] = clean_a
+                if cp_rfq_a and cp_rfq_a != "NA":
+                    clean_a = format_excel_time(cp_rfq_a)
+                    cp_quotes[cp]["rfq_a"] = clean_a
 
         # Keep approved CPs with at least 1 quote
         approved_cps = {
@@ -256,9 +304,8 @@ class RFQExcelReader:
         session_dict = {
             "session_id": session_id,
             "date": date_str,
-            "session_type": slot,
             "commodity": "Brent (CO1)",
-            "rfq_t": default_rfq_t,
+            "rfq_t": detected_rfq_t,
             "tenors": ["Jan27", "Feb27", "Mar27", "Q127"],
             "bands": ["-5", "-10"],
             "expected_quote_count": 8,

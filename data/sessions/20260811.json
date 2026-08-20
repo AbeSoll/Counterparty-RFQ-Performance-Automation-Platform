@@ -1,9 +1,9 @@
 {
   "session": {
-    "session_id": "20260811-PM",
+    "session_id": "20260811",
     "date": "2026-08-11",
-    "session_type": "PM",
     "commodity": "Brent (CO1)",
+    "rfq_t": "17:31:00",
     "tenors": [
       "Jan27",
       "Feb27",
@@ -14,16 +14,15 @@
       "-5",
       "-10"
     ],
-    "rfq_t": "17:35:00",
     "expected_quote_count": 8,
     "bbg_benchmarks": {
       "Jan27|-5": {
         "tenor": "Jan27",
         "band": "-5",
-        "atm_strike": "80.972",
-        "lower_strike": "75.972",
-        "premium": "2.627",
-        "swap_ref": "80.972",
+        "atm_strike": "74.715",
+        "lower_strike": "69.715",
+        "premium": "2.54",
+        "swap_ref": "74.715000000000003",
         "timestamp": "17:31:00"
       },
       "Feb27|-5": {
@@ -31,7 +30,7 @@
         "band": "-5",
         "atm_strike": "80.020",
         "lower_strike": "75.020",
-        "premium": "2.571",
+        "premium": "2.5710000000000002",
         "swap_ref": "80.02",
         "timestamp": "17:31:00"
       },
@@ -40,8 +39,8 @@
         "band": "-5",
         "atm_strike": "79.228",
         "lower_strike": "74.228",
-        "premium": "2.522",
-        "swap_ref": "79.228",
+        "premium": "2.5219999999999998",
+        "swap_ref": "79.227999999999994",
         "timestamp": "17:31:00"
       },
       "Q127|-5": {
@@ -50,7 +49,7 @@
         "atm_strike": "80.073",
         "lower_strike": "75.073",
         "premium": "2.573",
-        "swap_ref": "80.073",
+        "swap_ref": "80.072999999999993",
         "timestamp": "17:31:00"
       },
       "Jan27|-10": {
@@ -58,8 +57,8 @@
         "band": "-10",
         "atm_strike": "80.972",
         "lower_strike": "70.972",
-        "premium": "4.689",
-        "swap_ref": "80.972",
+        "premium": "4.6890000000000001",
+        "swap_ref": "80.971999999999994",
         "timestamp": "17:31:00"
       },
       "Feb27|-10": {
@@ -76,8 +75,8 @@
         "band": "-10",
         "atm_strike": "79.228",
         "lower_strike": "69.228",
-        "premium": "4.522",
-        "swap_ref": "79.228",
+        "premium": "4.5220000000000002",
+        "swap_ref": "79.227999999999994",
         "timestamp": "17:31:00"
       },
       "Q127|-10": {
@@ -85,8 +84,8 @@
         "band": "-10",
         "atm_strike": "80.073",
         "lower_strike": "70.073",
-        "premium": "4.6",
-        "swap_ref": "80.073",
+        "premium": "4.5999999999999996",
+        "swap_ref": "80.072999999999993",
         "timestamp": "17:31:00"
       }
     }
@@ -100,9 +99,9 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
-          "premium": 2.77,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.66,
           "swap_ref": 80.5,
           "quote_type": "Indic",
           "is_synthetic": false
@@ -178,7 +177,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306217"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "BNP": {
       "cp_name": "BNP",
@@ -188,8 +187,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.76,
           "swap_ref": 80.65,
           "quote_type": "Indic",
@@ -266,7 +265,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306224"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "CITI": {
       "cp_name": "CITI",
@@ -276,8 +275,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.71,
           "swap_ref": 80.63,
           "quote_type": "Indic",
@@ -354,7 +353,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306225"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "CIMB/I": {
       "cp_name": "CIMB/I",
@@ -364,8 +363,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.672,
           "swap_ref": 80.78,
           "quote_type": "Indic",
@@ -442,7 +441,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306228"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "JPM": {
       "cp_name": "JPM",
@@ -452,8 +451,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.68,
           "swap_ref": 80.77,
           "quote_type": "Indic",
@@ -530,7 +529,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306229"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "MACQ": {
       "cp_name": "MACQ",
@@ -540,8 +539,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.65,
           "swap_ref": 80.6,
           "quote_type": "Indic",
@@ -618,7 +617,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306231"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "MLIL": {
       "cp_name": "MLIL",
@@ -628,8 +627,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.81,
           "swap_ref": 80.85,
           "quote_type": "Indic",
@@ -706,7 +705,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306232"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "MSCG": {
       "cp_name": "MSCG",
@@ -716,8 +715,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.66,
           "swap_ref": 80.65,
           "quote_type": "Indic",
@@ -794,7 +793,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306233"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "SCBB/S": {
       "cp_name": "SCBB/S",
@@ -804,8 +803,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.62,
           "swap_ref": 80.79,
           "quote_type": "Indic",
@@ -882,7 +881,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306235"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "TOTSA": {
       "cp_name": "TOTSA",
@@ -892,8 +891,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.59,
           "swap_ref": 80.8,
           "quote_type": "Indic",
@@ -970,7 +969,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306236"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "NATIXIS": {
       "cp_name": "NATIXIS",
@@ -980,8 +979,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.69,
           "swap_ref": 80.7,
           "quote_type": "Indic",
@@ -1058,7 +1057,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306237"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "ENGIE": {
       "cp_name": "ENGIE",
@@ -1068,8 +1067,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.78,
           "swap_ref": 80.73,
           "quote_type": "Indic",
@@ -1146,7 +1145,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306239"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "SUMI": {
       "cp_name": "SUMI",
@@ -1156,8 +1155,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.68,
           "swap_ref": 80.8,
           "quote_type": "Indic",
@@ -1234,7 +1233,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306240"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "MERC": {
       "cp_name": "MERC",
@@ -1244,8 +1243,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.65,
           "swap_ref": 80.7,
           "quote_type": "Indic",
@@ -1322,7 +1321,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306241"
+      "approved_at": "2026-08-20T19:36:26.950596"
     },
     "ICBC": {
       "cp_name": "ICBC",
@@ -1332,8 +1331,8 @@
         {
           "tenor": "Jan27",
           "band": "-5",
-          "atm_strike": 80.972,
-          "lower_strike": 75.972,
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
           "premium": 2.65,
           "swap_ref": 80.65,
           "quote_type": "Indic",
@@ -1410,8 +1409,8 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-20T12:53:18.306243"
+      "approved_at": "2026-08-20T19:36:26.950596"
     }
   },
-  "saved_at": "2026-08-20T13:04:21.117095"
+  "saved_at": "2026-08-20T19:36:26.950596"
 }

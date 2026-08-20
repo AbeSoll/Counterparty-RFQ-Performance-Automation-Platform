@@ -20,7 +20,7 @@ import webbrowser
 from datetime import datetime
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 # Ensure cp_parser is importable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -55,9 +55,8 @@ if latest_sessions:
         approved_cps = initial_data.get("approved_cps", {})
     else:
         current_session = SessionConfig(
-            session_id=datetime.now().strftime("%Y%m%d-AM"),
+            session_id=datetime.now().strftime("%Y%m%d"),
             date=datetime.now().strftime("%Y-%m-%d"),
-            session_type="AM",
             commodity="Brent (CO1)",
             tenors=["Jan27", "Feb27", "Mar27", "Q127"],
             bands=["-5", "-10"],
@@ -67,9 +66,8 @@ if latest_sessions:
         approved_cps = {}
 else:
     current_session = SessionConfig(
-        session_id=datetime.now().strftime("%Y%m%d-AM"),
+        session_id=datetime.now().strftime("%Y%m%d"),
         date=datetime.now().strftime("%Y-%m-%d"),
-        session_type="AM",
         commodity="Brent (CO1)",
         tenors=["Jan27", "Feb27", "Mar27", "Q127"],
         bands=["-5", "-10"],
@@ -203,6 +201,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/generate-commentary":
             return self._handle_generate_commentary()
 
+        if path == "/api/export-excel":
+            return self._handle_export_excel()
+
+        if path == "/api/export-monthly-excel":
+            return self._handle_export_monthly_excel()
+
         return super().do_GET()
 
     def do_POST(self):
@@ -299,11 +303,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         bands = body.get("bands") or ["-5", "-10"]
         rfq_t = body.get("rfq_t") or ""
 
-        sess_id = f"{date_str.replace('-', '')}-{session_type}"
+        sess_id = date_str.replace('-', '')
         current_session = SessionConfig(
             session_id=sess_id,
             date=date_str,
-            session_type=session_type,
             commodity=commodity,
             tenors=tenors,
             bands=bands,
@@ -340,9 +343,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     approved_cps = new_active.get("approved_cps", {})
             else:
                 current_session = SessionConfig(
-                    session_id=datetime.now().strftime("%Y%m%d-AM"),
+                    session_id=datetime.now().strftime("%Y%m%d"),
                     date=datetime.now().strftime("%Y-%m-%d"),
-                    session_type="AM",
                     commodity="Brent (CO1)",
                     tenors=["Jan27", "Feb27", "Mar27", "Q127"],
                     bands=["-5", "-10"],
@@ -392,7 +394,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if "bands" in body and isinstance(body["bands"], list):
             current_session.bands = [str(b).strip() for b in body["bands"] if str(b).strip()]
 
-        current_session.session_id = f"{current_session.date.replace('-', '')}-{current_session.session_type}"
+        current_session.session_id = current_session.date.replace('-', '')
         session_manager.save_session(current_session.to_dict(), approved_cps)
         sync_res = self._auto_sync_master()
 
@@ -806,9 +808,21 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             }, status=500)
 
     def _handle_export_excel(self):
-        """POST /api/export-excel — populate and stream the master Excel workbook."""
+        """GET/POST /api/export-excel — populate and stream the master Excel workbook."""
         try:
-            out_path = export_session_to_excel(current_session.to_dict(), approved_cps)
+            parsed_url = urlparse(self.path)
+            query = parse_qs(parsed_url.query)
+            target_sess = current_session.to_dict()
+            target_approved = approved_cps
+
+            if "session_id" in query:
+                s_id = query["session_id"][0]
+                loaded = session_manager.load_session(s_id)
+                if loaded:
+                    target_sess = loaded.get("session", target_sess)
+                    target_approved = loaded.get("approved_cps", target_approved)
+
+            out_path = export_session_to_excel(target_sess, target_approved)
             with open(out_path, "rb") as f:
                 data = f.read()
 
@@ -818,16 +832,24 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Expose-Headers", "Content-Disposition, Content-Type, Content-Length")
             self.end_headers()
             self.wfile.write(data)
         except Exception as exc:
             return self._json_response({"error": str(exc)}, status=500)
 
     def _handle_export_monthly_excel(self):
-        """POST /api/export-monthly-excel — bundle all sessions in month into master Excel."""
+        """GET/POST /api/export-monthly-excel — bundle all sessions in month into master Excel."""
         try:
-            body = self._read_body()
-            month_str = body.get("month") or current_session.date[:7]
+            parsed_url = urlparse(self.path)
+            query = parse_qs(parsed_url.query)
+            month_str = query.get("month", [None])[0]
+            if not month_str and self.command == "POST":
+                body = self._read_body()
+                month_str = body.get("month")
+            if not month_str:
+                month_str = current_session.date[:7]
+
             monthly_sessions = session_manager.get_monthly_sessions(month_str)
 
             # Ensure active session is included/persisted
@@ -846,6 +868,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Expose-Headers", "Content-Disposition, Content-Type, Content-Length")
             self.end_headers()
             self.wfile.write(data)
         except Exception as exc:
