@@ -75,8 +75,9 @@ if latest_sessions:
         approved_cps = initial_data.get("approved_cps", {})
     else:
         current_session = SessionConfig(
-            session_id=session_manager.next_session_id(datetime.now().strftime("%Y-%m-%d"), "AM"),
+            session_id=session_manager.next_session_id(datetime.now().strftime("%Y-%m-%d")),
             date=datetime.now().strftime("%Y-%m-%d"),
+            exercise_sequence=session_manager.next_exercise_sequence(datetime.now().strftime("%Y-%m-%d")),
             commodity="Brent (CO1)",
             tenors=["Jan27", "Feb27", "Mar27", "Q127"],
             bands=["-5", "-10"],
@@ -86,8 +87,9 @@ if latest_sessions:
         approved_cps = {}
 else:
     current_session = SessionConfig(
-        session_id=session_manager.next_session_id(datetime.now().strftime("%Y-%m-%d"), "AM"),
+        session_id=session_manager.next_session_id(datetime.now().strftime("%Y-%m-%d")),
         date=datetime.now().strftime("%Y-%m-%d"),
+        exercise_sequence=session_manager.next_exercise_sequence(datetime.now().strftime("%Y-%m-%d")),
         commodity="Brent (CO1)",
         tenors=["Jan27", "Feb27", "Mar27", "Q127"],
         bands=["-5", "-10"],
@@ -156,7 +158,7 @@ def generate_executive_narrative(session_dict: dict, approved_dict: dict, cp_sum
 
     lines = [
         "Good morning,\n",
-        f"Sharing the updated counterparty performance review for the {date_formatted} FY2027 PCHP indicative pricing exercise.\n",
+        f"Sharing the updated counterparty performance review for the {date_formatted} FY2027 PCHP indicative RFQ.\n",
         "Key Highlights:\n",
         f"**{day_tag} Session**",
         f"• **{rank1_cp}** ranked first, capturing **{rank1_wins} best prices** out of {total_structures} structures requested.",
@@ -325,7 +327,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         })
 
     def _handle_new_session(self):
-        """POST /api/sessions/new — initialize a fresh pricing session."""
+        """POST /api/sessions/new — create or open the one RFQ for a date."""
         global current_session, approved_cps
         body = self._read_body()
         date_str = body.get("date") or datetime.now().strftime("%Y-%m-%d")
@@ -333,9 +335,18 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             datetime.strptime(str(date_str), "%Y-%m-%d")
         except ValueError:
             return self._json_response({"error": "date must use YYYY-MM-DD"}, status=400)
-        session_type = str(body.get("session_type") or "AM").upper()
-        if session_type not in {"AM", "PM"}:
-            return self._json_response({"error": "session_type must be AM or PM"}, status=400)
+
+        existing = session_manager.get_session_by_date(date_str)
+        if existing:
+            current_session = SessionConfig.from_dict(existing.get("session", {}))
+            approved_cps = existing.get("approved_cps", {})
+            return self._json_response({
+                "status": "existing",
+                "message": f"RFQ date {date_str} already exists and was opened",
+                "session": current_session.to_dict(),
+                "approved_count": len(approved_cps),
+                "approved_cps": list(approved_cps.values()),
+            })
         commodity = body.get("commodity") or "Brent (CO1)"
         tenors = body.get("tenors") or ["Jan27", "Feb27", "Mar27", "Q127"]
         bands = body.get("bands") or ["-5", "-10"]
@@ -350,11 +361,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             except ValueError:
                 return self._json_response({"error": "rfq_t must use HH:MM:SS"}, status=400)
 
-        sess_id = session_manager.next_session_id(date_str, session_type)
+        exercise_sequence = 1
+        sess_id = session_manager.build_session_id(date_str, 1)
         current_session = SessionConfig(
             session_id=sess_id,
             date=date_str,
-            session_type=session_type,
+            exercise_sequence=exercise_sequence,
             commodity=commodity,
             tenors=tenors,
             bands=bands,
@@ -391,8 +403,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     approved_cps = new_active.get("approved_cps", {})
             else:
                 current_session = SessionConfig(
-                    session_id=session_manager.next_session_id(datetime.now().strftime("%Y-%m-%d"), "AM"),
+                    session_id=session_manager.next_session_id(datetime.now().strftime("%Y-%m-%d")),
                     date=datetime.now().strftime("%Y-%m-%d"),
+                    exercise_sequence=session_manager.next_exercise_sequence(datetime.now().strftime("%Y-%m-%d")),
                     commodity="Brent (CO1)",
                     tenors=["Jan27", "Feb27", "Mar27", "Q127"],
                     bands=["-5", "-10"],
@@ -423,13 +436,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         body = self._read_body()
 
         requested_date = str(body.get("date", current_session.date))
-        requested_type = str(body.get("session_type", current_session.session_type)).upper()
-        if requested_date != current_session.date or requested_type != current_session.session_type:
+        if requested_date != current_session.date:
             return self._json_response(
                 {
                     "error": (
-                        "Session date and AM/PM slot are immutable after creation. "
-                        "Create a new session for a different exercise slot."
+                        "RFQ date is immutable after creation. "
+                        "Create a new RFQ for another date."
                     )
                 },
                 status=409,
@@ -486,12 +498,33 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_ingest_master_excel(self):
         """POST /api/ingest-master-excel — scan master Excel and ingest all dated sheets into session storage."""
+        global current_session, approved_cps
         try:
             reader = RFQExcelReader()
             results = reader.ingest_all_dated_sheets()
+            if results:
+                latest = max(
+                    results,
+                    key=lambda row: (
+                        str(row.get("date") or ""),
+                        int(row.get("exercise_sequence") or 1),
+                    ),
+                )
+                active = session_manager.load_session(latest["session_id"])
+                if active:
+                    current_session = SessionConfig.from_dict(active.get("session", {}))
+                    approved_cps = active.get("approved_cps", {})
+            action_counts = {
+                action: sum(1 for row in results if row.get("action") == action)
+                for action in ("created", "updated", "restored")
+            }
             return self._json_response({
                 "status": "ingested",
-                "imported_count": len(results),
+                "processed_count": len(results),
+                "created_count": action_counts["created"],
+                "updated_count": action_counts["updated"],
+                "restored_count": action_counts["restored"],
+                "active_session_id": current_session.session_id,
                 "sheets": results,
             })
         except Exception as e:

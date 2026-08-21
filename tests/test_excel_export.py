@@ -9,31 +9,28 @@ from excel_writer import RFQExcelWriter
 
 
 class TestExcelExport(unittest.TestCase):
-    def test_same_day_am_and_pm_use_distinct_worksheets(self):
+    def test_same_day_duplicate_rfqs_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             output_path = Path(tmp_dir) / "same_day.xlsx"
             sessions = {
-                "20991230-AM": {
-                    "session": {"session_id": "20991230-AM", "date": "2099-12-30", "session_type": "AM"},
+                "20991230-01": {
+                    "session": {"session_id": "20991230-01", "date": "2099-12-30", "exercise_sequence": 1},
                     "approved_cps": {},
                 },
-                "20991230-PM": {
-                    "session": {"session_id": "20991230-PM", "date": "2099-12-30", "session_type": "PM"},
+                "20991230-02": {
+                    "session": {"session_id": "20991230-02", "date": "2099-12-30", "exercise_sequence": 2},
                     "approved_cps": {},
                 },
             }
-            RFQExcelWriter().export_monthly_master("2099-12", sessions, output_path)
-            with zipfile.ZipFile(output_path) as workbook:
-                workbook_xml = workbook.read("xl/workbook.xml").decode("utf-8")
-            self.assertIn('name="30_Dec_99"', workbook_xml)
-            self.assertIn('name="30_Dec_99_PM"', workbook_xml)
+            with self.assertRaisesRegex(ValueError, "one RFQ worksheet"):
+                RFQExcelWriter().export_monthly_master("2099-12", sessions, output_path)
 
     def test_new_session_sheet_preserves_template_namespaces(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             output_path = Path(tmp_dir) / "rfq_export.xlsx"
             session = {
                 "date": "2099-12-31",
-                "session_type": "AM",
+                "exercise_sequence": 1,
                 "rfq_t": "16:40:21",
                 "tenors": ["Jan27", "Feb27", "Mar27", "Q127"],
                 "bands": ["-5", "-10"],
@@ -61,7 +58,7 @@ class TestExcelExport(unittest.TestCase):
             output_path = Path(tmp_dir) / "rfq_day_export.xlsx"
             session = {
                 "date": "2026-08-18",
-                "session_type": "PM",
+                "exercise_sequence": 1,
                 "rfq_t": "16:40:21",
                 "bbg_benchmarks": {
                     "Jan27|-5": {"atm_strike": 80.63, "lower_strike": 75.63, "premium": 2.71, "swap_ref": 80.63, "timestamp": "16:34:59"},
@@ -83,7 +80,8 @@ class TestExcelExport(unittest.TestCase):
 
             with zipfile.ZipFile(output_path) as z:
                 wb_xml = z.read("xl/workbook.xml").decode("utf-8")
-                self.assertIn('name="18_Aug_26_PM"', wb_xml)
+                self.assertIn('name="18_Aug_26"', wb_xml)
+                self.assertNotIn('name="18_Aug_26_2"', wb_xml)
                 self.assertNotIn("ns0:", wb_xml)
 
 

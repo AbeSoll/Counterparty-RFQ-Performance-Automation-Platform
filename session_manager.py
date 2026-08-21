@@ -57,35 +57,49 @@ class SessionManager:
         return clean
 
     @staticmethod
-    def build_session_id(date_str: str, session_type: str = "AM", sequence: int = 1) -> str:
+    def build_session_id(date_str: str, sequence: int = 1) -> str:
         date_part = re.sub(r"[^0-9]", "", str(date_str))[:8]
-        slot = str(session_type or "AM").strip().upper()
-        if slot not in {"AM", "PM"}:
-            slot = re.sub(r"[^A-Z0-9]", "", slot) or "AM"
-        suffix = f"-{sequence}" if sequence > 1 else ""
-        return f"{date_part}-{slot}{suffix}"
+        return f"{date_part}-{max(1, int(sequence)):02d}"
 
-    def next_session_id(self, date_str: str, session_type: str = "AM") -> str:
-        existing = {item["session_id"] for item in self.list_sessions()}
-        sequence = 1
-        while True:
-            candidate = self.build_session_id(date_str, session_type, sequence)
-            if candidate not in existing:
-                return candidate
-            sequence += 1
+    def next_exercise_sequence(self, date_str: str) -> int:
+        """Legacy compatibility: every date has exactly one RFQ."""
+        return 1
 
-    def save_session(self, session_dict: dict, approved_cps: dict) -> Path:
+    def next_session_id(self, date_str: str) -> str:
+        return self.build_session_id(date_str, 1)
+
+    @staticmethod
+    def _without_dealer_fields(session_dict: dict) -> dict:
+        """Drop obsolete Dealer fields while accepting legacy JSON payloads."""
         session = dict(session_dict or {})
-        session_type = str(session.get("session_type") or "AM").upper()
-        session["session_type"] = session_type
-        session_id = str(session.get("session_id") or "").strip()
-        if not session_id:
-            session_id = self.next_session_id(
-                session.get("date") or datetime.now().strftime("%Y-%m-%d"), session_type
-            )
+        session.pop("dealer_by_structure", None)
+        session.pop("session_type", None)
+        session.pop("legacy_session_type", None)
+        session["bbg_benchmarks"] = {
+            str(key): {k: v for k, v in benchmark.items() if k != "dealer"}
+            if isinstance(benchmark, dict) else benchmark
+            for key, benchmark in (session.get("bbg_benchmarks", {}) or {}).items()
+        }
+        return session
+
+    def save_session(
+        self,
+        session_dict: dict,
+        approved_cps: dict,
+        *,
+        event_type: str = "session_saved",
+    ) -> Path:
+        session = self._without_dealer_fields(session_dict)
+        date_str = str(session.get("date") or datetime.now().strftime("%Y-%m-%d"))
+        session["date"] = date_str
+        session["exercise_sequence"] = 1
+        session_id = (
+            self.repository.find_active_session_id_by_date(date_str)
+            or self.build_session_id(date_str, 1)
+        )
         session["session_id"] = session_id
         clean_cps = self._canonicalize_approved_cps(approved_cps)
-        db_path = self.repository.save(session, clean_cps)
+        db_path = self.repository.save(session, clean_cps, event_type=event_type)
 
         if self.write_json_backup:
             path = self._get_path(session_id)
@@ -108,6 +122,25 @@ class SessionManager:
 
     def list_sessions(self) -> List[dict]:
         return self.repository.list()
+
+    def get_session_by_date(self, date_str: str) -> Optional[dict]:
+        session_id = self.repository.find_active_session_id_by_date(str(date_str))
+        return self.load_session(session_id) if session_id else None
+
+    def resolve_excel_import(
+        self,
+        date_str: str,
+        exercise_sequence: int,
+        source_workbook: str,
+        source_sheet_name: str,
+    ) -> dict:
+        """Return the one deterministic daily RFQ row an Excel sheet must update."""
+        return self.repository.resolve_import_target(
+            date_str,
+            exercise_sequence,
+            source_workbook,
+            source_sheet_name,
+        )
 
     def delete_session(self, session_id: str) -> bool:
         return self.repository.delete(str(session_id))
@@ -139,7 +172,7 @@ class SessionManager:
             {
                 "session_id": session_id,
                 "date": payload.get("session", {}).get("date", ""),
-                "session_type": payload.get("session", {}).get("session_type") or "AM",
+                "exercise_sequence": payload.get("session", {}).get("exercise_sequence") or 1,
                 "approved_count": len(payload.get("approved_cps", {}) or {}),
             }
             for session_id, payload in sorted(
@@ -187,13 +220,24 @@ class SessionManager:
                 payload = json.loads(file_path.read_text(encoding="utf-8"))
                 session = dict(payload.get("session", {}))
                 session_id = str(session.get("session_id") or file_path.stem)
-                session_type = str(session.get("session_type") or "AM").upper()
-                # Canonicalise legacy date-only IDs during migration without
-                # renaming or deleting their JSON backup files.
+                session = self._without_dealer_fields(session)
+                date_str = str(session.get("date") or "")
+                # Date-only JSON files were the compatibility source for legacy
+                # AM records. If that date is already in SQLite, do not create a
+                # second exercise under a different technical key.
                 if re.fullmatch(r"\d{8}", session_id):
-                    session_id = f"{session_id}-{session_type}"
+                    existing_same_date = [
+                        item for item in self.list_sessions() if item.get("date") == date_str
+                    ]
+                    if existing_same_date:
+                        continue
+                    session_id = self.build_session_id(date_str, 1)
+                try:
+                    exercise_sequence = max(1, int(session.get("exercise_sequence") or 1))
+                except (TypeError, ValueError):
+                    exercise_sequence = 1
                 session["session_id"] = session_id
-                session["session_type"] = session_type
+                session["exercise_sequence"] = exercise_sequence
                 if self.repository.contains(session_id, include_deleted=True):
                     continue
                 approved = self._canonicalize_approved_cps(payload.get("approved_cps", {}))

@@ -135,14 +135,16 @@ class SessionConfig:
     Defines the parameters for a specific RFQ pricing exercise.
     Controls how many tenors and bands are expected, and holds BBG benchmarks.
     """
-    session_id:     str                  # e.g. "20260818-AM"
+    session_id:     str                  # internal key, e.g. "20260818-01"
     date:           str                  # e.g. "2026-08-18"
-    session_type:   str = "AM"           # "AM" or "PM"
+    exercise_sequence: int = 1           # distinguishes repeated exercises on one date
     commodity:      str = "Brent (CO1)"
     tenors:         List[str] = field(default_factory=lambda: ["Jan27", "Feb27", "Mar27", "Q127"])
     bands:          List[str] = field(default_factory=lambda: ["-5", "-10"])
     rfq_t:          str = ""             # e.g. "16:40:21"
     bbg_benchmarks: dict = field(default_factory=dict) # key: "Jan27|-5" -> dict
+    source_workbook: str = ""             # stable import identity (internal only)
+    source_sheet_name: str = ""           # stable import identity (internal only)
 
     @property
     def expected_quote_count(self) -> int:
@@ -152,24 +154,36 @@ class SessionConfig:
         return {
             "session_id":           self.session_id,
             "date":                 self.date,
-            "session_type":         self.session_type,
+            "exercise_sequence":    self.exercise_sequence,
             "commodity":            self.commodity,
             "tenors":               self.tenors,
             "bands":                self.bands,
             "rfq_t":                self.rfq_t,
             "expected_quote_count": self.expected_quote_count,
             "bbg_benchmarks":       self.bbg_benchmarks,
+            "source_workbook":      self.source_workbook,
+            "source_sheet_name":    self.source_sheet_name,
         }
 
     @classmethod
     def from_dict(cls, data: dict) -> SessionConfig:
+        exercise_sequence = 1
+
+        benchmarks = {
+            str(key): {k: v for k, v in benchmark.items() if k != "dealer"}
+            if isinstance(benchmark, dict) else benchmark
+            for key, benchmark in (data.get("bbg_benchmarks", {}) or {}).items()
+        }
+
         return cls(
-            session_id=data.get("session_id", datetime.now().strftime("%Y%m%d-AM")),
+            session_id=data.get("session_id", datetime.now().strftime("%Y%m%d-01")),
             date=data.get("date", datetime.now().strftime("%Y-%m-%d")),
-            session_type=data.get("session_type") or "AM",
+            exercise_sequence=exercise_sequence,
             commodity=data.get("commodity", "Brent (CO1)"),
             tenors=data.get("tenors", ["Jan27", "Feb27", "Mar27", "Q127"]),
             bands=data.get("bands", ["-5", "-10"]),
             rfq_t=data.get("rfq_t", ""),
-            bbg_benchmarks=data.get("bbg_benchmarks", {}),
+            bbg_benchmarks=benchmarks,
+            source_workbook=str(data.get("source_workbook") or ""),
+            source_sheet_name=str(data.get("source_sheet_name") or ""),
         )

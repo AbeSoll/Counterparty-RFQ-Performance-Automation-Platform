@@ -377,10 +377,17 @@ class RFQExcelWriter:
             new_rel_entries = []
             new_content_type_overrides = []
 
-            # Update Day Sheets for each session. PM and repeated same-day
-            # sessions receive distinct names instead of overwriting AM data.
-            used_sheet_names = set(sheet_map)
-            assigned_sheet_names = set()
+            date_counts: Dict[str, int] = {}
+            for session_data, _ in sessions_to_export:
+                date_key = str(session_data.get("date") or "")
+                date_counts[date_key] = date_counts.get(date_key, 0) + 1
+            duplicate_dates = sorted(date for date, count in date_counts.items() if count > 1)
+            if duplicate_dates:
+                raise ValueError(
+                    "Only one RFQ worksheet is allowed per date: "
+                    + ", ".join(duplicate_dates)
+                )
+
             for session_index, (session_data, approved_cps) in enumerate(sessions_to_export, start=1):
                 dt_str = session_data.get("date", datetime.now().strftime("%Y-%m-%d"))
                 try:
@@ -389,17 +396,7 @@ class RFQExcelWriter:
                     dt = datetime.now()
 
                 base_sheet_name = f"{dt.day}_{dt.strftime('%b')}_{dt.strftime('%y')}"
-                slot = str(session_data.get("session_type") or "AM").upper()
-                sheet_name = base_sheet_name if slot == "AM" else f"{base_sheet_name}_{slot}"
-                if sheet_name in assigned_sheet_names:
-                    sequence = 2
-                    candidate = f"{sheet_name}_{sequence}"
-                    while candidate in used_sheet_names:
-                        sequence += 1
-                        candidate = f"{sheet_name}_{sequence}"
-                    sheet_name = candidate
-                used_sheet_names.add(sheet_name)
-                assigned_sheet_names.add(sheet_name)
+                sheet_name = base_sheet_name
 
                 if sheet_name in sheet_map:
                     # Update existing day sheet in place
@@ -480,8 +477,7 @@ class RFQExcelWriter:
                     session_id = str(session.get("session_id") or "").strip()
                     if not session_id:
                         date_key = str(session.get("date", "")).replace("-", "")
-                        slot = str(session.get("session_type") or "AM").upper()
-                        session_id = f"{date_key}-{slot}"
+                        session_id = f"{date_key}-01"
                     while session_id in live_sessions:
                         session_id = f"{session_id}-{index}"
                     live_sessions[session_id] = {
@@ -535,7 +531,7 @@ class RFQExcelWriter:
             # Update workbook.xml (add new sheets before </sheets>)
             wb_xml_updated = self._force_full_calculation(wb_xml)
             if new_sheet_entries:
-                wb_xml_updated = wb_xml.replace("</sheets>", f'{"".join(new_sheet_entries)}</sheets>')
+                wb_xml_updated = wb_xml_updated.replace("</sheets>", f'{"".join(new_sheet_entries)}</sheets>')
 
             # Clean and update workbook.xml.rels (remove calcChain rel, add new sheet rels)
             wb_rels_updated = re.sub(r'<Relationship [^>]*Target="calcChain\.xml"[^>]*/>', '', wb_rels_xml)
@@ -617,7 +613,6 @@ class RFQExcelWriter:
         cell_updates: Dict[str, tuple[str, Any]] = {}
 
         exercise_date = session_data.get("date", datetime.now().strftime("%Y-%m-%d"))
-        session_slot  = session_data.get("session_type", "AM")
         rfq_t         = session_data.get("rfq_t", "16:40:21")
         bbg_map       = session_data.get("bbg_benchmarks", {})
 
@@ -633,9 +628,9 @@ class RFQExcelWriter:
             m = re.match(r"^([A-Za-z0-9]+?)(\d{2})$", tenor)
             tenor_disp = f"{m.group(1)}-{m.group(2)}" if m else tenor
 
-            # Set Clip (Col A), Dealer Session (Col B), Exercise Date (Col C), Tenor (Col E)
+            # Set Clip (Col A), Date (Col C), Tenor (Col E). Column B belongs
+            # to the workbook template and is intentionally left untouched.
             cell_updates[f"A{h_row}"] = ("n", b_num)
-            cell_updates[f"B{h_row}"] = ("s", "AM" if session_slot == "AM" else "PM")
             cell_updates[f"C{h_row}"] = ("d", exercise_date)
             cell_updates[f"E{h_row}"] = ("s", tenor_disp)
 
@@ -898,7 +893,6 @@ class RFQExcelWriter:
         for k, (session_data, approved_cps) in enumerate(sorted_sessions):
             base_row = 17 + k * 120
             exercise_date = session_data.get("date", datetime.now().strftime("%Y-%m-%d"))
-            session_slot = session_data.get("session_type", "AM")
             rfq_t = session_data.get("rfq_t", "16:40:21")
             bbg_map = session_data.get("bbg_benchmarks", {}) or {}
 
@@ -913,7 +907,7 @@ class RFQExcelWriter:
                 tenor_disp = f"{m.group(1)}-{m.group(2)}" if m else tenor
 
                 cell_updates[f"A{h_row}"] = ("n", b_num)
-                cell_updates[f"B{h_row}"] = ("s", "AM" if session_slot == "AM" else "PM")
+                # Column B is outside the platform data model.
                 cell_updates[f"C{h_row}"] = ("d", exercise_date)
                 cell_updates[f"E{h_row}"] = ("s", tenor_disp)
 
@@ -1194,12 +1188,12 @@ class RFQExcelWriter:
         add_row(
             2,
             [
-                f"Month: {month} | Sessions: {metrics.get('session_count', 0)} | "
+                f"Month: {month} | Pricing Days: {metrics.get('session_count', 0)} | "
                 f"Calculation version: {metrics.get('calculation_version', '')}"
             ],
         )
         add_row(3, [f"Ranking status: {status_label} | Effective weights: {weight_text}"])
-        add_row(4, [f"Selected sessions: {', '.join(selected_ids) or 'None'}"])
+        add_row(4, [f"Selected RFQ dates: {', '.join(selected_ids) or 'None'}"])
 
         add_row(5, ["Performance Metric"] + [row.get("cp_name", "") for row in rankings])
 
@@ -1221,7 +1215,7 @@ class RFQExcelWriter:
             ("Winning Structures", lambda row: row.get("best_quote_count", 0)),
             ("Win Rate", lambda row: fixed(row.get("win_rate_pct"), 1, "%")),
             ("Quote Coverage", lambda row: fixed(row.get("coverage_pct"), 1, "%")),
-            ("Sessions Participated", lambda row: row.get("sessions_participated", 0)),
+            ("RFQ Dates Participated", lambda row: row.get("sessions_participated", 0)),
             ("FO Insight", lambda row: fixed(row.get("insight_score"), 1)),
             (
                 "Weighted Rank Score",
@@ -1280,15 +1274,14 @@ class RFQExcelWriter:
             )
 
         session_header_row = 37
-        add_row(session_header_row - 1, ["Included Exercise Sessions"])
-        add_row(session_header_row, ["Session ID", "Date", "Slot", "Approved CPs", "Structures"])
+        add_row(session_header_row - 1, ["Included RFQ Dates"])
+        add_row(session_header_row, ["RFQ ID", "Date", "Approved CPs", "Structures"])
         for row_number, session in enumerate(metrics.get("sessions", []), start=session_header_row + 1):
             add_row(
                 row_number,
                 [
                     session.get("session_id", ""),
                     session.get("date", ""),
-                    session.get("session_type", ""),
                     session.get("approved_count", 0),
                     session.get("requested_structures", 0),
                 ],
@@ -1395,7 +1388,7 @@ if __name__ == "__main__":
     print("Testing Excel Writer Engine...")
     test_session = {
         "date": "2026-08-18",
-        "session_type": "AM",
+        "exercise_sequence": 1,
         "rfq_t": "16:40:21",
         "bbg_benchmarks": {
             "Jan27|-5": {"atm_strike": 80.63, "lower_strike": 75.63, "premium": 2.71, "swap_ref": 80.63, "timestamp": "16:34:59"},

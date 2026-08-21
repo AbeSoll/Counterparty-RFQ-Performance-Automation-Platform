@@ -336,7 +336,7 @@ def calculate_monthly_summary(
             {
                 "session_id": session_id,
                 "date": session.get("date", ""),
-                "session_type": session.get("session_type") or "AM",
+                "exercise_sequence": session.get("exercise_sequence") or 1,
                 "approved_count": len(approved),
                 "requested_structures": requested,
             }

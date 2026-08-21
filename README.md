@@ -1,6 +1,6 @@
 # Counterparty RFQ Performance Automation Platform
 
-Local-first RFQ review platform for commodity-option indicative pricing. It parses counterparty responses, records Bloomberg benchmarks, calculates daily and selected-session monthly rankings, and exports a validated master Excel workbook.
+Local-first RFQ review platform for commodity-option indicative pricing. It parses counterparty responses, records Bloomberg benchmarks, calculates daily and selected-date monthly rankings, and exports a validated master Excel workbook.
 
 ## Recommended stack and why
 
@@ -22,8 +22,8 @@ All API and Excel reporting uses [analytics_engine.py](analytics_engine.py) and 
 - Price delta vs best = CP premium minus the minimum eligible CP premium for the same structure.
 - Quotes within `0.0001` of the minimum are shared winners.
 - Synthetic/derived quotes are excluded from official results by default.
-- Responsiveness = `RFQ.A - RFQ.T`, once per CP per session; midnight rollover is supported.
-- Monthly aggregation is quote-weighted for pricing and session-weighted for response times.
+- Responsiveness = `RFQ.A - RFQ.T`, once per CP per RFQ date; midnight rollover is supported.
+- Monthly aggregation is quote-weighted for pricing and pricing-day-weighted for response times.
 - Monthly rank weights are 25% vs BBG, 25% vs best, 40% responsiveness, and 10% FO Insight.
 - Until every active CP has an FO Insight score, the ranking is labelled provisional and the measurable 90% is proportionally normalized. Partial ratings are excluded to avoid favouring unrated CPs.
 - Parser confidence is quality-control information and is not a commercial ranking tie-breaker.
@@ -48,14 +48,16 @@ python -m unittest discover -s tests -v
 node --check web/app.js
 ```
 
-Tests cover golden daily results, selected monthly combinations, synthetic quote policy, ties, midnight response times, classifications, SQLite normalized records/audit/soft deletion, AM/PM identity, Excel ingestion, and dashboard-to-`Live_Summary` parity.
+Tests cover golden daily results, selected monthly combinations, synthetic quote policy, ties, midnight response times, classifications, SQLite normalized records/audit/soft deletion, one-RFQ-per-date enforcement, idempotent Excel ingestion, and dashboard-to-`Live_Summary` parity.
 
 ## Excel behaviour
 
-- AM and PM exercises on the same date receive separate worksheets.
+- Each date has exactly one active RFQ record and one dated workbook worksheet.
+- Dealer/Column B is outside the platform data model. Excel ingest uses Bloomberg benchmark fields and CP quote/arrival fields only, while export leaves Column B untouched.
+- Excel ingest is idempotent: the same workbook sheet updates (or restores) the same RFQ date instead of creating a duplicate selector entry.
 - `Live_Summary` is rebuilt as a dependency-free value snapshot from the same canonical engine as the dashboard, eliminating legacy `#REF!` links.
 - The workbook is marked for full formula recalculation when opened in Excel.
-- Monthly export uses the month/session combination selected in the dashboard.
+- Monthly export uses the RFQ dates selected in the dashboard.
 
 ## Security and operations
 
@@ -64,4 +66,3 @@ Tests cover golden daily results, selected monthly combinations, synthetic quote
 - HTTPS certificate validation remains enabled and webhook requests have a timeout.
 - Rotate the previously exposed Power Automate URL before enabling Teams notifications. Removing it from the current files does not revoke the old signed URL or erase Git history.
 - Back up `data/rfq_platform.db` and the master workbook before production use. SQLite WAL sidecar files are ignored by Git.
-

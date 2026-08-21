@@ -107,4 +107,3 @@ def canonical_cp_name(value: object) -> str:
 
 def get_cp_classification(value: object) -> str:
     return CP_CLASSIFICATION.get(canonical_cp_name(value), "Unclassified")
-

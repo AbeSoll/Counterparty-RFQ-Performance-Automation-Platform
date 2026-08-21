@@ -1,0 +1,1423 @@
+{
+  "session": {
+    "session_id": "20260811-01",
+    "date": "2026-08-11",
+    "exercise_sequence": 1,
+    "commodity": "Brent (CO1)",
+    "rfq_t": "17:31:00",
+    "tenors": [
+      "Jan27",
+      "Feb27",
+      "Mar27",
+      "Q127"
+    ],
+    "bands": [
+      "-5",
+      "-10"
+    ],
+    "expected_quote_count": 8,
+    "bbg_benchmarks": {
+      "Jan27|-5": {
+        "tenor": "Jan27",
+        "band": "-5",
+        "atm_strike": "74.715",
+        "lower_strike": "69.715",
+        "premium": "2.54",
+        "swap_ref": "80.971999999999994",
+        "timestamp": "17:31:00"
+      },
+      "Feb27|-5": {
+        "tenor": "Feb27",
+        "band": "-5",
+        "atm_strike": "80.020",
+        "lower_strike": "75.020",
+        "premium": "2.5710000000000002",
+        "swap_ref": "80.02",
+        "timestamp": "17:31:00"
+      },
+      "Mar27|-5": {
+        "tenor": "Mar27",
+        "band": "-5",
+        "atm_strike": "79.228",
+        "lower_strike": "74.228",
+        "premium": "2.5219999999999998",
+        "swap_ref": "79.227999999999994",
+        "timestamp": "17:31:00"
+      },
+      "Q127|-5": {
+        "tenor": "Q127",
+        "band": "-5",
+        "atm_strike": "80.073",
+        "lower_strike": "75.073",
+        "premium": "2.573",
+        "swap_ref": "80.072999999999993",
+        "timestamp": "17:31:00"
+      },
+      "Jan27|-10": {
+        "tenor": "Jan27",
+        "band": "-10",
+        "atm_strike": "80.972",
+        "lower_strike": "70.972",
+        "premium": "4.6890000000000001",
+        "swap_ref": "80.971999999999994",
+        "timestamp": "17:31:00"
+      },
+      "Feb27|-10": {
+        "tenor": "Feb27",
+        "band": "-10",
+        "atm_strike": "80.020",
+        "lower_strike": "70.020",
+        "premium": "4.601",
+        "swap_ref": "80.02",
+        "timestamp": "17:31:00"
+      },
+      "Mar27|-10": {
+        "tenor": "Mar27",
+        "band": "-10",
+        "atm_strike": "79.228",
+        "lower_strike": "69.228",
+        "premium": "4.5220000000000002",
+        "swap_ref": "79.227999999999994",
+        "timestamp": "17:31:00"
+      },
+      "Q127|-10": {
+        "tenor": "Q127",
+        "band": "-10",
+        "atm_strike": "80.073",
+        "lower_strike": "70.073",
+        "premium": "4.5999999999999996",
+        "swap_ref": "80.072999999999993",
+        "timestamp": "17:31:00"
+      }
+    },
+    "source_workbook": "FY2027 PCHP CP P&R Analysis.xlsx",
+    "source_sheet_name": "11_Aug_26"
+  },
+  "approved_cps": {
+    "ANZ": {
+      "cp_name": "ANZ",
+      "confidence": 1.0,
+      "rfq_a": "17:49:19",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.66,
+          "swap_ref": 80.5,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.8,
+          "swap_ref": 79.5,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.8,
+          "swap_ref": 79.0,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.8,
+          "swap_ref": 80.0,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.8,
+          "swap_ref": 80.5,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.78,
+          "swap_ref": 79.5,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.76,
+          "swap_ref": 79.0,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.83,
+          "swap_ref": 80.0,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986796"
+    },
+    "BNP": {
+      "cp_name": "BNP",
+      "confidence": 1.0,
+      "rfq_a": "17:43:09",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.76,
+          "swap_ref": 80.65,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.71,
+          "swap_ref": 79.72,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.63,
+          "swap_ref": 78.92,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.7,
+          "swap_ref": 79.77,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.8,
+          "swap_ref": 80.65,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.72,
+          "swap_ref": 79.72,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.61,
+          "swap_ref": 78.92,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.71,
+          "swap_ref": 79.77,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986802"
+    },
+    "CITI": {
+      "cp_name": "CITI",
+      "confidence": 1.0,
+      "rfq_a": "17:39:24",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.71,
+          "swap_ref": 80.63,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.68,
+          "swap_ref": 79.7,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.64,
+          "swap_ref": 78.91,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.68,
+          "swap_ref": 79.75,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.75,
+          "swap_ref": 80.63,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.7,
+          "swap_ref": 79.7,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.64,
+          "swap_ref": 78.91,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.69,
+          "swap_ref": 79.75,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986804"
+    },
+    "CIMB/I": {
+      "cp_name": "CIMB/I",
+      "confidence": 1.0,
+      "rfq_a": "17:55:40",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.672,
+          "swap_ref": 80.78,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.662,
+          "swap_ref": 79.84,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.705,
+          "swap_ref": 79.04,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.677,
+          "swap_ref": 79.89,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.544,
+          "swap_ref": 80.78,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.524,
+          "swap_ref": 79.84,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.514,
+          "swap_ref": 79.04,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.523,
+          "swap_ref": 79.89,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986806"
+    },
+    "JPM": {
+      "cp_name": "JPM",
+      "confidence": 1.0,
+      "rfq_a": "18:29:20",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.68,
+          "swap_ref": 80.77,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.63,
+          "swap_ref": 79.84,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.59,
+          "swap_ref": 79.03,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.63,
+          "swap_ref": 79.88,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.74,
+          "swap_ref": 80.77,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.66,
+          "swap_ref": 79.84,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.59,
+          "swap_ref": 79.03,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.66,
+          "swap_ref": 79.88,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986807"
+    },
+    "MACQ": {
+      "cp_name": "MACQ",
+      "confidence": 1.0,
+      "rfq_a": "17:40:19",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.65,
+          "swap_ref": 80.6,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.61,
+          "swap_ref": 79.7,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.53,
+          "swap_ref": 78.9,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.59,
+          "swap_ref": 79.75,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.72,
+          "swap_ref": 80.6,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.66,
+          "swap_ref": 79.7,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.56,
+          "swap_ref": 78.9,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.64,
+          "swap_ref": 79.75,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986809"
+    },
+    "MLIL": {
+      "cp_name": "MLIL",
+      "confidence": 1.0,
+      "rfq_a": "18:07:05",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.81,
+          "swap_ref": 80.85,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.78,
+          "swap_ref": 79.85,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.68,
+          "swap_ref": 79.05,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.75,
+          "swap_ref": 79.95,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.91,
+          "swap_ref": 80.85,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.85,
+          "swap_ref": 79.85,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.69,
+          "swap_ref": 79.05,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.8,
+          "swap_ref": 79.95,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986810"
+    },
+    "MSCG": {
+      "cp_name": "MSCG",
+      "confidence": 1.0,
+      "rfq_a": "17:36:15",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.66,
+          "swap_ref": 80.65,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.59,
+          "swap_ref": 79.73,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.59,
+          "swap_ref": 78.94,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.6,
+          "swap_ref": 79.78,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.69,
+          "swap_ref": 80.65,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.59,
+          "swap_ref": 79.73,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.6,
+          "swap_ref": 78.94,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.59,
+          "swap_ref": 79.78,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986812"
+    },
+    "SCBB/S": {
+      "cp_name": "SCBB/S",
+      "confidence": 1.0,
+      "rfq_a": "18:15:33",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.62,
+          "swap_ref": 80.79,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.59,
+          "swap_ref": 79.85,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.51,
+          "swap_ref": 79.05,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.57,
+          "swap_ref": 79.9,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.67,
+          "swap_ref": 80.79,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.63,
+          "swap_ref": 79.85,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.49,
+          "swap_ref": 79.05,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.59,
+          "swap_ref": 79.9,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986813"
+    },
+    "TOTSA": {
+      "cp_name": "TOTSA",
+      "confidence": 1.0,
+      "rfq_a": "17:47:29",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.59,
+          "swap_ref": 80.8,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.54,
+          "swap_ref": 79.85,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.6,
+          "swap_ref": 79.0,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.53,
+          "swap_ref": 79.85,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.52,
+          "swap_ref": 80.8,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.46,
+          "swap_ref": 79.85,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.58,
+          "swap_ref": 79.0,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.44,
+          "swap_ref": 79.85,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986814"
+    },
+    "NATIXIS": {
+      "cp_name": "NATIXIS",
+      "confidence": 1.0,
+      "rfq_a": "17:42:22",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.69,
+          "swap_ref": 80.7,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.65,
+          "swap_ref": 79.76,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.6,
+          "swap_ref": 78.96,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.65,
+          "swap_ref": 79.81,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.75,
+          "swap_ref": 80.7,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.69,
+          "swap_ref": 79.76,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.62,
+          "swap_ref": 78.96,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.69,
+          "swap_ref": 79.81,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986816"
+    },
+    "ENGIE": {
+      "cp_name": "ENGIE",
+      "confidence": 1.0,
+      "rfq_a": "17:48:56",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.78,
+          "swap_ref": 80.73,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.75,
+          "swap_ref": 79.79,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.7,
+          "swap_ref": 79.0,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.76,
+          "swap_ref": 79.84,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.84,
+          "swap_ref": 80.73,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.8,
+          "swap_ref": 79.79,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.74,
+          "swap_ref": 79.0,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.81,
+          "swap_ref": 79.84,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986818"
+    },
+    "SUMI": {
+      "cp_name": "SUMI",
+      "confidence": 1.0,
+      "rfq_a": "17:46:25",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.68,
+          "swap_ref": 80.8,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.62,
+          "swap_ref": 79.82,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.5,
+          "swap_ref": 79.01,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.6,
+          "swap_ref": 79.88,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.72,
+          "swap_ref": 80.8,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.59,
+          "swap_ref": 79.82,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.47,
+          "swap_ref": 79.01,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.59,
+          "swap_ref": 79.88,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986819"
+    },
+    "MERC": {
+      "cp_name": "MERC",
+      "confidence": 1.0,
+      "rfq_a": "17:45:45",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.65,
+          "swap_ref": 80.7,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.6,
+          "swap_ref": 79.75,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.54,
+          "swap_ref": 79.0,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.59,
+          "swap_ref": 79.8,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.75,
+          "swap_ref": 80.7,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.65,
+          "swap_ref": 79.75,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.56,
+          "swap_ref": 79.0,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.64,
+          "swap_ref": 79.8,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986820"
+    },
+    "ICBC": {
+      "cp_name": "ICBC",
+      "confidence": 1.0,
+      "rfq_a": "17:38:33",
+      "quotes": [
+        {
+          "tenor": "Jan27",
+          "band": "-5",
+          "atm_strike": 74.715,
+          "lower_strike": 69.715,
+          "premium": 2.65,
+          "swap_ref": 80.65,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-5",
+          "atm_strike": 80.02,
+          "lower_strike": 75.02,
+          "premium": 2.62,
+          "swap_ref": 79.7,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-5",
+          "atm_strike": 79.228,
+          "lower_strike": 74.228,
+          "premium": 2.58,
+          "swap_ref": 78.9,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-5",
+          "atm_strike": 80.073,
+          "lower_strike": 75.073,
+          "premium": 2.62,
+          "swap_ref": 79.75,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Jan27",
+          "band": "-10",
+          "atm_strike": 80.972,
+          "lower_strike": 70.972,
+          "premium": 4.67,
+          "swap_ref": 80.65,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Feb27",
+          "band": "-10",
+          "atm_strike": 80.02,
+          "lower_strike": 70.02,
+          "premium": 4.63,
+          "swap_ref": 79.7,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Mar27",
+          "band": "-10",
+          "atm_strike": 79.228,
+          "lower_strike": 69.228,
+          "premium": 4.57,
+          "swap_ref": 78.9,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        },
+        {
+          "tenor": "Q127",
+          "band": "-10",
+          "atm_strike": 80.073,
+          "lower_strike": 70.073,
+          "premium": 4.62,
+          "swap_ref": 79.75,
+          "quote_type": "Indic",
+          "is_synthetic": false
+        }
+      ],
+      "approved_at": "2026-08-21T10:36:05.986822"
+    }
+  },
+  "saved_at": "2026-08-21T10:36:06.008492",
+  "persistence": {
+    "source_of_truth": "sqlite",
+    "database": "C:\\Users\\soleh\\Documents\\GitHub\\Counterparty-RFQ-Performance-Automation-Platform\\data\\rfq_platform.db"
+  }
+}

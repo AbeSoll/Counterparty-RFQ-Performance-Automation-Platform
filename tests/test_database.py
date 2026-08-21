@@ -18,16 +18,24 @@ class TestSQLitePersistence(unittest.TestCase):
             write_json_backup=False,
         )
         self.session = {
-            "session_id": "20260821-AM",
+            "session_id": "20260821-01",
             "date": "2026-08-21",
-            "session_type": "AM",
+            "exercise_sequence": 1,
             "commodity": "Brent (CO1)",
             "rfq_t": "16:40:00",
             "tenors": ["Jan27"],
             "bands": ["-5"],
             "bbg_benchmarks": {
-                "Jan27|-5": {"premium": 2.5, "timestamp": "16:35:00"}
+                "Jan27|-5": {
+                    "premium": 2.5,
+                    "timestamp": "16:35:00",
+                    "dealer": "AM",
+                }
             },
+            "source_workbook": "master.xlsx",
+            "source_sheet_name": "21_Aug_26",
+            # Legacy fields must be accepted but removed from active storage.
+            "dealer_by_structure": {"Jan27|-5": "AM"},
         }
         self.approved = {
             "CITI": {
@@ -52,6 +60,14 @@ class TestSQLitePersistence(unittest.TestCase):
             self.assertEqual(
                 connection.execute("SELECT COUNT(*) FROM bbg_benchmarks").fetchone()[0], 1
             )
+            benchmark_columns = {
+                row[1] for row in connection.execute("PRAGMA table_info(bbg_benchmarks)")
+            }
+            self.assertNotIn("dealer_code", benchmark_columns)
+            session_json = connection.execute(
+                "SELECT session_json FROM rfq_sessions"
+            ).fetchone()[0]
+            self.assertNotIn("dealer", session_json.lower())
             self.assertEqual(
                 connection.execute("SELECT COUNT(*) FROM cp_responses").fetchone()[0], 1
             )
@@ -65,11 +81,16 @@ class TestSQLitePersistence(unittest.TestCase):
             connection.close()
         self.assertEqual(event[0], "session_saved")
         self.assertEqual(json.loads(event[1])["approved_count"], 1)
+        resolution = self.manager.resolve_excel_import(
+            "2026-08-21", 1, "master.xlsx", "21_Aug_26"
+        )
+        self.assertEqual(resolution["session_id"], "20260821-01")
+        self.assertTrue(resolution["exists"])
 
     def test_soft_delete_and_fo_insight_validation(self):
         self.manager.save_session(self.session, self.approved)
         self.manager.save_insight_scores(
-            "20260821-AM",
+            "20260821-01",
             {"CITI": {"score": 4.5, "rationale": "Useful colour"}},
             rated_by="tester",
         )
@@ -79,14 +100,14 @@ class TestSQLitePersistence(unittest.TestCase):
         self.assertEqual(metrics["ranking_status"], "official")
 
         with self.assertRaisesRegex(ValueError, "between 0 and 5"):
-            self.manager.save_insight_scores("20260821-AM", {"CITI": 6})
+            self.manager.save_insight_scores("20260821-01", {"CITI": 6})
 
-        self.assertTrue(self.manager.delete_session("20260821-AM"))
-        self.assertIsNone(self.manager.load_session("20260821-AM"))
+        self.assertTrue(self.manager.delete_session("20260821-01"))
+        self.assertIsNone(self.manager.load_session("20260821-01"))
         connection = sqlite3.connect(self.manager.db_path)
         try:
             deleted_at = connection.execute(
-                "SELECT deleted_at FROM rfq_sessions WHERE session_id='20260821-AM'"
+                "SELECT deleted_at FROM rfq_sessions WHERE session_id='20260821-01'"
             ).fetchone()[0]
             deleted_events = connection.execute(
                 "SELECT COUNT(*) FROM audit_events WHERE event_type='session_deleted'"

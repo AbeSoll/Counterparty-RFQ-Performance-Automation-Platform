@@ -23,8 +23,9 @@ class TestSessionManager(unittest.TestCase):
 
     def test_save_and_load_session(self):
         s_data = {
-            "session_id": "20260818-AM",
+            "session_id": "20260818-01",
             "date": "2026-08-18",
+            "exercise_sequence": 1,
             "commodity": "Brent (CO1)",
             "tenors": ["Jan27", "Feb27"],
             "bands": ["-5"],
@@ -42,39 +43,53 @@ class TestSessionManager(unittest.TestCase):
         path = self.sm.save_session(s_data, approved)
         self.assertTrue(path.exists())
 
-        loaded = self.sm.load_session("20260818-AM")
+        loaded = self.sm.load_session("20260818-01")
         self.assertIsNotNone(loaded)
-        self.assertEqual(loaded["session"]["session_id"], "20260818-AM")
+        self.assertEqual(loaded["session"]["session_id"], "20260818-01")
         self.assertIn("SCBB/S", loaded["approved_cps"])
 
     def test_list_and_monthly_sessions(self):
-        self.sm.save_session({"session_id": "20260806-AM", "date": "2026-08-06"}, {"ANZ": {"cp_name": "ANZ"}})
-        self.sm.save_session({"session_id": "20260811-AM", "date": "2026-08-11"}, {"TOTSA": {"cp_name": "TOTSA"}})
+        self.sm.save_session({"session_id": "20260806-01", "date": "2026-08-06"}, {"ANZ": {"cp_name": "ANZ"}})
+        self.sm.save_session({"session_id": "20260811-01", "date": "2026-08-11"}, {"TOTSA": {"cp_name": "TOTSA"}})
 
         sessions = self.sm.list_sessions()
         self.assertEqual(len(sessions), 2)
 
         aug_sessions = self.sm.get_monthly_sessions("2026-08")
-        self.assertIn("20260806-AM", aug_sessions)
-        self.assertIn("20260811-AM", aug_sessions)
+        self.assertIn("20260806-01", aug_sessions)
+        self.assertIn("20260811-01", aug_sessions)
 
         selected = self.sm.get_monthly_cumulative_metrics(
-            "2026-08", selected_session_ids=["20260806-AM"]
+            "2026-08", selected_session_ids=["20260806-01"]
         )
-        self.assertEqual(selected["selected_session_ids"], ["20260806-AM"])
+        self.assertEqual(selected["selected_session_ids"], ["20260806-01"])
         self.assertEqual(
             {row["session_id"] for row in selected["available_sessions"]},
-            {"20260806-AM", "20260811-AM"},
+            {"20260806-01", "20260811-01"},
         )
 
-    def test_session_identity_supports_am_pm_and_repeated_slots(self):
-        self.assertEqual(self.sm.next_session_id("2026-08-21", "AM"), "20260821-AM")
+    def test_rfq_identity_is_unique_by_date(self):
+        self.assertEqual(self.sm.next_session_id("2026-08-21"), "20260821-01")
         self.sm.save_session(
-            {"session_id": "20260821-AM", "date": "2026-08-21", "session_type": "AM"},
+            {"session_id": "20260821-01", "date": "2026-08-21", "exercise_sequence": 1},
             {},
         )
-        self.assertEqual(self.sm.next_session_id("2026-08-21", "PM"), "20260821-PM")
-        self.assertEqual(self.sm.next_session_id("2026-08-21", "AM"), "20260821-AM-2")
+        self.assertEqual(self.sm.next_session_id("2026-08-21"), "20260821-01")
+        self.sm.save_session(
+            {
+                "session_id": "20260821-02",
+                "date": "2026-08-21",
+                "exercise_sequence": 2,
+                "commodity": "Updated Brent",
+            },
+            {},
+        )
+        self.assertEqual(len(self.sm.list_sessions()), 1)
+        self.assertIsNone(self.sm.load_session("20260821-02"))
+        existing = self.sm.get_session_by_date("2026-08-21")
+        self.assertEqual(existing["session"]["session_id"], "20260821-01")
+        self.assertEqual(existing["session"]["exercise_sequence"], 1)
+        self.assertEqual(existing["session"]["commodity"], "Updated Brent")
 
 
 if __name__ == "__main__":

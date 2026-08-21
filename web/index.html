@@ -36,12 +36,12 @@
           CP</span></button>
     </nav>
 
-    <!-- Header Status & Session Actions -->
+    <!-- Header Status & RFQ Date Actions -->
     <div class="header__status">
       <div class="session-selector-wrap">
-        <label for="sessionSelect" class="session-label">📅 Session:</label>
+        <label for="sessionSelect" class="session-label">📅 RFQ Date:</label>
         <select id="sessionSelect" class="session-select"></select>
-        <button id="btnNewSession" class="btn btn-xs btn-outline" title="Start a fresh pricing session">+ New</button>
+        <button id="btnNewSession" class="btn btn-xs btn-outline" title="Create or open an RFQ date">+ New RFQ</button>
         <button id="btnIngestExcelQuick" class="btn btn-xs btn-outline"
           style="border-color:rgba(16,185,129,0.4); color:#10b981;"
           title="Scan & Ingest historical sheets from Master Excel">📥 Ingest</button>
@@ -51,7 +51,7 @@
       </button>
       <div id="masterSyncBadge" class="status-badge"
         style="cursor: pointer; display: flex; align-items: center; gap: 6px;"
-        title="Click to sync active session directly to Master Excel (FY2027 PCHP CP P&R Analysis.xlsx)">
+        title="Click to sync the active RFQ date to Master Excel (FY2027 PCHP CP P&R Analysis.xlsx)">
         <div id="masterSyncDot" class="dot" style="background:#10b981;"></div>
         <span id="masterSyncText">Excel: Live Synced</span>
       </div>
@@ -68,27 +68,20 @@
   </header>
 
   <!-- ============================================================ -->
-  <!-- Session Configuration Modal / Drawer                         -->
+  <!-- RFQ Configuration Modal / Drawer                             -->
   <!-- ============================================================ -->
   <div class="modal-backdrop" id="sessionModal">
     <div class="modal-card">
       <div class="modal-header">
-        <div class="modal-title">⚙️ RFQ Session & Tenor Configuration</div>
+        <div class="modal-title">⚙️ RFQ & Tenor Configuration</div>
         <button class="modal-close" id="closeSessionModal">✕</button>
       </div>
 
       <div class="modal-body">
         <div class="grid-2col">
           <div class="form-group">
-            <label class="label">Exercise Date</label>
+            <label class="label">RFQ Date</label>
             <input type="date" id="sessionDate" class="input-field">
-          </div>
-          <div class="form-group">
-            <label class="label">Session Slot</label>
-            <select id="sessionType" class="input-field">
-              <option value="AM">AM</option>
-              <option value="PM">PM</option>
-            </select>
           </div>
           <div class="form-group">
             <label class="label">RFQ Blast Time (RFQ.T)</label>
@@ -162,11 +155,11 @@
           Configuration</button>
         <button id="btnIngestExcel" class="btn btn-outline" style="color:#10b981; border-color:rgba(16,185,129,0.3);"
           title="Import historical sheets directly from Master Excel">📥 Ingest from Excel</button>
-        <button id="resetSessionBtn" class="btn btn-outline" title="Clear approved CP quotes from current session">Clear
+        <button id="resetSessionBtn" class="btn btn-outline" title="Clear approved CP quotes from the current RFQ">Clear
           Quotes</button>
         <button id="deleteSessionBtn" class="btn btn-outline"
           style="color:var(--red); border-color:rgba(248,113,113,0.3);"
-          title="Permanently delete this entire session file">🗑️ Delete Session</button>
+          title="Delete this RFQ record">🗑️ Delete RFQ</button>
       </div>
     </div>
   </div>
@@ -228,9 +221,9 @@
 
           <!-- Approved List Sidebar -->
           <div class="history-panel" id="historyPanel">
-            <div class="history-panel__title">Approved This Session (<span id="approvedSidebarCount">0</span>/15)</div>
+            <div class="history-panel__title">Approved This RFQ (<span id="approvedSidebarCount">0</span>/15)</div>
             <div id="historyList">
-              <div class="empty-hint">No counterparties approved yet for this session.</div>
+              <div class="empty-hint">No counterparties approved yet for this RFQ.</div>
             </div>
           </div>
 
@@ -389,7 +382,7 @@
             <button class="pill-btn" id="btnViewMonthlyCumulative" style="font-weight:600; padding:6px 16px;">📊 Monthly Cumulative Summary (<span id="monthlyLabel">Aug 2026</span>)</button>
           </div>
           <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:8px;">
-            <span id="viewModeSubtitle">Active Session: <strong id="activeDateBadge" style="color:var(--accent, #3b82f6);">—</strong></span>
+            <span id="viewModeSubtitle">Active RFQ Date: <strong id="activeDateBadge" style="color:var(--accent, #3b82f6);">—</strong></span>
           </div>
         </div>
 
@@ -433,7 +426,7 @@
           <div class="table-container">
             <div class="table-header">
               <div class="table-header__title">Structure-by-Structure Price Matrix ($/bbl)</div>
-              <div class="table-header__tag" id="matrixTag">Active Session</div>
+              <div class="table-header__tag" id="matrixTag">Active RFQ</div>
             </div>
             <div class="matrix-table-wrap">
               <table id="matrixTable">
@@ -452,13 +445,13 @@
         <!-- VIEW 2: MONTHLY CUMULATIVE SUMMARY CONTAINER   -->
         <!-- ============================================== -->
         <div id="monthlyCumulativeViewContainer" style="display:none;">
-          <!-- Same-month date/session combination controls -->
+          <!-- Same-month RFQ date combination controls -->
           <div class="table-container" style="margin-bottom:16px;">
             <div class="table-header" style="align-items:flex-start; gap:14px; flex-wrap:wrap;">
               <div>
                 <div class="table-header__title">Monthly Analysis Scope</div>
                 <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">
-                  Select any AM/PM exercise-day combination within one month.
+                  Select one or more RFQ dates within the month.
                 </div>
               </div>
               <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-left:auto;">
@@ -474,7 +467,7 @@
               </div>
             </div>
             <div id="monthlySessionFilters" style="display:flex; gap:8px; flex-wrap:wrap; padding:12px 14px;">
-              <span class="text-muted" style="font-size:12px;">Loading exercise days…</span>
+              <span class="text-muted" style="font-size:12px;">Loading RFQ dates…</span>
             </div>
             <div id="monthlyRankingStatus" style="padding:0 14px 12px; font-size:11.5px; color:var(--text-muted);"></div>
           </div>
@@ -482,7 +475,7 @@
           <!-- Monthly KPI Summary Cards -->
           <div class="stats-row" id="monthlyStatsRow" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:18px;">
             <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
-              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Total Sessions</div>
+              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Pricing Days</div>
               <div class="stat-card__value" id="statMonthlySessions" style="font-size:22px; font-weight:700; color:var(--accent, #3b82f6); margin-top:4px;">—</div>
             </div>
             <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
@@ -507,7 +500,7 @@
           <div class="table-container" style="margin-bottom:16px;">
             <div class="table-header">
               <div class="table-header__title">Cumulative Cross-Counterparty Comparison</div>
-              <div class="table-header__tag">Selected Same-Month Sessions</div>
+              <div class="table-header__tag">Selected RFQ Dates</div>
             </div>
             <div class="matrix-table-wrap">
               <table id="monthlyPerformanceTable" style="width:100%; min-width:1500px;">
@@ -521,7 +514,7 @@
           <div class="table-container">
             <div class="table-header">
               <div class="table-header__title">🏅 Monthly Cumulative Leaderboard & Ranking (<span id="monthlyTableTitle">Aug 2026</span>)</div>
-              <div class="table-header__tag">Aggregated Across All Exercise Days</div>
+              <div class="table-header__tag">Aggregated Across Selected RFQ Dates</div>
             </div>
             <div class="matrix-table-wrap">
               <table id="monthlyCumulativeTable" style="width:100%;">
@@ -576,7 +569,7 @@
     <!-- Toast Notification Container -->
     <div class="toast-container" id="toastContainer"></div>
 
-    <script src="app.js"></script>
+    <script src="app.js?v=6"></script>
 </body>
 
 </html>

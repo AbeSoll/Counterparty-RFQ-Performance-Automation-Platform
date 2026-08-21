@@ -12,7 +12,7 @@ from typing import Any, Dict, Iterable, Optional
 from business_rules import CANONICAL_CPS, CP_CLASSIFICATION
 
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 4
 
 
 class SQLiteSessionRepository:
@@ -54,7 +54,10 @@ class SQLiteSessionRepository:
                 CREATE TABLE IF NOT EXISTS rfq_sessions (
                     session_id TEXT PRIMARY KEY,
                     exercise_date TEXT NOT NULL,
-                    session_type TEXT NOT NULL,
+                    session_type TEXT NOT NULL DEFAULT '',
+                    exercise_sequence INTEGER NOT NULL DEFAULT 1,
+                    source_workbook TEXT,
+                    source_sheet_name TEXT,
                     commodity TEXT NOT NULL,
                     rfq_t TEXT,
                     session_json TEXT NOT NULL,
@@ -129,12 +132,124 @@ class SQLiteSessionRepository:
                     created_at TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_rfq_sessions_date
-                    ON rfq_sessions(exercise_date, session_type);
+                    ON rfq_sessions(exercise_date, exercise_sequence);
                 CREATE INDEX IF NOT EXISTS idx_cp_quotes_structure
                     ON cp_quotes(session_id, tenor, band);
                 CREATE INDEX IF NOT EXISTS idx_audit_entity
                     ON audit_events(entity_type, entity_id, created_at);
                 """
+            )
+            session_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(rfq_sessions)")
+            }
+            added_exercise_sequence = "exercise_sequence" not in session_columns
+            if added_exercise_sequence:
+                connection.execute(
+                    "ALTER TABLE rfq_sessions ADD COLUMN exercise_sequence INTEGER NOT NULL DEFAULT 1"
+                )
+            if "source_workbook" not in session_columns:
+                connection.execute("ALTER TABLE rfq_sessions ADD COLUMN source_workbook TEXT")
+            if "source_sheet_name" not in session_columns:
+                connection.execute("ALTER TABLE rfq_sessions ADD COLUMN source_sheet_name TEXT")
+            benchmark_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(bbg_benchmarks)")
+            }
+
+            connection.execute("DROP INDEX IF EXISTS idx_rfq_sessions_date")
+            connection.execute(
+                "CREATE INDEX idx_rfq_sessions_date "
+                "ON rfq_sessions(exercise_date, exercise_sequence)"
+            )
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_rfq_sessions_import_source "
+                "ON rfq_sessions(source_workbook, source_sheet_name) "
+                "WHERE source_workbook IS NOT NULL AND source_workbook <> '' "
+                "AND source_sheet_name IS NOT NULL AND source_sheet_name <> ''"
+            )
+
+            # Give legacy records a stable order before applying the current
+            # one-RFQ-per-date rule.
+            if added_exercise_sequence:
+                sequence_by_date: Dict[str, int] = {}
+                legacy_rows = connection.execute(
+                    "SELECT session_id, exercise_date FROM rfq_sessions "
+                    "ORDER BY exercise_date, session_id"
+                ).fetchall()
+                for row in legacy_rows:
+                    date_key = str(row["exercise_date"])
+                    sequence_by_date[date_key] = sequence_by_date.get(date_key, 0) + 1
+                    connection.execute(
+                        "UPDATE rfq_sessions SET exercise_sequence=? WHERE session_id=?",
+                        (sequence_by_date[date_key], row["session_id"]),
+                    )
+
+            # Schema v3 removes Dealer from the application model. Existing
+            # databases may retain an inert legacy column, but no Dealer value
+            # or JSON field is allowed to flow back into the active system.
+            for row in connection.execute(
+                "SELECT session_id, session_json FROM rfq_sessions"
+            ).fetchall():
+                try:
+                    raw_session = json.loads(row["session_json"])
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                clean_session = self._sanitize_session(raw_session)
+                if clean_session != raw_session:
+                    connection.execute(
+                        "UPDATE rfq_sessions SET session_json=? WHERE session_id=?",
+                        (self._json(clean_session), row["session_id"]),
+                    )
+            if "dealer_code" in benchmark_columns:
+                connection.execute("UPDATE bbg_benchmarks SET dealer_code=NULL")
+
+            # A dated workbook contains one RFQ worksheet per day. Archive any
+            # historical active duplicates non-destructively, preferring the
+            # canonical imported row with the most complete data.
+            duplicate_dates = connection.execute(
+                "SELECT exercise_date FROM rfq_sessions WHERE deleted_at IS NULL "
+                "GROUP BY exercise_date HAVING COUNT(*) > 1"
+            ).fetchall()
+            for duplicate in duplicate_dates:
+                date_str = str(duplicate["exercise_date"])
+                canonical_id = f"{date_str.replace('-', '')[:8]}-01"
+                candidates = connection.execute(
+                    "SELECT s.session_id, s.source_sheet_name, s.saved_at, "
+                    "COUNT(r.cp_code) approved_count "
+                    "FROM rfq_sessions s LEFT JOIN cp_responses r ON r.session_id=s.session_id "
+                    "WHERE s.exercise_date=? AND s.deleted_at IS NULL "
+                    "GROUP BY s.session_id",
+                    (date_str,),
+                ).fetchall()
+                winner = max(
+                    candidates,
+                    key=lambda row: (
+                        row["session_id"] == canonical_id,
+                        bool(row["source_sheet_name"]),
+                        int(row["approved_count"] or 0),
+                        str(row["saved_at"] or ""),
+                    ),
+                )
+                archived_at = datetime.now().isoformat()
+                for candidate in candidates:
+                    if candidate["session_id"] == winner["session_id"]:
+                        continue
+                    connection.execute(
+                        "UPDATE rfq_sessions SET deleted_at=? WHERE session_id=?",
+                        (archived_at, candidate["session_id"]),
+                    )
+                    connection.execute(
+                        "INSERT INTO audit_events(event_type,entity_type,entity_id,payload_json,created_at) "
+                        "VALUES('duplicate_date_archived','rfq_session',?,?,?)",
+                        (
+                            candidate["session_id"],
+                            self._json({"kept_session_id": winner["session_id"], "date": date_str}),
+                            archived_at,
+                        ),
+                    )
+            connection.execute("UPDATE rfq_sessions SET exercise_sequence=1")
+            connection.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_rfq_sessions_one_active_date "
+                "ON rfq_sessions(exercise_date) WHERE deleted_at IS NULL"
             )
             connection.execute(
                 "INSERT OR REPLACE INTO schema_metadata(key, value) VALUES('schema_version', ?)",
@@ -160,6 +275,20 @@ class SQLiteSessionRepository:
         text = str(value).strip()
         return text or None
 
+    @staticmethod
+    def _sanitize_session(session: dict) -> dict:
+        clean = dict(session or {})
+        clean.pop("dealer_by_structure", None)
+        clean.pop("session_type", None)
+        clean.pop("legacy_session_type", None)
+        clean["exercise_sequence"] = 1
+        clean["bbg_benchmarks"] = {
+            str(key): {k: v for k, v in benchmark.items() if k != "dealer"}
+            if isinstance(benchmark, dict) else benchmark
+            for key, benchmark in (clean.get("bbg_benchmarks", {}) or {}).items()
+        }
+        return clean
+
     def contains(self, session_id: str, *, include_deleted: bool = True) -> bool:
         query = "SELECT 1 FROM rfq_sessions WHERE session_id = ?"
         if not include_deleted:
@@ -167,19 +296,87 @@ class SQLiteSessionRepository:
         with self._connection() as connection:
             return connection.execute(query, (session_id,)).fetchone() is not None
 
+    def find_active_session_id_by_date(self, date_str: str) -> Optional[str]:
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT session_id FROM rfq_sessions "
+                "WHERE exercise_date=? AND deleted_at IS NULL LIMIT 1",
+                (str(date_str),),
+            ).fetchone()
+        return str(row["session_id"]) if row else None
+
+    def resolve_import_target(
+        self,
+        date_str: str,
+        exercise_sequence: int,
+        source_workbook: str,
+        source_sheet_name: str,
+    ) -> dict:
+        """Resolve an Excel sheet to one row, including soft-deleted history."""
+        canonical_id = f"{str(date_str).replace('-', '')[:8]}-01"
+        workbook = str(source_workbook or "").strip()
+        sheet = str(source_sheet_name or "").strip()
+        with self._connection() as connection:
+            row = connection.execute(
+                "SELECT session_id, deleted_at FROM rfq_sessions "
+                "WHERE exercise_date=? AND deleted_at IS NULL LIMIT 1",
+                (date_str,),
+            ).fetchone()
+            if row is None and workbook and sheet:
+                row = connection.execute(
+                    "SELECT session_id, deleted_at FROM rfq_sessions "
+                    "WHERE source_workbook=? AND source_sheet_name=? LIMIT 1",
+                    (workbook, sheet),
+                ).fetchone()
+            if row is None:
+                row = connection.execute(
+                    "SELECT session_id, deleted_at FROM rfq_sessions WHERE session_id=?",
+                    (canonical_id,),
+                ).fetchone()
+            if row is None:
+                row = connection.execute(
+                    "SELECT session_id, deleted_at FROM rfq_sessions "
+                    "WHERE exercise_date=? "
+                    "ORDER BY (deleted_at IS NULL) DESC, saved_at DESC, session_id LIMIT 1",
+                    (date_str,),
+                ).fetchone()
+        if row is None:
+            return {"session_id": canonical_id, "exists": False, "was_deleted": False}
+        return {
+            "session_id": row["session_id"],
+            "exists": True,
+            "was_deleted": bool(row["deleted_at"]),
+        }
+
     def save(self, session: dict, approved_cps: dict, *, event_type: str = "session_saved") -> Path:
+        session = self._sanitize_session(session)
         session_id = str(session["session_id"])
+        date_str = str(session.get("date", ""))
+        session["exercise_sequence"] = 1
         saved_at = datetime.now().isoformat()
         with self._connection() as connection:
+            date_conflict = connection.execute(
+                "SELECT session_id FROM rfq_sessions "
+                "WHERE exercise_date=? AND deleted_at IS NULL AND session_id<>? LIMIT 1",
+                (date_str, session_id),
+            ).fetchone()
+            if date_conflict:
+                raise ValueError(
+                    f"RFQ date {date_str} already exists as {date_conflict['session_id']}"
+                )
             connection.execute(
                 """
                 INSERT INTO rfq_sessions(
-                    session_id, exercise_date, session_type, commodity, rfq_t,
+                    session_id, exercise_date, session_type, exercise_sequence,
+                    source_workbook, source_sheet_name, commodity, rfq_t,
                     session_json, saved_at, deleted_at
-                ) VALUES(?, ?, ?, ?, ?, ?, ?, NULL)
+                ) VALUES(?, ?, '', ?, ?, ?, ?, ?, ?, ?, NULL)
                 ON CONFLICT(session_id) DO UPDATE SET
                     exercise_date=excluded.exercise_date,
-                    session_type=excluded.session_type,
+                    session_type='',
+                    exercise_sequence=excluded.exercise_sequence,
+                    source_workbook=excluded.source_workbook,
+                    source_sheet_name=excluded.source_sheet_name,
                     commodity=excluded.commodity,
                     rfq_t=excluded.rfq_t,
                     session_json=excluded.session_json,
@@ -188,8 +385,10 @@ class SQLiteSessionRepository:
                 """,
                 (
                     session_id,
-                    str(session.get("date", "")),
-                    str(session.get("session_type") or "AM"),
+                    date_str,
+                    1,
+                    self._text(session.get("source_workbook")),
+                    self._text(session.get("source_sheet_name")),
                     str(session.get("commodity") or "Brent (CO1)"),
                     str(session.get("rfq_t") or ""),
                     self._json(session),
@@ -206,7 +405,8 @@ class SQLiteSessionRepository:
                     """
                     INSERT INTO bbg_benchmarks(
                         session_id, structure_key, tenor, band, premium, atm_strike,
-                        lower_strike, swap_ref, valuation_at, source, bop_id, benchmark_json
+                        lower_strike, swap_ref, valuation_at, source, bop_id,
+                        benchmark_json
                     ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
@@ -269,7 +469,9 @@ class SQLiteSessionRepository:
     def load(self, session_id: str) -> Optional[dict]:
         with self._connection() as connection:
             session_row = connection.execute(
-                "SELECT session_json, saved_at FROM rfq_sessions WHERE session_id=? AND deleted_at IS NULL",
+                "SELECT session_json, exercise_sequence, source_workbook, source_sheet_name, saved_at "
+                "FROM rfq_sessions "
+                "WHERE session_id=? AND deleted_at IS NULL",
                 (session_id,),
             ).fetchone()
             if session_row is None:
@@ -278,8 +480,12 @@ class SQLiteSessionRepository:
                 "SELECT cp_code, response_json FROM cp_responses WHERE session_id=? ORDER BY cp_code",
                 (session_id,),
             ).fetchall()
+        session = self._sanitize_session(json.loads(session_row["session_json"]))
+        session["exercise_sequence"] = int(session_row["exercise_sequence"] or 1)
+        session["source_workbook"] = session_row["source_workbook"] or ""
+        session["source_sheet_name"] = session_row["source_sheet_name"] or ""
         return {
-            "session": json.loads(session_row["session_json"]),
+            "session": session,
             "approved_cps": {row["cp_code"]: json.loads(row["response_json"]) for row in response_rows},
             "saved_at": session_row["saved_at"],
         }
@@ -288,11 +494,12 @@ class SQLiteSessionRepository:
         with self._connection() as connection:
             rows = connection.execute(
                 """
-                SELECT s.session_id, s.exercise_date, s.session_type, s.commodity,
-                       s.rfq_t, s.session_json, s.saved_at, COUNT(r.cp_code) approved_count
+                SELECT s.session_id, s.exercise_date, s.exercise_sequence, s.commodity,
+                       s.source_workbook, s.source_sheet_name, s.rfq_t,
+                       s.session_json, s.saved_at, COUNT(r.cp_code) approved_count
                 FROM rfq_sessions s LEFT JOIN cp_responses r ON r.session_id=s.session_id
                 WHERE s.deleted_at IS NULL GROUP BY s.session_id
-                ORDER BY s.exercise_date DESC, s.session_type DESC, s.session_id DESC
+                ORDER BY s.exercise_date DESC, s.exercise_sequence DESC, s.session_id DESC
                 """
             ).fetchall()
         result = []
@@ -300,7 +507,10 @@ class SQLiteSessionRepository:
             session = json.loads(row["session_json"])
             result.append({
                 "session_id": row["session_id"], "date": row["exercise_date"],
-                "session_type": row["session_type"], "commodity": row["commodity"],
+                "exercise_sequence": int(row["exercise_sequence"] or 1),
+                "commodity": row["commodity"],
+                "source_workbook": row["source_workbook"] or "",
+                "source_sheet_name": row["source_sheet_name"] or "",
                 "rfq_t": row["rfq_t"] or "", "tenor_count": len(session.get("tenors", [])),
                 "approved_count": int(row["approved_count"]), "saved_at": row["saved_at"],
             })
@@ -312,7 +522,8 @@ class SQLiteSessionRepository:
             normalised = f"{normalised[:4]}-{normalised[4:]}"
         with self._connection() as connection:
             ids = [row["session_id"] for row in connection.execute(
-                "SELECT session_id FROM rfq_sessions WHERE exercise_date LIKE ? AND deleted_at IS NULL ORDER BY exercise_date, session_type, session_id",
+                "SELECT session_id FROM rfq_sessions WHERE exercise_date LIKE ? "
+                "AND deleted_at IS NULL ORDER BY exercise_date, exercise_sequence, session_id",
                 (normalised + "%",),
             ).fetchall()]
         return {session_id: payload for session_id in ids if (payload := self.load(session_id))}

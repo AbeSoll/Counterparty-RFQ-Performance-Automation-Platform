@@ -1,4 +1,4 @@
-"""Excel ingestion regression tests for AM/PM session identity."""
+"""Excel ingestion regression tests for deterministic exercise identity."""
 
 import shutil
 import tempfile
@@ -17,24 +17,18 @@ class TestExcelReader(unittest.TestCase):
     def tearDown(self):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
-    def test_ingest_preserves_both_am_and_pm_sessions(self):
-        workbook_path = self.temp_dir / "am_pm.xlsx"
+    def test_repeated_ingest_updates_in_place_and_restores_soft_deleted_rows(self):
+        workbook_path = self.temp_dir / "exercises.xlsx"
         sessions = {
-            "20991229-AM": {
+            "20991229-01": {
                 "session": {
-                    "session_id": "20991229-AM",
+                    "session_id": "20991229-01",
                     "date": "2099-12-29",
-                    "session_type": "AM",
+                    "exercise_sequence": 1,
                     "rfq_t": "10:00:00",
-                },
-                "approved_cps": {},
-            },
-            "20991229-PM": {
-                "session": {
-                    "session_id": "20991229-PM",
-                    "date": "2099-12-29",
-                    "session_type": "PM",
-                    "rfq_t": "16:00:00",
+                    "bbg_benchmarks": {
+                        "Jan27|-5": {"premium": 2.5, "dealer": "AE"}
+                    },
                 },
                 "approved_cps": {},
             },
@@ -45,13 +39,32 @@ class TestExcelReader(unittest.TestCase):
             storage_dir=self.temp_dir / "sessions",
             write_json_backup=False,
         )
-        imported = RFQExcelReader(workbook_path, manager).ingest_all_dated_sheets()
-        imported_ids = {row["session_id"] for row in imported}
+        reader = RFQExcelReader(workbook_path, manager)
+        first_import = reader.ingest_all_dated_sheets()
+        imported_ids = {row["session_id"] for row in first_import}
+        first_count = len(manager.list_sessions())
 
-        self.assertIn("20991229-AM", imported_ids)
-        self.assertIn("20991229-PM", imported_ids)
-        self.assertIsNotNone(manager.load_session("20991229-AM"))
-        self.assertIsNotNone(manager.load_session("20991229-PM"))
+        self.assertIn("20991229-01", imported_ids)
+        self.assertTrue(all(row["action"] == "created" for row in first_import))
+
+        second_import = reader.ingest_all_dated_sheets()
+        self.assertEqual(len(manager.list_sessions()), first_count)
+        self.assertEqual(
+            {row["session_id"] for row in second_import},
+            imported_ids,
+        )
+        self.assertTrue(all(row["action"] == "updated" for row in second_import))
+
+        first = manager.load_session("20991229-01")
+        self.assertEqual(first["session"]["source_sheet_name"], "29_Dec_99")
+        self.assertNotIn("dealer_by_structure", first["session"])
+        self.assertNotIn("dealer", first["session"]["bbg_benchmarks"]["Jan27|-5"])
+
+        self.assertTrue(manager.delete_session("20991229-01"))
+        restored = reader.ingest_all_dated_sheets()
+        restored_row = next(row for row in restored if row["session_id"] == "20991229-01")
+        self.assertEqual(restored_row["action"], "restored")
+        self.assertEqual(len(manager.list_sessions()), first_count)
 
 
 if __name__ == "__main__":

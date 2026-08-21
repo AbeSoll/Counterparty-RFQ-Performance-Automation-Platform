@@ -13,7 +13,7 @@ const state = {
   session: {
     session_id: '',
     date: '',
-    session_type: 'AM',
+    exercise_sequence: 1,
     commodity: 'Brent (CO1)',
     tenors: ['Jan27', 'Feb27', 'Mar27', 'Q127'],
     bands: ['-5', '-10'],
@@ -59,7 +59,6 @@ const calcTenorCount       = $('#calcTenorCount');
 const calcBandCount        = $('#calcBandCount');
 const calcTotalExpected    = $('#calcTotalExpected');
 const saveSessionConfigBtn = $('#saveSessionConfigBtn');
-const sessionType = $('#sessionType');
 const resetSessionBtn      = $('#resetSessionBtn');
 const deleteSessionBtn     = $('#deleteSessionBtn');
 
@@ -266,7 +265,7 @@ async function loadSessionList() {
       // Group sessions by Month (e.g. "August 2026")
       const monthGroups = {};
       data.sessions.forEach(s => {
-        let monthLabel = 'Other Sessions';
+        let monthLabel = 'Other RFQ Dates';
         if (s.date && s.date.length >= 7) {
           try {
             const parts = s.date.split('-');
@@ -289,7 +288,7 @@ async function loadSessionList() {
           const opt = document.createElement('option');
           opt.value = s.session_id;
           const badge = s.approved_count > 0 ? ` (${s.approved_count} CPs)` : ' (Empty)';
-          opt.textContent = `${s.date} ${s.session_type || 'AM'}${badge}`;
+          opt.textContent = `${rfqDateLabel(s)}${badge}`;
           if (s.session_id === data.active_session_id) {
             opt.selected = true;
           }
@@ -306,7 +305,7 @@ async function loadSessionList() {
 async function handleSwitchSession() {
   const sessionId = sessionSelect.value;
   if (!sessionId) return;
-  showToast(`Loading session ${sessionId}...`, 'info');
+  showToast(`Loading RFQ date ${sessionId}...`, 'info');
   try {
     const res = await fetch('/api/sessions/load', {
       method: 'POST',
@@ -336,12 +335,12 @@ async function handleSwitchSession() {
       });
     }
     renderApprovedSidebar();
-    showToast(`Switched to ${sessionId} (${data.approved_count} CPs approved)`, 'success');
+    showToast(`Switched to ${rfqDateLabel(data.session)} (${data.approved_count} CPs approved)`, 'success');
     if ($('#summaryTab')?.classList.contains('active')) {
       loadSummaryMatrix();
     }
   } catch (err) {
-    showToast('Failed to switch session: ' + err.message, 'error');
+    showToast('Failed to switch RFQ date: ' + err.message, 'error');
   }
 }
 
@@ -349,9 +348,8 @@ async function handleNewSessionClick() {
   state.isCreatingSession = true;
   openSessionModal();
   sessionDate.value = new Date().toISOString().slice(0, 10);
-  sessionType.value = 'AM';
   sessionRfqT.value = '00:00:00';
-  showToast('Configure and click Save to create a new session', 'info');
+  showToast('Choose a date and click Save to create or open its RFQ', 'info');
 }
 
 // ================================================================
@@ -401,11 +399,8 @@ async function loadSessionData() {
 function openSessionModal() {
   const creating = Boolean(state.isCreatingSession);
   sessionDate.value = state.session.date || new Date().toISOString().slice(0, 10);
-  if (sessionType) sessionType.value = state.session.session_type || 'AM';
   sessionDate.disabled = !creating;
-  if (sessionType) sessionType.disabled = !creating;
-  sessionDate.title = creating ? '' : 'Date is immutable after creation; create a new session to use another date.';
-  if (sessionType) sessionType.title = creating ? '' : 'AM/PM slot is immutable after creation.';
+  sessionDate.title = creating ? '' : 'RFQ date is immutable after creation; create a new RFQ for another date.';
   sessionCommodity.value = state.session.commodity || 'Brent (CO1)';
   sessionRfqT.value = state.session.rfq_t || '16:40:21';
   renderTenorTags();
@@ -458,7 +453,7 @@ function handleAddTenor() {
 
 function removeTenor(tenor) {
   if (state.session.tenors.length <= 1) {
-    showToast('Session must have at least 1 tenor', 'error');
+    showToast('RFQ must have at least 1 tenor', 'error');
     return;
   }
   state.session.tenors = state.session.tenors.filter(t => t !== tenor);
@@ -494,7 +489,6 @@ function applyTenorPreset(preset) {
 async function handleSaveSessionConfig() {
   const payload = {
     date: sessionDate.value,
-    session_type: sessionType?.value || 'AM',
     commodity: sessionCommodity.value,
     rfq_t: sessionRfqT.value,
     tenors: state.session.tenors,
@@ -510,7 +504,7 @@ async function handleSaveSessionConfig() {
     });
     const data = await res.json();
     if (!res.ok || data.error) {
-      throw new Error(data.error || `Session update failed (${res.status})`);
+      throw new Error(data.error || `RFQ update failed (${res.status})`);
     }
     if (data.session) {
       state.session = data.session;
@@ -519,21 +513,29 @@ async function handleSaveSessionConfig() {
       if (monthPicker) monthPicker.value = (state.session.date || '').slice(0, 7);
       state.monthlySelectionMonth = '';
       state.monthlySelectedSessionIds = new Set();
+      state.approvedCPs = {};
+      (data.approved_cps || []).forEach(cp => {
+        state.approvedCPs[cp.cp_name.toUpperCase()] = cp;
+      });
       updateSessionPill();
       renderBbgTable();
+      renderApprovedSidebar();
       closeSessionModalFn();
       await loadSessionList();
-      showToast(`Session updated: ${state.session.expected_quote_count} quotes expected`, 'success');
+      const message = data.status === 'existing'
+        ? `RFQ date ${state.session.date} already existed and was opened`
+        : `RFQ saved: ${state.session.expected_quote_count} quotes expected`;
+      showToast(message, data.status === 'existing' ? 'info' : 'success');
     }
   } catch (e) {
-    showToast('Failed to save session config: ' + e.message, 'error');
+    showToast('Failed to save RFQ configuration: ' + e.message, 'error');
   }
 }
 
 async function handleResetSession() {
   const confirmed = await showConfirmDialog({
-    title: 'Clear Session Quotes',
-    message: 'Are you sure you want to clear all approved counterparty quotes from this session?',
+    title: 'Clear RFQ Quotes',
+    message: 'Are you sure you want to clear all approved counterparty quotes from this RFQ?',
     actionText: 'Clear Quotes',
     isDanger: true,
   });
@@ -549,7 +551,7 @@ async function handleResetSession() {
     handleClearParser();
     closeSessionModalFn();
     await loadSessionList();
-    showToast('Session quotes cleared successfully', 'success');
+    showToast('RFQ quotes cleared successfully', 'success');
   } catch (e) {
     showToast('Reset failed', 'error');
   }
@@ -558,9 +560,9 @@ async function handleResetSession() {
 async function handleDeleteSession() {
   const currentId = state.session.session_id;
   const confirmed = await showConfirmDialog({
-    title: 'Delete Pricing Session',
-    message: `Are you sure you want to permanently delete session "${currentId}"? This will remove the file from storage.`,
-    actionText: 'Delete Session',
+    title: 'Delete RFQ',
+    message: `Are you sure you want to delete RFQ "${currentId}"?`,
+    actionText: 'Delete RFQ',
     isDanger: true,
   });
   if (!confirmed) return;
@@ -593,12 +595,12 @@ async function handleDeleteSession() {
     handleClearParser();
     closeSessionModalFn();
     await loadSessionList();
-    showToast(`Session ${currentId} deleted successfully`, 'success');
+    showToast(`RFQ ${currentId} deleted successfully`, 'success');
     if ($('#summaryTab')?.classList.contains('active')) {
       loadSummaryMatrix();
     }
   } catch (err) {
-    showToast('Failed to delete session: ' + err.message, 'error');
+    showToast('Failed to delete RFQ: ' + err.message, 'error');
   }
 }
 
@@ -799,7 +801,6 @@ async function handleSaveBbgBenchmarks() {
     const prem  = parseFloat(tr.querySelector('[data-field="premium"]')?.value) || 0;
     const swap  = parseFloat(tr.querySelector('[data-field="swap_ref"]')?.value) || 0;
     const ts    = tr.querySelector('[data-field="timestamp"]')?.value || '';
-
     benchmarks[key] = {
       tenor, band, atm_strike: atm, lower_strike: lower, premium: prem, swap_ref: swap, timestamp: ts
     };
@@ -812,6 +813,7 @@ async function handleSaveBbgBenchmarks() {
       body: JSON.stringify({ benchmarks }),
     });
     const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.error || `Benchmark save failed (${res.status})`);
     state.session.bbg_benchmarks = benchmarks;
     renderBbgTable();
     if (data.excel_sync) {
@@ -1090,7 +1092,7 @@ async function handleApprove() {
         showToast(`${payload.cp_name} approved · Auto-synced to Master Excel (FY2027 PCHP CP P&R Analysis.xlsx)`, 'success');
       }
     } else {
-      showToast(`${payload.cp_name} approved & saved to session (${quotes.length} quotes, RFQ.A: ${rawRfqA})`, 'success');
+      showToast(`${payload.cp_name} approved & saved to RFQ (${quotes.length} quotes, RFQ.A: ${rawRfqA})`, 'success');
     }
     handleClearParser();
   } catch (e) {
@@ -1122,7 +1124,7 @@ function renderApprovedSidebar() {
   approvedBadge.textContent = `${keys.length} CP`;
 
   if (keys.length === 0) {
-    historyList.innerHTML = '<div class="empty-hint">No counterparties approved yet for this session.</div>';
+    historyList.innerHTML = '<div class="empty-hint">No counterparties approved yet for this RFQ.</div>';
     return;
   }
 
@@ -1138,7 +1140,7 @@ function renderApprovedSidebar() {
           ${item.quotes ? item.quotes.length : 0} quotes · ${item.rfq_a || 'Approved'}
         </span>
       </div>
-      <button class="history-item__remove" title="Remove ${escHtml(cp)} from session" data-cp="${escHtml(cp)}">✕</button>
+      <button class="history-item__remove" title="Remove ${escHtml(cp)} from RFQ" data-cp="${escHtml(cp)}">✕</button>
     `;
 
     // Click left to inspect/load into parser
@@ -1159,7 +1161,7 @@ function renderApprovedSidebar() {
 async function handleRemoveCP(cpName) {
   const confirmed = await showConfirmDialog({
     title: 'Remove Counterparty Quote',
-    message: `Are you sure you want to remove ${cpName} quotes from the current session?`,
+    message: `Are you sure you want to remove ${cpName} quotes from the current RFQ?`,
     actionText: 'Remove CP',
     isDanger: true,
   });
@@ -1187,7 +1189,7 @@ async function handleRemoveCP(cpName) {
       handleClearParser();
     }
 
-    showToast(`Removed ${cpName} from session`, 'success');
+    showToast(`Removed ${cpName} from RFQ`, 'success');
   } catch (e) {
     showToast(`Failed to remove ${cpName}: ` + e.message, 'error');
   }
@@ -1287,11 +1289,11 @@ function renderSummaryDashboard(data) {
       // Header row
       let headHtml = '<tr><th class="metric-col-head">PERFORMANCE METRIC</th>';
       filteredSummaries.forEach((cp) => {
-        const badgeClass = cp.isda_category === 'ISDA' ? 'badge-isda' : 'badge-nonisda';
+        const classification = classificationMeta(cp.isda_category);
         headHtml += `
           <th>
             <div class="cp-header-name">${escHtml(cp.cp_name)}</div>
-            <div style="margin-top:3px;"><span class="${badgeClass}">${cp.isda_category}</span></div>
+            <div style="margin-top:3px;"><span class="${classification.className}">${classification.label}</span></div>
           </th>
         `;
       });
@@ -1389,7 +1391,7 @@ function renderSummaryDashboard(data) {
   // Update header badges
   const actDateBadge = $('#activeDateBadge');
   const mLabel = $('#monthlyLabel');
-  if (actDateBadge) actDateBadge.textContent = state.session.date || '—';
+  if (actDateBadge) actDateBadge.textContent = rfqDateLabel(state.session);
   if (mLabel) {
     const mStr = (state.session.date || new Date().toISOString()).slice(0, 7);
     try {
@@ -1485,9 +1487,9 @@ async function loadMonthlyCumulativeSummary() {
 function renderMonthlySessionFilters(data) {
   const container = $('#monthlySessionFilters');
   if (!container) return;
-  const sessions = data.available_sessions || [];
+  const sessions = data.available_sessions || data.sessions || [];
   if (sessions.length === 0) {
-    container.innerHTML = '<span class="text-muted" style="font-size:12px;">No saved sessions in this month.</span>';
+    container.innerHTML = '<span class="text-muted" style="font-size:12px;">No saved RFQ dates in this month.</span>';
     return;
   }
 
@@ -1503,7 +1505,7 @@ function renderMonthlySessionFilters(data) {
         state.monthlySelectedSessionIds.add(session.session_id);
       } else if (state.monthlySelectedSessionIds.size === 1) {
         input.checked = true;
-        showToast('Select at least one session for cumulative analysis', 'info');
+        showToast('Select at least one RFQ date for cumulative analysis', 'info');
         return;
       } else {
         state.monthlySelectedSessionIds.delete(session.session_id);
@@ -1511,7 +1513,7 @@ function renderMonthlySessionFilters(data) {
       loadMonthlyCumulativeSummary();
     });
     const text = document.createElement('span');
-    text.textContent = `${session.date || session.session_id} ${session.session_type || ''} · ${session.approved_count || 0} CPs`;
+    text.textContent = `${rfqDateLabel(session)} · ${session.approved_count || 0} CPs`;
     label.append(input, text);
     container.appendChild(label);
   });
@@ -1522,11 +1524,14 @@ function renderMonthlyHorizontalComparison(rankings) {
   const body = $('#monthlyPerformanceBody');
   if (!head || !body) return;
 
-  head.innerHTML = `<tr><th style="min-width:190px;">Performance Metric</th>${rankings.map(r => `
-    <th style="text-align:center; min-width:86px;">
-      <div>${escHtml(r.cp_name)}</div>
-      <span class="${r.isda_category === 'ISDA' ? 'badge-isda' : 'badge-nonisda'}" style="font-size:9px;">${escHtml(r.isda_category)}</span>
-    </th>`).join('')}</tr>`;
+  head.innerHTML = `<tr><th style="min-width:190px;">Performance Metric</th>${rankings.map(r => {
+    const classification = classificationMeta(r.isda_category);
+    return `
+      <th style="text-align:center; min-width:86px;">
+        <div>${escHtml(r.cp_name)}</div>
+        <span class="${classification.className}" style="font-size:9px;">${classification.label}</span>
+      </th>`;
+  }).join('')}</tr>`;
 
   const signed = value => value === null || value === undefined ? '—' : `${value >= 0 ? '+' : ''}${Number(value).toFixed(3)}`;
   const fixed = (value, places = 1, suffix = '') => value === null || value === undefined ? '—' : `${Number(value).toFixed(places)}${suffix}`;
@@ -1538,7 +1543,7 @@ function renderMonthlyHorizontalComparison(rankings) {
     ['Winning Structures', r => `${wins(r.best_quote_count)} / ${r.total_quotes || 0}`],
     ['Win Rate', r => fixed(r.win_rate_pct, 1, '%')],
     ['Quote Coverage', r => fixed(r.coverage_pct, 1, '%')],
-    ['Sessions Participated', r => `${r.sessions_participated || 0}`],
+    ['RFQ Dates Participated', r => `${r.sessions_participated || 0}`],
     ['FO Insight', r => r.insight_score === null || r.insight_score === undefined ? '—' : Number(r.insight_score).toFixed(1)],
     ['Weighted Rank Score', r => typeof r.weighted_score === 'number' ? r.weighted_score.toFixed(2) : '—'],
     ['Overall Rank', r => typeof r.rank === 'number' ? `#${r.rank}` : '—'],
@@ -1586,7 +1591,7 @@ function renderMonthlyCumulativeDashboard(data) {
   const statAvgDelta = $('#statMonthlyAvgDelta');
   const statAvgSpeed = $('#statMonthlyAvgSpeed');
 
-  if (statSessions) statSessions.textContent = `${summary.total_sessions || 0} Sessions`;
+  if (statSessions) statSessions.textContent = `${summary.total_sessions || 0} Pricing Days`;
   if (statStructs) statStructs.textContent = `${summary.total_structures || 0} Structures`;
   if (statCPs) statCPs.textContent = `${summary.active_cps_count || 0} / 15 Active`;
 
@@ -1619,14 +1624,14 @@ function renderMonthlyCumulativeDashboard(data) {
   const rankings = data.rankings || [];
   renderMonthlyHorizontalComparison(rankings);
   if (rankings.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="10" class="empty-hint" style="text-align:center; padding:30px;">No session data found for this month.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" class="empty-hint" style="text-align:center; padding:30px;">No RFQ data found for this month.</td></tr>';
     return;
   }
 
   let rowsHtml = '';
   rankings.forEach(r => {
-    const isISDA = r.isda_category === 'ISDA';
-    const catBadge = isISDA ? '<span class="badge-isda">ISDA</span>' : '<span class="badge-nonisda">Non-ISDA</span>';
+    const classification = classificationMeta(r.isda_category);
+    const catBadge = `<span class="${classification.className}">${classification.label}</span>`;
 
     let rankBadge = `<span style="font-weight:700; color:var(--text-muted);">—</span>`;
     if (r.rank === 1) rankBadge = `<span style="display:inline-block; width:26px; height:26px; line-height:26px; background:#fbbf24; color:#18181b; font-weight:800; border-radius:50%;">1</span>`;
@@ -1724,6 +1729,17 @@ function handleExportMasterExcel() {
 // ================================================================
 // Utility Helpers
 // ================================================================
+function rfqDateLabel(rfq) {
+  if (!rfq) return 'Undated RFQ';
+  return rfq.date || rfq.session_id || 'Undated RFQ';
+}
+
+function classificationMeta(value) {
+  if (value === 'ISDA') return { label: 'ISDA', className: 'badge-isda' };
+  if (value === 'Non-ISDA') return { label: 'Non-ISDA', className: 'badge-nonisda' };
+  return { label: 'Unclassified', className: 'badge-inactive' };
+}
+
 function escHtml(str) {
   if (!str) return '';
   const div = document.createElement('div');
@@ -1832,7 +1848,12 @@ async function handleIngestMasterExcel() {
     closeSessionModalFn();
 
     const sheetNames = (data.sheets || []).map(s => s.sheet_name).join(', ');
-    showToast(`Ingested ${data.imported_count} session(s) from Master Excel: ${sheetNames}`, 'success');
+    const ingestSummary = [
+      `${data.created_count || 0} created`,
+      `${data.updated_count || 0} updated`,
+      `${data.restored_count || 0} restored`,
+    ].join(' · ');
+    showToast(`Excel processed ${data.processed_count || 0} sheet(s): ${ingestSummary}. ${sheetNames}`, 'success');
   } catch (err) {
     showToast('Failed to ingest from Master Excel: ' + err.message, 'error');
   } finally {

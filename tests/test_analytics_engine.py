@@ -64,20 +64,20 @@ class TestAnalyticsEngine(unittest.TestCase):
 
     def test_monthly_can_select_specific_days(self):
         sessions = {
-            "20260811-AM": self.aug11,
-            "20260811-PM": deepcopy(self.aug11),
+            "20260811-01": self.aug11,
+            "20260811-02": deepcopy(self.aug11),
         }
         result = calculate_monthly_summary(
-            "2026-08", sessions, selected_session_ids=["20260811-AM"]
+            "2026-08", sessions, selected_session_ids=["20260811-01"]
         )
         self.assertEqual(result["session_count"], 1)
         self.assertEqual(result["summary"]["total_structures"], 8)
-        self.assertEqual(result["selected_session_ids"], ["20260811-AM"])
+        self.assertEqual(result["selected_session_ids"], ["20260811-01"])
 
     def test_partial_fo_insight_is_excluded_to_prevent_unrated_advantage(self):
         result = calculate_monthly_summary(
             "2026-08",
-            {"20260811-AM": self.aug11},
+            {"20260811-01": self.aug11},
             insight_scores={"TOTSA": 5},
         )
         self.assertEqual(result["ranking_status"], "provisional_incomplete_fo_insight")

@@ -17,7 +17,7 @@ class TestSummaryLogic(unittest.TestCase):
 
     def test_generate_executive_narrative_is_safe_and_non_empty(self):
         text = MODULE.generate_executive_narrative(
-            {"session_id": "2026-08-18-AM"},
+            {"session_id": "20260818-01", "exercise_sequence": 1},
             {},
             [],
             {},
