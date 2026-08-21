@@ -12,8 +12,13 @@ from datetime import datetime
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from cp_parser import CPParserFactory
+from cp_parser.factory import _round_half_up
 
 factory = CPParserFactory()
+
+
+def test_financial_rounding_uses_half_up():
+    assert _round_half_up("1.2345", 3) == 1.235
 
 def test_citi_switches_to_freetext():
     """CITI normally sends a table, but today sends free-text like MSCG."""

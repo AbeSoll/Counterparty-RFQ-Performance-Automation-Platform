@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from calendar import monthrange
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
@@ -155,19 +156,76 @@ class SessionManager:
         selected_session_ids: Optional[Iterable[str]] = None,
         include_synthetic: bool = False,
     ) -> Dict[str, Any]:
-        sessions = self.get_monthly_sessions(month_str)
+        return self.get_cumulative_metrics(
+            scope="monthly",
+            month_str=month_str,
+            selected_session_ids=selected_session_ids,
+            include_synthetic=include_synthetic,
+        )
+
+    def get_cumulative_metrics(
+        self,
+        *,
+        scope: str = "monthly",
+        month_str: str,
+        date_from: Optional[str] = None,
+        date_to: Optional[str] = None,
+        selected_session_ids: Optional[Iterable[str]] = None,
+        include_synthetic: bool = False,
+    ) -> Dict[str, Any]:
+        scope = str(scope or "monthly").strip().lower()
+        if scope not in {"monthly", "ytd", "custom"}:
+            raise ValueError("scope must be monthly, ytd, or custom")
+
+        anchor_month = str(month_str or "").strip().replace("_", "-")
+        if not re.fullmatch(r"\d{4}-\d{2}", anchor_month):
+            raise ValueError("month must use YYYY-MM format")
+        try:
+            anchor = datetime.strptime(anchor_month, "%Y-%m")
+        except ValueError as exc:
+            raise ValueError("month must be a valid YYYY-MM value") from exc
+
+        last_day = monthrange(anchor.year, anchor.month)[1]
+        if scope == "monthly":
+            range_from = f"{anchor_month}-01"
+            range_to = f"{anchor_month}-{last_day:02d}"
+            period_label = anchor.strftime("%b %Y")
+        elif scope == "ytd":
+            range_from = f"{anchor.year}-01-01"
+            range_to = f"{anchor_month}-{last_day:02d}"
+            period_label = f"{anchor.year} YTD through {anchor.strftime('%b')}"
+        else:
+            range_from = str(date_from or "").strip()
+            range_to = str(date_to or "").strip()
+            try:
+                parsed_from = datetime.strptime(range_from, "%Y-%m-%d")
+                parsed_to = datetime.strptime(range_to, "%Y-%m-%d")
+            except ValueError as exc:
+                raise ValueError("custom scope requires valid date_from and date_to values") from exc
+            if parsed_from > parsed_to:
+                raise ValueError("date_from must be on or before date_to")
+            period_label = (
+                f"{parsed_from.strftime('%d %b %Y')} - "
+                f"{parsed_to.strftime('%d %b %Y')}"
+            )
+
+        sessions = self.repository.list_range(range_from, range_to)
         selected = list(selected_session_ids or [])
         insight_ids = selected or list(sessions)
         insights = self.repository.load_month_insight_scores(insight_ids)
         result = calculate_monthly_summary(
-            month_str,
+            anchor_month,
             sessions,
             selected_session_ids=selected or None,
             include_synthetic=include_synthetic,
             insight_scores=insights,
+            scope=scope,
+            period_label=period_label,
+            date_from=range_from,
+            date_to=range_to,
         )
-        # Always expose the full same-month session catalogue so the UI can
-        # keep unchecked dates visible while calculating only the selection.
+        # Always expose the full in-range RFQ catalogue so unchecked dates
+        # remain visible while the calculation uses only the selection.
         result["available_sessions"] = [
             {
                 "session_id": session_id,

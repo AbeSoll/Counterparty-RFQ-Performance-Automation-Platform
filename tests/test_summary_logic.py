@@ -25,6 +25,29 @@ class TestSummaryLogic(unittest.TestCase):
         self.assertIsInstance(text, str)
         self.assertTrue(text.strip())
 
+    def test_cumulative_ui_exposes_scope_and_formula_context(self):
+        html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('id="cumulativeScope"', html)
+        self.assertIn('value="ytd"', html)
+        self.assertIn('value="custom"', html)
+        self.assertIn("Sum(CP - BBG) / eligible quotes", html)
+        self.assertIn("market_delta_observation_count", script)
+        self.assertNotIn("FO Insight", html)
+
+    def test_bbg_linked_fields_and_tier_styles_are_loaded(self):
+        html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+        script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
+        styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
+        self.assertLess(html.index("bbg_fields.js"), html.index("app.js?v=8"))
+        self.assertIn("syncLinkedBbgFields", script)
+        self.assertIn("[atmInput, lwrInput, swapInput]", script)
+        self.assertIn('inputmode="decimal"', script)
+        self.assertIn("rowAtmInput !== sourceInput", script)
+        self.assertIn(".badge-tier-1", styles)
+        self.assertIn(".badge-tier-2", styles)
+        self.assertIn(".badge-tier-3", styles)
+
 
 if __name__ == "__main__":
     unittest.main()

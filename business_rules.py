@@ -94,10 +94,16 @@ OFFICIAL_RANKING_WEIGHTS = {
     "insight": Decimal("0.10"),
 }
 
+# FO Insight persistence is retained for future governance, but it is not an
+# active ranking pillar until the business defines an approved scoring rubric
+# and user-entry workflow.
+FO_INSIGHT_ENABLED = False
+TIER_1_MAX_SCORE = Decimal("3")
+TIER_2_MAX_SCORE = Decimal("7")
 PRICE_TIE_TOLERANCE = Decimal("0.0001")
 EXCLUDE_SYNTHETIC_FROM_OFFICIAL_RANKING = True
 SLOW_RESPONSE_SECONDS = 20 * 60
-CALCULATION_VERSION = "2.0.0"
+CALCULATION_VERSION = "2.1.0"
 
 
 def canonical_cp_name(value: object) -> str:

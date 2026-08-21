@@ -5,6 +5,7 @@ Routes a raw Bloomberg Chat message to the correct CP-specific parser.
 from __future__ import annotations
 
 from datetime import datetime
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, Optional, Type
 
 from cp_parser.base_parser import BaseCPParser
@@ -33,6 +34,17 @@ from cp_parser.parsers.text_parsers import (
 
 import re
 from cp_parser.models import TenorQuote
+
+
+def _round_half_up(value: object, digits: int) -> float:
+    """Apply predictable financial rounding instead of Python's bankers rounding."""
+    quantum = Decimal(1).scaleb(-digits)
+    return float(Decimal(str(value)).quantize(quantum, rounding=ROUND_HALF_UP))
+
+
+def _mean_half_up(values: list[float], digits: int) -> float:
+    total = sum((Decimal(str(value)) for value in values), Decimal("0"))
+    return _round_half_up(total / Decimal(len(values)), digits)
 
 
 def get_constituent_tenors(strip_tenor: str) -> list[str]:
@@ -76,12 +88,12 @@ def auto_synthesize_strip_quotes(quotes: list[TenorQuote], active_tenors: list[s
             # Check if all constituent monthly quotes exist
             c_quotes = [quotes_by_key.get(f"{c.lower()}|{band}") for c in constituents]
             if all(cq is not None for cq in c_quotes):
-                avg_atm  = round(sum(cq.atm_strike for cq in c_quotes) / len(c_quotes), 2)
-                avg_swap = round(sum(cq.swap_ref for cq in c_quotes) / len(c_quotes), 2)
-                avg_prem = round(sum(cq.premium for cq in c_quotes) / len(c_quotes), 3)
+                avg_atm = _mean_half_up([cq.atm_strike for cq in c_quotes], 2)
+                avg_swap = _mean_half_up([cq.swap_ref for cq in c_quotes], 2)
+                avg_prem = _mean_half_up([cq.premium for cq in c_quotes], 3)
 
                 width = abs(c_quotes[0].atm_strike - c_quotes[0].lower_strike)
-                lwr   = round(avg_atm - width, 2)
+                lwr = _round_half_up(Decimal(str(avg_atm)) - Decimal(str(width)), 2)
 
                 synth_quote = TenorQuote(
                     tenor=t,

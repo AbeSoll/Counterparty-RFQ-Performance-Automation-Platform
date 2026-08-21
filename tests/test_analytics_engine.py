@@ -6,6 +6,7 @@ from pathlib import Path
 from analytics_engine import (
     calculate_monthly_summary,
     calculate_session_summary,
+    performance_tier,
     response_seconds,
 )
 from business_rules import get_cp_classification
@@ -58,6 +59,42 @@ class TestAnalyticsEngine(unittest.TestCase):
         row = next(r for r in result["cp_summaries"] if r["cp_name"] == "TOTSA")
         self.assertEqual(row["quote_count"], 7)
         self.assertEqual(row["synthetic_excluded_count"], 1)
+        self.assertEqual(row["synthetic_quote_count"], 1)
+        self.assertEqual(result["synthetic_quote_count"], 1)
+
+    def test_daily_rank_uses_unrounded_metric(self):
+        session = {
+            "date": "2026-08-11",
+            "rfq_t": "10:00:00",
+            "tenors": ["Jan27", "Feb27"],
+            "bands": ["-5"],
+            "bbg_benchmarks": {
+                "Jan27|-5": {"premium": 1},
+                "Feb27|-5": {"premium": 1},
+            },
+        }
+        approved = {
+            "ANZ": {
+                "rfq_a": "10:01:00",
+                "quotes": [
+                    {"tenor": "Jan27", "band": "-5", "premium": 1},
+                    {"tenor": "Feb27", "band": "-5", "premium": 1.000298},
+                ],
+            },
+            "BNP": {
+                "rfq_a": "10:01:00",
+                "quotes": [
+                    {"tenor": "Jan27", "band": "-5", "premium": 1.000202},
+                    {"tenor": "Feb27", "band": "-5", "premium": 1},
+                ],
+            },
+        }
+        result = calculate_session_summary(session, approved)
+        # Both displayed averages round to 0.0001, but BNP's raw average is
+        # lower and must rank first.
+        self.assertEqual(result["cp_summaries"][0]["cp_name"], "BNP")
+        self.assertEqual(result["cp_summaries"][0]["avg_delta_best"], 0.0001)
+        self.assertEqual(result["cp_summaries"][1]["avg_delta_best"], 0.0001)
 
     def test_response_time_handles_midnight_rollover(self):
         self.assertEqual(response_seconds("23:58:00", "00:03:00", "2026-08-11"), 300)
@@ -74,20 +111,27 @@ class TestAnalyticsEngine(unittest.TestCase):
         self.assertEqual(result["summary"]["total_structures"], 8)
         self.assertEqual(result["selected_session_ids"], ["20260811-01"])
 
-    def test_partial_fo_insight_is_excluded_to_prevent_unrated_advantage(self):
+    def test_fo_insight_is_dormant_until_business_rubric_exists(self):
         result = calculate_monthly_summary(
             "2026-08",
             {"20260811-01": self.aug11},
             insight_scores={"TOTSA": 5},
         )
-        self.assertEqual(result["ranking_status"], "provisional_incomplete_fo_insight")
+        self.assertEqual(result["ranking_status"], "official")
         self.assertNotIn("insight", result["effective_weights"])
+        self.assertFalse(result["insight_completion"]["enabled"])
         self.assertEqual(result["insight_completion"]["rated_active_cps"], 1)
 
     def test_classification_matches_current_workbook_layout(self):
         self.assertEqual(get_cp_classification("TOTSA"), "ISDA")
         self.assertEqual(get_cp_classification("NATIXIS"), "Non-ISDA")
         self.assertEqual(get_cp_classification("SCBB"), "ISDA")
+
+    def test_performance_tier_boundaries(self):
+        self.assertEqual(performance_tier(3), "Tier 1 (Leader)")
+        self.assertEqual(performance_tier("3.01"), "Tier 2 (Competitive)")
+        self.assertEqual(performance_tier(7), "Tier 2 (Competitive)")
+        self.assertEqual(performance_tier("7.01"), "Tier 3 (Follower)")
 
 
 if __name__ == "__main__":

@@ -348,8 +348,8 @@
         </div>
 
         <div class="card-footer-tip">
-          💡 <strong>Tip:</strong> If you enter the ATM Strike, the Lower Strike will automatically suggest (ATM − $5)
-          or (ATM − $10).
+          💡 <strong>Tip:</strong> Upper ATM, Lower Strike and Swap Ref are linked by tenor. Enter any one to
+          calculate the others; clearing any one clears the linked values for both bands.
         </div>
       </div>
     </div>
@@ -379,7 +379,7 @@
         <div style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 16px 0; padding:6px 12px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border-radius:10px; border:1px solid var(--border-subtle, rgba(255,255,255,0.08)); flex-wrap:wrap; gap:10px;">
           <div class="pill-group" id="viewModeGroup">
             <button class="pill-btn active" id="btnViewSingleDate" style="font-weight:600; padding:6px 16px;">📅 Single Date Drilldown</button>
-            <button class="pill-btn" id="btnViewMonthlyCumulative" style="font-weight:600; padding:6px 16px;">📊 Monthly Cumulative Summary (<span id="monthlyLabel">Aug 2026</span>)</button>
+            <button class="pill-btn" id="btnViewMonthlyCumulative" style="font-weight:600; padding:6px 16px;">📊 Cumulative Summary (<span id="monthlyLabel">Aug 2026</span>)</button>
           </div>
           <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:8px;">
             <span id="viewModeSubtitle">Active RFQ Date: <strong id="activeDateBadge" style="color:var(--accent, #3b82f6);">—</strong></span>
@@ -449,19 +449,35 @@
           <div class="table-container" style="margin-bottom:16px;">
             <div class="table-header" style="align-items:flex-start; gap:14px; flex-wrap:wrap;">
               <div>
-                <div class="table-header__title">Monthly Analysis Scope</div>
-                <div style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">
-                  Select one or more RFQ dates within the month.
+                <div class="table-header__title">Cumulative Analysis Scope</div>
+                <div id="monthlyScopeHelp" style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">
+                  Select one or more RFQ dates within the selected month.
                 </div>
               </div>
               <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-left:auto;">
                 <label style="font-size:12px; color:var(--text-secondary);">
-                  Month
+                  Scope
+                  <select id="cumulativeScope" style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                    <option value="monthly">Monthly</option>
+                    <option value="ytd">Year to Date (YTD)</option>
+                    <option value="custom">Custom Date Range</option>
+                  </select>
+                </label>
+                <label id="cumulativeMonthControl" style="font-size:12px; color:var(--text-secondary);">
+                  <span id="cumulativeMonthLabel">Month</span>
                   <input id="monthlyMonthPicker" type="month" style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
                 </label>
-                <label style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px;">
+                <div id="cumulativeCustomRange" style="display:none; align-items:center; gap:8px;">
+                  <label style="font-size:12px; color:var(--text-secondary);">From
+                    <input id="cumulativeDateFrom" type="date" style="margin-left:4px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                  </label>
+                  <label style="font-size:12px; color:var(--text-secondary);">To
+                    <input id="cumulativeDateTo" type="date" style="margin-left:4px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                  </label>
+                </div>
+                <label id="monthlySyntheticLabel" title="Uses a quarterly quote calculated from its three monthly legs when the CP did not quote the quarter directly." style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px;">
                   <input id="monthlyIncludeSynthetic" type="checkbox">
-                  Include synthetic/averaged quotes
+                  <span id="monthlySyntheticText">Include auto-calculated quarterly quotes</span>
                 </label>
                 <button id="monthlySelectAllBtn" class="btn btn-sm btn-outline" type="button">Select all</button>
               </div>
@@ -486,13 +502,15 @@
               <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Active CPs Quoting</div>
               <div class="stat-card__value" id="statMonthlyActiveCPs" style="font-size:22px; font-weight:700; color:#10b981; margin-top:4px;">—</div>
             </div>
-            <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+            <div id="marketAvgDeltaCard" class="stat-card" title="Average of every eligible CP premium minus its matching Bloomberg premium." style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
               <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Market Avg Delta vs BBG</div>
               <div class="stat-card__value font-mono" id="statMonthlyAvgDelta" style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
+              <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Sum(CP - BBG) / eligible quotes</div>
             </div>
-            <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+            <div id="marketAvgSpeedCard" class="stat-card" title="Average CP response time across the selected RFQ dates." style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
               <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Market Avg Speed</div>
               <div class="stat-card__value font-mono" id="statMonthlyAvgSpeed" style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
+              <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Sum response time / CP-date responses</div>
             </div>
           </div>
 
@@ -513,7 +531,7 @@
           <!-- Monthly Leaderboard Table -->
           <div class="table-container">
             <div class="table-header">
-              <div class="table-header__title">🏅 Monthly Cumulative Leaderboard & Ranking (<span id="monthlyTableTitle">Aug 2026</span>)</div>
+              <div class="table-header__title">🏅 Cumulative Leaderboard & Ranking (<span id="monthlyTableTitle">Aug 2026</span>)</div>
               <div class="table-header__tag">Aggregated Across Selected RFQ Dates</div>
             </div>
             <div class="matrix-table-wrap">
@@ -522,11 +540,10 @@
                   <tr>
                     <th style="width:65px; text-align:center;">Final Rank</th>
                     <th>Counterparty</th>
-                    <th>Classification</th>
+                    <th title="Classification shows the ISDA category and performance tier. Tier 1: score <= 3; Tier 2: score > 3 to 7; Tier 3: score > 7. Lower score is better.">Classification</th>
                     <th style="text-align:right;">Comp vs BBG (<span id="monthlyBbgWeight">25%</span>)</th>
                     <th style="text-align:right;">Comp vs Best (<span id="monthlyBestWeight">25%</span>)</th>
                     <th style="text-align:center;">Responsiveness (<span id="monthlyRespWeight">40%</span>)</th>
-                    <th style="text-align:center;">FO Insight (<span id="monthlyInsightWeight">10%</span>)</th>
                     <th style="text-align:center; font-weight:700; color:var(--accent);" title="Lower weighted rank score is better">Rank Score</th>
                     <th style="text-align:center;">Wins (Best Quotes)</th>
                     <th style="text-align:center;">Win Rate (%)</th>
@@ -569,7 +586,8 @@
     <!-- Toast Notification Container -->
     <div class="toast-container" id="toastContainer"></div>
 
-    <script src="app.js?v=6"></script>
+    <script src="bbg_fields.js?v=1"></script>
+    <script src="app.js?v=8"></script>
 </body>
 
 </html>

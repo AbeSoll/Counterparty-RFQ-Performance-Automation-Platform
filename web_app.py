@@ -664,12 +664,15 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             )
 
     def _handle_get_monthly_summary(self):
-        """GET /api/monthly-summary with optional same-month session selection."""
+        """GET cumulative analytics for monthly, YTD, or custom date scopes."""
         try:
             query = parse_qs(urlparse(self.path).query)
             month_str = query.get("month", [""])[0]
             if not month_str:
                 month_str = current_session.date[:7] if current_session.date else datetime.now().strftime("%Y-%m")
+            scope = query.get("scope", ["monthly"])[0]
+            date_from = query.get("date_from", [None])[0]
+            date_to = query.get("date_to", [None])[0]
 
             raw_ids = query.get("session_id", []) + query.get("session_ids", [])
             selected_ids = []
@@ -677,12 +680,17 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 selected_ids.extend(part.strip() for part in raw_value.split(",") if part.strip())
             include_synthetic = query.get("include_synthetic", ["false"])[0].lower() == "true"
 
-            metrics = session_manager.get_monthly_cumulative_metrics(
-                month_str,
+            metrics = session_manager.get_cumulative_metrics(
+                scope=scope,
+                month_str=month_str,
+                date_from=date_from,
+                date_to=date_to,
                 selected_session_ids=selected_ids or None,
                 include_synthetic=include_synthetic,
             )
             return self._json_response(metrics)
+        except ValueError as exc:
+            return self._json_response({"error": str(exc)}, status=400)
         except Exception as exc:
             import traceback
             traceback.print_exc()

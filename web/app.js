@@ -25,7 +25,7 @@ const state = {
   currentParseResult: null,  // latest CP quote parsed
   modifiedFields: new Set(), // tracked edits
   isCreatingSession: false,
-  monthlySelectionMonth: '',
+  cumulativeSelectionKey: '',
   monthlySelectedSessionIds: new Set(),
   monthlyAvailableSessions: [],
 };
@@ -322,7 +322,7 @@ async function handleSwitchSession() {
       const activeMonth = (state.session.date || '').slice(0, 7);
       const monthPicker = $('#monthlyMonthPicker');
       if (monthPicker && activeMonth) monthPicker.value = activeMonth;
-      state.monthlySelectionMonth = '';
+      state.cumulativeSelectionKey = '';
       state.monthlySelectedSessionIds = new Set();
       updateSessionPill();
       renderTenorTags();
@@ -511,7 +511,7 @@ async function handleSaveSessionConfig() {
       state.isCreatingSession = false;
       const monthPicker = $('#monthlyMonthPicker');
       if (monthPicker) monthPicker.value = (state.session.date || '').slice(0, 7);
-      state.monthlySelectionMonth = '';
+      state.cumulativeSelectionKey = '';
       state.monthlySelectedSessionIds = new Set();
       state.approvedCPs = {};
       (data.approved_cps || []).forEach(cp => {
@@ -659,20 +659,35 @@ function extractTimestampFromText(text) {
 }
 
 function calcLowerStrike(atmStr, width) {
-  const s = String(atmStr).trim();
-  if (!s) return '';
-  const num = parseFloat(s);
-  if (isNaN(num)) return '';
+  return BbgLinkedFields.shiftStrike(atmStr, -width);
+}
 
-  // Detect decimal places from user input (e.g. "74.715" -> 3 decimals, "80.63" -> 2 decimals)
-  const decMatch = s.match(/\.(\d+)/);
-  const decimals = decMatch ? decMatch[1].length : 2;
+function syncLinkedBbgFields(tenor, sourceField, rawValue, sourceBand, sourceInput) {
+  const derived = BbgLinkedFields.deriveReference(sourceField, rawValue, sourceBand);
+  if (derived.action === 'invalid') return;
 
-  // Subtract without floating point drift and without truncating/rounding off user precision
-  const diff = num - width;
-  const factor = Math.pow(10, decimals);
-  const result = Math.round(diff * factor) / factor;
-  return result.toFixed(decimals);
+  const tenorRows = bbgTableBody.querySelectorAll(`tr[data-tenor="${tenor}"]`);
+  tenorRows.forEach(row => {
+    const rowAtmInput = row.querySelector('[data-field="atm_strike"]');
+    const rowLwrInput = row.querySelector('[data-field="lower_strike"]');
+    const rowSwapInput = row.querySelector('[data-field="swap_ref"]');
+
+    if (derived.action === 'clear') {
+      if (rowAtmInput) rowAtmInput.value = '';
+      if (rowLwrInput) rowLwrInput.value = '';
+      if (rowSwapInput) rowSwapInput.value = '';
+      return;
+    }
+
+    const width = row.dataset.band === '-10' ? 10 : 5;
+    // Never rewrite the active input while the user is typing. Reassigning
+    // its value moves the caret and breaks intermediate values such as "60.".
+    if (rowAtmInput && rowAtmInput !== sourceInput) rowAtmInput.value = derived.reference;
+    if (rowLwrInput && rowLwrInput !== sourceInput) {
+      rowLwrInput.value = calcLowerStrike(derived.reference, width);
+    }
+    if (rowSwapInput && rowSwapInput !== sourceInput) rowSwapInput.value = derived.reference;
+  });
 }
 
 function renderBbgTable() {
@@ -699,10 +714,10 @@ function renderBbgTable() {
       tr.innerHTML = `
         <td style="font-weight:700; color:var(--text-primary);">${escHtml(t)}</td>
         <td><span class="band-tag ${bandClass}">${escHtml(b)}</span></td>
-        <td><input class="input-field bbg-cell" style="width:115px;" type="number" step="any" data-field="atm_strike" value="${saved.atm_strike !== undefined ? saved.atm_strike : ''}" placeholder="e.g. 74.715"></td>
-        <td><input class="input-field bbg-cell" style="width:115px;" type="number" step="any" data-field="lower_strike" value="${saved.lower_strike !== undefined ? saved.lower_strike : ''}" placeholder="auto-calc"></td>
-        <td><input class="input-field bbg-cell" style="width:115px; font-weight:700; color:var(--accent);" type="number" step="any" data-field="premium" value="${saved.premium !== undefined ? saved.premium : ''}" placeholder="e.g. 2.54"></td>
-        <td><input class="input-field bbg-cell" style="width:115px;" type="number" step="any" data-field="swap_ref" value="${saved.swap_ref !== undefined ? saved.swap_ref : ''}" placeholder="auto-sync"></td>
+        <td><input class="input-field bbg-cell" style="width:115px;" type="text" inputmode="decimal" autocomplete="off" data-field="atm_strike" value="${saved.atm_strike !== undefined ? saved.atm_strike : ''}" placeholder="e.g. 74.715"></td>
+        <td><input class="input-field bbg-cell" style="width:115px;" type="text" inputmode="decimal" autocomplete="off" data-field="lower_strike" value="${saved.lower_strike !== undefined ? saved.lower_strike : ''}" placeholder="auto-calc"></td>
+        <td><input class="input-field bbg-cell" style="width:115px; font-weight:700; color:var(--accent);" type="text" inputmode="decimal" autocomplete="off" data-field="premium" value="${saved.premium !== undefined ? saved.premium : ''}" placeholder="e.g. 2.54"></td>
+        <td><input class="input-field bbg-cell" style="width:115px;" type="text" inputmode="decimal" autocomplete="off" data-field="swap_ref" value="${saved.swap_ref !== undefined ? saved.swap_ref : ''}" placeholder="auto-sync"></td>
         <td><input class="input-field bbg-cell" style="width:115px;" type="text" data-field="timestamp" value="${saved.timestamp || '16:34:59'}" placeholder="HH:MM:SS"></td>
         <td><span class="status-indicator">${saved.premium ? '✓ Ready' : '—'}</span></td>
       `;
@@ -713,47 +728,9 @@ function renderBbgTable() {
       const swapInput = tr.querySelector('[data-field="swap_ref"]');
       const tsInput   = tr.querySelector('[data-field="timestamp"]');
 
-      atmInput.addEventListener('input', () => {
-        const rawAtm = atmInput.value.trim();
-        if (!rawAtm) return;
-        const atmNum = parseFloat(rawAtm);
-        if (isNaN(atmNum)) return;
-
-        // Find all rows for this same tenor (e.g. Jan27 -5 and Jan27 -10)
-        const tenorRows = bbgTableBody.querySelectorAll(`tr[data-tenor="${t}"]`);
-        tenorRows.forEach(row => {
-          const rowBand = row.dataset.band;
-          const width = rowBand === '-5' ? 5.0 : 10.0;
-          const rowAtmInput  = row.querySelector('[data-field="atm_strike"]');
-          const rowLwrInput  = row.querySelector('[data-field="lower_strike"]');
-          const rowSwapInput = row.querySelector('[data-field="swap_ref"]');
-
-          // Auto-sync Upper ATM Strike
-          if (rowAtmInput && rowAtmInput !== atmInput) {
-            rowAtmInput.value = rawAtm;
-          }
-
-          // Exact Lower Strike without bundarkan (e.g. 74.715 - 5 = 69.715, 74.715 - 10 = 64.715)
-          if (rowLwrInput) {
-            rowLwrInput.value = calcLowerStrike(rawAtm, width);
-          }
-
-          // Auto-sync Swap Ref to Upper Strike for both bands
-          if (rowSwapInput) {
-            rowSwapInput.value = rawAtm;
-          }
-        });
-      });
-
-      // Swap Ref Sync across same tenor
-      swapInput.addEventListener('input', () => {
-        const rawSwap = swapInput.value.trim();
-        const tenorRows = bbgTableBody.querySelectorAll(`tr[data-tenor="${t}"]`);
-        tenorRows.forEach(row => {
-          const rowSwapInput = row.querySelector('[data-field="swap_ref"]');
-          if (rowSwapInput && rowSwapInput !== swapInput) {
-            rowSwapInput.value = rawSwap;
-          }
+      [atmInput, lwrInput, swapInput].forEach(input => {
+        input.addEventListener('input', () => {
+          syncLinkedBbgFields(t, input.dataset.field, input.value, b, input);
         });
       });
 
@@ -789,6 +766,17 @@ function renderBbgTable() {
 async function handleSaveBbgBenchmarks() {
   const benchmarks = {};
   const rows = bbgTableBody.querySelectorAll('tr');
+  let validationError = '';
+
+  const readNumber = (tr, field, label) => {
+    const raw = tr.querySelector(`[data-field="${field}"]`)?.value.trim() || '';
+    if (!raw) return 0;
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(raw) || !Number.isFinite(Number(raw))) {
+      validationError ||= `${tr.dataset.tenor} ${tr.dataset.band}: ${label} must be a valid number.`;
+      return 0;
+    }
+    return Number(raw);
+  };
 
   rows.forEach(tr => {
     const key = tr.dataset.key;
@@ -796,15 +784,20 @@ async function handleSaveBbgBenchmarks() {
     const tenor = parts[0];
     const band  = parts[1];
 
-    const atm   = parseFloat(tr.querySelector('[data-field="atm_strike"]')?.value) || 0;
-    const lower = parseFloat(tr.querySelector('[data-field="lower_strike"]')?.value) || 0;
-    const prem  = parseFloat(tr.querySelector('[data-field="premium"]')?.value) || 0;
-    const swap  = parseFloat(tr.querySelector('[data-field="swap_ref"]')?.value) || 0;
+    const atm   = readNumber(tr, 'atm_strike', 'Upper ATM Strike');
+    const lower = readNumber(tr, 'lower_strike', 'Lower Strike');
+    const prem  = readNumber(tr, 'premium', 'BBG Premium');
+    const swap  = readNumber(tr, 'swap_ref', 'Swap Ref');
     const ts    = tr.querySelector('[data-field="timestamp"]')?.value || '';
     benchmarks[key] = {
       tenor, band, atm_strike: atm, lower_strike: lower, premium: prem, swap_ref: swap, timestamp: ts
     };
   });
+
+  if (validationError) {
+    showToast(validationError, 'error');
+    return;
+  }
 
   try {
     const res = await fetch('/api/bbg-benchmark', {
@@ -1309,9 +1302,9 @@ function renderSummaryDashboard(data) {
 
       filteredSummaries.forEach((cp) => {
         const overallRank = allSummaries.findIndex(c => c.cp_name === cp.cp_name) + 1;
-        const dBBG = cp.avg_delta_bbg !== null ? (cp.avg_delta_bbg >= 0 ? '+' : '') + cp.avg_delta_bbg.toFixed(2) : '—';
+        const dBBG = cp.avg_delta_bbg !== null ? (cp.avg_delta_bbg >= 0 ? '+' : '') + cp.avg_delta_bbg.toFixed(3) : '—';
         const dBBGClass = cp.avg_delta_bbg !== null && cp.avg_delta_bbg <= 0 ? 'delta-neg' : 'delta-pos';
-        const dBest = cp.avg_delta_best !== null ? (cp.avg_delta_best >= 0 ? '+' : '') + cp.avg_delta_best.toFixed(2) : '—';
+        const dBest = cp.avg_delta_best !== null ? (cp.avg_delta_best >= 0 ? '+' : '') + cp.avg_delta_best.toFixed(3) : '—';
         const dBestClass = cp.avg_delta_best !== null && cp.avg_delta_best <= 0 ? 'delta-neg' : 'delta-pos';
 
         let respClass = 'font-mono';
@@ -1413,6 +1406,64 @@ function renderSummaryDashboard(data) {
 // ================================================================
 // Monthly Cumulative Analytics View Switcher & Loader
 // ================================================================
+function defaultCumulativeMonth() {
+  return (state.session.date || new Date().toISOString()).slice(0, 7);
+}
+
+function resetCumulativeSelection() {
+  state.cumulativeSelectionKey = '';
+  state.monthlySelectedSessionIds = new Set();
+}
+
+function syncCumulativeScopeControls() {
+  const scope = $('#cumulativeScope')?.value || 'monthly';
+  const monthPicker = $('#monthlyMonthPicker');
+  const monthStr = monthPicker?.value || defaultCumulativeMonth();
+  if (monthPicker && !monthPicker.value) monthPicker.value = monthStr;
+
+  const monthControl = $('#cumulativeMonthControl');
+  const customRange = $('#cumulativeCustomRange');
+  const monthLabel = $('#cumulativeMonthLabel');
+  const help = $('#monthlyScopeHelp');
+  if (monthControl) monthControl.style.display = scope === 'custom' ? 'none' : '';
+  if (customRange) customRange.style.display = scope === 'custom' ? 'flex' : 'none';
+  if (monthLabel) monthLabel.textContent = scope === 'ytd' ? 'Through month' : 'Month';
+
+  if (help) {
+    help.textContent = scope === 'monthly'
+      ? 'Select one or more RFQ dates within the selected month.'
+      : scope === 'ytd'
+        ? 'Compare RFQ dates from January through the selected month.'
+        : 'Compare RFQ dates within an inclusive custom date range.';
+  }
+
+  if (scope === 'custom') {
+    const dateFrom = $('#cumulativeDateFrom');
+    const dateTo = $('#cumulativeDateTo');
+    const [year, month] = monthStr.split('-').map(Number);
+    const lastDay = String(new Date(year, month, 0).getDate()).padStart(2, '0');
+    if (dateFrom && !dateFrom.value) dateFrom.value = `${monthStr}-01`;
+    if (dateTo && !dateTo.value) {
+      const activeDate = state.session.date || '';
+      dateTo.value = activeDate.startsWith(`${monthStr}-`) ? activeDate : `${monthStr}-${lastDay}`;
+    }
+  }
+}
+
+function cumulativeRequestState() {
+  const scope = $('#cumulativeScope')?.value || 'monthly';
+  const monthStr = $('#monthlyMonthPicker')?.value || defaultCumulativeMonth();
+  const dateFrom = $('#cumulativeDateFrom')?.value || '';
+  const dateTo = $('#cumulativeDateTo')?.value || '';
+  return {
+    scope,
+    monthStr,
+    dateFrom,
+    dateTo,
+    key: `${scope}|${monthStr}|${scope === 'custom' ? dateFrom : ''}|${scope === 'custom' ? dateTo : ''}`,
+  };
+}
+
 function initViewModeSwitcher() {
   const btnSingle = $('#btnViewSingleDate');
   const btnMonthly = $('#btnViewMonthlyCumulative');
@@ -1434,17 +1485,29 @@ function initViewModeSwitcher() {
       if (monthlyContainer) monthlyContainer.style.display = 'block';
       const picker = $('#monthlyMonthPicker');
       if (picker && !picker.value) {
-        picker.value = (state.session.date || new Date().toISOString()).slice(0, 7);
+        picker.value = defaultCumulativeMonth();
       }
+      syncCumulativeScopeControls();
       loadMonthlyCumulativeSummary();
     };
   }
 
+  $('#cumulativeScope')?.addEventListener('change', () => {
+    resetCumulativeSelection();
+    syncCumulativeScopeControls();
+    loadMonthlyCumulativeSummary();
+  });
   const monthPicker = $('#monthlyMonthPicker');
   monthPicker?.addEventListener('change', () => {
-    state.monthlySelectionMonth = '';
-    state.monthlySelectedSessionIds = new Set();
+    resetCumulativeSelection();
+    syncCumulativeScopeControls();
     loadMonthlyCumulativeSummary();
+  });
+  ['#cumulativeDateFrom', '#cumulativeDateTo'].forEach(selector => {
+    $(selector)?.addEventListener('change', () => {
+      resetCumulativeSelection();
+      loadMonthlyCumulativeSummary();
+    });
   });
   $('#monthlyIncludeSynthetic')?.addEventListener('change', loadMonthlyCumulativeSummary);
   $('#monthlySelectAllBtn')?.addEventListener('click', () => {
@@ -1456,13 +1519,16 @@ function initViewModeSwitcher() {
 }
 
 async function loadMonthlyCumulativeSummary() {
-  const picker = $('#monthlyMonthPicker');
-  const monthStr = picker?.value || (state.session.date || new Date().toISOString()).slice(0, 7);
-  if (picker && !picker.value) picker.value = monthStr;
+  syncCumulativeScopeControls();
+  const request = cumulativeRequestState();
 
-  const params = new URLSearchParams({ month: monthStr });
+  const params = new URLSearchParams({ scope: request.scope, month: request.monthStr });
+  if (request.scope === 'custom') {
+    params.set('date_from', request.dateFrom);
+    params.set('date_to', request.dateTo);
+  }
   if ($('#monthlyIncludeSynthetic')?.checked) params.set('include_synthetic', 'true');
-  if (state.monthlySelectionMonth === monthStr && state.monthlySelectedSessionIds.size > 0) {
+  if (state.cumulativeSelectionKey === request.key && state.monthlySelectedSessionIds.size > 0) {
     params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
   }
   try {
@@ -1472,8 +1538,8 @@ async function loadMonthlyCumulativeSummary() {
       throw new Error(data.error || `Monthly summary failed (${res.status})`);
     }
     state.monthlyAvailableSessions = data.available_sessions || data.sessions || [];
-    if (state.monthlySelectionMonth !== monthStr) {
-      state.monthlySelectionMonth = monthStr;
+    if (state.cumulativeSelectionKey !== request.key) {
+      state.cumulativeSelectionKey = request.key;
       state.monthlySelectedSessionIds = new Set(
         state.monthlyAvailableSessions.map(session => session.session_id)
       );
@@ -1489,7 +1555,7 @@ function renderMonthlySessionFilters(data) {
   if (!container) return;
   const sessions = data.available_sessions || data.sessions || [];
   if (sessions.length === 0) {
-    container.innerHTML = '<span class="text-muted" style="font-size:12px;">No saved RFQ dates in this month.</span>';
+    container.innerHTML = '<span class="text-muted" style="font-size:12px;">No saved RFQ dates in this analysis range.</span>';
     return;
   }
 
@@ -1544,7 +1610,6 @@ function renderMonthlyHorizontalComparison(rankings) {
     ['Win Rate', r => fixed(r.win_rate_pct, 1, '%')],
     ['Quote Coverage', r => fixed(r.coverage_pct, 1, '%')],
     ['RFQ Dates Participated', r => `${r.sessions_participated || 0}`],
-    ['FO Insight', r => r.insight_score === null || r.insight_score === undefined ? '—' : Number(r.insight_score).toFixed(1)],
     ['Weighted Rank Score', r => typeof r.weighted_score === 'number' ? r.weighted_score.toFixed(2) : '—'],
     ['Overall Rank', r => typeof r.rank === 'number' ? `#${r.rank}` : '—'],
   ];
@@ -1557,29 +1622,30 @@ function renderMonthlyHorizontalComparison(rankings) {
 
 function renderMonthlyCumulativeDashboard(data) {
   const monthStr = data.month || '2026-08';
-  let monthFormatted = monthStr;
-  try {
-    const [y, m] = monthStr.split('-');
-    const dt = new Date(parseInt(y), parseInt(m) - 1, 1);
-    monthFormatted = dt.toLocaleString('en-US', { month: 'short', year: 'numeric' });
-  } catch (e) {}
+  const tierPolicy = data.performance_tier_policy || { tier_1_max: 3, tier_2_max: 7 };
+  let periodFormatted = data.period_label || monthStr;
+  if (!data.period_label) {
+    try {
+      const [y, m] = monthStr.split('-');
+      const dt = new Date(parseInt(y), parseInt(m) - 1, 1);
+      periodFormatted = dt.toLocaleString('en-US', { month: 'short', year: 'numeric' });
+    } catch (e) {}
+  }
 
   const mLabel = $('#monthlyLabel');
   const mTitle = $('#monthlyTableTitle');
-  if (mLabel) mLabel.textContent = monthFormatted;
-  if (mTitle) mTitle.textContent = monthFormatted;
+  if (mLabel) mLabel.textContent = periodFormatted;
+  if (mTitle) mTitle.textContent = periodFormatted;
+  const scopeControl = $('#cumulativeScope');
+  if (scopeControl && data.scope) scopeControl.value = data.scope;
   const picker = $('#monthlyMonthPicker');
   if (picker && picker.value !== monthStr) picker.value = monthStr;
+  syncCumulativeScopeControls();
   renderMonthlySessionFilters(data);
 
   const statusEl = $('#monthlyRankingStatus');
   if (statusEl) {
-    const completion = data.insight_completion || {};
-    const status = data.ranking_status === 'official'
-      ? 'Official ranking: FO Insight is complete and included.'
-      : data.ranking_status === 'provisional_incomplete_fo_insight'
-        ? `Provisional ranking: FO Insight is incomplete (${completion.rated_active_cps || 0}/${completion.active_cps || 0} active CPs); the pillar is excluded to avoid bias.`
-        : 'Provisional ranking: no FO Insight rating is available; the 90% measurable weight is proportionally normalised.';
+    const status = `Ranking uses measurable metrics only: BBG competitiveness, best-quote competitiveness, and responsiveness. Tier 1 score <= ${tierPolicy.tier_1_max}; Tier 2 > ${tierPolicy.tier_1_max} to ${tierPolicy.tier_2_max}; Tier 3 > ${tierPolicy.tier_2_max}.`;
     const synthetic = data.include_synthetic ? ' Synthetic quotes included.' : ' Synthetic quotes excluded.';
     statusEl.textContent = `${status} Calculation ${data.calculation_version || ''}.${synthetic}`;
   }
@@ -1607,16 +1673,34 @@ function renderMonthlyCumulativeDashboard(data) {
     statAvgSpeed.textContent = `${sVal.toFixed(1)} mins`;
   }
 
+  const deltaCard = $('#marketAvgDeltaCard');
+  const speedCard = $('#marketAvgSpeedCard');
+  if (deltaCard) {
+    deltaCard.title = `Formula: Sum(CP premium - matching BBG premium) / eligible quotes. Current scope: ${Number(summary.market_delta_sum || 0).toFixed(6)} / ${summary.market_delta_observation_count || 0}.`;
+  }
+  if (speedCard) {
+    speedCard.title = `Formula: Sum CP response minutes / CP-date responses. Current scope: ${Number(summary.market_speed_total_mins || 0).toFixed(4)} / ${summary.market_speed_observation_count || 0}.`;
+  }
+
+  const syntheticCount = Number(summary.synthetic_quote_count || 0);
+  const syntheticCheckbox = $('#monthlyIncludeSynthetic');
+  const syntheticText = $('#monthlySyntheticText');
+  const syntheticLabel = $('#monthlySyntheticLabel');
+  if (syntheticText) syntheticText.textContent = `Include auto-calculated quarterly quotes (${syntheticCount})`;
+  if (syntheticCheckbox) {
+    syntheticCheckbox.disabled = syntheticCount === 0;
+    if (syntheticCount === 0) syntheticCheckbox.checked = false;
+  }
+  if (syntheticLabel) syntheticLabel.style.opacity = syntheticCount === 0 ? '0.55' : '1';
+
   const weights = data.effective_weights || {};
   const weightLabel = key => `${((weights[key] || 0) * 100).toFixed(1)}%`;
   const bbgWeight = $('#monthlyBbgWeight');
   const bestWeight = $('#monthlyBestWeight');
   const respWeight = $('#monthlyRespWeight');
-  const insightWeight = $('#monthlyInsightWeight');
   if (bbgWeight) bbgWeight.textContent = weightLabel('bbg');
   if (bestWeight) bestWeight.textContent = weightLabel('best');
   if (respWeight) respWeight.textContent = weightLabel('responsiveness');
-  if (insightWeight) insightWeight.textContent = weightLabel('insight');
 
   const tbody = $('#monthlyCumulativeBody');
   if (!tbody) return;
@@ -1624,7 +1708,7 @@ function renderMonthlyCumulativeDashboard(data) {
   const rankings = data.rankings || [];
   renderMonthlyHorizontalComparison(rankings);
   if (rankings.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="10" class="empty-hint" style="text-align:center; padding:30px;">No RFQ data found for this month.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="empty-hint" style="text-align:center; padding:30px;">No RFQ data found for this analysis range.</td></tr>';
     return;
   }
 
@@ -1639,10 +1723,18 @@ function renderMonthlyCumulativeDashboard(data) {
     else if (r.rank === 3) rankBadge = `<span style="display:inline-block; width:26px; height:26px; line-height:26px; background:#d97706; color:#ffffff; font-weight:800; border-radius:50%;">3</span>`;
     else if (typeof r.rank === 'number') rankBadge = `<span style="font-weight:700;">#${r.rank}</span>`;
 
-    let tierClass = 'badge-inactive';
-    if ((r.performance_tier || '').includes('Tier 1')) tierClass = 'badge-active';
-    else if ((r.performance_tier || '').includes('Tier 2')) tierClass = 'badge-isda';
-    else if ((r.performance_tier || '').includes('Tier 3')) tierClass = 'badge-nonisda';
+    let tierClass = 'badge-tier badge-tier-inactive';
+    let tierTitle = 'No eligible activity in the selected scope.';
+    if ((r.performance_tier || '').includes('Tier 1')) {
+      tierClass = 'badge-tier badge-tier-1';
+      tierTitle = `Tier 1 (Leader): weighted rank score <= ${tierPolicy.tier_1_max}.`;
+    } else if ((r.performance_tier || '').includes('Tier 2')) {
+      tierClass = 'badge-tier badge-tier-2';
+      tierTitle = `Tier 2 (Competitive): weighted rank score > ${tierPolicy.tier_1_max} and <= ${tierPolicy.tier_2_max}.`;
+    } else if ((r.performance_tier || '').includes('Tier 3')) {
+      tierClass = 'badge-tier badge-tier-3';
+      tierTitle = `Tier 3 (Follower): weighted rank score > ${tierPolicy.tier_2_max}.`;
+    }
 
     const dBBG = r.avg_delta_bbg !== null ? (r.avg_delta_bbg >= 0 ? '+' : '') + r.avg_delta_bbg.toFixed(3) : '—';
     const dBBGColor = r.avg_delta_bbg !== null && r.avg_delta_bbg <= 0 ? 'color:#34d399;' : r.avg_delta_bbg !== null && r.avg_delta_bbg <= 0.1 ? 'color:#fbbf24;' : 'color:inherit;';
@@ -1653,9 +1745,6 @@ function renderMonthlyCumulativeDashboard(data) {
 
     const speedStr = r.avg_speed_minutes !== null ? `${r.avg_speed_minutes.toFixed(1)}m` : '—';
     const speedRankBadge = r.rank_resp !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_resp})</span>` : '';
-
-    const insightStr = r.insight_score !== undefined && r.insight_score !== null ? `${r.insight_score.toFixed(1)}` : '—';
-    const insightRankBadge = r.rank_insight !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_insight})</span>` : '';
 
     const scoreStr = typeof r.weighted_score === 'number' ? r.weighted_score.toFixed(2) : (r.weighted_score || '—');
 
@@ -1668,7 +1757,7 @@ function renderMonthlyCumulativeDashboard(data) {
         <td>
           <div style="display:flex; align-items:center; gap:6px;">
             ${catBadge}
-            <span class="${tierClass}" style="font-size:11px;">${escHtml(r.performance_tier)}</span>
+            <span class="${tierClass}" title="${tierTitle}">${escHtml(r.performance_tier)}</span>
           </div>
         </td>
         <td style="text-align:right; font-family:'JetBrains Mono',monospace; font-weight:700; ${dBBGColor}">
@@ -1679,9 +1768,6 @@ function renderMonthlyCumulativeDashboard(data) {
         </td>
         <td style="text-align:center; font-family:'JetBrains Mono',monospace;">
           ${speedStr} ${speedRankBadge}
-        </td>
-        <td style="text-align:center; font-family:'JetBrains Mono',monospace;">
-          ${insightStr} ${insightRankBadge}
         </td>
         <td style="text-align:center; font-family:'JetBrains Mono',monospace; font-weight:800; font-size:13px; color:var(--accent);">
           ${scoreStr}
@@ -1708,9 +1794,14 @@ function renderMonthlyCumulativeDashboard(data) {
 // Export Handlers (Excel)
 // ================================================================
 function handleExportMasterExcel() {
-  const monthStr = $('#monthlyMonthPicker')?.value || (state.session.date || new Date().toISOString()).slice(0, 7);
+  const request = cumulativeRequestState();
+  if (request.scope !== 'monthly') {
+    showToast('Master workbook export remains monthly. Switch the cumulative scope to Monthly before exporting.', 'info');
+    return;
+  }
+  const monthStr = request.monthStr;
   const params = new URLSearchParams({ month: monthStr, _t: Date.now().toString() });
-  if (state.monthlySelectionMonth === monthStr && state.monthlySelectedSessionIds.size > 0) {
+  if (state.cumulativeSelectionKey === request.key && state.monthlySelectedSessionIds.size > 0) {
     params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
   }
   if ($('#monthlyIncludeSynthetic')?.checked) params.set('include_synthetic', 'true');

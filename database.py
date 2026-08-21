@@ -528,6 +528,24 @@ class SQLiteSessionRepository:
             ).fetchall()]
         return {session_id: payload for session_id in ids if (payload := self.load(session_id))}
 
+    def list_range(self, date_from: str, date_to: str) -> Dict[str, dict]:
+        """Load active RFQs in an inclusive ISO date range."""
+        with self._connection() as connection:
+            ids = [
+                row["session_id"]
+                for row in connection.execute(
+                    "SELECT session_id FROM rfq_sessions "
+                    "WHERE exercise_date BETWEEN ? AND ? AND deleted_at IS NULL "
+                    "ORDER BY exercise_date, exercise_sequence, session_id",
+                    (str(date_from), str(date_to)),
+                ).fetchall()
+            ]
+        return {
+            session_id: payload
+            for session_id in ids
+            if (payload := self.load(session_id))
+        }
+
     def delete(self, session_id: str) -> bool:
         deleted_at = datetime.now().isoformat()
         with self._connection() as connection:
