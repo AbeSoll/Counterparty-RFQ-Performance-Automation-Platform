@@ -52,15 +52,24 @@ class TestAnalyticsEngine(unittest.TestCase):
         self.assertEqual(best["best_cps"], ["SUMI", "TOTSA"])
         self.assertTrue(best["is_shared_win"])
 
-    def test_synthetic_quotes_are_excluded_by_default(self):
+    def test_synthetic_quotes_are_included_by_default(self):
         payload = deepcopy(self.aug11)
         payload["approved_cps"]["TOTSA"]["quotes"][0]["is_synthetic"] = True
+        # By default, auto-calculated quarterly quotes are included in ranking & evaluation
         result = calculate_session_summary(payload["session"], payload["approved_cps"])
         row = next(r for r in result["cp_summaries"] if r["cp_name"] == "TOTSA")
-        self.assertEqual(row["quote_count"], 7)
-        self.assertEqual(row["synthetic_excluded_count"], 1)
+        self.assertEqual(row["quote_count"], 8)
+        self.assertEqual(row["synthetic_excluded_count"], 0)
         self.assertEqual(row["synthetic_quote_count"], 1)
         self.assertEqual(result["synthetic_quote_count"], 1)
+
+        # Can still be explicitly excluded if requested
+        result_excluded = calculate_session_summary(
+            payload["session"], payload["approved_cps"], include_synthetic=False
+        )
+        row_ex = next(r for r in result_excluded["cp_summaries"] if r["cp_name"] == "TOTSA")
+        self.assertEqual(row_ex["quote_count"], 7)
+        self.assertEqual(row_ex["synthetic_excluded_count"], 1)
 
     def test_daily_rank_uses_unrounded_metric(self):
         session = {

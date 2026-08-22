@@ -1807,7 +1807,6 @@ function initViewModeSwitcher() {
       loadMonthlyCumulativeSummary();
     });
   });
-  $('#monthlyIncludeSynthetic')?.addEventListener('change', loadMonthlyCumulativeSummary);
   $('#monthlySelectAllBtn')?.addEventListener('click', () => {
     state.monthlySelectedSessionIds = new Set(
       state.monthlyAvailableSessions.map(session => session.session_id)
@@ -1825,7 +1824,7 @@ async function loadMonthlyCumulativeSummary() {
     params.set('date_from', request.dateFrom);
     params.set('date_to', request.dateTo);
   }
-  if ($('#monthlyIncludeSynthetic')?.checked) params.set('include_synthetic', 'true');
+  params.set('include_synthetic', 'true');
   if (state.cumulativeSelectionKey === request.key && state.monthlySelectedSessionIds.size > 0) {
     params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
   }
@@ -1944,8 +1943,7 @@ function renderMonthlyCumulativeDashboard(data) {
   const statusEl = $('#monthlyRankingStatus');
   if (statusEl) {
     const status = `Ranking uses measurable metrics only: BBG competitiveness, best-quote competitiveness, and responsiveness. Tier 1 score <= ${tierPolicy.tier_1_max}; Tier 2 > ${tierPolicy.tier_1_max} to ${tierPolicy.tier_2_max}; Tier 3 > ${tierPolicy.tier_2_max}.`;
-    const synthetic = data.include_synthetic ? ' Synthetic quotes included.' : ' Synthetic quotes excluded.';
-    statusEl.textContent = `${status} Calculation ${data.calculation_version || ''}.${synthetic}`;
+    statusEl.textContent = `${status} Calculation ${data.calculation_version || ''}. Auto-calculated quarterly quotes included.`;
   }
 
   const summary = data.summary || {};
@@ -1979,17 +1977,6 @@ function renderMonthlyCumulativeDashboard(data) {
   if (speedCard) {
     speedCard.title = `Formula: Sum CP response minutes / CP-date responses. Current scope: ${Number(summary.market_speed_total_mins || 0).toFixed(4)} / ${summary.market_speed_observation_count || 0}.`;
   }
-
-  const syntheticCount = Number(summary.synthetic_quote_count || 0);
-  const syntheticCheckbox = $('#monthlyIncludeSynthetic');
-  const syntheticText = $('#monthlySyntheticText');
-  const syntheticLabel = $('#monthlySyntheticLabel');
-  if (syntheticText) syntheticText.textContent = `Include auto-calculated quarterly quotes (${syntheticCount})`;
-  if (syntheticCheckbox) {
-    syntheticCheckbox.disabled = syntheticCount === 0;
-    if (syntheticCount === 0) syntheticCheckbox.checked = false;
-  }
-  if (syntheticLabel) syntheticLabel.style.opacity = syntheticCount === 0 ? '0.55' : '1';
 
   const weights = data.effective_weights || {};
   const weightLabel = key => `${((weights[key] || 0) * 100).toFixed(1)}%`;
@@ -2102,7 +2089,7 @@ function handleExportMasterExcel() {
   if (state.cumulativeSelectionKey === request.key && state.monthlySelectedSessionIds.size > 0) {
     params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
   }
-  if ($('#monthlyIncludeSynthetic')?.checked) params.set('include_synthetic', 'true');
+  params.set('include_synthetic', 'true');
   showToast('Downloading Master Excel Workbook (.xlsx)...', 'info');
   const downloadUrl = `/api/export-monthly-excel?${params.toString()}`;
   const iframe = document.createElement('iframe');

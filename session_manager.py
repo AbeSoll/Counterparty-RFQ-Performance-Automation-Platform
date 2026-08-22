@@ -154,7 +154,7 @@ class SessionManager:
         month_str: str,
         *,
         selected_session_ids: Optional[Iterable[str]] = None,
-        include_synthetic: bool = False,
+        include_synthetic: bool = True,
     ) -> Dict[str, Any]:
         return self.get_cumulative_metrics(
             scope="monthly",
@@ -171,7 +171,7 @@ class SessionManager:
         date_from: Optional[str] = None,
         date_to: Optional[str] = None,
         selected_session_ids: Optional[Iterable[str]] = None,
-        include_synthetic: bool = False,
+        include_synthetic: bool = True,
     ) -> Dict[str, Any]:
         scope = str(scope or "monthly").strip().lower()
         if scope not in {"monthly", "ytd", "custom"}:

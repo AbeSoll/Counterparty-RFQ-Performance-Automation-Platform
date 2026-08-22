@@ -163,7 +163,7 @@ class RFQExcelWriter:
         sessions_dict: Dict[str, dict],
         output_path: Optional[Path] = None,
         *,
-        include_synthetic: bool = False,
+        include_synthetic: bool = True,
         insight_scores: Optional[Dict[str, Any]] = None,
     ) -> Path:
         """
@@ -337,7 +337,7 @@ class RFQExcelWriter:
         output_path: Path,
         *,
         live_summary_month: Optional[str] = None,
-        include_synthetic: bool = False,
+        include_synthetic: bool = True,
         insight_scores: Optional[Dict[str, Any]] = None,
     ) -> Path:
         with zipfile.ZipFile(self.template_path, "r") as zin:
@@ -1365,7 +1365,7 @@ def export_monthly_to_excel(
     sessions_dict: Dict[str, dict],
     output_path: Optional[Path] = None,
     *,
-    include_synthetic: bool = False,
+    include_synthetic: bool = True,
     insight_scores: Optional[Dict[str, Any]] = None,
 ) -> Path:
     """

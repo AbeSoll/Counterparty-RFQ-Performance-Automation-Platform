@@ -1201,7 +1201,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         """GET /api/summary — calculate the active session using canonical rules."""
         try:
             query = parse_qs(urlparse(self.path).query)
-            include_synthetic = query.get("include_synthetic", ["false"])[0].lower() == "true"
+            include_synthetic = query.get("include_synthetic", ["true"])[0].lower() != "false"
             result = calculate_session_summary(
                 current_session.to_dict(),
                 approved_cps,
@@ -1238,7 +1238,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             selected_ids = []
             for raw_value in raw_ids:
                 selected_ids.extend(part.strip() for part in raw_value.split(",") if part.strip())
-            include_synthetic = query.get("include_synthetic", ["false"])[0].lower() == "true"
+            include_synthetic = query.get("include_synthetic", ["true"])[0].lower() != "false"
 
             metrics = session_manager.get_cumulative_metrics(
                 scope=scope,
@@ -1389,9 +1389,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 )
 
             include_synthetic = (
-                query.get("include_synthetic", [str(body.get("include_synthetic", "false"))])[0]
+                query.get("include_synthetic", [str(body.get("include_synthetic", "true"))])[0]
                 .lower()
-                == "true"
+                != "false"
             )
             out_path = export_monthly_to_excel(
                 month_str,
