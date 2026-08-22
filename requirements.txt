@@ -1,0 +1,10 @@
+# Core platform dependencies
+openpyxl>=3.1.5
+
+# Bloomberg OVML bot & RPA automation
+pyautogui>=0.9.54
+pyperclip>=1.11.0
+keyboard>=0.13.5
+
+# Testing & quality assurance (optional for operators, required for testing)
+pytest>=8.0.0

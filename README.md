@@ -30,16 +30,24 @@ All API and Excel reporting uses [analytics_engine.py](analytics_engine.py) and 
 
 Current classifications are 10 ISDA (`ANZ`, `BNP`, `CITI`, `CIMB/I`, `JPM`, `MACQ`, `MLIL`, `MSCG`, `SCBB/S`, `TOTSA`) and 5 Non-ISDA (`NATIXIS`, `ENGIE`, `SUMI`, `MERC`, `ICBC`). Business-approved changes belong in one place: `business_rules.py`.
 
-## Run
+## Quick Start (For Users & Operators)
+
+Double-click **`start.bat`** (or run `.\start.bat` in PowerShell/Command Prompt).
+
+The script automatically:
+1. Verifies Python 3.10+ installation.
+2. Silently installs required packages (`pip install -r requirements.txt`).
+3. Launches your default web browser at `http://localhost:8080`.
+4. Starts the local server.
+
+### Manual Run
 
 ```powershell
-Copy-Item .env.example .env
-$env:RFQ_BIND_HOST = "127.0.0.1"
-$env:RFQ_PORT = "8080"
+pip install -r requirements.txt
 python web_app.py
 ```
 
-Open `http://localhost:8080`. The application no longer imports or changes the workbook merely by starting. Workbook ingestion is an explicit user action.
+Open `http://localhost:8080`. The application does not modify workbooks without explicit user action. Master Excel sync is fully automated upon benchmark save or counterparty quote approvals.
 
 ## Test
 

@@ -1,10 +1,13 @@
-# Python
+# ===================================================================
+# Counterparty RFQ Performance Automation Platform - Git Ignore Rules
+# ===================================================================
+
+# Python bytecode & cache
 __pycache__/
 *.py[cod]
 *$py.class
 *.so
 .Python
-env/
 build/
 develop-eggs/
 dist/
@@ -20,23 +23,39 @@ wheels/
 *.egg-info/
 .installed.cfg
 *.egg
+.pytest_cache/
 
 # Virtual Environments
 .env
 .venv
 venv/
 ENV/
+env/
 
-# Temporary / Scratch files
-scratch/
-instructions/exports/
-*.xlsx.tmp
+# Logs & internal runtime files
+*.log
+server.log
+skills-lock.json
+
+# Local / Machine-specific calibration & harvest cache
+config/ovml_coords.json
+config/bop_harvest_latest.json
+
+# Local SQLite Database & runtime session storage
 data/*.db
 data/*.db-shm
 data/*.db-wal
+data/sessions/
 
-# IDE / OS
+# Temporary / Scratch scripts and Excel locks
+scratch/
+instructions/exports/
+*.xlsx.tmp
+~$*.xlsx
+
+# IDE & OS specific files
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
+Desktop.ini
