@@ -434,6 +434,15 @@ textarea:focus-visible {
   box-shadow: 0 14px 28px -18px rgba(36, 195, 140, 0.8);
 }
 
+.btn-success:disabled,
+.btn-success:disabled:hover {
+  opacity: 0.48;
+  cursor: not-allowed;
+  filter: saturate(0.55);
+  transform: none;
+  box-shadow: none;
+}
+
 .btn-outline {
   background: transparent;
   color: var(--text-secondary);
@@ -461,6 +470,88 @@ textarea:focus-visible {
   display: flex;
   gap: 8px;
   align-items: center;
+}
+
+.approval-review-group {
+  align-items: stretch;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.approval-status {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  background: var(--bg-card);
+}
+
+.approval-status.is-ready {
+  border-color: rgba(36, 195, 140, 0.38);
+  background: rgba(36, 195, 140, 0.09);
+}
+
+.approval-status.is-review {
+  border-color: rgba(245, 184, 76, 0.4);
+  background: var(--amber-soft);
+}
+
+.approval-status.is-blocked {
+  border-color: rgba(248, 113, 113, 0.4);
+  background: var(--red-soft);
+}
+
+.approval-status__title {
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 750;
+}
+
+.approval-status.is-ready .approval-status__title { color: var(--green); }
+.approval-status.is-review .approval-status__title { color: var(--amber); }
+.approval-status.is-blocked .approval-status__title { color: var(--red); }
+
+.approval-status__reasons {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  list-style: none;
+  margin: 5px 0 0;
+  padding: 0;
+}
+
+.approval-status__reasons li {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.approval-status__reasons li::before {
+  content: '•';
+  margin-right: 7px;
+}
+
+.approval-acknowledgement {
+  align-items: flex-start;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  font-size: 11.5px;
+  gap: 8px;
+  line-height: 1.45;
+  padding: 9px 11px;
+}
+
+.approval-acknowledgement[hidden] {
+  display: none;
+}
+
+.approval-acknowledgement input {
+  accent-color: var(--amber);
+  flex: 0 0 auto;
+  margin: 2px 0 0;
 }
 
 /* ================================================================
@@ -1452,6 +1543,10 @@ tbody tr.stagger-enter {
 
 .toast.info {
   border-left: 4px solid var(--accent);
+}
+
+.toast.warning {
+  border-left: 4px solid var(--amber);
 }
 
 @keyframes toastEnter {

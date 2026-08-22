@@ -139,7 +139,9 @@ def test_transposed_swap_premium_matrix_synthesizes_missing_quarter():
     result = factory.parse("SUMI", text)
 
     assert result.quote_count == 8
-    assert result.confidence == 0.95
+    # Six premiums were directly quoted; Q127 is derived from the three
+    # monthly rows, so confidence must remain below full direct coverage.
+    assert result.confidence == 0.8
     assert result.parse_errors == []
 
     feb10 = result.get_quote("Feb27", "-10")

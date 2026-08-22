@@ -19,8 +19,6 @@ from typing import List, Optional, Tuple, Dict, Any
 from cp_parser.base_parser import BaseCPParser
 from cp_parser.contextual_blocks import (
     parse_contextual_spread_blocks,
-    parse_inline_reference_quotes,
-    parse_transposed_premium_matrix,
 )
 from cp_parser.models import CPQuote, TenorQuote
 from cp_parser.normalizers import (
@@ -79,18 +77,25 @@ class UniversalAdaptiveParser(BaseCPParser):
 
         # Evaluate every independent strategy. A four-row false positive must not
         # short-circuit a more complete contextual or free-text interpretation.
+        # Inline-reference and transposed-matrix strategies are orchestrated by
+        # the factory because they require the active-tenor context.  Keeping
+        # them out of this list prevents the same detector running twice.
         candidates = [
-            parse_contextual_spread_blocks(raw_text),
-            parse_inline_reference_quotes(raw_text),
-            parse_transposed_premium_matrix(raw_text),
-            self._parse_dynamic_table(raw_text),
-            self._parse_line_tokens(raw_text),
+            ("universal.contextual_blocks", parse_contextual_spread_blocks(raw_text)),
+            ("universal.dynamic_table", self._parse_dynamic_table(raw_text)),
+            ("universal.line_tokens", self._parse_line_tokens(raw_text)),
         ]
-        best = max(
+        strategy, best = max(
             candidates,
-            key=lambda rows: len({(quote.tenor, quote.band) for quote in rows}),
+            key=lambda item: len({(quote.tenor, quote.band) for quote in item[1]}),
         )
-        return self._make_quote(self.CP_NAME, rfq_a, best, raw_text, errors)
+        result = self._make_quote(self.CP_NAME, rfq_a, best, raw_text, errors)
+        result.selected_strategy = strategy
+        result.provenance = {
+            "selected_strategy": strategy,
+            "quote_origin": "direct",
+        }
+        return result
 
     def _parse_dynamic_table(self, raw_text: str) -> List[TenorQuote]:
         """

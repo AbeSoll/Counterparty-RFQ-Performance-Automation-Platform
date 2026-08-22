@@ -17,7 +17,7 @@ Usage:
 """
 
 from cp_parser.factory import CPParserFactory
-from cp_parser.models import CPQuote, TenorQuote
+from cp_parser.models import CPQuote, ParseContext, TenorQuote
 
-__all__ = ["CPParserFactory", "CPQuote", "TenorQuote"]
-__version__ = "1.0.0"
+__all__ = ["CPParserFactory", "CPQuote", "ParseContext", "TenorQuote"]
+__version__ = "2.1.0"

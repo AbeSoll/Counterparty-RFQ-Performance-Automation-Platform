@@ -5,10 +5,70 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 EXPECTED_TENORS = ["Jan27", "Feb27", "Mar27", "Q127"]
 EXPECTED_BANDS  = ["-5", "-10"]
+PARSER_VERSION = "2.1.0"
+
+
+@dataclass
+class ParseContext:
+    """RFQ configuration used to validate parser output.
+
+    ``CPParserFactory.parse`` still accepts the legacy ``expected`` and
+    ``active_tenors`` arguments.  New callers should pass this object so the
+    parser does not have to infer the active year, bands, or expected keys.
+    """
+
+    active_tenors: List[str] = field(
+        default_factory=lambda: list(EXPECTED_TENORS)
+    )
+    active_bands: List[str] = field(
+        default_factory=lambda: list(EXPECTED_BANDS)
+    )
+    band_widths: Dict[str, float] = field(
+        default_factory=lambda: {"-5": 5.0, "-10": 10.0}
+    )
+    rfq_date: Optional[str] = None
+    commodity: Optional[str] = None
+    expected_keys: List[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        # Copy caller-owned containers so parsing cannot mutate session state.
+        self.active_tenors = list(dict.fromkeys(self.active_tenors))
+        self.active_bands = list(dict.fromkeys(str(band) for band in self.active_bands))
+        self.band_widths = {
+            str(band): float(width) for band, width in self.band_widths.items()
+        }
+        for band in self.active_bands:
+            if band not in self.band_widths:
+                try:
+                    self.band_widths[band] = abs(float(band))
+                except (TypeError, ValueError):
+                    continue
+        if not self.expected_keys:
+            self.expected_keys = [
+                f"{tenor}|{band}"
+                for tenor in self.active_tenors
+                for band in self.active_bands
+            ]
+        else:
+            self.expected_keys = list(dict.fromkeys(self.expected_keys))
+
+    @property
+    def expected_count(self) -> int:
+        return len(self.expected_keys)
+
+    def to_dict(self) -> dict:
+        return {
+            "active_tenors": list(self.active_tenors),
+            "active_bands": list(self.active_bands),
+            "band_widths": dict(self.band_widths),
+            "rfq_date": self.rfq_date,
+            "commodity": self.commodity,
+            "expected_keys": list(self.expected_keys),
+        }
 
 
 @dataclass
@@ -41,6 +101,11 @@ class CPQuote:
     confidence:     float                # 0.0 = needs full review | 1.0 = fully confident
     parse_errors:   List[str] = field(default_factory=list)
     expected_count: int = 8              # dynamically driven by active session config
+    parser_version: str = PARSER_VERSION
+    selected_strategy: str = ""
+    expected_keys: List[str] = field(default_factory=list)
+    provenance: Dict[str, Any] = field(default_factory=dict)
+    diagnostics: Dict[str, Any] = field(default_factory=dict)
 
     # ------------------------------------------------------------------ #
     # Convenience helpers                                                  #
@@ -49,11 +114,46 @@ class CPQuote:
     @property
     def is_complete(self) -> bool:
         """True if all expected quotes for the session are present."""
+        if self.expected_keys:
+            observed = {
+                f"{quote.tenor}|{quote.band}".lower() for quote in self.quotes
+            }
+            expected = {key.lower() for key in self.expected_keys}
+            return bool(expected) and expected.issubset(observed)
         return len(self.quotes) >= self.expected_count and self.expected_count > 0
 
     @property
     def quote_count(self) -> int:
         return len(self.quotes)
+
+    @property
+    def coverage(self) -> dict:
+        """Separate directly observed coverage from synthesized completion."""
+        direct_keys = {
+            f"{quote.tenor}|{quote.band}".lower()
+            for quote in self.quotes
+            if not quote.is_synthetic
+        }
+        synthetic_keys = {
+            f"{quote.tenor}|{quote.band}".lower()
+            for quote in self.quotes
+            if quote.is_synthetic
+        }
+        expected_keys = list(self.expected_keys)
+        expected_lookup = {key.lower() for key in expected_keys}
+        observed = direct_keys | synthetic_keys
+        missing = [key for key in expected_keys if key.lower() not in observed]
+        denominator = len(expected_lookup) or self.expected_count
+        return {
+            "direct_count": len(direct_keys),
+            "synthetic_count": len(synthetic_keys),
+            "total_count": len(observed),
+            "expected_count": denominator,
+            "direct_ratio": round(len(direct_keys) / denominator, 4) if denominator else 0.0,
+            "total_ratio": round(len(observed) / denominator, 4) if denominator else 0.0,
+            "missing_count": max(denominator - len(observed), 0),
+            "missing_keys": missing,
+        }
 
     def get_quote(self, tenor: str, band: str) -> Optional[TenorQuote]:
         for q in self.quotes:
@@ -85,6 +185,11 @@ class CPQuote:
             "is_complete":    self.is_complete,
             "expected_count": self.expected_count,
             "parse_errors":   self.parse_errors,
+            "parser_version": self.parser_version,
+            "selected_strategy": self.selected_strategy,
+            "coverage": self.coverage,
+            "provenance": self.provenance,
+            "diagnostics": self.diagnostics,
             "quotes": [
                 {
                     "tenor":        q.tenor,

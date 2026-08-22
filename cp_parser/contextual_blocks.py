@@ -120,7 +120,7 @@ def parse_contextual_spread_blocks(raw_text: str) -> list[TenorQuote]:
     ``spread offer = premium``. Only financially coherent -5/-10 structures
     are returned; header/reference lines cannot become premiums by themselves.
     """
-    quotes_by_key: dict[tuple[str, str], TenorQuote] = {}
+    quotes: list[TenorQuote] = []
     current_tenor: str | None = None
     current_reference: float | None = None
 
@@ -157,7 +157,9 @@ def parse_contextual_spread_blocks(raw_text: str) -> list[TenorQuote]:
 
         width = 5.0 if band == "-5" else 10.0
         quote_type = "Offer" if re.search(r"\boffer(?:ed)?\b", line, re.I) else "Indic"
-        quotes_by_key[(current_tenor, band)] = TenorQuote(
+        # Preserve repeats for factory-level conflict reconciliation. Keeping
+        # only the last value here would hide contradictory CP quotes.
+        quotes.append(TenorQuote(
             tenor=current_tenor,
             band=band,
             atm_strike=current_reference,
@@ -165,9 +167,9 @@ def parse_contextual_spread_blocks(raw_text: str) -> list[TenorQuote]:
             premium=premium,
             swap_ref=current_reference,
             quote_type=quote_type,
-        )
+        ))
 
-    return list(quotes_by_key.values())
+    return quotes
 
 
 def parse_inline_reference_quotes(
@@ -208,7 +210,7 @@ def parse_inline_reference_quotes(
     if not references:
         return []
 
-    quotes_by_key: dict[tuple[str, str], TenorQuote] = {}
+    quotes: list[TenorQuote] = []
     for line in normalized.splitlines():
         row = _TENOR_ROW_RE.match(line)
         if not row or not _INLINE_QUOTE_RE.search(row.group("body")):
@@ -239,7 +241,9 @@ def parse_inline_reference_quotes(
             quote_type = "Offer" if raw_type.startswith("offer") else (
                 "Bid" if raw_type == "bid" else "Indic"
             )
-            quotes_by_key[(tenor.lower(), band)] = TenorQuote(
+            # Preserve repeats so the factory can distinguish identical
+            # duplicates from economically conflicting values.
+            quotes.append(TenorQuote(
                 tenor=tenor,
                 band=band,
                 atm_strike=upper,
@@ -247,9 +251,9 @@ def parse_inline_reference_quotes(
                 premium=premium,
                 swap_ref=reference,
                 quote_type=quote_type,
-            )
+            ))
 
-    return list(quotes_by_key.values())
+    return quotes
 
 
 def parse_transposed_premium_matrix(

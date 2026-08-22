@@ -11,9 +11,13 @@ Usage:
 """
 from __future__ import annotations
 
+import copy
+import hashlib
 import io
 import json
+import math
 import os
+import secrets
 import sys
 import time
 import webbrowser
@@ -62,6 +66,84 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 factory = CPParserFactory()
 session_manager = SessionManager()
 state_lock = RLock()
+
+
+class ApprovalValidationError(ValueError):
+    """Raised when an approval payload is not financially or structurally valid."""
+
+    def __init__(self, errors: list[str]):
+        self.errors = errors
+        super().__init__("; ".join(errors))
+
+
+class ApprovalContextError(ValueError):
+    """Raised when an approval no longer belongs to the active RFQ parse draft."""
+
+
+class ParseDraftStore:
+    """Thread-safe, bounded, short-lived storage for local parse/approve hand-offs."""
+
+    def __init__(self, ttl_seconds: int = 900, *, max_entries: int = 256, clock=None):
+        self.ttl_seconds = max(1, int(ttl_seconds))
+        self.max_entries = max(1, int(max_entries))
+        self._clock = clock or time.monotonic
+        self._drafts: dict[str, dict] = {}
+        self._lock = RLock()
+
+    def _prune_locked(self, now: float) -> None:
+        expired = [
+            parse_id
+            for parse_id, draft in self._drafts.items()
+            if float(draft["expires_at_monotonic"]) <= now
+        ]
+        for parse_id in expired:
+            self._drafts.pop(parse_id, None)
+
+        if len(self._drafts) > self.max_entries:
+            oldest = sorted(
+                self._drafts,
+                key=lambda parse_id: float(self._drafts[parse_id]["created_at_monotonic"]),
+            )
+            for parse_id in oldest[: len(self._drafts) - self.max_entries]:
+                self._drafts.pop(parse_id, None)
+
+    def put(self, draft: dict) -> str:
+        now = float(self._clock())
+        parse_id = secrets.token_urlsafe(24)
+        stored = copy.deepcopy(draft)
+        stored["parse_id"] = parse_id
+        stored["created_at_monotonic"] = now
+        stored["expires_at_monotonic"] = now + self.ttl_seconds
+        with self._lock:
+            self._prune_locked(now)
+            self._drafts[parse_id] = stored
+            self._prune_locked(now)
+        return parse_id
+
+    def get(self, parse_id: str) -> dict | None:
+        now = float(self._clock())
+        with self._lock:
+            self._prune_locked(now)
+            draft = self._drafts.get(str(parse_id or ""))
+            return copy.deepcopy(draft) if draft is not None else None
+
+    def discard(self, parse_id: str) -> None:
+        with self._lock:
+            self._drafts.pop(str(parse_id or ""), None)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._drafts.clear()
+
+
+def _parse_draft_ttl() -> int:
+    try:
+        return max(60, int(os.environ.get("RFQ_PARSE_DRAFT_TTL_SECONDS", "900")))
+    except ValueError:
+        return 900
+
+
+parse_drafts = ParseDraftStore(_parse_draft_ttl())
 
 # Excel ingestion is deliberately explicit via /api/ingest-master-excel.
 # Importing this module must never mutate session data or the master workbook.
@@ -117,6 +199,341 @@ def format_seconds_to_hms(seconds: int) -> str:
     mins = (seconds % 3600) // 60
     secs = seconds % 60
     return f"{hrs:02d}:{mins:02d}:{secs:02d}"
+
+
+def parse_rfq_arrival_time(value: object, session_date: str) -> datetime:
+    """Combine an explicit HH:MM:SS RFQ.A value with the active RFQ date."""
+    try:
+        exercise_date = datetime.strptime(str(session_date), "%Y-%m-%d").date()
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Active RFQ date must use YYYY-MM-DD") from exc
+
+    text = str(value or "").strip()
+    try:
+        arrival_time = datetime.strptime(text, "%H:%M:%S").time()
+    except ValueError as exc:
+        raise ValueError("rfq_a is required and must use HH:MM:SS") from exc
+    return datetime.combine(exercise_date, arrival_time)
+
+
+def get_rfq_revision(session: SessionConfig | dict) -> str:
+    """Return an opaque revision for the parse-relevant RFQ configuration."""
+    data = session.to_dict() if hasattr(session, "to_dict") else dict(session or {})
+    revision_data = {
+        "session_id": str(data.get("session_id") or ""),
+        "date": str(data.get("date") or ""),
+        "commodity": str(data.get("commodity") or ""),
+        "tenors": [str(value) for value in (data.get("tenors") or [])],
+        "bands": [str(value) for value in (data.get("bands") or [])],
+        "rfq_t": str(data.get("rfq_t") or ""),
+        "source_workbook": str(data.get("source_workbook") or ""),
+        "source_sheet_name": str(data.get("source_sheet_name") or ""),
+    }
+    canonical = json.dumps(revision_data, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:20]
+
+
+def validate_approval_binding(
+    body: dict,
+    draft: dict,
+    *,
+    current_rfq_id: str,
+    current_rfq_revision: str,
+) -> None:
+    """Reject missing, mismatched, or stale parse/approve context."""
+    parse_id = str(body.get("parse_id") or "").strip()
+    requested_rfq_id = str(body.get("rfq_id") or body.get("session_id") or "").strip()
+    requested_revision = str(body.get("rfq_revision") or "").strip()
+    if not parse_id:
+        raise ApprovalContextError("parse_id is required; parse the response again")
+    if not requested_rfq_id:
+        raise ApprovalContextError("rfq_id is required; parse the response again")
+    if not requested_revision:
+        raise ApprovalContextError("rfq_revision is required; parse the response again")
+
+    expected_parse_id = str(draft.get("parse_id") or "")
+    expected_rfq_id = str(draft.get("rfq_id") or "")
+    expected_revision = str(draft.get("rfq_revision") or "")
+    if parse_id != expected_parse_id:
+        raise ApprovalContextError("Parse draft does not match this approval")
+    if requested_rfq_id != expected_rfq_id:
+        raise ApprovalContextError("Approval belongs to a different RFQ")
+    if requested_revision != expected_revision:
+        raise ApprovalContextError("Approval uses an outdated RFQ revision")
+    if expected_rfq_id != str(current_rfq_id):
+        raise ApprovalContextError("The active RFQ changed after parsing")
+    if expected_revision != str(current_rfq_revision):
+        raise ApprovalContextError("The active RFQ configuration changed after parsing")
+    if body.get("session_id") and str(body["session_id"]) != expected_rfq_id:
+        raise ApprovalContextError("session_id does not match the parsed RFQ")
+
+
+def _active_band_widths(active_bands: list[str]) -> dict[str, float]:
+    widths: dict[str, float] = {}
+    for raw_band in active_bands:
+        label = str(raw_band).strip()
+        try:
+            numeric = float(label)
+        except ValueError as exc:
+            raise ApprovalValidationError(
+                [f"Active band {label!r} is not a supported numeric protection width"]
+            ) from exc
+        if not math.isfinite(numeric) or numeric >= 0:
+            raise ApprovalValidationError(
+                [f"Active band {label!r} must be a finite negative protection width"]
+            )
+        widths[label] = abs(numeric)
+    if not widths:
+        raise ApprovalValidationError(["The active RFQ has no protection bands"])
+    return widths
+
+
+def validate_approval_quotes(
+    quotes: object,
+    active_tenors: list[str],
+    active_bands: list[str],
+) -> tuple[list[dict], list[str]]:
+    """Validate and normalize quote rows; return clean rows and missing structure keys."""
+    errors: list[str] = []
+    if not isinstance(quotes, list) or not quotes:
+        raise ApprovalValidationError(["At least one parsed quote is required"])
+
+    tenor_lookup = {str(tenor).strip().lower(): str(tenor).strip() for tenor in active_tenors}
+    if not tenor_lookup:
+        raise ApprovalValidationError(["The active RFQ has no tenors"])
+    band_widths = _active_band_widths(active_bands)
+    band_lookup = {label.lower(): label for label in band_widths}
+    expected_keys = {
+        (tenor.lower(), band)
+        for tenor in tenor_lookup.values()
+        for band in band_widths
+    }
+
+    seen: set[tuple[str, str]] = set()
+    cleaned: list[dict] = []
+    for index, quote in enumerate(quotes, start=1):
+        prefix = f"Quote {index}"
+        if not isinstance(quote, dict):
+            errors.append(f"{prefix} must be an object")
+            continue
+
+        raw_tenor = str(quote.get("tenor") or "").strip()
+        tenor = tenor_lookup.get(raw_tenor.lower())
+        if tenor is None:
+            errors.append(f"{prefix} tenor {raw_tenor!r} is not active for this RFQ")
+
+        raw_band = str(quote.get("band") or "").strip()
+        band = band_lookup.get(raw_band.lower())
+        if band is None:
+            errors.append(f"{prefix} band {raw_band!r} is not active for this RFQ")
+
+        if tenor is None or band is None:
+            continue
+        key = (tenor.lower(), band)
+        if key in seen:
+            errors.append(f"Duplicate quote for {tenor}|{band}")
+            continue
+        seen.add(key)
+
+        numeric: dict[str, float] = {}
+        for field in ("atm_strike", "lower_strike", "premium", "swap_ref"):
+            value = quote.get(field)
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                errors.append(f"{prefix} {field} must be a JSON number")
+                continue
+            parsed = float(value)
+            if not math.isfinite(parsed) or parsed <= 0:
+                errors.append(f"{prefix} {field} must be finite and greater than zero")
+                continue
+            numeric[field] = parsed
+
+        if len(numeric) != 4:
+            continue
+        if numeric["premium"] >= 25:
+            errors.append(f"{prefix} premium must be below 25 USD/bbl")
+            continue
+        implausible_market_fields = [
+            field
+            for field in ("atm_strike", "lower_strike", "swap_ref")
+            if numeric[field] >= 500
+        ]
+        if implausible_market_fields:
+            errors.append(
+                f"{prefix} exceeds the supported market-value range in: "
+                + ", ".join(implausible_market_fields)
+            )
+            continue
+        actual_width = numeric["atm_strike"] - numeric["lower_strike"]
+        expected_width = band_widths[band]
+        if abs(actual_width - expected_width) > 0.05:
+            errors.append(
+                f"{prefix} strike width {actual_width:.4f} does not match "
+                f"active band {band} ({expected_width:g})"
+            )
+            continue
+
+        is_synthetic = quote.get("is_synthetic", False)
+        if not isinstance(is_synthetic, bool):
+            errors.append(f"{prefix} is_synthetic must be true or false")
+            continue
+        cleaned.append(
+            {
+                "tenor": tenor,
+                "band": band,
+                **numeric,
+                "quote_type": str(quote.get("quote_type") or "Indic").strip() or "Indic",
+                "is_synthetic": is_synthetic,
+            }
+        )
+
+    if errors:
+        raise ApprovalValidationError(errors)
+
+    missing = [
+        f"{tenor}|{band}"
+        for tenor in tenor_lookup.values()
+        for band in band_widths
+        if (tenor.lower(), band) not in seen
+    ]
+    unexpected = seen - expected_keys
+    if unexpected:
+        raise ApprovalValidationError(
+            ["Unexpected structures: " + ", ".join(f"{tenor}|{band}" for tenor, band in unexpected)]
+        )
+    return cleaned, missing
+
+
+def validate_review_gate(
+    quotes: list[dict],
+    missing_keys: list[str],
+    body: dict,
+    immutable_review_reasons: list[str] | None = None,
+    *,
+    has_edits: bool = False,
+) -> dict:
+    """Enforce Ready / Review Required / Blocked approval states."""
+    if not quotes:
+        raise ApprovalValidationError(["Zero-quote parses cannot be approved"])
+    has_synthetic = any(bool(quote.get("is_synthetic")) for quote in quotes)
+    immutable_reasons = [
+        str(reason).strip()
+        for reason in (immutable_review_reasons or [])
+        if str(reason).strip()
+    ]
+    if has_edits and not any("edit" in reason.lower() for reason in immutable_reasons):
+        immutable_reasons.append("One or more parsed quote values were edited")
+    requires_review = bool(missing_keys or has_synthetic or immutable_reasons or has_edits)
+    acknowledged = body.get("review_acknowledged") is True
+    supplied_reasons = body.get("review_reasons")
+    if not isinstance(supplied_reasons, list):
+        supplied_reasons = []
+    supplied_reasons = [str(reason).strip() for reason in supplied_reasons if str(reason).strip()]
+    override_reason = str(body.get("override_reason") or "").strip()
+    reasons = immutable_reasons or supplied_reasons
+    if override_reason:
+        reasons = [*reasons, override_reason]
+
+    if requires_review and not acknowledged:
+        if missing_keys:
+            why = "incomplete quote coverage"
+        elif has_synthetic:
+            why = "synthetic/averaged quotes"
+        else:
+            why = "parser warnings, low confidence, or edited values"
+        raise ApprovalValidationError(
+            [f"Review acknowledgement is required for {why}"]
+        )
+    if requires_review and not reasons:
+        raise ApprovalValidationError(
+            ["A review reason or override reason is required before approval"]
+        )
+    return {
+        "status": "review_required" if requires_review else "ready",
+        "review_acknowledged": acknowledged if requires_review else False,
+        "review_reasons": reasons,
+        "missing_keys": list(missing_keys),
+        "contains_synthetic": has_synthetic,
+    }
+
+
+def merge_approved_quotes(original_quotes: list[dict], edited_quotes: list[dict]) -> tuple[list[dict], int]:
+    """Keep parser provenance immutable while accepting validated numeric edits."""
+    original_by_key = {
+        (str(quote["tenor"]).lower(), str(quote["band"])): quote
+        for quote in original_quotes
+    }
+    edited_by_key = {
+        (str(quote["tenor"]).lower(), str(quote["band"])): quote
+        for quote in edited_quotes
+    }
+    if set(original_by_key) != set(edited_by_key):
+        raise ApprovalValidationError(
+            ["Approved structure keys must exactly match the server-side parse draft"]
+        )
+
+    merged: list[dict] = []
+    modifications = 0
+    audited_fields = ("atm_strike", "lower_strike", "premium", "swap_ref")
+    for quote in edited_quotes:
+        key = (str(quote["tenor"]).lower(), str(quote["band"]))
+        original = original_by_key[key]
+        item = dict(quote)
+        item["quote_type"] = str(original.get("quote_type") or "Indic")
+        item["is_synthetic"] = bool(original.get("is_synthetic", False))
+        item["premium_initial"] = float(original["premium"])
+        item["premium_final"] = float(quote["premium"])
+        item["parser_source"] = copy.deepcopy(
+            original.get("provenance") or original.get("source") or {}
+        )
+        for field in audited_fields:
+            if not math.isclose(
+                float(original[field]), float(quote[field]), rel_tol=0.0, abs_tol=1e-9
+            ):
+                modifications += 1
+        merged.append(item)
+    return merged, modifications
+
+
+def build_approved_record(
+    *,
+    cp_name: str,
+    arrival: datetime,
+    quotes: list[dict],
+    draft: dict,
+    review: dict,
+    modifications: int,
+) -> dict:
+    """Build the persisted response from authoritative draft metadata."""
+    result = draft.get("result") or {}
+    return {
+        "cp_name": cp_name,
+        "rfq_a": arrival.isoformat(),
+        "quotes": quotes,
+        "confidence": float(result.get("confidence") or 0.0),
+        "expected_count": int(result.get("expected_count") or len(quotes)),
+        "parse_id": str(draft.get("parse_id") or ""),
+        "rfq_id": str(draft.get("rfq_id") or ""),
+        "rfq_revision": str(draft.get("rfq_revision") or ""),
+        "parser_version": str(result.get("parser_version") or "unknown"),
+        "selected_strategy": str(result.get("selected_strategy") or ""),
+        "provenance": copy.deepcopy(result.get("provenance") or {}),
+        "diagnostics": copy.deepcopy(result.get("diagnostics") or {}),
+        "raw_text": str(draft.get("raw_text") or ""),
+        "original_parse": {
+            "parsed_at": str(draft.get("parsed_at") or ""),
+            "rfq_a": str(result.get("rfq_a") or ""),
+            "quotes": copy.deepcopy(result.get("quotes") or []),
+            "coverage": copy.deepcopy(result.get("coverage") or {}),
+            "parse_errors": copy.deepcopy(result.get("parse_errors") or []),
+        },
+        "review_status": review["status"],
+        "review_acknowledged": bool(review["review_acknowledged"]),
+        "review_reasons": list(review["review_reasons"]),
+        "missing_keys": list(review["missing_keys"]),
+        "contains_synthetic": bool(review["contains_synthetic"]),
+        "modifications": int(modifications),
+        "approved_at": datetime.now().isoformat(),
+    }
 
 
 def generate_executive_narrative(session_dict: dict, approved_dict: dict, cp_summaries: list, best_quotes: dict) -> str:
@@ -318,6 +735,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         current_session = SessionConfig.from_dict(data.get("session", {}))
         approved_cps = data.get("approved_cps", {})
+        parse_drafts.clear()
 
         return self._json_response({
             "status": "loaded",
@@ -340,6 +758,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if existing:
             current_session = SessionConfig.from_dict(existing.get("session", {}))
             approved_cps = existing.get("approved_cps", {})
+            parse_drafts.clear()
             return self._json_response({
                 "status": "existing",
                 "message": f"RFQ date {date_str} already exists and was opened",
@@ -375,6 +794,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         )
         approved_cps = {}
         session_manager.save_session(current_session.to_dict(), approved_cps)
+        parse_drafts.clear()
 
         return self._json_response({
             "status": "created",
@@ -392,6 +812,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._json_response({"error": "session_id required"}, status=400)
 
         session_manager.delete_session(session_id)
+        parse_drafts.clear()
 
         # If deleted active session, switch to first available session or create fresh
         if current_session.session_id == session_id:
@@ -463,6 +884,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             current_session.bands = [str(b).strip() for b in body["bands"] if str(b).strip()]
 
         session_manager.save_session(current_session.to_dict(), approved_cps)
+        parse_drafts.clear()
         sync_res = self._auto_sync_master()
 
         return self._json_response({
@@ -514,6 +936,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 if active:
                     current_session = SessionConfig.from_dict(active.get("session", {}))
                     approved_cps = active.get("approved_cps", {})
+            parse_drafts.clear()
             action_counts = {
                 action: sum(1 for row in results if row.get("action") == action)
                 for action in ("created", "updated", "restored")
@@ -550,7 +973,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         body = self._read_body()
         raw_cp   = body.get("cp_name", "")
         cp_name  = factory.normalize_cp_name(raw_cp)
-        raw_text = body.get("raw_text", "")
+        raw_text = str(body.get("raw_text") or "")
         rfq_a_str = body.get("rfq_a")
 
         if not cp_name or not raw_text.strip():
@@ -558,24 +981,53 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 {"error": "cp_name and raw_text are required"}, status=400
             )
 
-        rfq_a = None
-        if rfq_a_str:
-            try:
-                rfq_a = datetime.fromisoformat(rfq_a_str)
-            except ValueError:
-                rfq_a = datetime.now()
-        else:
-            rfq_a = datetime.now()
+        try:
+            rfq_a = parse_rfq_arrival_time(rfq_a_str, current_session.date)
+        except ValueError as exc:
+            return self._json_response({"error": str(exc)}, status=400)
 
-        expected = current_session.expected_quote_count
+        parse_context = ParseContext(
+            active_tenors=list(current_session.tenors),
+            active_bands=list(current_session.bands),
+            band_widths={str(band): abs(float(band)) for band in current_session.bands},
+            rfq_date=current_session.date,
+            commodity=current_session.commodity,
+        )
+        expected = parse_context.expected_count
         result = factory.parse(
             cp_name,
-            raw_text.strip(),
+            raw_text,
             rfq_a,
             expected=expected,
-            active_tenors=current_session.tenors,
+            context=parse_context,
         )
-        return self._json_response(result.to_dict())
+        result_payload = result.to_dict()
+        rfq_id = str(current_session.session_id)
+        rfq_revision = get_rfq_revision(current_session)
+        parsed_at = datetime.now().isoformat()
+        parse_id = parse_drafts.put(
+            {
+                "rfq_id": rfq_id,
+                "rfq_revision": rfq_revision,
+                "cp_name": cp_name,
+                "rfq_a": rfq_a.isoformat(),
+                "raw_text": raw_text,
+                "parsed_at": parsed_at,
+                "result": result_payload,
+            }
+        )
+        result_payload.update(
+            {
+                "parse_id": parse_id,
+                "rfq_id": rfq_id,
+                "session_id": rfq_id,
+                "rfq_revision": rfq_revision,
+                "raw_text": raw_text,
+                "parsed_at": parsed_at,
+                "draft_expires_in_seconds": parse_drafts.ttl_seconds,
+            }
+        )
+        return self._json_response(result_payload)
 
     def _handle_approve(self):
         """POST /api/approve — save approved quotes for the canonical CP and auto-sync master Excel."""
@@ -585,22 +1037,129 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if not cp_name:
             return self._json_response({"error": "Missing cp_name"}, status=400)
 
-        body["cp_name"] = cp_name
-        body["approved_at"] = datetime.now().isoformat()
+        parse_id = str(body.get("parse_id") or "").strip()
+        if not parse_id:
+            return self._json_response(
+                {"error": "parse_id is required; parse the response again"}, status=400
+            )
+        draft = parse_drafts.get(parse_id)
+        if draft is None:
+            return self._json_response(
+                {
+                    "error": "Parse draft expired or was not found",
+                    "action": "Parse the counterparty response again before approval",
+                },
+                status=409,
+            )
+        try:
+            validate_approval_binding(
+                body,
+                draft,
+                current_rfq_id=current_session.session_id,
+                current_rfq_revision=get_rfq_revision(current_session),
+            )
+        except ApprovalContextError as exc:
+            return self._json_response(
+                {"error": str(exc), "action": "Parse the response again in the active RFQ"},
+                status=409,
+            )
+        if cp_name != str(draft.get("cp_name") or ""):
+            return self._json_response(
+                {"error": "Counterparty does not match the server-side parse draft"}, status=409
+            )
+        try:
+            arrival = parse_rfq_arrival_time(body.get("rfq_a"), current_session.date)
+        except ValueError as exc:
+            return self._json_response({"error": str(exc)}, status=400)
+
+        result = draft.get("result") or {}
+        try:
+            original_clean, original_missing = validate_approval_quotes(
+                result.get("quotes"), current_session.tenors, current_session.bands
+            )
+            edited_clean, edited_missing = validate_approval_quotes(
+                body.get("quotes"), current_session.tenors, current_session.bands
+            )
+            if set(original_missing) != set(edited_missing):
+                raise ApprovalValidationError(
+                    ["Approval cannot add or remove structures from the server-side parse draft"]
+                )
+            merged_quotes, modifications = merge_approved_quotes(
+                result.get("quotes") or original_clean, edited_clean
+            )
+
+            immutable_review_reasons = [
+                str(reason).strip()
+                for reason in (result.get("review_reasons") or [])
+                if str(reason).strip()
+            ]
+            for warning in result.get("parse_errors") or []:
+                warning = str(warning).strip()
+                if warning and warning not in immutable_review_reasons:
+                    immutable_review_reasons.append(warning)
+            diagnostics = result.get("diagnostics") or {}
+            conflict_count = int(diagnostics.get("conflict_count") or 0)
+            candidate_conflicts = diagnostics.get("candidate_conflicts") or []
+            candidate_disagreements = diagnostics.get("candidate_disagreements") or []
+            if conflict_count or candidate_conflicts or candidate_disagreements:
+                conflict_total = max(
+                    conflict_count,
+                    len(candidate_conflicts),
+                    len(candidate_disagreements),
+                )
+                immutable_review_reasons.append(
+                    f"Parser produced {conflict_total} conflicting quote interpretation(s)"
+                )
+            confidence = float(result.get("confidence") or 0.0)
+            if confidence < 0.85:
+                immutable_review_reasons.append(
+                    f"Parser confidence {confidence:.0%} is below the 85% approval threshold"
+                )
+            if original_missing:
+                immutable_review_reasons.append(
+                    "Missing active structures: " + ", ".join(original_missing)
+                )
+            if any(quote.get("is_synthetic") for quote in merged_quotes):
+                immutable_review_reasons.append("Result contains synthetic/averaged quotes")
+            review = validate_review_gate(
+                merged_quotes,
+                original_missing,
+                body,
+                immutable_review_reasons,
+                has_edits=modifications > 0,
+            )
+        except ApprovalValidationError as exc:
+            return self._json_response(
+                {"error": "Approval validation failed", "details": exc.errors}, status=422
+            )
+
+        approved_record = build_approved_record(
+            cp_name=cp_name,
+            arrival=arrival,
+            quotes=merged_quotes,
+            draft=draft,
+            review=review,
+            modifications=modifications,
+        )
 
         # Remove any legacy aliases or case duplicates (e.g. "CIMB" when saving "CIMB/I")
         legacy_keys = [k for k in list(approved_cps.keys()) if factory.normalize_cp_name(k) == cp_name]
         for k in legacy_keys:
             del approved_cps[k]
 
-        approved_cps[cp_name] = body
-        session_manager.save_session(current_session.to_dict(), approved_cps)
+        approved_cps[cp_name] = approved_record
+        session_manager.save_session(
+            current_session.to_dict(), approved_cps, event_type="cp_response_approved"
+        )
+        parse_drafts.discard(parse_id)
         sync_res = self._auto_sync_master()
 
         return self._json_response({
             "status": "approved",
             "cp_name": cp_name,
             "approved_count": len(approved_cps),
+            "review_status": review["status"],
+            "modifications": modifications,
             "excel_sync": sync_res,
         })
 
@@ -608,6 +1167,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         """POST /api/reset-session — clear approved CPs for a fresh session."""
         approved_cps.clear()
         current_session.bbg_benchmarks.clear()
+        parse_drafts.clear()
         session_manager.save_session(current_session.to_dict(), approved_cps)
 
         return self._json_response({

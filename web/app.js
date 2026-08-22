@@ -23,6 +23,7 @@ const state = {
   },
   approvedCPs: {},           // cp_name -> CPQuote dict
   currentParseResult: null,  // latest CP quote parsed
+  currentQuoteById: new Map(), // stable client quote id -> parsed quote object
   modifiedFields: new Set(), // tracked edits
   isCreatingSession: false,
   cumulativeSelectionKey: '',
@@ -83,6 +84,11 @@ const tableTag             = $('#tableTag');
 const approveGroup         = $('#approveGroup');
 const approveBtn           = $('#approveBtn');
 const approveCpName        = $('#approveCpName');
+const approvalStatus       = $('#approvalStatus');
+const approvalStatusTitle  = $('#approvalStatusTitle');
+const approvalStatusReasons = $('#approvalStatusReasons');
+const approvalAcknowledgeWrap = $('#approvalAcknowledgeWrap');
+const approvalAcknowledge  = $('#approvalAcknowledge');
 const historyList          = $('#historyList');
 
 // Topbar Session Selector
@@ -193,6 +199,7 @@ async function init() {
   parseBtn.addEventListener('click', handleParse);
   clearBtn.addEventListener('click', handleClearParser);
   approveBtn.addEventListener('click', handleApprove);
+  approvalAcknowledge?.addEventListener('change', updateApprovalGate);
 
   // 5. Master Excel Live Sync Trigger
   const masterSyncBadge = $('#masterSyncBadge');
@@ -874,16 +881,31 @@ async function handleParse() {
     });
 
     const data = await res.json();
-    if (data.error) {
-      showToast(data.error, 'error');
-      return;
+    if (!res.ok || data.error) {
+      throw new Error(data.detail || data.error || `Parse API failed (${res.status})`);
     }
 
-    state.currentParseResult = data;
-    state.currentParseResult.rfq_a = rawRfqA;
+    state.currentParseResult = {
+      ...data,
+      quotes: Array.isArray(data.quotes) ? data.quotes : [],
+      rfq_a: rawRfqA,
+      // Kept locally for audit/display. The server owns the immutable parse draft.
+      raw_text: data.raw_text ?? rawText,
+      _clientSessionId: state.session.session_id || '',
+    };
     state.modifiedFields.clear();
-    renderParseResults(data);
-    showToast(`Parsed ${data.quotes.length}/${data.expected_count} quotes for ${data.cp_name}`, 'success');
+    renderParseResults(state.currentParseResult);
+
+    const assessment = assessApprovalReadiness();
+    const toastType = assessment.status === 'blocked'
+      ? 'error'
+      : assessment.status === 'review'
+        ? 'warning'
+        : 'success';
+    showToast(
+      `Parsed ${state.currentParseResult.quotes.length}/${assessment.expected} quotes for ${data.cp_name}`,
+      toastType,
+    );
 
   } catch (e) {
     showToast('Parse error: ' + e.message, 'error');
@@ -893,7 +915,193 @@ async function handleParse() {
   }
 }
 
+function quoteIsSynthetic(quote) {
+  return Boolean(
+    quote?.is_synthetic
+    || String(quote?.quote_type || '').toLowerCase().startsWith('avg')
+    || String(quote?.quote_type || '').toLowerCase().includes('synthetic')
+  );
+}
+
+function indexCurrentQuotes(data) {
+  state.currentQuoteById = new Map();
+  const occurrences = new Map();
+
+  (data.quotes || []).forEach((quote, sourceIndex) => {
+    const suppliedId = quote.quote_id ?? quote.source_quote_id ?? quote.id;
+    const naturalKey = `${quote.tenor || 'unknown'}|${quote.band || 'unknown'}`;
+    const baseId = suppliedId !== undefined && suppliedId !== null && String(suppliedId) !== ''
+      ? `server:${String(suppliedId)}`
+      : `quote:${naturalKey}`;
+    const occurrence = occurrences.get(baseId) || 0;
+    occurrences.set(baseId, occurrence + 1);
+
+    let clientId = quote._clientQuoteId || `${baseId}:${occurrence}`;
+    while (state.currentQuoteById.has(clientId)) {
+      clientId = `${baseId}:${sourceIndex}:${occurrence}`;
+    }
+
+    try {
+      Object.defineProperty(quote, '_clientQuoteId', {
+        value: clientId,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      });
+    } catch (_) {
+      quote._clientQuoteId = clientId;
+    }
+    state.currentQuoteById.set(clientId, quote);
+  });
+}
+
+function assessApprovalReadiness() {
+  const result = state.currentParseResult;
+  const quotes = Array.isArray(result?.quotes) ? result.quotes : [];
+  const expected = Math.max(
+    1,
+    Number(result?.expected_count)
+      || Number(state.session.expected_quote_count)
+      || ((state.session.tenors || []).length * (state.session.bands || []).length)
+      || 1,
+  );
+  const blockedReasons = [];
+  const reviewReasons = [];
+
+  if (!result || quotes.length === 0) {
+    blockedReasons.push('No valid quotes are available to approve.');
+  }
+
+  const activeTenors = new Set((state.session.tenors || []).map(String));
+  const activeBands = new Set((state.session.bands || []).map(String));
+  const seenKeys = new Set();
+  const invalidKeys = [];
+  const unexpectedKeys = [];
+  const duplicateKeys = [];
+
+  quotes.forEach((quote) => {
+    const tenor = String(quote?.tenor || '');
+    const band = String(quote?.band || '');
+    const key = `${tenor || '?'}|${band || '?'}`;
+    const atm = Number(quote?.atm_strike);
+    const lower = Number(quote?.lower_strike);
+    const premium = Number(quote?.premium);
+    const swap = Number(quote?.swap_ref);
+    const bandWidth = Math.abs(Number(band));
+    const actualWidth = atm - lower;
+
+    if (seenKeys.has(key)) duplicateKeys.push(key);
+    seenKeys.add(key);
+
+    if ((activeTenors.size && !activeTenors.has(tenor)) || (activeBands.size && !activeBands.has(band))) {
+      unexpectedKeys.push(key);
+    }
+
+    const numericFieldsAreValid = [atm, lower, premium, swap].every(Number.isFinite);
+    const strikesAreValid = numericFieldsAreValid
+      && atm > 0
+      && lower > 0
+      && lower < atm
+      && Number.isFinite(bandWidth)
+      && bandWidth > 0
+      && Math.abs(actualWidth - bandWidth) <= 1.5;
+    const priceFieldsAreValid = numericFieldsAreValid && premium > 0 && premium < 25 && swap > 0;
+    if (!strikesAreValid || !priceFieldsAreValid) invalidKeys.push(key);
+  });
+
+  if (invalidKeys.length) {
+    blockedReasons.push(`${invalidKeys.length} quote(s) have invalid strikes, premium, or swap reference: ${[...new Set(invalidKeys)].join(', ')}.`);
+  }
+  if (unexpectedKeys.length) {
+    blockedReasons.push(`Quotes outside the active tenor/band configuration were found: ${[...new Set(unexpectedKeys)].join(', ')}.`);
+  }
+  if (duplicateKeys.length) {
+    blockedReasons.push(`Duplicate tenor/band quote keys were found: ${[...new Set(duplicateKeys)].join(', ')}.`);
+  }
+  if (quotes.length > expected) {
+    blockedReasons.push(`Received ${quotes.length} quotes although this RFQ expects ${expected}.`);
+  }
+
+  const parsedSessionId = String(result?._clientSessionId || result?.rfq_id || result?.session_id || '');
+  const activeSessionId = String(state.session.session_id || '');
+  if (parsedSessionId && activeSessionId && parsedSessionId !== activeSessionId) {
+    blockedReasons.push('The RFQ date changed after parsing. Parse the response again for the active RFQ.');
+  }
+  if (result?._approvalConflict) {
+    blockedReasons.push(String(result._approvalConflict));
+  }
+
+  if (quotes.length > 0 && quotes.length < expected) {
+    reviewReasons.push(`Partial result: ${quotes.length} of ${expected} expected quotes are present.`);
+  }
+
+  const syntheticCount = quotes.filter(quoteIsSynthetic).length;
+  if (syntheticCount) {
+    reviewReasons.push(`${syntheticCount} synthetic/averaged quote(s) require human confirmation.`);
+  }
+
+  const warnings = Array.isArray(result?.parse_errors)
+    ? result.parse_errors.filter(message => String(message || '').trim())
+    : [];
+  if (warnings.length) {
+    reviewReasons.push(`${warnings.length} parser warning(s) are shown above.`);
+  }
+
+  const confidence = Number(result?.confidence);
+  if (!Number.isFinite(confidence) || confidence < 0.8) {
+    reviewReasons.push(`Parser confidence is ${Number.isFinite(confidence) ? Math.round(confidence * 100) : 0}%, below the 80% auto-ready threshold.`);
+  }
+  if (state.modifiedFields.size) {
+    reviewReasons.push(`${state.modifiedFields.size} field edit(s) require confirmation.`);
+  }
+
+  const status = blockedReasons.length ? 'blocked' : reviewReasons.length ? 'review' : 'ready';
+  return {
+    status,
+    expected,
+    blockedReasons,
+    reviewReasons,
+    syntheticCount,
+  };
+}
+
+function updateApprovalGate() {
+  if (!state.currentParseResult || !approvalStatus || !approveBtn) return;
+
+  const assessment = assessApprovalReadiness();
+  const reasons = assessment.status === 'blocked'
+    ? assessment.blockedReasons
+    : assessment.status === 'review'
+      ? assessment.reviewReasons
+      : [`All ${state.currentParseResult.quotes.length} direct quotes passed the client review checks.`];
+
+  approvalStatus.className = `approval-status is-${assessment.status}`;
+  approvalStatusTitle.textContent = assessment.status === 'blocked'
+    ? 'Approval blocked'
+    : assessment.status === 'review'
+      ? (approvalAcknowledge?.checked ? 'Review required — acknowledged' : 'Review required')
+      : 'Ready to approve';
+  approvalStatusReasons.innerHTML = reasons.map(reason => `<li>${escHtml(reason)}</li>`).join('');
+
+  const needsAcknowledgement = assessment.status === 'review';
+  if (approvalAcknowledgeWrap) approvalAcknowledgeWrap.hidden = !needsAcknowledgement;
+  if (approvalAcknowledge) approvalAcknowledge.disabled = !needsAcknowledgement;
+
+  const enabled = assessment.status === 'ready'
+    || (needsAcknowledgement && Boolean(approvalAcknowledge?.checked));
+  approveBtn.disabled = !enabled;
+  approveBtn.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+  approveBtn.title = assessment.status === 'blocked'
+    ? 'Resolve invalid quote data before approval.'
+    : needsAcknowledgement && !approvalAcknowledge?.checked
+      ? 'Acknowledge the review items before approval.'
+      : '';
+}
+
 function renderParseResults(data) {
+  indexCurrentQuotes(data);
+  if (approvalAcknowledge) approvalAcknowledge.checked = false;
+
   emptyState.style.display = 'none';
   statsRow.style.display = 'grid';
   tableContainer.style.display = 'block';
@@ -950,7 +1158,7 @@ function renderParseResults(data) {
     return a.band === '-5' ? -1 : 1;
   });
 
-  sortedQuotes.forEach((q, idx) => {
+  sortedQuotes.forEach((q) => {
     const key = `${q.tenor}|${q.band}`;
     const bandClass = q.band === '-5' ? 'band-5' : 'band-10';
 
@@ -966,13 +1174,15 @@ function renderParseResults(data) {
       deltaHtml = `<span class="delta-tag ${diffClass}">${diffStr}</span>`;
     }
 
-    const isAvg = q.is_synthetic || (q.quote_type && q.quote_type.startsWith('Avg'));
+    const isAvg = quoteIsSynthetic(q);
     const tenorBadge = isAvg ? ` <span class="badge-avg" title="${escHtml(q.quote_type || 'Auto-averaged from monthly legs')}">Avg</span>` : '';
     const quoteTypeBadge = isAvg
       ? `<span class="badge-avg" style="font-size:11px;">Synthetic</span>`
       : `<span style="font-size:12px; color:var(--text-muted);">${escHtml(q.quote_type || 'Indic')}</span>`;
 
     const row = document.createElement('tr');
+    const quoteId = q._clientQuoteId;
+    row.dataset.quoteId = quoteId;
     row.dataset.tenor = q.tenor;
     row.dataset.band = q.band;
     row.dataset.quoteType = q.quote_type || 'Indic';
@@ -980,8 +1190,8 @@ function renderParseResults(data) {
     row.innerHTML = `
       <td style="font-weight:700; color:var(--text-primary);">${escHtml(q.tenor)}${tenorBadge}</td>
       <td><span class="band-tag ${bandClass}">${escHtml(q.band)}</span></td>
-      <td><input class="editable font-mono" style="color:var(--accent); font-weight:700;" type="number" step="0.001" data-idx="${idx}" data-field="premium" value="${q.premium}"></td>
-      <td><input class="editable font-mono" type="number" step="0.01" data-idx="${idx}" data-field="swap_ref" value="${q.swap_ref}"></td>
+      <td><input class="editable font-mono" style="color:var(--accent); font-weight:700;" type="number" step="0.001" data-field="premium" value="${escHtml(String(q.premium ?? ''))}"></td>
+      <td><input class="editable font-mono" type="number" step="0.01" data-field="swap_ref" value="${escHtml(String(q.swap_ref ?? ''))}"></td>
       <td style="font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--text-secondary);">${bbgPrem}</td>
       <td class="delta-cell">${deltaHtml}</td>
       <td>${quoteTypeBadge}</td>
@@ -993,25 +1203,26 @@ function renderParseResults(data) {
   quoteTableBody.querySelectorAll('.editable').forEach(input => {
     input.addEventListener('input', handleCellEdit);
   });
+  updateApprovalGate();
 }
 
 function handleCellEdit(e) {
   const input = e.target;
-  const idx = parseInt(input.dataset.idx);
   const field = input.dataset.field;
   const val = parseFloat(input.value);
-
-  if (isNaN(val)) return;
+  const row = input.closest('tr');
+  const quoteId = row?.dataset.quoteId || '';
 
   input.classList.add('modified');
-  state.modifiedFields.add(`${idx}.${field}`);
+  state.modifiedFields.add(`${quoteId}.${field}`);
+  if (approvalAcknowledge) approvalAcknowledge.checked = false;
 
-  if (state.currentParseResult && state.currentParseResult.quotes[idx]) {
-    state.currentParseResult.quotes[idx][field] = val;
+  const quote = state.currentQuoteById.get(quoteId);
+  if (quote) {
+    quote[field] = Number.isFinite(val) ? val : null;
   }
 
   // Recalculate delta vs BBG dynamically if premium changed
-  const row = input.closest('tr');
   if (row) {
     const tenor = row.dataset.tenor;
     const band = row.dataset.band;
@@ -1026,34 +1237,48 @@ function handleCellEdit(e) {
       deltaCell.innerHTML = `<span class="delta-tag ${diffClass}">${diffStr}</span>`;
     }
   }
+  updateApprovalGate();
 }
 
 async function handleApprove() {
   if (!state.currentParseResult) return;
 
+  const assessment = assessApprovalReadiness();
+  if (assessment.status === 'blocked') {
+    showToast('Approval is blocked. Resolve the invalid quote data first.', 'error');
+    updateApprovalGate();
+    return;
+  }
+  if (assessment.status === 'review' && !approvalAcknowledge?.checked) {
+    showToast('Review and acknowledge the highlighted items before approval.', 'warning');
+    updateApprovalGate();
+    return;
+  }
+
   const quotes = [];
   quoteTableBody.querySelectorAll('tr').forEach(row => {
-    let rawTenor = row.dataset.tenor;
-    if (!rawTenor) {
-      rawTenor = row.querySelector('td:first-child')?.textContent || '';
-    }
-    const tenor = rawTenor.replace(/\s*Avg$/i, '').trim();
-    const band  = row.dataset.band || row.querySelector('.band-tag')?.textContent?.trim() || '';
-    const prem  = parseFloat(row.querySelector('[data-field="premium"]')?.value) || 0;
-    const swap  = parseFloat(row.querySelector('[data-field="swap_ref"]')?.value) || 0;
-    const quoteType = row.dataset.quoteType || 'Indic';
-    const isSynthetic = row.dataset.isSynthetic === 'true';
+    const sourceQuote = state.currentQuoteById.get(row.dataset.quoteId);
+    if (!sourceQuote) return;
 
-    quotes.push({
-      tenor,
-      band,
-      atm_strike: swap,
-      lower_strike: band === '-10' ? swap - 10 : swap - 5,
-      premium: prem,
-      swap_ref: swap,
-      quote_type: quoteType,
-      is_synthetic: isSynthetic,
-    });
+    const reviewedQuote = {
+      tenor: String(sourceQuote.tenor || ''),
+      band: String(sourceQuote.band || ''),
+      // Swap ref may differ from quoted ATM, so preserve both strikes exactly.
+      atm_strike: Number(sourceQuote.atm_strike),
+      lower_strike: Number(sourceQuote.lower_strike),
+      premium: Number(row.querySelector('[data-field="premium"]')?.value),
+      swap_ref: Number(row.querySelector('[data-field="swap_ref"]')?.value),
+      quote_type: sourceQuote.quote_type || 'Indic',
+      is_synthetic: quoteIsSynthetic(sourceQuote),
+      quote_key: sourceQuote.quote_key || `${sourceQuote.tenor}|${sourceQuote.band}`,
+    };
+    if (sourceQuote.quote_id !== undefined && sourceQuote.quote_id !== null) {
+      reviewedQuote.quote_id = sourceQuote.quote_id;
+    }
+    if (sourceQuote.source_quote_id !== undefined && sourceQuote.source_quote_id !== null) {
+      reviewedQuote.source_quote_id = sourceQuote.source_quote_id;
+    }
+    quotes.push(reviewedQuote);
   });
 
   const rawRfqA = rfqAInput?.value ? formatTimeString(rfqAInput.value) : (state.currentParseResult.rfq_a || '16:54:31');
@@ -1064,32 +1289,63 @@ async function handleApprove() {
     rfq_a: rawRfqA,
     quotes: quotes,
     modifications: state.modifiedFields.size,
+    review_acknowledged: assessment.status === 'review' && Boolean(approvalAcknowledge?.checked),
   };
 
+  // Identify the immutable server-side parse draft. Raw text/provenance remain server-owned.
+  ['parse_id', 'rfq_id', 'rfq_revision'].forEach((field) => {
+    const value = state.currentParseResult[field];
+    if (value !== undefined && value !== null && value !== '') payload[field] = value;
+  });
+
+  approveBtn.classList.add('loading');
+  approveBtn.disabled = true;
   try {
     const res = await fetch('/api/approve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    const data = await res.json();
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (_) {
+      data = {};
+    }
 
+    if (!res.ok || data.error) {
+      const message = data.detail || data.error || `Approval API failed (${res.status})`;
+      if (res.status === 409) {
+        state.currentParseResult._approvalConflict = `Server rejected this stale parse: ${message}. Parse the response again.`;
+        updateApprovalGate();
+        showToast('RFQ data changed after parsing. Re-parse before approval.', 'error');
+        return;
+      }
+      throw new Error(message);
+    }
+
+    // Local state changes only after the server confirms persistence.
     state.approvedCPs[payload.cp_name.toUpperCase()] = payload;
     renderApprovedSidebar();
     await loadSessionList();
     if (data.excel_sync) {
       updateMasterSyncBadge(data.excel_sync);
       if (data.excel_sync.locked) {
-        showToast(`${payload.cp_name} approved. Note: Master Excel file is open on desktop.`, 'warning');
+        showToast(`${payload.cp_name} saved locally. Excel sync is pending because the workbook is open.`, 'warning');
+      } else if (data.excel_sync.success === false) {
+        showToast(`${payload.cp_name} saved locally, but Excel sync failed: ${data.excel_sync.message || 'retry from the Excel status badge'}`, 'error');
       } else {
-        showToast(`${payload.cp_name} approved · Auto-synced to Master Excel (FY2027 PCHP CP P&R Analysis.xlsx)`, 'success');
+        showToast(`${payload.cp_name} saved locally and synced to Master Excel.`, 'success');
       }
     } else {
-      showToast(`${payload.cp_name} approved & saved to RFQ (${quotes.length} quotes, RFQ.A: ${rawRfqA})`, 'success');
+      showToast(`${payload.cp_name} saved locally (${quotes.length} quotes). Excel sync status was not returned.`, 'info');
     }
     handleClearParser();
   } catch (e) {
     showToast('Approve error: ' + e.message, 'error');
+  } finally {
+    approveBtn.classList.remove('loading');
+    if (state.currentParseResult) updateApprovalGate();
   }
 }
 
@@ -1102,7 +1358,13 @@ function handleClearParser() {
   }
   parseBtn.disabled = true;
   state.currentParseResult = null;
+  state.currentQuoteById = new Map();
   state.modifiedFields.clear();
+  if (approvalAcknowledge) {
+    approvalAcknowledge.checked = false;
+    approvalAcknowledge.disabled = true;
+  }
+  if (approvalAcknowledgeWrap) approvalAcknowledgeWrap.hidden = true;
 
   emptyState.style.display = 'flex';
   statsRow.style.display = 'none';
@@ -1208,7 +1470,9 @@ function handleLoadApprovedCP(cpName) {
     rfq_a: item.rfq_a,
     quotes: item.quotes || [],
     parse_errors: [],
-    is_complete: true,
+    expected_count: state.session.expected_quote_count,
+    is_complete: (item.quotes || []).length >= state.session.expected_quote_count,
+    _clientSessionId: state.session.session_id || '',
   };
   state.modifiedFields.clear();
   renderParseResults(state.currentParseResult);

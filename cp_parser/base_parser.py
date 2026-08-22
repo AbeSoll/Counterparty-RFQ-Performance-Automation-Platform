@@ -31,7 +31,17 @@ class BaseCPParser(abc.ABC):
         CPQuote with confidence=0.0 and a populated parse_errors list.
         """
         try:
-            quote = self._parse(raw_text.strip(), rfq_a)
+            # Parsers may normalize a working copy, but the audit payload must
+            # retain the clipboard input byte-for-byte (including whitespace).
+            quote = self._parse(raw_text, rfq_a)
+            quote.raw_text = raw_text
+            if not quote.selected_strategy:
+                quote.selected_strategy = self.__class__.__name__
+            if not quote.provenance:
+                quote.provenance = {
+                    "selected_strategy": quote.selected_strategy,
+                    "quote_origin": "direct",
+                }
             if expected != 8 and quote.expected_count != expected:
                 # Recalculate confidence for custom expected counts
                 n = len(quote.quotes)
@@ -48,6 +58,12 @@ class BaseCPParser(abc.ABC):
                 confidence=0.0,
                 expected_count=expected,
                 parse_errors=[f"Fatal parse error: {exc}"],
+                selected_strategy=self.__class__.__name__,
+                provenance={
+                    "selected_strategy": self.__class__.__name__,
+                    "quote_origin": "direct",
+                },
+                diagnostics={"fatal_error": str(exc)},
             )
 
     @abc.abstractmethod
@@ -85,5 +101,9 @@ class BaseCPParser(abc.ABC):
             confidence=round(confidence, 2),
             expected_count=expected,
             parse_errors=errors,
+            selected_strategy=self.__class__.__name__,
+            provenance={
+                "selected_strategy": self.__class__.__name__,
+                "quote_origin": "direct",
+            },
         )
-
