@@ -1,0 +1,97 @@
+{
+  "harvested_at": "2026-08-22T17:39:26.391945",
+  "structures_count": 8,
+  "results": [
+    {
+      "key": "Jan27|-5",
+      "tenor": "Jan27",
+      "band": "-5",
+      "bop_id": "BOP_DRY_0001",
+      "premium": 0.0,
+      "swap_ref": 0.0,
+      "timestamp": "17:39:26",
+      "status": "dry_run"
+    },
+    {
+      "key": "Jan27|-10",
+      "tenor": "Jan27",
+      "band": "-10",
+      "bop_id": "BOP_DRY_0002",
+      "premium": 0.0,
+      "swap_ref": 0.0,
+      "timestamp": "17:39:26",
+      "status": "dry_run"
+    },
+    {
+      "key": "Feb27|-5",
+      "tenor": "Feb27",
+      "band": "-5",
+      "bop_id": "BOP_DRY_0003",
+      "premium": 0.0,
+      "swap_ref": 0.0,
+      "timestamp": "17:39:26",
+      "status": "dry_run"
+    },
+    {
+      "key": "Feb27|-10",
+      "tenor": "Feb27",
+      "band": "-10",
+      "bop_id": "BOP_DRY_0004",
+      "premium": 0.0,
+      "swap_ref": 0.0,
+      "timestamp": "17:39:26",
+      "status": "dry_run"
+    },
+    {
+      "key": "Mar27|-5",
+      "tenor": "Mar27",
+      "band": "-5",
+      "bop_id": "BOP_DRY_0005",
+      "premium": 0.0,
+      "swap_ref": 0.0,
+      "timestamp": "17:39:26",
+      "status": "dry_run"
+    },
+    {
+      "key": "Mar27|-10",
+      "tenor": "Mar27",
+      "band": "-10",
+      "bop_id": "BOP_DRY_0006",
+      "premium": 0.0,
+      "swap_ref": 0.0,
+      "timestamp": "17:39:26",
+      "status": "dry_run"
+    },
+    {
+      "key": "Q127|-5",
+      "tenor": "Q127",
+      "band": "-5",
+      "bop_id": "BOP_DRY_0007",
+      "premium": 0.0,
+      "swap_ref": 0.0,
+      "timestamp": "17:39:26",
+      "status": "dry_run"
+    },
+    {
+      "key": "Q127|-10",
+      "tenor": "Q127",
+      "band": "-10",
+      "bop_id": "BOP_DRY_0008",
+      "premium": 0.0,
+      "swap_ref": 0.0,
+      "timestamp": "17:39:26",
+      "status": "dry_run"
+    }
+  ],
+  "bop_ids": [
+    "BOP_DRY_0001",
+    "BOP_DRY_0002",
+    "BOP_DRY_0003",
+    "BOP_DRY_0004",
+    "BOP_DRY_0005",
+    "BOP_DRY_0006",
+    "BOP_DRY_0007",
+    "BOP_DRY_0008"
+  ],
+  "bop_paste_string": "BOP_DRY_0001, BOP_DRY_0002, BOP_DRY_0003, BOP_DRY_0004, BOP_DRY_0005, BOP_DRY_0006, BOP_DRY_0007, BOP_DRY_0008"
+}

@@ -48,13 +48,13 @@ _load_local_env()
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from cp_parser import CPParserFactory
-
-from cp_parser.models import SessionConfig
+from cp_parser.models import SessionConfig, ParseContext
 from analytics_engine import calculate_session_summary
 from business_rules import get_cp_classification
 from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly_to_excel
 from excel_reader import RFQExcelReader
 from session_manager import SessionManager
+from bbg_extractor import BloombergBOPExtractor
 
 # ---------------------------------------------------------------------------
 # Config & In-Memory State
@@ -654,6 +654,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/export-monthly-excel":
             return self._handle_export_monthly_excel()
 
+        if path == "/api/bbg-status":
+            return self._handle_bbg_status()
+
         return super().do_GET()
 
     @synchronized
@@ -674,6 +677,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/bbg-benchmark":
             return self._handle_save_bbg_benchmark()
+
+        if path == "/api/bbg-bop-extract":
+            return self._handle_bbg_bop_extract()
 
         if path == "/api/parse":
             return self._handle_parse()
@@ -967,6 +973,49 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             "benchmarks": benchmarks,
             "excel_sync": sync_res,
         })
+
+    def _handle_bbg_status(self):
+        """GET /api/bbg-status — check Bloomberg blpapi connection status."""
+        extractor = BloombergBOPExtractor()
+        conn = extractor.check_connection()
+        return self._json_response(conn)
+
+    def _handle_bbg_bop_extract(self):
+        """POST /api/bbg-bop-extract — extract or parse benchmark values from BOP IDs or OVML text."""
+        body = self._read_body()
+        raw_input = str(body.get("raw_input") or body.get("bop_input") or "").strip()
+        bop_map = body.get("bop_map") or {}
+
+        extractor = BloombergBOPExtractor()
+        tenors = list(current_session.tenors)
+        bands = list(current_session.bands)
+
+        conn = extractor.check_connection()
+
+        # 1. If Desktop API is connected and a BOP mapping is supplied, pull live via blpapi
+        if conn.get("connected") and bop_map:
+            try:
+                res = extractor.extract_from_api(bop_map, active_tenors=tenors, active_bands=bands)
+                res["blpapi_connected"] = True
+                return self._json_response(res)
+            except Exception as e:
+                # Log and fallback to text parsing below
+                pass
+
+        # 2. Resilient fallback: parse raw text, BDP formulas, or BOP deal tokens
+        if raw_input:
+            res = extractor.parse_raw_bop_input(raw_input, active_tenors=tenors, active_bands=bands)
+            res["blpapi_connected"] = conn.get("connected", False)
+            res["blpapi_status"] = conn
+            return self._json_response(res)
+
+        return self._json_response(
+            {
+                "success": False,
+                "error": "Provide 'raw_input' text (BOP IDs / OVML copy) or 'bop_map' dictionary.",
+            },
+            status=400,
+        )
 
     def _handle_parse(self):
         """POST /api/parse — parse raw CP text with dynamic expected count."""

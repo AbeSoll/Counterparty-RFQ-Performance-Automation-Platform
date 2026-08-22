@@ -335,12 +335,33 @@
           <div>
             <div class="card-title">📈 Bloomberg OVML Market Benchmark Entry</div>
             <div class="card-subtitle">
-              Enter the indicative baseline valuation from OVML. These values act as the benchmark reference (Columns E,
-              I, J, K in Excel).
+              Enter or auto-extract the indicative baseline valuation from OVML (Columns E, I, J, K in Excel).
             </div>
           </div>
-          <div class="card-actions">
+          <div class="card-actions" style="display:flex; align-items:center; gap:10px;">
+            <span id="bbgApiStatusBadge" class="badge-tier" style="font-size:11.5px; padding:5px 10px; background:var(--surface-sunken); border:1px solid var(--border-subtle);">● Desktop API: Checking...</span>
             <button id="saveBbgBtn" class="btn btn-primary btn-sm">💾 Save Benchmark</button>
+          </div>
+        </div>
+
+        <!-- ⚡ Quick BOP / OVML Bulk Extraction Panel -->
+        <div style="background:var(--surface-sunken, rgba(0,0,0,0.15)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08)); border-radius:10px; padding:14px; margin-bottom:18px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+            <div style="font-weight:700; font-size:13px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
+              <span>⚡ Auto-Populate from Bloomberg BOP Deals</span>
+              <span class="text-muted" style="font-size:11.5px; font-weight:400;">(Desktop API & Smart Paste)</span>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <button id="fetchBopBtn" class="btn btn-sm btn-primary" type="button" style="padding:6px 14px; font-weight:600;">
+                <span class="spinner"></span>
+                <span class="btn-text">⚡ Fetch & Auto-Fill</span>
+              </button>
+              <button id="clearBopBtn" class="btn btn-sm btn-outline" type="button" style="padding:6px 12px;">Clear</button>
+            </div>
+          </div>
+          <textarea id="bopPasteArea" class="paste-area" style="min-height:55px; height:60px; font-size:12px; padding:8px 12px; font-family:'JetBrains Mono',monospace;" placeholder="Paste BOP deal codes (e.g. BOP1001, BOP1002, BOP1003...) or copy/paste formatted table from OVML here..."></textarea>
+          <div style="font-size:11px; color:var(--text-muted); margin-top:5px;">
+            Supported: Standalone BOP deal IDs, OVML tab-delimited exports, or BDP formulas (`=BDP("BOP... Comdty", "FXOPT_PREMIUM")`).
           </div>
         </div>
 
@@ -350,6 +371,7 @@
               <tr>
                 <th>Tenor</th>
                 <th>Band</th>
+                <th>BOP Deal ID</th>
                 <th>Upper ATM Strike ($)</th>
                 <th>Lower Strike ($)</th>
                 <th>BBG Premium ($/bbl)</th>
@@ -600,7 +622,7 @@
     <div class="toast-container" id="toastContainer"></div>
 
     <script src="bbg_fields.js?v=1"></script>
-    <script src="app.js?v=11"></script>
+    <script src="app.js?v=12"></script>
 </body>
 
 </html>

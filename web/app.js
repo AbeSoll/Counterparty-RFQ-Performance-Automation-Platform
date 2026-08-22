@@ -228,7 +228,10 @@ async function init() {
   });
 
   // 5. BBG Tab Listeners
-  saveBbgBtn.addEventListener('click', handleSaveBbgBenchmarks);
+  saveBbgBtn?.addEventListener('click', handleSaveBbgBenchmarks);
+  $('#fetchBopBtn')?.addEventListener('click', handleFetchBop);
+  $('#clearBopBtn')?.addEventListener('click', handleClearBop);
+  checkBbgApiStatus();
 
   // 6. Summary Tab Listeners
   refreshSummaryBtn.addEventListener('click', () => {
@@ -725,11 +728,12 @@ function renderBbgTable() {
       tr.innerHTML = `
         <td style="font-weight:700; color:var(--text-primary);">${escHtml(t)}</td>
         <td><span class="band-tag ${bandClass}">${escHtml(b)}</span></td>
-        <td><input class="input-field bbg-cell" style="width:115px;" type="text" inputmode="decimal" autocomplete="off" data-field="atm_strike" value="${saved.atm_strike !== undefined ? saved.atm_strike : ''}" placeholder="e.g. 74.715"></td>
-        <td><input class="input-field bbg-cell" style="width:115px;" type="text" inputmode="decimal" autocomplete="off" data-field="lower_strike" value="${saved.lower_strike !== undefined ? saved.lower_strike : ''}" placeholder="auto-calc"></td>
-        <td><input class="input-field bbg-cell" style="width:115px; font-weight:700; color:var(--accent);" type="text" inputmode="decimal" autocomplete="off" data-field="premium" value="${saved.premium !== undefined ? saved.premium : ''}" placeholder="e.g. 2.54"></td>
-        <td><input class="input-field bbg-cell" style="width:115px;" type="text" inputmode="decimal" autocomplete="off" data-field="swap_ref" value="${saved.swap_ref !== undefined ? saved.swap_ref : ''}" placeholder="auto-sync"></td>
-        <td><input class="input-field bbg-cell" style="width:115px;" type="text" data-field="timestamp" value="${saved.timestamp || '16:34:59'}" placeholder="HH:MM:SS"></td>
+        <td><input class="input-field bbg-cell font-mono" style="width:110px; font-weight:600;" type="text" data-field="bop_id" value="${saved.bop_id || ''}" placeholder="e.g. BOP1001"></td>
+        <td><input class="input-field bbg-cell" style="width:105px;" type="text" inputmode="decimal" autocomplete="off" data-field="atm_strike" value="${saved.atm_strike !== undefined ? saved.atm_strike : ''}" placeholder="e.g. 74.715"></td>
+        <td><input class="input-field bbg-cell" style="width:105px;" type="text" inputmode="decimal" autocomplete="off" data-field="lower_strike" value="${saved.lower_strike !== undefined ? saved.lower_strike : ''}" placeholder="auto-calc"></td>
+        <td><input class="input-field bbg-cell" style="width:105px; font-weight:700; color:var(--accent);" type="text" inputmode="decimal" autocomplete="off" data-field="premium" value="${saved.premium !== undefined ? saved.premium : ''}" placeholder="e.g. 2.54"></td>
+        <td><input class="input-field bbg-cell" style="width:105px;" type="text" inputmode="decimal" autocomplete="off" data-field="swap_ref" value="${saved.swap_ref !== undefined ? saved.swap_ref : ''}" placeholder="auto-sync"></td>
+        <td><input class="input-field bbg-cell font-mono" style="width:100px;" type="text" data-field="timestamp" value="${saved.timestamp || '16:34:59'}" placeholder="HH:MM:SS"></td>
         <td><span class="status-indicator">${saved.premium ? '✓ Ready' : '—'}</span></td>
       `;
 
@@ -800,8 +804,10 @@ async function handleSaveBbgBenchmarks() {
     const prem  = readNumber(tr, 'premium', 'BBG Premium');
     const swap  = readNumber(tr, 'swap_ref', 'Swap Ref');
     const ts    = tr.querySelector('[data-field="timestamp"]')?.value || '';
+    const bopId = tr.querySelector('[data-field="bop_id"]')?.value.trim() || '';
+
     benchmarks[key] = {
-      tenor, band, atm_strike: atm, lower_strike: lower, premium: prem, swap_ref: swap, timestamp: ts
+      tenor, band, atm_strike: atm, lower_strike: lower, premium: prem, swap_ref: swap, timestamp: ts, bop_id: bopId
     };
   });
 
@@ -827,6 +833,115 @@ async function handleSaveBbgBenchmarks() {
   } catch (e) {
     showToast('Failed to save benchmarks: ' + e.message, 'error');
   }
+}
+
+async function checkBbgApiStatus() {
+  const badge = $('#bbgApiStatusBadge');
+  if (!badge) return;
+  try {
+    const res = await fetch('/api/bbg-status');
+    const data = await res.json();
+    if (data.connected) {
+      badge.style.color = '#34d399';
+      badge.style.borderColor = 'rgba(52, 211, 153, 0.4)';
+      badge.textContent = '● Desktop API: Online (Connected)';
+      badge.title = 'Connected to Bloomberg Desktop API session on localhost:8194';
+    } else {
+      badge.style.color = 'var(--text-muted)';
+      badge.textContent = '● Desktop API: Standby (Smart Paste Active)';
+      badge.title = data.reason || 'Desktop API not connected. Paste BOP IDs or OVML data directly.';
+    }
+  } catch (e) {
+    badge.textContent = '● Desktop API: Standby (Smart Paste Active)';
+  }
+}
+
+async function handleFetchBop() {
+  const fetchBtn = $('#fetchBopBtn');
+  const rawInput = $('#bopPasteArea')?.value?.trim() || '';
+
+  // Collect any BOP IDs typed into table cells as well
+  const bopMap = {};
+  const rows = bbgTableBody.querySelectorAll('tr');
+  rows.forEach(tr => {
+    const key = tr.dataset.key;
+    const bopId = tr.querySelector('[data-field="bop_id"]')?.value?.trim();
+    if (bopId) bopMap[key] = bopId;
+  });
+
+  if (!rawInput && Object.keys(bopMap).length === 0) {
+    showToast('Please paste BOP deal IDs (e.g. BOP1001, BOP1002...) or OVML summary text first.', 'warning');
+    return;
+  }
+
+  if (fetchBtn) fetchBtn.classList.add('loading');
+  try {
+    const res = await fetch('/api/bbg-bop-extract', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        raw_input: rawInput,
+        bop_map: bopMap,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || !data.success) {
+      throw new Error(data.error || 'Failed to extract BOP benchmark data.');
+    }
+
+    const extracted = data.benchmarks || {};
+    let appliedCount = 0;
+
+    // Populate table rows directly
+    rows.forEach(tr => {
+      const key = tr.dataset.key;
+      const item = extracted[key];
+      if (item) {
+        if (item.bop_id) {
+          const bopInp = tr.querySelector('[data-field="bop_id"]');
+          if (bopInp) bopInp.value = item.bop_id;
+        }
+        if (item.atm_strike !== undefined && item.atm_strike !== '') {
+          const atmInp = tr.querySelector('[data-field="atm_strike"]');
+          if (atmInp) atmInp.value = item.atm_strike;
+        }
+        if (item.lower_strike !== undefined && item.lower_strike !== '') {
+          const lwrInp = tr.querySelector('[data-field="lower_strike"]');
+          if (lwrInp) lwrInp.value = item.lower_strike;
+        }
+        if (item.premium !== undefined && item.premium !== '') {
+          const premInp = tr.querySelector('[data-field="premium"]');
+          if (premInp) premInp.value = item.premium;
+        }
+        if (item.swap_ref !== undefined && item.swap_ref !== '') {
+          const swapInp = tr.querySelector('[data-field="swap_ref"]');
+          if (swapInp) swapInp.value = item.swap_ref;
+        }
+        if (item.timestamp) {
+          const tsInp = tr.querySelector('[data-field="timestamp"]');
+          if (tsInp) tsInp.value = item.timestamp;
+        }
+        const statusSpan = tr.querySelector('.status-indicator');
+        if (statusSpan) {
+          statusSpan.textContent = '✓ Ready';
+          statusSpan.style.color = '#34d399';
+        }
+        appliedCount++;
+      }
+    });
+
+    showToast(`✓ Auto-populated ${appliedCount} Bloomberg structures from BOP deals! Click "Save Benchmark" to commit.`, 'success');
+  } catch (err) {
+    showToast('BOP Extraction Error: ' + err.message, 'error');
+  } finally {
+    if (fetchBtn) fetchBtn.classList.remove('loading');
+  }
+}
+
+function handleClearBop() {
+  const area = $('#bopPasteArea');
+  if (area) area.value = '';
+  showToast('Cleared BOP paste area', 'info');
 }
 
 function calcLatency(rfqTStr, rfqAStr) {
