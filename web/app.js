@@ -1059,7 +1059,15 @@ function assessApprovalReadiness() {
     reviewReasons.push(`${state.modifiedFields.size} field edit(s) require confirmation.`);
   }
 
-  const status = blockedReasons.length ? 'blocked' : reviewReasons.length ? 'review' : 'ready';
+  const isApprovedWithoutEdits = Boolean(result?.is_approved && state.modifiedFields.size === 0);
+  const status = blockedReasons.length
+    ? 'blocked'
+    : isApprovedWithoutEdits
+      ? 'approved'
+      : reviewReasons.length
+        ? 'review'
+        : 'ready';
+
   return {
     status,
     expected,
@@ -1075,32 +1083,41 @@ function updateApprovalGate() {
   const assessment = assessApprovalReadiness();
   const reasons = assessment.status === 'blocked'
     ? assessment.blockedReasons
-    : assessment.status === 'review'
-      ? assessment.reviewReasons
-      : [`All ${state.currentParseResult.quotes.length} direct quotes passed the client review checks.`];
+    : assessment.status === 'approved'
+      ? ['This counterparty quotes have been reviewed and approved for the active RFQ.']
+      : assessment.status === 'review'
+        ? assessment.reviewReasons
+        : [`All ${state.currentParseResult.quotes.length} direct quotes passed the client review checks.`];
 
-  approvalStatus.className = `approval-status is-${assessment.status}`;
+  const statusClass = assessment.status === 'approved' ? 'is-ready' : `is-${assessment.status}`;
+  approvalStatus.className = `approval-status ${statusClass}`;
   approvalStatusTitle.textContent = assessment.status === 'blocked'
     ? 'Approval blocked'
-    : assessment.status === 'review'
-      ? (approvalAcknowledge?.checked ? 'Review required — acknowledged' : 'Review required')
-      : 'Ready to approve';
+    : assessment.status === 'approved'
+      ? 'Approved & Verified'
+      : assessment.status === 'review'
+        ? (approvalAcknowledge?.checked ? 'Review required — acknowledged' : 'Review required')
+        : 'Ready to approve';
   approvalStatusReasons.innerHTML = reasons.map(reason => `<li>${escHtml(reason)}</li>`).join('');
 
   if (statReviewStatus) {
-    statReviewStatus.className = `review-badge ${assessment.status}`;
+    statReviewStatus.className = `review-badge ${assessment.status === 'approved' || assessment.status === 'ready' ? 'ready' : assessment.status}`;
     statReviewStatus.textContent = assessment.status === 'blocked'
       ? 'Blocked'
-      : assessment.status === 'review'
-        ? 'Review Required'
-        : 'Ready';
+      : assessment.status === 'approved'
+        ? 'Approved'
+        : assessment.status === 'review'
+          ? 'Review Required'
+          : 'Ready';
   }
   if (statReviewSub) {
     statReviewSub.textContent = assessment.status === 'blocked'
       ? `${assessment.blockedReasons.length} blocking issue(s)`
-      : assessment.status === 'review'
-        ? (approvalAcknowledge?.checked ? 'Acknowledged' : `${assessment.reviewReasons.length} item(s) to verify`)
-        : 'Safe to approve';
+      : assessment.status === 'approved'
+        ? 'Saved in active RFQ'
+        : assessment.status === 'review'
+          ? (approvalAcknowledge?.checked ? 'Acknowledged' : `${assessment.reviewReasons.length} item(s) to verify`)
+          : 'Safe to approve';
   }
 
   const needsAcknowledgement = assessment.status === 'review';
@@ -1108,14 +1125,20 @@ function updateApprovalGate() {
   if (approvalAcknowledge) approvalAcknowledge.disabled = !needsAcknowledgement;
 
   const enabled = assessment.status === 'ready'
+    || assessment.status === 'approved'
     || (needsAcknowledgement && Boolean(approvalAcknowledge?.checked));
   approveBtn.disabled = !enabled;
   approveBtn.setAttribute('aria-disabled', enabled ? 'false' : 'true');
+  approveBtn.textContent = assessment.status === 'approved'
+    ? `✓ Update / Re-approve for ${state.currentParseResult.cp_name || 'CP'}`
+    : `✓ Approve & Save for ${state.currentParseResult.cp_name || 'CP'}`;
   approveBtn.title = assessment.status === 'blocked'
     ? 'Resolve invalid quote data before approval.'
-    : needsAcknowledgement && !approvalAcknowledge?.checked
-      ? 'Acknowledge the review items before approval.'
-      : '';
+    : assessment.status === 'approved'
+      ? 'Quotes are already approved. Edit values to update and re-save.'
+      : needsAcknowledgement && !approvalAcknowledge?.checked
+        ? 'Acknowledge the review items before approval.'
+        : '';
 }
 
 function renderParseResults(data) {
@@ -1203,7 +1226,7 @@ function renderParseResults(data) {
     let deltaHtml = '<span class="delta-tag delta-zero">—</span>';
     if (bbgMap[key] && bbgMap[key].premium > 0 && q.premium > 0) {
       const diff = q.premium - bbgMap[key].premium;
-      const diffStr = (diff >= 0 ? '+' : '') + diff.toFixed(3);
+      const diffStr = (diff >= 0 ? '+' : '') + diff.toFixed(2);
       const diffClass = diff < 0 ? 'delta-neg' : diff > 0 ? 'delta-pos' : 'delta-zero';
       deltaHtml = `<span class="delta-tag ${diffClass}">${diffStr}</span>`;
     }
@@ -1225,7 +1248,7 @@ function renderParseResults(data) {
       <td style="font-weight:700; color:var(--text-primary);">${escHtml(q.tenor)}${tenorBadge}</td>
       <td><span class="band-tag ${bandClass}">${escHtml(q.band)}</span></td>
       <td><input class="editable font-mono" style="color:var(--accent); font-weight:700;" type="number" step="0.001" data-field="premium" value="${escHtml(String(q.premium ?? ''))}"></td>
-      <td><input class="editable font-mono" type="number" step="0.01" data-field="swap_ref" value="${escHtml(String(q.swap_ref ?? ''))}"></td>
+      <td><input class="editable font-mono" type="number" step="0.001" data-field="swap_ref" value="${escHtml(String(q.swap_ref ?? ''))}"></td>
       <td style="font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--text-secondary);">${bbgPrem}</td>
       <td class="delta-cell">${deltaHtml}</td>
       <td>${quoteTypeBadge}</td>
@@ -1249,6 +1272,9 @@ function handleCellEdit(e) {
 
   input.classList.add('modified');
   state.modifiedFields.add(`${quoteId}.${field}`);
+  if (state.currentParseResult) {
+    state.currentParseResult.is_approved = false;
+  }
   if (approvalAcknowledge) approvalAcknowledge.checked = false;
 
   const quote = state.currentQuoteById.get(quoteId);
@@ -1266,7 +1292,7 @@ function handleCellEdit(e) {
     const deltaCell = row.querySelector('.delta-cell');
     if (deltaCell && bbgMap[key] && bbgMap[key].premium > 0 && prem > 0) {
       const diff = prem - bbgMap[key].premium;
-      const diffStr = (diff >= 0 ? '+' : '') + diff.toFixed(3);
+      const diffStr = (diff >= 0 ? '+' : '') + diff.toFixed(2);
       const diffClass = diff < 0 ? 'delta-neg' : diff > 0 ? 'delta-pos' : 'delta-zero';
       deltaCell.innerHTML = `<span class="delta-tag ${diffClass}">${diffStr}</span>`;
     }
@@ -1506,6 +1532,11 @@ function handleLoadApprovedCP(cpName) {
     parse_errors: [],
     expected_count: state.session.expected_quote_count,
     is_complete: (item.quotes || []).length >= state.session.expected_quote_count,
+    is_approved: true,
+    review_acknowledged: true,
+    parse_id: item.parse_id,
+    rfq_id: item.rfq_id,
+    rfq_revision: item.rfq_revision,
     _clientSessionId: state.session.session_id || '',
   };
   state.modifiedFields.clear();
@@ -1600,9 +1631,9 @@ function renderSummaryDashboard(data) {
 
       filteredSummaries.forEach((cp) => {
         const overallRank = allSummaries.findIndex(c => c.cp_name === cp.cp_name) + 1;
-        const dBBG = cp.avg_delta_bbg !== null ? (cp.avg_delta_bbg >= 0 ? '+' : '') + cp.avg_delta_bbg.toFixed(3) : '—';
+        const dBBG = cp.avg_delta_bbg !== null ? (cp.avg_delta_bbg >= 0 ? '+' : '') + Number(cp.avg_delta_bbg).toFixed(2) : '—';
         const dBBGClass = cp.avg_delta_bbg !== null && cp.avg_delta_bbg <= 0 ? 'delta-neg' : 'delta-pos';
-        const dBest = cp.avg_delta_best !== null ? (cp.avg_delta_best >= 0 ? '+' : '') + cp.avg_delta_best.toFixed(3) : '—';
+        const dBest = cp.avg_delta_best !== null ? (cp.avg_delta_best >= 0 ? '+' : '') + Number(cp.avg_delta_best).toFixed(2) : '—';
         const dBestClass = cp.avg_delta_best !== null && cp.avg_delta_best <= 0 ? 'delta-neg' : 'delta-pos';
 
         let respClass = 'font-mono';
@@ -1896,7 +1927,7 @@ function renderMonthlyHorizontalComparison(rankings) {
       </th>`;
   }).join('')}</tr>`;
 
-  const signed = value => value === null || value === undefined ? '—' : `${value >= 0 ? '+' : ''}${Number(value).toFixed(3)}`;
+  const signed = value => value === null || value === undefined ? '—' : `${value >= 0 ? '+' : ''}${Number(value).toFixed(2)}`;
   const fixed = (value, places = 1, suffix = '') => value === null || value === undefined ? '—' : `${Number(value).toFixed(places)}${suffix}`;
   const wins = value => value === null || value === undefined ? '—' : Number(value).toFixed(Number(value) % 1 ? 1 : 0);
   const metrics = [
@@ -1959,7 +1990,7 @@ function renderMonthlyCumulativeDashboard(data) {
 
   if (statAvgDelta) {
     const dVal = summary.avg_market_delta_bbg || 0.0;
-    const dStr = (dVal >= 0 ? '+' : '') + dVal.toFixed(3) + ' $/bbl';
+    const dStr = (dVal >= 0 ? '+' : '') + dVal.toFixed(2) + ' $/bbl';
     statAvgDelta.textContent = dStr;
     statAvgDelta.style.color = dVal <= 0 ? '#34d399' : dVal <= 0.1 ? '#fbbf24' : '#f87171';
   }
@@ -1972,7 +2003,7 @@ function renderMonthlyCumulativeDashboard(data) {
   const deltaCard = $('#marketAvgDeltaCard');
   const speedCard = $('#marketAvgSpeedCard');
   if (deltaCard) {
-    deltaCard.title = `Formula: Sum(CP premium - matching BBG premium) / eligible quotes. Current scope: ${Number(summary.market_delta_sum || 0).toFixed(6)} / ${summary.market_delta_observation_count || 0}.`;
+    deltaCard.title = `Formula: Sum(CP premium - matching BBG premium) / eligible quotes. Current scope: ${Number(summary.market_delta_sum || 0).toFixed(4)} / ${summary.market_delta_observation_count || 0}.`;
   }
   if (speedCard) {
     speedCard.title = `Formula: Sum CP response minutes / CP-date responses. Current scope: ${Number(summary.market_speed_total_mins || 0).toFixed(4)} / ${summary.market_speed_observation_count || 0}.`;
@@ -2021,11 +2052,11 @@ function renderMonthlyCumulativeDashboard(data) {
       tierTitle = `Tier 3 (Follower): weighted rank score > ${tierPolicy.tier_2_max}.`;
     }
 
-    const dBBG = r.avg_delta_bbg !== null ? (r.avg_delta_bbg >= 0 ? '+' : '') + r.avg_delta_bbg.toFixed(3) : '—';
+    const dBBG = r.avg_delta_bbg !== null ? (r.avg_delta_bbg >= 0 ? '+' : '') + Number(r.avg_delta_bbg).toFixed(2) : '—';
     const dBBGColor = r.avg_delta_bbg !== null && r.avg_delta_bbg <= 0 ? 'color:#34d399;' : r.avg_delta_bbg !== null && r.avg_delta_bbg <= 0.1 ? 'color:#fbbf24;' : 'color:inherit;';
     const bbgRankBadge = r.rank_bbg !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_bbg})</span>` : '';
 
-    const dBest = r.avg_delta_best !== null ? (r.avg_delta_best >= 0 ? '+' : '') + r.avg_delta_best.toFixed(3) : '—';
+    const dBest = r.avg_delta_best !== null ? (r.avg_delta_best >= 0 ? '+' : '') + Number(r.avg_delta_best).toFixed(2) : '—';
     const bestRankBadge = r.rank_best !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_best})</span>` : '';
 
     const speedStr = r.avg_speed_minutes !== null ? `${r.avg_speed_minutes.toFixed(1)}m` : '—';
