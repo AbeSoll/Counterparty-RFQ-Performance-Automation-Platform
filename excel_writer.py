@@ -25,15 +25,8 @@ from analytics_engine import calculate_monthly_summary
 
 
 def find_template_workbook() -> Path:
-    candidates = [
-        Path(__file__).resolve().parent / "templates" / "FY2027 PCHP CP P&R Analysis.xlsx",
-        Path(__file__).resolve().parent / "instructions" / "FY2027 PCHP CP P&R Analysis.xlsx",
-        Path(__file__).resolve().parent / "FY2027 PCHP CP P&R Analysis.xlsx",
-    ]
-    for c in candidates:
-        if c.exists():
-            return c
-    return candidates[0]
+    target = Path(__file__).resolve().parent / "templates" / "FY2027 PCHP CP P&R Analysis.xlsx"
+    return target
 
 
 TEMPLATE_WORKBOOK = find_template_workbook()
@@ -129,7 +122,7 @@ class RFQExcelWriter:
     """
 
     def __init__(self, template_path: Optional[Path] = None):
-        self.template_path = Path(template_path or TEMPLATE_WORKBOOK)
+        self.template_path = Path(template_path or find_template_workbook())
         if not self.template_path.exists():
             raise FileNotFoundError(f"Template workbook not found at: {self.template_path}")
 

@@ -18,15 +18,8 @@ from session_manager import SessionManager
 
 
 def find_template_workbook() -> Path:
-    candidates = [
-        Path(__file__).resolve().parent / "templates" / "FY2027 PCHP CP P&R Analysis.xlsx",
-        Path(__file__).resolve().parent / "instructions" / "FY2027 PCHP CP P&R Analysis.xlsx",
-        Path(__file__).resolve().parent / "FY2027 PCHP CP P&R Analysis.xlsx",
-    ]
-    for c in candidates:
-        if c.exists():
-            return c
-    return candidates[0]
+    target = Path(__file__).resolve().parent / "templates" / "FY2027 PCHP CP P&R Analysis.xlsx"
+    return target
 
 
 def format_excel_time(val: Any) -> str:
