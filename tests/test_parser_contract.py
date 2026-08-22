@@ -95,3 +95,88 @@ def test_expected_key_coverage_not_quote_list_length_drives_completeness():
     assert result.is_complete is False
     assert result.coverage["missing_keys"] == ["Jan28|-10"]
 
+
+def test_atm_and_swap_ref_remain_distinct():
+    """Verify that unrounded swap ref and ATM strike are preserved distinctly."""
+    raw_text = "Jan27 80.50/75.50 @ 2.65 swap 80.65\nJan27 80.50/70.50 @ 4.60 swap 80.65"
+    context = ParseContext(active_tenors=["Jan27"], active_bands=["-5", "-10"])
+    result = CPParserFactory().parse("ANZ", raw_text, context=context)
+
+    assert result.is_complete is True
+    q5 = result.get_quote("Jan27", "-5")
+    assert q5 is not None
+    assert q5.atm_strike == 80.50
+    assert q5.swap_ref == 80.65
+    assert q5.lower_strike == 75.50
+
+
+def test_multi_year_context_handles_future_year():
+    """Dynamic context for FY2028 tenors extracts correctly without assuming 27."""
+    raw_text = """
+    Jan28: 82.00 / 77.00 @ 2.50, 82.00 / 72.00 @ 4.50
+    Feb28: 81.50 / 76.50 @ 2.45, 81.50 / 71.50 @ 4.40
+    Mar28: 81.00 / 76.00 @ 2.40, 81.00 / 71.00 @ 4.35
+    """
+    context = ParseContext(
+        active_tenors=["Jan28", "Feb28", "Mar28", "Q128"],
+        active_bands=["-5", "-10"],
+        rfq_date="2027-08-11",
+    )
+    result = CPParserFactory().parse("UNIVERSAL", raw_text, context=context)
+    assert result.is_complete is True
+    # Q128 should be auto-synthesized from Jan28, Feb28, Mar28
+    q1 = result.get_quote("Q128", "-5")
+    assert q1 is not None
+    assert q1.is_synthetic is True
+    assert q1.atm_strike == 81.50  # mean(82, 81.5, 81)
+
+
+def test_backend_validation_and_review_gate():
+    """Test server-owned approval validation from web_app."""
+    import pytest
+    from web_app import (
+        validate_approval_quotes,
+        validate_review_gate,
+        merge_approved_quotes,
+        ApprovalValidationError,
+    )
+
+    active_tenors = ["Jan27", "Feb27"]
+    active_bands = ["-5", "-10"]
+
+    # 1. Reject zero quotes
+    with pytest.raises(ApprovalValidationError):
+        validate_approval_quotes([], active_tenors, active_bands)
+
+    # 2. Reject invalid strike width (e.g. 80.0 - 72.0 = 8.0 for a -5 band)
+    invalid_quotes = [
+        {"tenor": "Jan27", "band": "-5", "atm_strike": 80.0, "lower_strike": 72.0, "premium": 2.5, "swap_ref": 80.0}
+    ]
+    with pytest.raises(ApprovalValidationError) as exc:
+        validate_approval_quotes(invalid_quotes, active_tenors, active_bands)
+    assert "strike width" in str(exc.value)
+
+    # 3. Valid quotes clean pass
+    valid_quotes = [
+        {"tenor": "Jan27", "band": "-5", "atm_strike": 80.0, "lower_strike": 75.0, "premium": 2.5, "swap_ref": 80.0},
+        {"tenor": "Jan27", "band": "-10", "atm_strike": 80.0, "lower_strike": 70.0, "premium": 4.5, "swap_ref": 80.0},
+    ]
+    cleaned, missing = validate_approval_quotes(valid_quotes, active_tenors, active_bands)
+    assert len(cleaned) == 2
+    assert "Feb27|-5" in missing
+
+    # 4. Incomplete quotes require review acknowledgement
+    with pytest.raises(ApprovalValidationError) as exc:
+        validate_review_gate(cleaned, missing, {"review_acknowledged": False})
+    assert "acknowledgement is required" in str(exc.value)
+
+    # 5. Incomplete with acknowledgement and reason passes
+    gate = validate_review_gate(
+        cleaned,
+        missing,
+        {"review_acknowledged": True, "override_reason": "Approved partial quotes for urgent analysis"},
+    )
+    assert gate["status"] == "review_required"
+    assert gate["review_acknowledged"] is True
+
+

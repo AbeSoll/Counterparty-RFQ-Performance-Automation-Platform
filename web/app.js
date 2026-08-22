@@ -72,9 +72,13 @@ const clearBtn             = $('#clearBtn');
 const emptyState           = $('#emptyState');
 const statsRow             = $('#statsRow');
 const statCP               = $('#statCP');
+const statSelectedStrategy   = $('#statSelectedStrategy');
 const statQuotes           = $('#statQuotes');
+const statCoverageBreakdown  = $('#statCoverageBreakdown');
 const statConfidence       = $('#statConfidence');
 const confidenceBar        = $('#confidenceBar');
+const statReviewStatus     = $('#statReviewStatus');
+const statReviewSub        = $('#statReviewSub');
 const statTurnaround       = $('#statTurnaround');
 const errorsPanel          = $('#errorsPanel');
 const errorsList           = $('#errorsList');
@@ -1083,6 +1087,22 @@ function updateApprovalGate() {
       : 'Ready to approve';
   approvalStatusReasons.innerHTML = reasons.map(reason => `<li>${escHtml(reason)}</li>`).join('');
 
+  if (statReviewStatus) {
+    statReviewStatus.className = `review-badge ${assessment.status}`;
+    statReviewStatus.textContent = assessment.status === 'blocked'
+      ? 'Blocked'
+      : assessment.status === 'review'
+        ? 'Review Required'
+        : 'Ready';
+  }
+  if (statReviewSub) {
+    statReviewSub.textContent = assessment.status === 'blocked'
+      ? `${assessment.blockedReasons.length} blocking issue(s)`
+      : assessment.status === 'review'
+        ? (approvalAcknowledge?.checked ? 'Acknowledged' : `${assessment.reviewReasons.length} item(s) to verify`)
+        : 'Safe to approve';
+  }
+
   const needsAcknowledgement = assessment.status === 'review';
   if (approvalAcknowledgeWrap) approvalAcknowledgeWrap.hidden = !needsAcknowledgement;
   if (approvalAcknowledge) approvalAcknowledge.disabled = !needsAcknowledgement;
@@ -1110,11 +1130,24 @@ function renderParseResults(data) {
 
   // Stats Card
   statCP.textContent = data.cp_name;
-  const expected = data.expected_count || state.session.expected_quote_count;
-  const qCount = data.quotes.length;
-  statQuotes.textContent = `${qCount}/${expected}`;
+  if (statSelectedStrategy) {
+    const strat = data.selected_strategy || (data.provenance && data.provenance.selected_strategy) || '';
+    statSelectedStrategy.textContent = strat ? strat.replace(/^cp_specific\./, '').replace(/^universal\./, '') : 'v' + (data.parser_version || '2.1.0');
+  }
+
+  const coverage = data.coverage || {};
+  const directCount = Number(coverage.direct_count ?? data.quotes.filter(q => !quoteIsSynthetic(q)).length);
+  const synthCount = Number(coverage.synthetic_count ?? data.quotes.filter(quoteIsSynthetic).length);
+  const expected = data.expected_count || coverage.expected_count || state.session.expected_quote_count || 8;
+  const missingCount = Number(coverage.missing_count ?? Math.max(0, expected - (directCount + synthCount)));
+
+  statQuotes.textContent = `${directCount}/${expected}`;
   statQuotes.className = 'stat-card__value ' +
-    (qCount >= expected ? 'green' : qCount >= expected * 0.75 ? 'amber' : 'red');
+    (directCount >= expected ? 'green' : (directCount + synthCount) >= expected ? 'amber' : 'red');
+
+  if (statCoverageBreakdown) {
+    statCoverageBreakdown.textContent = `Synth: ${synthCount} · Miss: ${missingCount}`;
+  }
 
   const conf = Math.round((data.confidence || 0) * 100);
   statConfidence.textContent = `${conf}%`;
@@ -1142,6 +1175,7 @@ function renderParseResults(data) {
   }
 
   // Quote Table
+  const qCount = data.quotes.length;
   tableTag.textContent = `${qCount} quotes`;
   quoteTableBody.innerHTML = '';
 

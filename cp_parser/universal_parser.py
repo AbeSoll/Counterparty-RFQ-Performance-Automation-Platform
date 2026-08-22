@@ -173,9 +173,7 @@ class UniversalAdaptiveParser(BaseCPParser):
                     s_min = min(strikes)
                     band  = detect_band(s_max, s_min)
                     atm   = s_max
-                    width = 5.0 if band == "-5" else 10.0
-                    lower = round(atm - width, 4)
-                    quotes.append(TenorQuote(tenor, band, atm, lower, prem, atm))
+                    quotes.append(TenorQuote(tenor, band, atm, s_min, prem, atm))
                 elif len(strikes) == 1:
                     atm = strikes[0]
                     line_str = " ".join(tokens)

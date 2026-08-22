@@ -1339,7 +1339,8 @@
           "premium": 2.66,
           "swap_ref": 74,
           "quote_type": "Indic",
-          "is_synthetic": false
+          "is_synthetic": false,
+          "quote_key": "Jan27|-5"
         },
         {
           "tenor": "Jan27",
@@ -1349,7 +1350,8 @@
           "premium": 4.5,
           "swap_ref": 74,
           "quote_type": "Indic",
-          "is_synthetic": false
+          "is_synthetic": false,
+          "quote_key": "Jan27|-10"
         },
         {
           "tenor": "Feb27",
@@ -1359,7 +1361,8 @@
           "premium": 2.62,
           "swap_ref": 73.5,
           "quote_type": "Indic",
-          "is_synthetic": false
+          "is_synthetic": false,
+          "quote_key": "Feb27|-5"
         },
         {
           "tenor": "Feb27",
@@ -1369,7 +1372,8 @@
           "premium": 4.42,
           "swap_ref": 73.5,
           "quote_type": "Indic",
-          "is_synthetic": false
+          "is_synthetic": false,
+          "quote_key": "Feb27|-10"
         },
         {
           "tenor": "Mar27",
@@ -1379,7 +1383,8 @@
           "premium": 2.56,
           "swap_ref": 73,
           "quote_type": "Indic",
-          "is_synthetic": false
+          "is_synthetic": false,
+          "quote_key": "Mar27|-5"
         },
         {
           "tenor": "Mar27",
@@ -1389,7 +1394,8 @@
           "premium": 4.35,
           "swap_ref": 73,
           "quote_type": "Indic",
-          "is_synthetic": false
+          "is_synthetic": false,
+          "quote_key": "Mar27|-10"
         },
         {
           "tenor": "Q127",
@@ -1399,7 +1405,8 @@
           "premium": 2.613,
           "swap_ref": 73.5,
           "quote_type": "Avg (Jan-Mar)",
-          "is_synthetic": true
+          "is_synthetic": true,
+          "quote_key": "Q127|-5"
         },
         {
           "tenor": "Q127",
@@ -1409,14 +1416,16 @@
           "premium": 4.423,
           "swap_ref": 73.5,
           "quote_type": "Avg (Jan-Mar)",
-          "is_synthetic": true
+          "is_synthetic": true,
+          "quote_key": "Q127|-10"
         }
       ],
       "modifications": 0,
-      "approved_at": "2026-08-22T10:02:34.721900"
+      "review_acknowledged": true,
+      "approved_at": "2026-08-22T11:52:27.720465"
     }
   },
-  "saved_at": "2026-08-22T10:02:34.763665",
+  "saved_at": "2026-08-22T11:52:27.833379",
   "persistence": {
     "source_of_truth": "sqlite",
     "database": "C:\\Users\\soleh\\Documents\\GitHub\\Counterparty-RFQ-Performance-Automation-Platform\\data\\rfq_platform.db"

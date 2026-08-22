@@ -247,10 +247,12 @@
             <div class="stat-card">
               <div class="stat-card__label">Counterparty</div>
               <div class="stat-card__value accent" id="statCP">—</div>
+              <div class="stat-card__sub" id="statSelectedStrategy">—</div>
             </div>
             <div class="stat-card">
-              <div class="stat-card__label">Quotes Parsed</div>
+              <div class="stat-card__label">Direct Coverage</div>
               <div class="stat-card__value" id="statQuotes">0/8</div>
+              <div class="stat-card__sub" id="statCoverageBreakdown">Synth: 0 · Miss: 0</div>
             </div>
             <div class="stat-card">
               <div class="stat-card__label">Confidence</div>
@@ -258,6 +260,13 @@
               <div class="confidence-bar">
                 <div class="confidence-bar__fill" id="confidenceBar" style="width:0%"></div>
               </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-card__label">Review Status</div>
+              <div class="stat-card__value" id="statReviewStatusWrap">
+                <span class="review-badge ready" id="statReviewStatus">Ready</span>
+              </div>
+              <div class="stat-card__sub" id="statReviewSub">No issues</div>
             </div>
             <div class="stat-card">
               <div class="stat-card__label">Turnaround Latency</div>

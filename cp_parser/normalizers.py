@@ -165,12 +165,27 @@ def normalize_tenor_fuzzy(raw: str, default_year: str = "27") -> Optional[str]:
 # Band detection
 # ---------------------------------------------------------------------------
 
-def detect_band(atm: float, lower: float) -> str:
+def detect_band(
+    atm: float,
+    lower: float,
+    configured_widths: dict[str, float] | None = None,
+) -> str:
     """
     Infer the protection band from the two strikes.
+
+    When *configured_widths* is supplied (e.g. ``{"-7": 7.0}``), it is
+    checked **first** so non-standard bands configured for the active RFQ
+    are recognised before the hard-coded ``-5`` / ``-10`` fallback.
+
     Tolerance: ±1.5 bbl to handle CP rounding.
     """
     diff = round(atm - lower, 2)
+    # Check configured (non-standard) bands first so they take priority.
+    if configured_widths:
+        for label, width in configured_widths.items():
+            if abs(diff - width) <= 1.5:
+                return label
+    # Standard fallback
     if abs(diff - 5.0) <= 1.5:
         return "-5"
     if abs(diff - 10.0) <= 1.5:
@@ -185,6 +200,8 @@ def detect_band(atm: float, lower: float) -> str:
 
 def clean_price(val: str) -> float:
     """Strip $, spaces, commas and convert to float. Raises ValueError on failure."""
+    if "/" in val or "\\" in val:
+        raise ValueError(f"Slash-delimited string is not a single price: '{val}'")
     cleaned = re.sub(r"[^\d.]", "", val.strip())
     if not cleaned:
         raise ValueError(f"Cannot extract number from: '{val}'")

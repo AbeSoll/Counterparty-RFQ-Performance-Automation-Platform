@@ -22,6 +22,13 @@ You are the senior fullstack owner of the **PETRONAS GCEM Crude Oil Brent APO Pu
 ## Domain invariants
 
 - The benchmark model uses Bloomberg/BBG values and CP ATM put-spread quotes; it does not require a dealer field.
+- **Exact Field Preservation**: Approval payloads and persistence must retain exact parsed values (`atm_strike`, `lower_strike`, `swap_ref`, `quote_type`). The client must never reconstruct strikes from swap reference.
+- **Server-Owned Approval Validation**: `/api/approve` must independently validate all quote bounds, active tenors/bands, strike widths (±0.05), non-duplicate keys, and market reasonableness (< 500). Never trust raw frontend assertions.
+- **Stale-RFQ Protection**: All parse operations generate an authoritative `parse_id` bound to `rfq_id` and `rfq_revision`. Approvals must fail with HTTP `409` if the active RFQ date, tenors, or bands change between parse and approval.
+- **Approval Gating**: Enforce strict approval states:
+  - `Ready`: Direct, complete, high-confidence parse without warnings.
+  - `Review Required`: Partial coverage, synthetic/averaged legs, low confidence, parser warnings, or user edits. Requires explicit user acknowledgement and review reasons.
+  - `Blocked`: Invalid strikes, duplicate keys, unconfigured tenors/bands, or stale RFQ context. Approval is strictly disabled.
 - ISDA/Non-ISDA is master counterparty metadata. Performance tiers are calculated outputs and must remain visually and conceptually separate.
 - Numeric inputs must allow intermediate typing states such as `60.` without rerendering the field or moving its caret.
 - Deleting a linked benchmark source value must clear or recompute all values derived from that source according to the owning business rule.
