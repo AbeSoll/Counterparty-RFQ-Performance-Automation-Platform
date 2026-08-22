@@ -20,6 +20,144 @@ factory = CPParserFactory()
 def test_financial_rounding_uses_half_up():
     assert _round_half_up("1.2345", 3) == 1.235
 
+
+def test_icbc_context_blocks_accept_offer_before_equals():
+    """ICBC may place ``offer`` before the equals sign and tenor on a header line."""
+    text = """ICBC 17:38:33
+    17:38:33 ICE Brent indics
+
+    Jan27 ref 80.65
+    80.65/75.65 put spread offer = 2.65
+    80.65/70.65 put spread offer = 4.67
+
+    Feb27 ref 79.70
+    79.70/74.70 put spread offer = 2.62
+    79.70/69.70 put spread offer = 4.63
+
+    Mar27 ref 78.90
+    78.90/73.90 put spread offer = 2.58
+    78.90/68.90 put spread offer = 4.57
+
+    Q127 ref 79.75
+    79.75/74.75 put spread offer = 2.62
+    79.75/69.75 put spread offer = 4.62
+    """
+    result = factory.parse("ICBC", text)
+
+    assert result.is_complete is True
+    assert result.quote_count == 8
+    assert result.confidence == 0.95
+    assert result.parse_errors == []
+
+    jan5 = result.get_quote("Jan27", "-5")
+    q110 = result.get_quote("Q127", "-10")
+    assert jan5 is not None
+    assert (jan5.atm_strike, jan5.lower_strike, jan5.premium, jan5.swap_ref) == (
+        80.65,
+        75.65,
+        2.65,
+        80.65,
+    )
+    assert q110 is not None
+    assert (q110.atm_strike, q110.lower_strike, q110.premium) == (79.75, 69.75, 4.62)
+
+
+def test_context_blocks_accept_reference_and_compact_ps_variants():
+    text = """Ref Jan-27: $80.65
+    $80.65 × $75.65 PS @ $2.65
+    $80.65 / $70.65 PS: $4.67 offer
+    """
+    result = factory.parse("ICBC", text, expected=2, active_tenors=["Jan27"])
+
+    assert result.quote_count == 2
+    assert result.is_complete is True
+    assert {quote.band for quote in result.quotes} == {"-5", "-10"}
+
+
+def test_reference_lines_are_not_misclassified_as_quotes():
+    """A fallback parser must not turn reference prices into premiums."""
+    text = """ICBC 17:38:33
+    Jan27 ref 80.65
+    Feb27 ref 79.70
+    Mar27 ref 78.90
+    Q127 ref 79.75
+    """
+    result = factory.parse("ICBC", text)
+
+    assert result.quote_count == 0
+    assert result.confidence == 0.0
+    assert any("No financially coherent" in error for error in result.parse_errors)
+
+
+def test_inline_reference_matrix_is_available_to_every_counterparty():
+    """Compact refs + two inline quotes is a universal fallback, not a CP-only rule."""
+    text = """17:36:15 refs
+    jan 80.65, feb 79.73, mar 78.94, 1q27 79.78
+
+    jan 80.5/70.5 4.69 offer, 80.5/75.5 2.66 offer
+    feb 79.5/69.5 4.59 offer, 79.5/74.5 2.59 offer
+    mar 79/69, 4.6 offer, 79/74 2.59 offer
+    1q27 79.5/69.5 4.59 offer, 79.5/74.5 2.60 offer
+    """
+
+    for cp_name in ("MSCG", "ICBC", "CITI", "ANZ"):
+        result = factory.parse(cp_name, text)
+        assert result.quote_count == 8, cp_name
+        assert result.confidence == 0.95, cp_name
+        assert result.parse_errors == [], cp_name
+
+        jan10 = result.get_quote("Jan27", "-10")
+        mar5 = result.get_quote("Mar27", "-5")
+        q15 = result.get_quote("Q127", "-5")
+        assert jan10 is not None
+        assert (jan10.atm_strike, jan10.lower_strike, jan10.premium, jan10.swap_ref) == (
+            80.5,
+            70.5,
+            4.69,
+            80.65,
+        )
+        assert mar5 is not None
+        assert (mar5.atm_strike, mar5.lower_strike, mar5.premium, mar5.swap_ref) == (
+            79.0,
+            74.0,
+            2.59,
+            78.94,
+        )
+        assert q15 is not None
+        assert q15.swap_ref == 79.78
+
+
+def test_transposed_swap_premium_matrix_synthesizes_missing_quarter():
+    """Tenors may be columns while swap and band premiums are rows."""
+    text = """17:46:25
+
+              Jan-27  Feb-27  Mar-27
+    Swap ref   80.8    79.82   79.01
+    ATM-5      2.68    2.62    2.5
+    ATM-10     4.72    4.59    4.47
+    """
+    result = factory.parse("SUMI", text)
+
+    assert result.quote_count == 8
+    assert result.confidence == 0.95
+    assert result.parse_errors == []
+
+    feb10 = result.get_quote("Feb27", "-10")
+    assert feb10 is not None
+    assert (feb10.atm_strike, feb10.lower_strike, feb10.premium, feb10.swap_ref) == (
+        79.82,
+        69.82,
+        4.59,
+        79.82,
+    )
+
+    q15 = result.get_quote("Q127", "-5")
+    q110 = result.get_quote("Q127", "-10")
+    assert q15 is not None and q15.is_synthetic is True
+    assert (q15.atm_strike, q15.lower_strike, q15.premium) == (79.88, 74.88, 2.6)
+    assert q110 is not None and q110.is_synthetic is True
+    assert (q110.atm_strike, q110.lower_strike, q110.premium) == (79.88, 69.88, 4.593)
+
 def test_citi_switches_to_freetext():
     """CITI normally sends a table, but today sends free-text like MSCG."""
     text = """

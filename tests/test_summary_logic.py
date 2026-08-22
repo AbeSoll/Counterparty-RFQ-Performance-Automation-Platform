@@ -40,6 +40,7 @@ class TestSummaryLogic(unittest.TestCase):
         script = (ROOT / "web" / "app.js").read_text(encoding="utf-8")
         styles = (ROOT / "web" / "styles.css").read_text(encoding="utf-8")
         self.assertLess(html.index("bbg_fields.js"), html.index("app.js?v=8"))
+        self.assertIn('styles.css?v=4', html)
         self.assertIn("syncLinkedBbgFields", script)
         self.assertIn("[atmInput, lwrInput, swapInput]", script)
         self.assertIn('inputmode="decimal"', script)

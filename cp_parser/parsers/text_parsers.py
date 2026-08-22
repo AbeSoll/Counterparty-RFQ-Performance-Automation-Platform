@@ -18,6 +18,7 @@ from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
 from cp_parser.base_parser import BaseCPParser
+from cp_parser.contextual_blocks import parse_contextual_spread_blocks
 from cp_parser.models import CPQuote, TenorQuote
 from cp_parser.normalizers import detect_band, normalize_tenor, safe_float
 
@@ -264,43 +265,15 @@ class ENGIEParser(BaseCPParser):
 # ===========================================================================
 class ICBCParser(BaseCPParser):
     CP_NAME = "ICBC"
-    FORMAT_DESCRIPTION = "Free text — 'TenorYY ref X / ATM/Lower put spread = Z offer'"
-
-    _TENOR_RE = re.compile(
-        r"(\w+27|q1[-\s]?27)\s+ref\s+([\d.]+)", re.IGNORECASE
-    )
-    _QUOTE_RE = re.compile(
-        r"([\d.]+)\s*/\s*([\d.]+)\s+put\s+spread\s*=\s*([\d.]+)\s*offer",
-        re.IGNORECASE,
-    )
+    FORMAT_DESCRIPTION = "Context blocks — tenor reference followed by ATM/lower spread quotes"
 
     def _parse(self, raw_text: str, rfq_a: Optional[datetime]) -> CPQuote:
-        quotes: List[TenorQuote] = []
+        quotes = parse_contextual_spread_blocks(raw_text)
         errors: List[str] = []
-        current_tenor: Optional[str] = None
-        current_swap:  float = 0.0
-
-        for line in raw_text.splitlines():
-            line_s = line.strip()
-            if not line_s:
-                continue
-
-            m_tenor = self._TENOR_RE.search(line_s)
-            if m_tenor:
-                current_tenor = normalize_tenor(m_tenor.group(1))
-                current_swap  = safe_float(m_tenor.group(2))
-                continue
-
-            m_quote = self._QUOTE_RE.search(line_s)
-            if m_quote and current_tenor:
-                atm   = safe_float(m_quote.group(1))
-                lower = safe_float(m_quote.group(2))
-                prem  = safe_float(m_quote.group(3))
-                band  = detect_band(atm, lower)
-                swap  = current_swap if current_swap else atm
-                quotes.append(TenorQuote(current_tenor, band, atm, lower, prem, swap))
 
         if not quotes:
-            errors.append("ICBC: no quotes extracted — check 'ref X / ATM/Lower put spread = Z' format")
+            errors.append(
+                "ICBC: no coherent tenor/ref and ATM/lower spread quotes were extracted"
+            )
 
         return self._make_quote(self.CP_NAME, rfq_a, quotes, raw_text, errors)

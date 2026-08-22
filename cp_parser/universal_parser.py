@@ -7,7 +7,8 @@ Handles unexpected format changes from any counterparty:
   • Day 3: CP sends custom delimiters (| , - / @ :) or re-ordered columns
   • Day 4: CP sends combined/stacked structures
 
-Uses fuzzy keyword matching, dynamic column detection, and line-level NLP tokenization.
+Uses fuzzy keyword matching, dynamic column detection, and line-level tokenization.
+It is a guarded fallback for known financial structures, not an arbitrary-text NLP model.
 """
 from __future__ import annotations
 
@@ -16,6 +17,11 @@ from datetime import datetime
 from typing import List, Optional, Tuple, Dict, Any
 
 from cp_parser.base_parser import BaseCPParser
+from cp_parser.contextual_blocks import (
+    parse_contextual_spread_blocks,
+    parse_inline_reference_quotes,
+    parse_transposed_premium_matrix,
+)
 from cp_parser.models import CPQuote, TenorQuote
 from cp_parser.normalizers import (
     clean_price,
@@ -29,8 +35,8 @@ from cp_parser.normalizers import (
 
 class UniversalAdaptiveParser(BaseCPParser):
     """
-    Universal Fallback Parser that extracts RFQ Put Spread quotes from ANY
-    arbitrary counterparty message format (table, mixed text, slash-delimited, bullets).
+    Universal fallback for controlled RFQ Put Spread format variation
+    (tables, mixed text, slash-delimited rows, and labelled sections).
     """
     CP_NAME = "UNIVERSAL"
     FORMAT_DESCRIPTION = "Universal Adaptive Regex & Token Stream Parser"
@@ -69,20 +75,22 @@ class UniversalAdaptiveParser(BaseCPParser):
     )
 
     def _parse(self, raw_text: str, rfq_a: Optional[datetime]) -> CPQuote:
-        quotes: List[TenorQuote] = []
         errors: List[str] = []
 
-        # Strategy A: Try Dynamic Table Header / Column Mapping
-        table_quotes = self._parse_dynamic_table(raw_text)
-        if len(table_quotes) >= 4:
-            return self._make_quote(self.CP_NAME, rfq_a, table_quotes, raw_text, errors)
-
-        # Strategy B: Line-by-Line Token Stream Regex with Contextual Section Memory
-        text_quotes = self._parse_line_tokens(raw_text)
-        if len(text_quotes) >= len(table_quotes):
-            return self._make_quote(self.CP_NAME, rfq_a, text_quotes, raw_text, errors)
-
-        return self._make_quote(self.CP_NAME, rfq_a, table_quotes or text_quotes, raw_text, errors)
+        # Evaluate every independent strategy. A four-row false positive must not
+        # short-circuit a more complete contextual or free-text interpretation.
+        candidates = [
+            parse_contextual_spread_blocks(raw_text),
+            parse_inline_reference_quotes(raw_text),
+            parse_transposed_premium_matrix(raw_text),
+            self._parse_dynamic_table(raw_text),
+            self._parse_line_tokens(raw_text),
+        ]
+        best = max(
+            candidates,
+            key=lambda rows: len({(quote.tenor, quote.band) for quote in rows}),
+        )
+        return self._make_quote(self.CP_NAME, rfq_a, best, raw_text, errors)
 
     def _parse_dynamic_table(self, raw_text: str) -> List[TenorQuote]:
         """

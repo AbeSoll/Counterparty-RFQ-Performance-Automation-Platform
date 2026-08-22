@@ -6,9 +6,14 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Dict, Optional, Type
+import math
+from typing import Dict, List, Optional, Type
 
 from cp_parser.base_parser import BaseCPParser
+from cp_parser.contextual_blocks import (
+    parse_inline_reference_quotes,
+    parse_transposed_premium_matrix,
+)
 from cp_parser.models import CPQuote
 from cp_parser.universal_parser import UniversalAdaptiveParser
 from cp_parser.parsers.table_parsers import (
@@ -34,6 +39,37 @@ from cp_parser.parsers.text_parsers import (
 
 import re
 from cp_parser.models import TenorQuote
+
+
+def _is_semantically_valid_quote(quote: TenorQuote, active_tenors: list[str]) -> bool:
+    """Reject structurally impossible interpretations before candidate scoring."""
+    if quote.tenor.lower() not in {tenor.lower() for tenor in active_tenors}:
+        return False
+    if quote.band not in {"-5", "-10"}:
+        return False
+
+    values = (quote.atm_strike, quote.lower_strike, quote.premium, quote.swap_ref)
+    if not all(math.isfinite(float(value)) for value in values):
+        return False
+    if quote.atm_strike <= 0 or quote.lower_strike <= 0 or quote.swap_ref <= 0:
+        return False
+    if not 0 < quote.premium < 25:
+        return False
+
+    expected_width = 5.0 if quote.band == "-5" else 10.0
+    actual_width = quote.atm_strike - quote.lower_strike
+    return abs(actual_width - expected_width) <= 1.5
+
+
+def _valid_unique_quotes(
+    quotes: list[TenorQuote], active_tenors: list[str]
+) -> list[TenorQuote]:
+    """Filter semantic failures and collapse duplicate tenor/band interpretations."""
+    by_key: dict[tuple[str, str], TenorQuote] = {}
+    for quote in quotes:
+        if _is_semantically_valid_quote(quote, active_tenors):
+            by_key[(quote.tenor.lower(), quote.band)] = quote
+    return list(by_key.values())
 
 
 def _round_half_up(value: object, digits: int) -> float:
@@ -241,8 +277,37 @@ class CPParserFactory:
         if len(univ_quote.quotes) > 0:
             candidates.append(univ_quote)
 
+        # Generic compact format: one inline reference matrix followed by one
+        # row per tenor containing multiple strike/premium quotes. This runs for
+        # every CP and uses the active tenors to resolve bare labels such as Jan.
+        inline_quotes = parse_inline_reference_quotes(raw_text, tenor_list)
+        if inline_quotes:
+            candidates.append(
+                CPQuote(
+                    cp_name="UNIVERSAL_INLINE",
+                    rfq_a=rfq_a,
+                    quotes=inline_quotes,
+                    raw_text=raw_text,
+                    confidence=round(min((len(inline_quotes) / expected) * 0.95, 1.0), 2),
+                    expected_count=expected,
+                )
+            )
+
+        matrix_quotes = parse_transposed_premium_matrix(raw_text, tenor_list)
+        if matrix_quotes:
+            candidates.append(
+                CPQuote(
+                    cp_name="UNIVERSAL_MATRIX",
+                    rfq_a=rfq_a,
+                    quotes=matrix_quotes,
+                    raw_text=raw_text,
+                    confidence=round(min((len(matrix_quotes) / expected) * 0.95, 1.0), 2),
+                    expected_count=expected,
+                )
+            )
+
         # If still incomplete, evaluate across all other parser families
-        if max(len(c.quotes) for c in candidates) < expected:
+        if max(len(_valid_unique_quotes(c.quotes, tenor_list)) for c in candidates) < expected:
             for p_cls in set(self._REGISTRY.values()):
                 if p_cls == type(primary_parser):
                     continue
@@ -253,7 +318,9 @@ class CPParserFactory:
 
         # 3. Score and select best candidate
         def score(q: CPQuote) -> float:
-            count = len(q.quotes)
+            valid_quotes = _valid_unique_quotes(q.quotes, tenor_list)
+            count = len(valid_quotes)
+            invalid_count = len(q.quotes) - count
             if count == expected:
                 count_score = 1000.0
             elif count < expected:
@@ -264,15 +331,28 @@ class CPParserFactory:
 
             conf = q.confidence or 0.0
             err_penalty = len(q.parse_errors) * 20.0
-            return count_score + (conf * 50.0) - err_penalty
+            semantic_penalty = invalid_count * 250.0
+            return count_score + (conf * 50.0) - err_penalty - semantic_penalty
 
         best_candidate = max(candidates, key=score)
 
-        # 4. Auto-synthesize quarterly strips (e.g. Q127 = avg of Jan27, Feb27, Mar27) if unquoted
-        final_quotes = auto_synthesize_strip_quotes(best_candidate.quotes, tenor_list)
-        conf = best_candidate.confidence
-        if len(final_quotes) >= expected and conf < 0.85:
-            conf = 0.95
+        # 4. Keep only coherent, unique structures before optional strip synthesis.
+        valid_quotes = _valid_unique_quotes(best_candidate.quotes, tenor_list)
+        discarded_count = len(best_candidate.quotes) - len(valid_quotes)
+        final_quotes = auto_synthesize_strip_quotes(valid_quotes, tenor_list)
+
+        parse_errors = list(best_candidate.parse_errors)
+        if discarded_count:
+            parse_errors.append(
+                f"Discarded {discarded_count} semantically invalid or duplicate quote(s)"
+            )
+        if raw_text.strip() and not final_quotes:
+            parse_errors.append(
+                "No financially coherent active-tenor -5/-10 spread quotes were detected"
+            )
+
+        completion = len(final_quotes) / expected if expected > 0 else 0.0
+        conf = min(completion * (0.95 if not parse_errors else 0.75), 1.0)
 
         canonical_cp = self.normalize_cp_name(cp_name)
         return CPQuote(
@@ -281,7 +361,7 @@ class CPParserFactory:
             quotes=final_quotes,
             raw_text=best_candidate.raw_text,
             confidence=conf,
-            parse_errors=best_candidate.parse_errors,
+            parse_errors=parse_errors,
             expected_count=expected,
         )
 
