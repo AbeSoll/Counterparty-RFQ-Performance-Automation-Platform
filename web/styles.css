@@ -1698,3 +1698,39 @@ tbody tr.stagger-enter {
   background: var(--bg-secondary);
   color: var(--text-primary);
 }
+
+/* ================================================================
+   Multi-Dimension Matrix Table Styling
+   ================================================================ */
+.matrix-row-wavg {
+  background: rgba(14, 165, 233, 0.08) !important;
+  font-weight: 700;
+  border-top: 2px solid var(--border-strong) !important;
+}
+
+[data-theme="light"] .matrix-row-wavg {
+  background: rgba(2, 132, 199, 0.06) !important;
+}
+
+.matrix-row-rank {
+  background: rgba(245, 184, 76, 0.08) !important;
+  font-weight: 800;
+  border-bottom: 2px solid var(--border-strong) !important;
+}
+
+[data-theme="light"] .matrix-row-rank {
+  background: rgba(217, 119, 6, 0.06) !important;
+}
+
+.cell-rank-pill {
+  display: inline-block;
+  min-width: 24px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.cell-rank-1 { background: rgba(251, 191, 36, 0.25); color: #fbbf24; }
+.cell-rank-2 { background: rgba(148, 163, 184, 0.25); color: #cbd5e1; }
+.cell-rank-3 { background: rgba(217, 119, 6, 0.25); color: #f59e0b; }

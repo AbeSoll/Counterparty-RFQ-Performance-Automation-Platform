@@ -26,11 +26,27 @@ const state = {
   currentQuoteById: new Map(), // stable client quote id -> parsed quote object
   modifiedFields: new Set(), // tracked edits
   isCreatingSession: false,
-  allCpSortMode: 'overall',  // 'overall' | 'isda-first'
+  allCpSortMode: 'isda-first',  // 'overall' | 'isda-first'
+  cumulativeMatrixDimension: 'bbg', // 'bbg' | 'best' | 'resp' | 'wins' | 'rfqs'
   cumulativeSelectionKey: '',
   monthlySelectedSessionIds: new Set(),
   monthlyAvailableSessions: [],
+  lastSummaryData: null,
+  lastMonthlyData: null,
 };
+
+function syncAllSortGroupButtons() {
+  const mode = state.allCpSortMode || 'isda-first';
+  $$('#allCpSortGroup .pill-btn, #monthlySortGroup .pill-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.sort === mode);
+  });
+  const statusText = $('#monthlySummaryStatusText');
+  if (statusText) {
+    statusText.textContent = mode === 'isda-first'
+      ? '🏛️ Auto-sorted: ISDA Banks (10) first, then Non-ISDA Merchants (5)'
+      : '⚡ Auto-sorted by Best Cumulative Rank (Rank #1 to #15)';
+  }
+}
 
 // ================================================================
 // DOM Elements
@@ -261,16 +277,38 @@ async function init() {
     }
   });
 
-  // All CPs sorting toggle (Overall Rank vs ISDA First)
+  // Unified CPs sorting toggle for Single Date View
   const allCpSortGroup = $('#allCpSortGroup');
   allCpSortGroup?.addEventListener('click', (e) => {
     const btn = e.target.closest('.pill-btn');
     if (!btn) return;
-    allCpSortGroup.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
     state.allCpSortMode = btn.dataset.sort || 'overall';
-    if (state.lastSummaryData) {
-      renderSummaryDashboard(state.lastSummaryData);
+    syncAllSortGroupButtons();
+    if (state.lastSummaryData) renderSummaryDashboard(state.lastSummaryData);
+    if (state.lastMonthlyData) renderMonthlyCumulativeDashboard(state.lastMonthlyData);
+  });
+
+  // Unified CPs sorting toggle for Cumulative View
+  const monthlySortGroup = $('#monthlySortGroup');
+  monthlySortGroup?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.pill-btn');
+    if (!btn) return;
+    state.allCpSortMode = btn.dataset.sort || 'overall';
+    syncAllSortGroupButtons();
+    if (state.lastMonthlyData) renderMonthlyCumulativeDashboard(state.lastMonthlyData);
+    if (state.lastSummaryData) renderSummaryDashboard(state.lastSummaryData);
+  });
+
+  // Matrix Dimension Switcher (Excel Live Summary Tables)
+  const matrixDimensionGroup = $('#matrixDimensionGroup');
+  matrixDimensionGroup?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.pill-btn');
+    if (!btn || !btn.dataset.dim) return;
+    matrixDimensionGroup.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.cumulativeMatrixDimension = btn.dataset.dim;
+    if (state.lastMonthlyData) {
+      renderDimensionMatrixTable(state.lastMonthlyData);
     }
   });
 
@@ -2064,15 +2102,42 @@ function renderMonthlySessionFilters(data) {
   });
 }
 
+function getSortedMonthlyRankings(rankings) {
+  const mode = state.allCpSortMode || 'isda-first';
+  if (mode === 'isda-first') {
+    const isdaList = rankings.filter(r => r.isda_category === 'ISDA');
+    const nonIsdaList = rankings.filter(r => r.isda_category !== 'ISDA');
+    return {
+      ordered: [...isdaList, ...nonIsdaList],
+      firstNonIsdaIndex: isdaList.length,
+      isGrouped: true,
+    };
+  }
+  // Overall rank
+  const ordered = [...rankings].sort((a, b) => {
+    const ra = typeof a.rank === 'number' ? a.rank : 999;
+    const rb = typeof b.rank === 'number' ? b.rank : 999;
+    return ra - rb;
+  });
+  return {
+    ordered,
+    firstNonIsdaIndex: -1,
+    isGrouped: false,
+  };
+}
+
 function renderMonthlyHorizontalComparison(rankings) {
   const head = $('#monthlyPerformanceHead');
   const body = $('#monthlyPerformanceBody');
   if (!head || !body) return;
 
-  head.innerHTML = `<tr><th style="min-width:190px;">Performance Metric</th>${rankings.map(r => {
+  const { ordered, firstNonIsdaIndex, isGrouped } = getSortedMonthlyRankings(rankings);
+
+  head.innerHTML = `<tr><th style="min-width:190px;">Performance Metric</th>${ordered.map((r, i) => {
     const classification = classificationMeta(r.isda_category);
+    const isBoundary = isGrouped && i === firstNonIsdaIndex;
     return `
-      <th style="text-align:center; min-width:86px;">
+      <th style="text-align:center; min-width:86px;" class="${isBoundary ? 'isda-group-boundary' : ''}">
         <div>${escHtml(r.cp_name)}</div>
         <span class="${classification.className}" style="font-size:9px;">${classification.label}</span>
       </th>`;
@@ -2095,11 +2160,162 @@ function renderMonthlyHorizontalComparison(rankings) {
   body.innerHTML = metrics.map(([label, getValue], rowIndex) => `
     <tr>
       <td style="font-weight:${rowIndex === metrics.length - 1 ? '700' : '500'};">${label}</td>
-      ${rankings.map(r => `<td style="text-align:center; font-family:'JetBrains Mono',monospace;${!r.has_activity ? 'opacity:.45;' : ''}">${getValue(r)}</td>`).join('')}
+      ${ordered.map((r, i) => {
+        const isBoundary = isGrouped && i === firstNonIsdaIndex;
+        return `<td style="text-align:center; font-family:'JetBrains Mono',monospace;${!r.has_activity ? 'opacity:.45;' : ''}" class="${isBoundary ? 'isda-group-boundary' : ''}">${getValue(r)}</td>`;
+      }).join('')}
     </tr>`).join('');
 }
 
+function renderDimensionMatrixTable(data) {
+  const head = $('#dimensionMatrixHead');
+  const body = $('#dimensionMatrixBody');
+  if (!head || !body) return;
+
+  const rankings = data.rankings || [];
+  const sessions = data.sessions || [];
+  const dim = state.cumulativeMatrixDimension || 'bbg';
+  const { ordered, firstNonIsdaIndex, isGrouped } = getSortedMonthlyRankings(rankings);
+
+  // Header
+  head.innerHTML = `
+    <tr>
+      <th style="min-width:140px;">RFQ Date</th>
+      ${ordered.map((r, i) => {
+        const classification = classificationMeta(r.isda_category);
+        const isBoundary = isGrouped && i === firstNonIsdaIndex;
+        return `
+          <th style="text-align:center; min-width:86px;" class="${isBoundary ? 'isda-group-boundary' : ''}">
+            <div>${escHtml(r.cp_name)}</div>
+            <span class="${classification.className}" style="font-size:9px;">${classification.label}</span>
+          </th>`;
+      }).join('')}
+    </tr>
+  `;
+
+  if (sessions.length === 0) {
+    body.innerHTML = `<tr><td colspan="${ordered.length + 1}" style="text-align:center; padding:24px; color:var(--text-muted);">No session records available for this analysis scope.</td></tr>`;
+    return;
+  }
+
+  // Rows for each date
+  let rowsHtml = '';
+  sessions.forEach(sess => {
+    const dateStr = sess.date || sess.session_id || '—';
+    const cpMetrics = sess.cp_metrics || {};
+
+    rowsHtml += `
+      <tr>
+        <td style="font-weight:600; font-family:'JetBrains Mono',monospace; white-space:nowrap;">📅 ${escHtml(dateStr)}</td>
+        ${ordered.map((r, i) => {
+          const isBoundary = isGrouped && i === firstNonIsdaIndex;
+          const cpData = cpMetrics[r.cp_name] || {};
+          let valStr = '—';
+          let valStyle = '';
+
+          if (dim === 'bbg') {
+            const val = cpData.avg_delta_bbg;
+            if (val !== null && val !== undefined) {
+              valStr = (val >= 0 ? '+' : '') + Number(val).toFixed(2);
+              valStyle = val <= 0 ? 'color:#34d399;' : val <= 0.1 ? 'color:#fbbf24;' : 'color:#f87171;';
+            }
+          } else if (dim === 'best') {
+            const val = cpData.avg_delta_best;
+            if (val !== null && val !== undefined) {
+              valStr = (val >= 0 ? '+' : '') + Number(val).toFixed(2);
+              valStyle = val <= 0 ? 'color:#34d399;' : '';
+            }
+          } else if (dim === 'resp') {
+            const val = cpData.speed_minutes;
+            if (val !== null && val !== undefined) {
+              valStr = `${Number(val).toFixed(1)}m`;
+              valStyle = val <= 10 ? 'color:#34d399;' : val <= 20 ? 'color:#fbbf24;' : 'color:#f87171;';
+            }
+          } else if (dim === 'wins') {
+            const wins = cpData.win_count;
+            const quotes = cpData.quote_count || 0;
+            if (quotes > 0) {
+              valStr = `${wins || 0} / ${quotes}`;
+              valStyle = wins > 0 ? 'color:#34d399; font-weight:700;' : '';
+            }
+          } else if (dim === 'rfqs') {
+            const quotes = cpData.quote_count;
+            if (quotes !== undefined && quotes !== null) {
+              valStr = `${quotes}`;
+              valStyle = quotes > 0 ? 'font-weight:700;' : 'opacity:0.5;';
+            }
+          }
+
+          return `<td style="text-align:center; font-family:'JetBrains Mono',monospace; ${valStyle}" class="${isBoundary ? 'isda-group-boundary' : ''}">${valStr}</td>`;
+        }).join('')}
+      </tr>
+    `;
+  });
+
+  // W.Avg Row
+  const wAvgLabel = (dim === 'wins' || dim === 'rfqs') ? 'TOTAL' : 'WEIGHTED AVG (W.AVG)';
+  rowsHtml += `
+    <tr class="matrix-row-wavg">
+      <td style="font-weight:800; color:var(--accent); font-size:12px;">📊 ${wAvgLabel}</td>
+      ${ordered.map((r, i) => {
+        const isBoundary = isGrouped && i === firstNonIsdaIndex;
+        let avgStr = '—';
+        let avgStyle = '';
+        if (dim === 'bbg') {
+          if (r.avg_delta_bbg !== null && r.avg_delta_bbg !== undefined) {
+            avgStr = (r.avg_delta_bbg >= 0 ? '+' : '') + Number(r.avg_delta_bbg).toFixed(2);
+            avgStyle = r.avg_delta_bbg <= 0 ? 'color:#34d399;' : r.avg_delta_bbg <= 0.1 ? 'color:#fbbf24;' : 'color:#f87171;';
+          }
+        } else if (dim === 'best') {
+          if (r.avg_delta_best !== null && r.avg_delta_best !== undefined) {
+            avgStr = (r.avg_delta_best >= 0 ? '+' : '') + Number(r.avg_delta_best).toFixed(2);
+            avgStyle = r.avg_delta_best <= 0 ? 'color:#34d399;' : '';
+          }
+        } else if (dim === 'resp') {
+          if (r.avg_speed_minutes !== null && r.avg_speed_minutes !== undefined) {
+            avgStr = `${Number(r.avg_speed_minutes).toFixed(1)}m`;
+            avgStyle = r.avg_speed_minutes <= 10 ? 'color:#34d399;' : r.avg_speed_minutes <= 20 ? 'color:#fbbf24;' : 'color:#f87171;';
+          }
+        } else if (dim === 'wins') {
+          avgStr = `${Number(r.best_quote_count || 0).toFixed(Number(r.best_quote_count) % 1 ? 1 : 0)} / ${r.total_quotes || 0}`;
+          avgStyle = 'font-weight:700; color:#34d399;';
+        } else if (dim === 'rfqs') {
+          avgStr = `${r.total_quotes || 0}`;
+          avgStyle = 'font-weight:700; color:var(--text-primary);';
+        }
+        return `<td style="text-align:center; font-family:'JetBrains Mono',monospace; font-weight:700; ${avgStyle}" class="${isBoundary ? 'isda-group-boundary' : ''}">${avgStr}</td>`;
+      }).join('')}
+    </tr>
+  `;
+
+  // Rank Row
+  rowsHtml += `
+    <tr class="matrix-row-rank">
+      <td style="font-weight:800; color:var(--amber); font-size:12px;">🏆 DIMENSION RANK</td>
+      ${ordered.map((r, i) => {
+        const isBoundary = isGrouped && i === firstNonIsdaIndex;
+        let rankVal = '-';
+        if (dim === 'bbg') rankVal = r.rank_bbg;
+        else if (dim === 'best') rankVal = r.rank_best;
+        else if (dim === 'resp') rankVal = r.rank_resp;
+        else rankVal = r.rank;
+
+        let rankClass = 'cell-rank-pill';
+        if (rankVal === 1 || rankVal === '1') rankClass += ' cell-rank-1';
+        else if (rankVal === 2 || rankVal === '2') rankClass += ' cell-rank-2';
+        else if (rankVal === 3 || rankVal === '3') rankClass += ' cell-rank-3';
+
+        const displayRank = (rankVal && rankVal !== '-') ? `#${rankVal}` : '—';
+        return `<td style="text-align:center;" class="${isBoundary ? 'isda-group-boundary' : ''}"><span class="${rankClass}">${displayRank}</span></td>`;
+      }).join('')}
+    </tr>
+  `;
+
+  body.innerHTML = rowsHtml;
+}
+
 function renderMonthlyCumulativeDashboard(data) {
+  state.lastMonthlyData = data;
   const monthStr = data.month || '2026-08';
   const tierPolicy = data.performance_tier_policy || { tier_1_max: 3, tier_2_max: 7 };
   let periodFormatted = data.period_label || monthStr;
@@ -2120,6 +2336,7 @@ function renderMonthlyCumulativeDashboard(data) {
   const picker = $('#monthlyMonthPicker');
   if (picker && picker.value !== monthStr) picker.value = monthStr;
   syncCumulativeScopeControls();
+  syncAllSortGroupButtons();
   renderMonthlySessionFilters(data);
 
   const statusEl = $('#monthlyRankingStatus');
@@ -2143,7 +2360,7 @@ function renderMonthlyCumulativeDashboard(data) {
     const dVal = summary.avg_market_delta_bbg || 0.0;
     const dStr = (dVal >= 0 ? '+' : '') + dVal.toFixed(2) + ' $/bbl';
     statAvgDelta.textContent = dStr;
-    statAvgDelta.style.color = dVal <= 0 ? '#34d399' : dVal <= 0.1 ? '#fbbf24' : '#f87171';
+    statAvgDelta.style.color = dVal <= 0 ? '#34d399;' : dVal <= 0.1 ? '#fbbf24;' : '#f87171;';
   }
 
   if (statAvgSpeed) {
@@ -2174,6 +2391,8 @@ function renderMonthlyCumulativeDashboard(data) {
 
   const rankings = data.rankings || [];
   renderMonthlyHorizontalComparison(rankings);
+  renderDimensionMatrixTable(data);
+
   if (rankings.length === 0) {
     tbody.innerHTML = '<tr><td colspan="9" class="empty-hint" style="text-align:center; padding:30px;">No RFQ data found for this analysis range.</td></tr>';
     return;

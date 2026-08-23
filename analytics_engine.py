@@ -371,6 +371,18 @@ def calculate_monthly_summary(
         result = calculate_session_summary(session, approved, include_synthetic=include_synthetic)
         requested = len(result["structures"])
         requested_per_cp += requested
+        cp_metrics_map = {}
+        for cp_summary in result["cp_summaries"]:
+            cp = cp_summary["cp_name"]
+            resp_sec = cp_summary.get("responsiveness_sec")
+            cp_metrics_map[cp] = {
+                "avg_delta_bbg": cp_summary.get("avg_delta_bbg"),
+                "avg_delta_best": cp_summary.get("avg_delta_best"),
+                "win_count": cp_summary.get("win_count", 0),
+                "quote_count": cp_summary.get("quote_count", 0),
+                "speed_minutes": round(resp_sec / 60.0, 2) if resp_sec is not None else None,
+            }
+
         session_rows.append(
             {
                 "session_id": session_id,
@@ -378,6 +390,7 @@ def calculate_monthly_summary(
                 "exercise_sequence": session.get("exercise_sequence") or 1,
                 "approved_count": len(approved),
                 "requested_structures": requested,
+                "cp_metrics": cp_metrics_map,
             }
         )
         for cp_summary in result["cp_summaries"]:

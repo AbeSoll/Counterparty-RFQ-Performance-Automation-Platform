@@ -10,7 +10,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=6">
+  <link rel="stylesheet" href="styles.css?v=7">
 </head>
 
 <body>
@@ -158,8 +158,8 @@
         <button id="resetSessionBtn" class="btn btn-outline" title="Clear approved CP quotes from the current RFQ">Clear
           Quotes</button>
         <button id="deleteSessionBtn" class="btn btn-outline"
-          style="color:var(--red); border-color:rgba(248,113,113,0.3);"
-          title="Delete this RFQ record">🗑️ Delete RFQ</button>
+          style="color:var(--red); border-color:rgba(248,113,113,0.3);" title="Delete this RFQ record">🗑️ Delete
+          RFQ</button>
       </div>
     </div>
   </div>
@@ -316,7 +316,8 @@
               <input type="checkbox" id="approvalAcknowledge">
               <span>I reviewed the warnings, synthetic quotes, and edited values shown above.</span>
             </label>
-            <button id="approveBtn" class="btn btn-success" style="flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:700;">
+            <button id="approveBtn" class="btn btn-success"
+              style="flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:700;">
               ✓ Approve & Save for <span id="approveCpName">CP</span>
             </button>
           </div>
@@ -339,29 +340,39 @@
             </div>
           </div>
           <div class="card-actions" style="display:flex; align-items:center; gap:10px;">
-            <span id="bbgApiStatusBadge" class="badge-tier" style="font-size:11.5px; padding:5px 10px; background:var(--surface-sunken); border:1px solid var(--border-subtle);">● Desktop API: Checking...</span>
+            <span id="bbgApiStatusBadge" class="badge-tier"
+              style="font-size:11.5px; padding:5px 10px; background:var(--surface-sunken); border:1px solid var(--border-subtle);">●
+              Desktop API: Checking...</span>
             <button id="saveBbgBtn" class="btn btn-primary btn-sm">💾 Save Benchmark</button>
           </div>
         </div>
 
         <!-- ⚡ Quick BOP / OVML Bulk Extraction Panel -->
-        <div style="background:var(--surface-sunken, rgba(0,0,0,0.15)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08)); border-radius:10px; padding:14px; margin-bottom:18px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
-            <div style="font-weight:700; font-size:13px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
+        <div
+          style="background:var(--surface-sunken, rgba(0,0,0,0.15)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08)); border-radius:10px; padding:14px; margin-bottom:18px;">
+          <div
+            style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+            <div
+              style="font-weight:700; font-size:13px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
               <span>⚡ Auto-Populate from Bloomberg BOP Deals</span>
               <span class="text-muted" style="font-size:11.5px; font-weight:400;">(Desktop API & Smart Paste)</span>
             </div>
             <div style="display:flex; gap:8px;">
-              <button id="fetchBopBtn" class="btn btn-sm btn-primary" type="button" style="padding:6px 14px; font-weight:600;">
+              <button id="fetchBopBtn" class="btn btn-sm btn-primary" type="button"
+                style="padding:6px 14px; font-weight:600;">
                 <span class="spinner"></span>
                 <span class="btn-text">⚡ Fetch & Auto-Fill</span>
               </button>
-              <button id="clearBopBtn" class="btn btn-sm btn-outline" type="button" style="padding:6px 12px;">Clear</button>
+              <button id="clearBopBtn" class="btn btn-sm btn-outline" type="button"
+                style="padding:6px 12px;">Clear</button>
             </div>
           </div>
-          <textarea id="bopPasteArea" class="paste-area" style="min-height:55px; height:60px; font-size:12px; padding:8px 12px; font-family:'JetBrains Mono',monospace;" placeholder="Paste BOP deal codes (e.g. BOP1001, BOP1002, BOP1003...) or copy/paste formatted table from OVML here..."></textarea>
+          <textarea id="bopPasteArea" class="paste-area"
+            style="min-height:55px; height:60px; font-size:12px; padding:8px 12px; font-family:'JetBrains Mono',monospace;"
+            placeholder="Paste BOP deal codes (e.g. BOP1001, BOP1002, BOP1003...) or copy/paste formatted table from OVML here..."></textarea>
           <div style="font-size:11px; color:var(--text-muted); margin-top:5px;">
-            Supported: Standalone BOP deal IDs, OVML tab-delimited exports, or BDP formulas (`=BDP("BOP... Comdty", "FXOPT_PREMIUM")`).
+            Supported: Standalone BOP deal IDs, OVML tab-delimited exports, or BDP formulas (`=BDP("BOP... Comdty",
+            "FXOPT_PREMIUM")`).
           </div>
         </div>
 
@@ -415,13 +426,17 @@
         </div>
 
         <!-- View Switcher: Single Day vs Monthly Cumulative -->
-        <div style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 16px 0; padding:6px 12px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border-radius:10px; border:1px solid var(--border-subtle, rgba(255,255,255,0.08)); flex-wrap:wrap; gap:10px;">
+        <div
+          style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 16px 0; padding:6px 12px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border-radius:10px; border:1px solid var(--border-subtle, rgba(255,255,255,0.08)); flex-wrap:wrap; gap:10px;">
           <div class="pill-group" id="viewModeGroup">
-            <button class="pill-btn active" id="btnViewSingleDate" style="font-weight:600; padding:6px 16px;">📅 Single Date Drilldown</button>
-            <button class="pill-btn" id="btnViewMonthlyCumulative" style="font-weight:600; padding:6px 16px;">📊 Cumulative Summary (<span id="monthlyLabel">Aug 2026</span>)</button>
+            <button class="pill-btn active" id="btnViewSingleDate" style="font-weight:600; padding:6px 16px;">📅 Single
+              Date Drilldown</button>
+            <button class="pill-btn" id="btnViewMonthlyCumulative" style="font-weight:600; padding:6px 16px;">📊
+              Cumulative Summary (<span id="monthlyLabel">Aug 2026</span>)</button>
           </div>
           <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:8px;">
-            <span id="viewModeSubtitle">Active RFQ Date: <strong id="activeDateBadge" style="color:var(--accent, #3b82f6);">—</strong></span>
+            <span id="viewModeSubtitle">Active RFQ Date: <strong id="activeDateBadge"
+                style="color:var(--accent, #3b82f6);">—</strong></span>
           </div>
         </div>
 
@@ -435,8 +450,12 @@
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
               <!-- Dedicated Sorting Switcher -->
               <div class="pill-group" id="allCpSortGroup" style="display:inline-flex;">
-                <button class="pill-btn active" id="btnSortOverall" data-sort="overall" title="Sort all counterparties strictly by overall ranking score (Rank #1 to #15)" style="font-size:11.5px; padding:5px 13px;">🏆 Overall Rank</button>
-                <button class="pill-btn" id="btnSortIsdaFirst" data-sort="isda-first" title="Separate into ISDA Banks (10) first, followed by Non-ISDA Merchants (5) on the same table" style="font-size:11.5px; padding:5px 13px;">🏛️ ISDA First → Non-ISDA</button>
+                <button class="pill-btn active" id="btnSortOverall" data-sort="overall"
+                  title="Sort all counterparties strictly by overall ranking score (Rank #1 to #15)"
+                  style="font-size:11.5px; padding:5px 13px;">🏆 Overall Rank</button>
+                <button class="pill-btn" id="btnSortIsdaFirst" data-sort="isda-first"
+                  title="Separate into ISDA Banks (10) first, followed by Non-ISDA Merchants (5) on the same table"
+                  style="font-size:11.5px; padding:5px 13px;">🏛️ ISDA First → Non-ISDA</button>
               </div>
             </div>
             <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
@@ -447,7 +466,8 @@
           <div id="isdaFilterGroup" style="display:none;">
             <button class="pill-btn active" data-filter="all">All Counterparties (<span id="countAll">0</span>)</button>
             <button class="pill-btn" data-filter="isda">ISDA Banks (<span id="countIsda">0</span>)</button>
-            <button class="pill-btn" data-filter="non-isda">Non-ISDA Merchants (<span id="countNonIsda">0</span>)</button>
+            <button class="pill-btn" data-filter="non-isda">Non-ISDA Merchants (<span
+                id="countNonIsda">0</span>)</button>
           </div>
 
           <!-- Executive Performance Table (Image 1 & 2 Layout) -->
@@ -503,7 +523,8 @@
               <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-left:auto;">
                 <label style="font-size:12px; color:var(--text-secondary);">
                   Scope
-                  <select id="cumulativeScope" style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                  <select id="cumulativeScope"
+                    style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
                     <option value="monthly">Monthly</option>
                     <option value="ytd">Year to Date (YTD)</option>
                     <option value="custom">Custom Date Range</option>
@@ -511,14 +532,17 @@
                 </label>
                 <label id="cumulativeMonthControl" style="font-size:12px; color:var(--text-secondary);">
                   <span id="cumulativeMonthLabel">Month</span>
-                  <input id="monthlyMonthPicker" type="month" style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                  <input id="monthlyMonthPicker" type="month"
+                    style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
                 </label>
                 <div id="cumulativeCustomRange" style="display:none; align-items:center; gap:8px;">
                   <label style="font-size:12px; color:var(--text-secondary);">From
-                    <input id="cumulativeDateFrom" type="date" style="margin-left:4px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                    <input id="cumulativeDateFrom" type="date"
+                      style="margin-left:4px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
                   </label>
                   <label style="font-size:12px; color:var(--text-secondary);">To
-                    <input id="cumulativeDateTo" type="date" style="margin-left:4px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                    <input id="cumulativeDateTo" type="date"
+                      style="margin-left:4px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
                   </label>
                 </div>
                 <button id="monthlySelectAllBtn" class="btn btn-sm btn-outline" type="button">Select all</button>
@@ -527,45 +551,113 @@
             <div id="monthlySessionFilters" style="display:flex; gap:8px; flex-wrap:wrap; padding:12px 14px;">
               <span class="text-muted" style="font-size:12px;">Loading RFQ dates…</span>
             </div>
-            <div id="monthlyRankingStatus" style="padding:0 14px 12px; font-size:11.5px; color:var(--text-muted);"></div>
+            <div id="monthlyRankingStatus" style="padding:0 14px 12px; font-size:11.5px; color:var(--text-muted);">
+            </div>
           </div>
 
           <!-- Monthly KPI Summary Cards -->
-          <div class="stats-row" id="monthlyStatsRow" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:18px;">
-            <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
-              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Pricing Days</div>
-              <div class="stat-card__value" id="statMonthlySessions" style="font-size:22px; font-weight:700; color:var(--accent, #3b82f6); margin-top:4px;">—</div>
+          <div class="stats-row" id="monthlyStatsRow"
+            style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:18px;">
+            <div class="stat-card"
+              style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
+                Pricing Days</div>
+              <div class="stat-card__value" id="statMonthlySessions"
+                style="font-size:22px; font-weight:700; color:var(--accent, #3b82f6); margin-top:4px;">—</div>
             </div>
-            <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
-              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Structures Evaluated</div>
-              <div class="stat-card__value" id="statMonthlyStructures" style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
+            <div class="stat-card"
+              style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
+                Structures Evaluated</div>
+              <div class="stat-card__value" id="statMonthlyStructures"
+                style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
             </div>
-            <div class="stat-card" style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
-              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Active CPs Quoting</div>
-              <div class="stat-card__value" id="statMonthlyActiveCPs" style="font-size:22px; font-weight:700; color:#10b981; margin-top:4px;">—</div>
+            <div class="stat-card"
+              style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
+                Active CPs Quoting</div>
+              <div class="stat-card__value" id="statMonthlyActiveCPs"
+                style="font-size:22px; font-weight:700; color:#10b981; margin-top:4px;">—</div>
             </div>
-            <div id="marketAvgDeltaCard" class="stat-card" title="Average of every eligible CP premium minus its matching Bloomberg premium." style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
-              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Market Avg Delta vs BBG</div>
-              <div class="stat-card__value font-mono" id="statMonthlyAvgDelta" style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
-              <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Sum(CP - BBG) / eligible quotes</div>
+            <div id="marketAvgDeltaCard" class="stat-card"
+              title="Average of every eligible CP premium minus its matching Bloomberg premium."
+              style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
+                Market Avg Delta vs BBG</div>
+              <div class="stat-card__value font-mono" id="statMonthlyAvgDelta"
+                style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
+              <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Sum(CP - BBG) / eligible quotes
+              </div>
             </div>
-            <div id="marketAvgSpeedCard" class="stat-card" title="Average CP response time across the selected RFQ dates." style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
-              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">Market Avg Speed</div>
-              <div class="stat-card__value font-mono" id="statMonthlyAvgSpeed" style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
-              <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Sum response time / CP-date responses</div>
+            <div id="marketAvgSpeedCard" class="stat-card"
+              title="Average CP response time across the selected RFQ dates."
+              style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
+                Market Avg Speed</div>
+              <div class="stat-card__value font-mono" id="statMonthlyAvgSpeed"
+                style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
+              <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Sum response time / CP-date
+                responses</div>
+            </div>
+          </div>
+
+          <!-- Sorting Switcher & Controls for Cumulative View -->
+          <div
+            style="display:flex; justify-content:space-between; align-items:center; margin: 0 0 16px 0; flex-wrap:wrap; gap:12px;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <div class="pill-group" id="monthlySortGroup" style="display:inline-flex;">
+                <button class="pill-btn active" id="btnMonthlySortOverall" data-sort="overall"
+                  title="Sort all counterparties by cumulative overall ranking"
+                  style="font-size:11.5px; padding:5px 13px;">🏆 Overall Rank</button>
+                <button class="pill-btn" id="btnMonthlySortIsdaFirst" data-sort="isda-first"
+                  title="Separate into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
+                  style="font-size:11.5px; padding:5px 13px;">🏛️ ISDA First → Non-ISDA</button>
+              </div>
+            </div>
+            <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
+              <span id="monthlySummaryStatusText">Auto-sorted by Best Cumulative Rank</span>
             </div>
           </div>
 
           <!-- Horizontal comparison requested for cumulative/date combinations -->
           <div class="table-container" style="margin-bottom:16px;">
             <div class="table-header">
-              <div class="table-header__title">Cumulative Cross-Counterparty Comparison</div>
-              <div class="table-header__tag">Selected RFQ Dates</div>
+              <div class="table-header__title">🏆 Cumulative Cross-Counterparty Comparison</div>
+              <div class="table-header__tag">Selected Scope Performance</div>
             </div>
             <div class="matrix-table-wrap">
-              <table id="monthlyPerformanceTable" style="width:100%; min-width:1500px;">
+              <table id="monthlyPerformanceTable" class="perf-summary-table" style="width:100%; min-width:1500px;">
                 <thead id="monthlyPerformanceHead"></thead>
                 <tbody id="monthlyPerformanceBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Multi-Dimension Historical Matrix Explorer (Excel Live Summary Tables) -->
+          <div class="table-container" style="margin-bottom:16px;">
+            <div class="table-header" style="flex-wrap:wrap; gap:10px;">
+              <div>
+                <div class="table-header__title">📊 Historical Dimension Matrix Explorer</div>
+                <div class="table-header__sub">Breakdown by RFQ Date / Month across counterparties matching Excel Live
+                  Summary</div>
+              </div>
+              <div class="pill-group" id="matrixDimensionGroup" style="display:inline-flex; flex-wrap:wrap;">
+                <button class="pill-btn active" data-dim="bbg" style="font-size:11.5px; padding:5px 11px;">📈 Comp vs
+                  BBG</button>
+                <button class="pill-btn" data-dim="best" style="font-size:11.5px; padding:5px 11px;">🎯 Comp vs
+                  Best</button>
+                <button class="pill-btn" data-dim="resp" style="font-size:11.5px; padding:5px 11px;">⚡
+                  Responsiveness</button>
+                <button class="pill-btn" data-dim="wins" style="font-size:11.5px; padding:5px 11px;">🏆 Best Quotes
+                  Won</button>
+                <button class="pill-btn" data-dim="rfqs" style="font-size:11.5px; padding:5px 11px;">📋 # of
+                  Quotes</button>
+              </div>
+            </div>
+            <div class="matrix-table-wrap" id="dimensionMatrixWrap">
+              <table id="dimensionMatrixTable" class="perf-summary-table" style="width:100%; min-width:1500px;">
+                <thead id="dimensionMatrixHead"></thead>
+                <tbody id="dimensionMatrixBody"></tbody>
               </table>
             </div>
           </div>
@@ -573,7 +665,8 @@
           <!-- Monthly Leaderboard Table -->
           <div class="table-container">
             <div class="table-header">
-              <div class="table-header__title">🏅 Cumulative Leaderboard & Ranking (<span id="monthlyTableTitle">Aug 2026</span>)</div>
+              <div class="table-header__title">🏅 Cumulative Leaderboard & Ranking (<span id="monthlyTableTitle">Aug
+                  2026</span>)</div>
               <div class="table-header__tag">Aggregated Across Selected RFQ Dates</div>
             </div>
             <div class="matrix-table-wrap">
@@ -582,11 +675,14 @@
                   <tr>
                     <th style="width:65px; text-align:center;">Final Rank</th>
                     <th>Counterparty</th>
-                    <th title="Classification shows the ISDA category and performance tier. Tier 1: score <= 3; Tier 2: score > 3 to 7; Tier 3: score > 7. Lower score is better.">Classification</th>
+                    <th
+                      title="Classification shows the ISDA category and performance tier. Tier 1: score <= 3; Tier 2: score > 3 to 7; Tier 3: score > 7. Lower score is better.">
+                      Classification</th>
                     <th style="text-align:right;">Comp vs BBG (<span id="monthlyBbgWeight">25%</span>)</th>
                     <th style="text-align:right;">Comp vs Best (<span id="monthlyBestWeight">25%</span>)</th>
                     <th style="text-align:center;">Responsiveness (<span id="monthlyRespWeight">40%</span>)</th>
-                    <th style="text-align:center; font-weight:700; color:var(--accent);" title="Lower weighted rank score is better">Rank Score</th>
+                    <th style="text-align:center; font-weight:700; color:var(--accent);"
+                      title="Lower weighted rank score is better">Rank Score</th>
                     <th style="text-align:center;">Wins (Best Quotes)</th>
                     <th style="text-align:center;">Win Rate (%)</th>
                   </tr>
