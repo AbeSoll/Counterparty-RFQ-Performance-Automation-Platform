@@ -76,7 +76,7 @@
         "band": "-10",
         "atm_strike": "73.814",
         "lower_strike": "63.814",
-        "premium": "4.41",
+        "premium": "4.4",
         "swap_ref": "73.814",
         "timestamp": "16:35:00"
       },
@@ -180,7 +180,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166317"
+      "approved_at": "2026-08-23T13:42:25.527593"
     },
     "BNP": {
       "cp_name": "BNP",
@@ -268,7 +268,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166324"
+      "approved_at": "2026-08-23T13:42:25.527601"
     },
     "CITI": {
       "cp_name": "CITI",
@@ -356,7 +356,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166325"
+      "approved_at": "2026-08-23T13:42:25.527603"
     },
     "CIMB/I": {
       "cp_name": "CIMB/I",
@@ -444,7 +444,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166327"
+      "approved_at": "2026-08-23T13:42:25.527604"
     },
     "JPM": {
       "cp_name": "JPM",
@@ -532,7 +532,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166328"
+      "approved_at": "2026-08-23T13:42:25.527606"
     },
     "MACQ": {
       "cp_name": "MACQ",
@@ -620,7 +620,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166330"
+      "approved_at": "2026-08-23T13:42:25.527607"
     },
     "MLIL": {
       "cp_name": "MLIL",
@@ -708,7 +708,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166331"
+      "approved_at": "2026-08-23T13:42:25.527608"
     },
     "MSCG": {
       "cp_name": "MSCG",
@@ -796,7 +796,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166332"
+      "approved_at": "2026-08-23T13:42:25.527610"
     },
     "SCBB/S": {
       "cp_name": "SCBB/S",
@@ -884,7 +884,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166333"
+      "approved_at": "2026-08-23T13:42:25.527611"
     },
     "TOTSA": {
       "cp_name": "TOTSA",
@@ -972,7 +972,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166335"
+      "approved_at": "2026-08-23T13:42:25.527612"
     },
     "NATIXIS": {
       "cp_name": "NATIXIS",
@@ -1060,7 +1060,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166336"
+      "approved_at": "2026-08-23T13:42:25.527613"
     },
     "ENGIE": {
       "cp_name": "ENGIE",
@@ -1148,7 +1148,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166338"
+      "approved_at": "2026-08-23T13:42:25.527614"
     },
     "SUMI": {
       "cp_name": "SUMI",
@@ -1236,7 +1236,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166339"
+      "approved_at": "2026-08-23T13:42:25.527616"
     },
     "MERC": {
       "cp_name": "MERC",
@@ -1324,7 +1324,7 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166340"
+      "approved_at": "2026-08-23T13:42:25.527617"
     },
     "ICBC": {
       "cp_name": "ICBC",
@@ -1412,10 +1412,10 @@
           "is_synthetic": false
         }
       ],
-      "approved_at": "2026-08-22T21:28:33.166341"
+      "approved_at": "2026-08-23T13:42:25.527618"
     }
   },
-  "saved_at": "2026-08-22T21:28:33.186736",
+  "saved_at": "2026-08-23T13:42:25.546618",
   "persistence": {
     "source_of_truth": "sqlite",
     "database": "C:\\Users\\soleh\\Documents\\GitHub\\Counterparty-RFQ-Performance-Automation-Platform\\data\\rfq_platform.db"

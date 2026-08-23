@@ -26,6 +26,7 @@ const state = {
   currentQuoteById: new Map(), // stable client quote id -> parsed quote object
   modifiedFields: new Set(), // tracked edits
   isCreatingSession: false,
+  allCpSortMode: 'overall',  // 'overall' | 'isda-first'
   cumulativeSelectionKey: '',
   monthlySelectedSessionIds: new Set(),
   monthlyAvailableSessions: [],
@@ -255,6 +256,19 @@ async function init() {
     isdaFilterGroup.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
     btn.classList.add('active');
     state.currentFilter = btn.dataset.filter || 'all';
+    if (state.lastSummaryData) {
+      renderSummaryDashboard(state.lastSummaryData);
+    }
+  });
+
+  // All CPs sorting toggle (Overall Rank vs ISDA First)
+  const allCpSortGroup = $('#allCpSortGroup');
+  allCpSortGroup?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.pill-btn');
+    if (!btn) return;
+    allCpSortGroup.querySelectorAll('.pill-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.allCpSortMode = btn.dataset.sort || 'overall';
     if (state.lastSummaryData) {
       renderSummaryDashboard(state.lastSummaryData);
     }
@@ -1682,25 +1696,37 @@ function renderSummaryDashboard(data) {
   const totalStructures = structures.length;
   const currentFilter = state.currentFilter || 'all';
 
-  // Update filter pill counts
+  // Update filter pill counts (DOM elements are hidden but counts still tracked)
   const isdaCount = allSummaries.filter(c => c.isda_category === 'ISDA').length;
   const nonIsdaCount = allSummaries.filter(c => c.isda_category === 'Non-ISDA').length;
   if (countAll) countAll.textContent = allSummaries.length;
   if (countIsda) countIsda.textContent = isdaCount;
   if (countNonIsda) countNonIsda.textContent = nonIsdaCount;
 
-  // Filter summaries based on pill
-  let filteredSummaries = allSummaries;
-  if (currentFilter === 'isda') {
-    filteredSummaries = allSummaries.filter(c => c.isda_category === 'ISDA');
-  } else if (currentFilter === 'non-isda') {
-    filteredSummaries = allSummaries.filter(c => c.isda_category === 'Non-ISDA');
+  // ISDA/Non-ISDA tab filter is removed from UI — always show all CPs
+  // Only the sort mode (overall rank vs ISDA-first grouping) controls column order
+  const allCpSortGroup = $('#allCpSortGroup');
+  if (allCpSortGroup) {
+    allCpSortGroup.style.display = 'inline-flex';
+    allCpSortGroup.querySelectorAll('.pill-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.sort === (state.allCpSortMode || 'overall'));
+    });
   }
 
+  let filteredSummaries = allSummaries;
+  if (state.allCpSortMode === 'isda-first') {
+    const isdaList = allSummaries.filter(c => c.isda_category === 'ISDA');
+    const nonIsdaList = allSummaries.filter(c => c.isda_category !== 'ISDA');
+    filteredSummaries = [...isdaList, ...nonIsdaList];
+  }
+
+  const isGroupedMode = state.allCpSortMode === 'isda-first';
+  const firstNonIsdaIndex = isGroupedMode ? filteredSummaries.findIndex(c => c.isda_category === 'Non-ISDA') : -1;
+
   if (summaryStatusText) {
-    summaryStatusText.textContent = currentFilter === 'all'
-      ? 'Auto-sorted by competitiveness and responsiveness'
-      : `Auto-sorted (${currentFilter.toUpperCase()}) by competitiveness and responsiveness`;
+    summaryStatusText.textContent = isGroupedMode
+      ? '🏛️ Auto-sorted: ISDA Banks (10) first, then Non-ISDA Merchants (5)'
+      : '⚡ Auto-sorted by Best Overall Quotes (Rank #1 to #15)';
   }
   if (rankingTag) {
     const basis = Array.isArray(data.ranking_basis) && data.ranking_basis.length > 0
@@ -1725,10 +1751,11 @@ function renderSummaryDashboard(data) {
 
       // Header row
       let headHtml = '<tr><th class="metric-col-head">PERFORMANCE METRIC</th>';
-      filteredSummaries.forEach((cp) => {
+      filteredSummaries.forEach((cp, idx) => {
         const classification = classificationMeta(cp.isda_category);
+        const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
         headHtml += `
-          <th>
+          <th class="${boundaryClass}" style="text-align:center;">
             <div class="cp-header-name">${escHtml(cp.cp_name)}</div>
             <div style="margin-top:3px;"><span class="${classification.className}">${classification.label}</span></div>
           </th>
@@ -1744,7 +1771,8 @@ function renderSummaryDashboard(data) {
       let rWon = '<tr><td class="metric-title">Winning Structures</td>';
       let rRank = '<tr class="rank-row"><td class="metric-title" style="font-weight:800; color:var(--text-primary);">Overall Rank</td>';
 
-      filteredSummaries.forEach((cp) => {
+      filteredSummaries.forEach((cp, idx) => {
+        const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
         const overallRank = allSummaries.findIndex(c => c.cp_name === cp.cp_name) + 1;
         const dBBG = cp.avg_delta_bbg !== null ? (cp.avg_delta_bbg >= 0 ? '+' : '') + Number(cp.avg_delta_bbg).toFixed(2) : '—';
         const dBBGClass = cp.avg_delta_bbg !== null && cp.avg_delta_bbg <= 0 ? 'delta-neg' : 'delta-pos';
@@ -1755,11 +1783,11 @@ function renderSummaryDashboard(data) {
         if (cp.is_slow) respClass += ' resp-slow';
         else if (cp.responsiveness_sec && cp.responsiveness_sec <= 600) respClass += ' resp-fast';
 
-        rBbg += `<td class="font-mono ${dBBGClass}">${dBBG}</td>`;
-        rBest += `<td class="font-mono ${dBestClass}">${dBest}</td>`;
-        rResp += `<td class="${respClass}">${cp.responsiveness_str || '—'}</td>`;
-        rWon += `<td class="font-mono" style="font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.win_count} / ${totalStructures}</td>`;
-        rRank += `<td class="${overallRank === 1 ? 'rank-1' : ''}">#${overallRank}</td>`;
+        rBbg += `<td class="font-mono ${dBBGClass}${boundaryClass}">${dBBG}</td>`;
+        rBest += `<td class="font-mono ${dBestClass}${boundaryClass}">${dBest}</td>`;
+        rResp += `<td class="${respClass}${boundaryClass}">${cp.responsiveness_str || '—'}</td>`;
+        rWon += `<td class="font-mono${boundaryClass}" style="font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.win_count} / ${totalStructures}</td>`;
+        rRank += `<td class="${overallRank === 1 ? 'rank-1' : ''}${boundaryClass}">#${overallRank}</td>`;
       });
 
       rBbg += '</tr>';
@@ -1772,21 +1800,27 @@ function renderSummaryDashboard(data) {
     }
   }
 
-  // 2. Cross-Matrix Table (Columns sorted in exact ranking order!)
+  // 2. Cross-Matrix Table (Columns sorted in exact ranking/grouping order with ISDA/Non-ISDA category labels!)
   const approved = data.approved_cps || {};
   const bestQuotes = data.best_quotes || {};
   const bbg = (data.session && data.session.bbg_benchmarks) || {};
-  const cpNamesSorted = filteredSummaries.map(c => c.cp_name);
 
-  // Build Head
+  // Build Matrix Head with CP Name AND Category Label
   let matrixHeadHtml = `<tr><th>Tenor</th><th>Band</th><th class="matrix-bbg-cell">BBG Benchmark</th>`;
-  cpNamesSorted.forEach(cp => {
-    matrixHeadHtml += `<th>${escHtml(cp)}</th>`;
+  filteredSummaries.forEach((cpObj, idx) => {
+    const classification = classificationMeta(cpObj.isda_category);
+    const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
+    matrixHeadHtml += `
+      <th class="${boundaryClass}" style="text-align:center;">
+        <div class="cp-header-name">${escHtml(cpObj.cp_name)}</div>
+        <div style="margin-top:3px;"><span class="${classification.className}">${classification.label}</span></div>
+      </th>
+    `;
   });
   matrixHeadHtml += `</tr>`;
   matrixHead.innerHTML = matrixHeadHtml;
 
-  // Build Body
+  // Build Matrix Body
   matrixBody.innerHTML = '';
   structures.forEach(s => {
     const key = s.key;
@@ -1804,12 +1838,14 @@ function renderSummaryDashboard(data) {
 
     const cleanT = (t) => (t || '').replace(/\s*Avg$/i, '').trim().toLowerCase();
 
-    cpNamesSorted.forEach(cp => {
+    filteredSummaries.forEach((cpObj, idx) => {
+      const cp = cpObj.cp_name;
+      const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
       const cpQuotes = (approved[cp] && approved[cp].quotes) || [];
       const match = cpQuotes.find(q => cleanT(q.tenor) === cleanT(s.tenor) && q.band === s.band);
       if (match) {
         const isBest = bestInfo && bestInfo.best_cp === cp;
-        const cellClass = isBest ? 'matrix-best-cell font-mono' : 'font-mono';
+        const cellClass = isBest ? `matrix-best-cell font-mono${boundaryClass}` : `font-mono${boundaryClass}`;
         const premNum = Number(match.premium);
         const premTxt = Number.isFinite(premNum) ? premNum.toFixed(2) : '—';
         const content = isBest
@@ -1817,7 +1853,7 @@ function renderSummaryDashboard(data) {
           : premTxt;
         rowHtml += `<td class="${cellClass}">${content}</td>`;
       } else {
-        rowHtml += `<td class="text-muted font-mono" style="color:var(--text-muted);">—</td>`;
+        rowHtml += `<td class="text-muted font-mono${boundaryClass}" style="color:var(--text-muted);">—</td>`;
       }
     });
 

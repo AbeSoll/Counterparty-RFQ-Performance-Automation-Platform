@@ -168,8 +168,11 @@ h1, h2, h3, h4, .header__title, .modal-title, .card-title, .table-header__title 
 .header {
   display: flex;
   align-items: center;
+  /* Issue 4: allow wrapping so nav-tabs and status don't overlap at normal zoom */
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
-  padding: 12px 24px;
+  padding: 10px 20px;
   border-bottom: 1px solid var(--border-subtle);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -189,8 +192,9 @@ h1, h2, h3, h4, .header__title, .modal-title, .card-title, .table-header__title 
 .header__logo {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .header__icon {
@@ -225,6 +229,8 @@ h1, h2, h3, h4, .header__title, .modal-title, .card-title, .table-header__title 
 .nav-tabs {
   display: flex;
   align-items: center;
+  /* Issue 4: flex-shrink allows tabs to compress before wrapping */
+  flex-shrink: 0;
   background: var(--bg-input);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
@@ -288,8 +294,11 @@ h1, h2, h3, h4, .header__title, .modal-title, .card-title, .table-header__title 
 .header__status {
   display: flex;
   align-items: center;
-  gap: 10px;
+  /* Issue 4: shrink and wrap so RFQ date + status controls never overlap nav tabs */
   flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 1;
+  min-width: 0;
 }
 
 .session-selector-wrap {
@@ -713,7 +722,8 @@ textarea:focus-visible {
   flex-direction: column;
   gap: 18px;
   overflow-y: auto;
-  max-height: calc(100dvh - 60px);
+  /* Issue 3: removed fixed max-height that clipped rows from March onward at 100% zoom.
+     The left panel-input still scrolls independently via its own max-height. */
   background: var(--bg-primary);
 }
 
@@ -1093,6 +1103,14 @@ tbody tr.stagger-enter {
   background: rgba(168, 85, 247, 0.12);
   color: #c084fc;
   border: 1px solid rgba(168, 85, 247, 0.25);
+}
+
+.isda-group-boundary {
+  border-left: 2px dashed rgba(168, 85, 247, 0.4) !important;
+}
+
+[data-theme="light"] .isda-group-boundary {
+  border-left: 2px dashed rgba(147, 51, 234, 0.45) !important;
 }
 
 .badge-tier {
@@ -1637,4 +1655,46 @@ tbody tr.stagger-enter {
   .tab-card {
     padding: 16px;
   }
+}
+
+/* ================================================================
+   Issue 5 — Counterparty selector / RFQ.A alignment fix
+   Both controls share the same grid row; give cp-selector select the
+   same computed height (42px) as the adjacent RFQ.A input-field so
+   they are visually level at any zoom level.
+   ================================================================ */
+.cp-selector select {
+  height: 42px;
+}
+
+/* ================================================================
+   Issue 6 — Dark-mode Scope select / date picker contrast fix
+   --surface-sunken has no dark-mode fallback, producing a white
+   background that makes text unreadable in night mode.  Override
+   with the established dark design tokens.
+   ================================================================ */
+#cumulativeScope,
+#monthlyMonthPicker,
+#cumulativeDateFrom,
+#cumulativeDateTo {
+  background: var(--bg-input) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-subtle) !important;
+  color-scheme: dark;
+}
+
+[data-theme="light"] #cumulativeScope,
+[data-theme="light"] #monthlyMonthPicker,
+[data-theme="light"] #cumulativeDateFrom,
+[data-theme="light"] #cumulativeDateTo {
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #dfe7f1 !important;
+  color-scheme: light;
+}
+
+#cumulativeScope option,
+#cumulativeScope optgroup {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
 }

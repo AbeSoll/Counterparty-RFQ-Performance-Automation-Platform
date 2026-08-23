@@ -451,71 +451,39 @@ class RFQExcelWriter:
                     )
                     updated_existing_sheets[target_file] = m_pop_xml
 
-            # Replace the legacy broken cross-sheet formula matrix with a
-            # canonical value snapshot produced by the same analytics engine
-            # as the web dashboard. This guarantees dashboard/Excel parity
-            # and removes every historical #REF! dependency.
-            if "Live_Summary" in sheet_map and sessions_to_export:
-                summary_month = live_summary_month
-                if not summary_month:
-                    dates = sorted(
-                        str(session.get("date", ""))
-                        for session, _ in sessions_to_export
-                        if session.get("date")
-                    )
-                    summary_month = dates[-1][:7] if dates else datetime.now().strftime("%Y-%m")
-                live_sessions: Dict[str, dict] = {}
-                for index, (session, cps) in enumerate(sessions_to_export, start=1):
-                    if not str(session.get("date", "")).startswith(summary_month):
-                        continue
-                    session_id = str(session.get("session_id") or "").strip()
-                    if not session_id:
-                        date_key = str(session.get("date", "")).replace("-", "")
-                        session_id = f"{date_key}-01"
-                    while session_id in live_sessions:
-                        session_id = f"{session_id}-{index}"
-                    live_sessions[session_id] = {
-                        "session": session,
-                        "approved_cps": cps,
-                    }
-                metrics = calculate_monthly_summary(
-                    summary_month,
-                    live_sessions,
-                    include_synthetic=include_synthetic,
-                    insight_scores=insight_scores,
-                )
-                live_target = f"xl/{sheet_map['Live_Summary']}"
-                updated_existing_sheets[live_target] = self._build_live_summary_xml(metrics)
-
-            # The legacy Random worksheet contains a deleted-range XLOOKUP in
-            # its Tenors column. Trade Date is already present in column E, so
-            # derive the month directly and remove the orphaned #REF! links.
-            if "Random" in sheet_map:
-                random_target = f"xl/{sheet_map['Random']}"
-                random_xml = zin.read(random_target).decode("utf-8")
-                updated_existing_sheets[random_target] = self._repair_random_sheet_refs(
-                    random_xml
-                )
+            # Identify protected sheets that must remain 100% untouched and byte-for-byte identical to the template
+            protected_sheet_files = set()
+            for s_name, rel_target in sheet_map.items():
+                clean_name = re.sub(r"[_\s]+", "", s_name).lower()
+                if "livesummary" in clean_name or s_name in (
+                    "Live_Summary",
+                    "Live Summary",
+                    "FO_Checklist",
+                    "TemplateFOComm",
+                    "TemplateByDay",
+                    "Order",
+                ):
+                    protected_sheet_files.add(f"xl/{rel_target}")
 
             # Formula caches in the source workbook contain historical #REF!
-            # values even where the current formula is structurally valid.
-            # Remove only cached error results so Excel recalculates them from
-            # the retained formula instead of displaying stale failures.
-            for worksheet_name in (
-                name
-                for name in zin.namelist()
-                if name.startswith("xl/worksheets/sheet") and name.endswith(".xml")
-            ):
-                worksheet_xml = updated_existing_sheets.get(worksheet_name)
-                if worksheet_xml is None:
-                    worksheet_xml = zin.read(worksheet_name).decode("utf-8")
+            # values only in populated sheets. Clean only sheets that were actively updated or newly added.
+            # NEVER touch Live_Summary or other template sheets!
+            for worksheet_name in list(updated_existing_sheets.keys()):
+                if worksheet_name in protected_sheet_files:
+                    continue
+                worksheet_xml = updated_existing_sheets[worksheet_name]
                 cleaned_xml = self._clear_cached_formula_errors(worksheet_xml)
-                if cleaned_xml != worksheet_xml or worksheet_name in updated_existing_sheets:
+                if cleaned_xml != worksheet_xml:
                     updated_existing_sheets[worksheet_name] = cleaned_xml
+
             for worksheet_name, worksheet_xml in list(new_sheets_to_add.items()):
                 new_sheets_to_add[worksheet_name] = self._clear_cached_formula_errors(
                     worksheet_xml
                 )
+
+            # Ensure protected sheets are NEVER overwritten in updated_existing_sheets
+            for protected_file in protected_sheet_files:
+                updated_existing_sheets.pop(protected_file, None)
 
             # Clean and update Content_Types.xml (remove calcChain, add new worksheets)
             content_types_updated = re.sub(r'<Override PartName="/xl/calcChain\.xml"[^>]*/>', '', content_types_xml)
