@@ -233,10 +233,33 @@ async function init() {
   }
 
   // 4. Parser Tab Listeners
+  const updateRfqABadge = $('#updateRfqABadge');
   const checkReady = () => {
     parseBtn.disabled = !(cpSelect.value && pasteArea.value.trim());
   };
-  cpSelect.addEventListener('change', checkReady);
+
+  const syncCpSelectState = () => {
+    checkReady();
+    const cp = cpSelect.value;
+    if (cp && state.approvedCPs[cp.toUpperCase()]) {
+      const approvedItem = state.approvedCPs[cp.toUpperCase()];
+      if (rfqAInput && approvedItem.rfq_a) {
+        rfqAInput.value = formatTimeString(approvedItem.rfq_a);
+      }
+      if (updateRfqABadge) updateRfqABadge.style.display = 'inline';
+    } else {
+      if (updateRfqABadge) updateRfqABadge.style.display = 'none';
+    }
+  };
+
+  cpSelect.addEventListener('change', syncCpSelectState);
+
+  updateRfqABadge?.addEventListener('click', () => {
+    const cp = cpSelect.value;
+    if (cp && rfqAInput) {
+      handleUpdateCPTime(cp, rfqAInput.value);
+    }
+  });
   pasteArea.addEventListener('input', () => {
     checkReady();
     // Auto-detect timestamp from pasted chat and sync RFQ.A.
@@ -1745,12 +1768,17 @@ function renderApprovedSidebar() {
     const item = state.approvedCPs[cp];
     const div = document.createElement('div');
     div.className = 'history-item';
+    const currentTime = item.rfq_a ? formatTimeString(item.rfq_a) : '00:00:00';
+
     div.innerHTML = `
-      <div class="history-item__left" title="Click to view/edit quotes">
-        <span class="history-item__cp">${escHtml(cp)}</span>
-        <span class="history-item__info">
-          ${item.quotes ? item.quotes.length : 0} quotes · ${item.rfq_a ? formatTimeString(item.rfq_a) : 'Approved'}
+      <div class="history-item__left" title="Click to view/edit quotes" style="cursor:pointer; flex:1;">
+        <span class="history-item__cp" style="font-weight:700;">${escHtml(cp)}</span>
+        <span class="history-item__info" style="font-size:11px; color:var(--text-muted); margin-left:6px;">
+          ${item.quotes ? item.quotes.length : 0} quotes
         </span>
+      </div>
+      <div class="history-item__time-wrap" title="Directly edit arrival timestamp (HH:MM:SS)">
+        <input type="text" class="history-item__time-input font-mono" value="${escHtml(currentTime)}" placeholder="HH:MM:SS" data-cp="${escHtml(cp)}" aria-label="Arrival timestamp for ${escHtml(cp)}">
       </div>
       <button class="history-item__remove" title="Remove ${escHtml(cp)} from RFQ" data-cp="${escHtml(cp)}">✕</button>
     `;
@@ -1760,6 +1788,27 @@ function renderApprovedSidebar() {
       handleLoadApprovedCP(cp);
     });
 
+    // Time input direct edit
+    const timeInput = div.querySelector('.history-item__time-input');
+    let lastCommittedTime = currentTime;
+
+    const commitTimeChange = () => {
+      const val = timeInput.value.trim();
+      if (!val || val === lastCommittedTime) return;
+      handleUpdateCPTime(cp, val, timeInput).then(success => {
+        if (success) lastCommittedTime = timeInput.value;
+      });
+    };
+
+    timeInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        timeInput.blur();
+      }
+    });
+
+    timeInput.addEventListener('blur', commitTimeChange);
+
     // Click remove button
     div.querySelector('.history-item__remove').addEventListener('click', (e) => {
       e.stopPropagation();
@@ -1768,6 +1817,59 @@ function renderApprovedSidebar() {
 
     historyList.appendChild(div);
   });
+}
+
+async function handleUpdateCPTime(cpName, rawTime, inputEl) {
+  if (!cpName) return false;
+  const formattedTime = formatTimeString(rawTime);
+  try {
+    const res = await fetch('/api/update-cp-time', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        cp_name: cpName,
+        rfq_a: formattedTime,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) {
+      showToast(data.error || 'Failed to update time', 'error');
+      if (inputEl && state.approvedCPs[cpName.toUpperCase()]) {
+        inputEl.value = state.approvedCPs[cpName.toUpperCase()].rfq_a || '';
+      }
+      return false;
+    }
+
+    // Update local state
+    const key = cpName.toUpperCase();
+    if (state.approvedCPs[key]) {
+      state.approvedCPs[key].rfq_a = data.rfq_a;
+    }
+    if (inputEl) inputEl.value = data.rfq_a;
+
+    // If active in parser panel, update top input as well
+    if (cpSelect && cpSelect.value.toUpperCase() === key && rfqAInput) {
+      rfqAInput.value = data.rfq_a;
+    }
+    if (state.currentParseResult && state.currentParseResult.cp_name.toUpperCase() === key) {
+      state.currentParseResult.rfq_a = data.rfq_a;
+      if (statTurnaround) {
+        statTurnaround.textContent = data.rfq_a;
+      }
+    }
+
+    showToast(`✓ Updated ${cpName} arrival time to ${data.rfq_a}`, 'success');
+
+    // Refresh live comparison if active
+    const summaryTab = $('#summaryTab');
+    if (summaryTab && summaryTab.classList.contains('active')) {
+      loadSummaryMatrix();
+    }
+    return true;
+  } catch (err) {
+    showToast('Failed to update timestamp: ' + err.message, 'error');
+    return false;
+  }
 }
 
 async function handleRemoveCP(cpName) {

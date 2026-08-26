@@ -150,6 +150,16 @@ class TestDynamicMultiBands(unittest.TestCase):
         self.assertEqual(len(cleaned), 4)
         self.assertEqual(len(missing), 0)
 
+    def test_parse_rfq_arrival_time(self):
+        from web_app import parse_rfq_arrival_time
+        dt = parse_rfq_arrival_time("17:04:59", "2026-08-24")
+        self.assertEqual(dt.strftime("%H:%M:%S"), "17:04:59")
+        self.assertEqual(dt.strftime("%Y-%m-%d"), "2026-08-24")
+
+        # Handles 2-digit hour / minute
+        dt2 = parse_rfq_arrival_time("16:30", "2026-08-24")
+        self.assertEqual(dt2.strftime("%H:%M:%S"), "16:30:00")
+
 
 if __name__ == "__main__":
     unittest.main()

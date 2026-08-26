@@ -1303,6 +1303,42 @@ tbody tr.stagger-enter {
   transition: color var(--duration-fast) var(--ease);
 }
 
+.history-item__time-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.history-item__time-input {
+  width: 82px;
+  height: 26px;
+  padding: 2px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  text-align: center;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  transition: all var(--duration-fast) var(--ease);
+}
+
+.history-item__time-input:hover {
+  border-color: var(--border-strong);
+}
+
+.history-item__time-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-glow);
+  background: var(--bg-card);
+}
+
+[data-theme="light"] .history-item__time-input {
+  background: #f8fafc;
+}
+
 .history-item__remove:hover {
   color: var(--red);
 }

@@ -17,6 +17,7 @@ import io
 import json
 import math
 import os
+import re
 import secrets
 import sys
 import time
@@ -209,6 +210,8 @@ def parse_rfq_arrival_time(value: object, session_date: str) -> datetime:
         raise ValueError("Active RFQ date must use YYYY-MM-DD") from exc
 
     text = str(value or "").strip()
+    if re.match(r"^\d{1,2}:\d{2}$", text):
+        text = f"{text}:00"
     try:
         arrival_time = datetime.strptime(text, "%H:%M:%S").time()
     except ValueError as exc:
@@ -696,6 +699,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/remove-cp":
             return self._handle_remove_cp()
+
+        if path == "/api/update-cp-time":
+            return self._handle_update_cp_time()
 
         if path == "/api/export-excel":
             return self._handle_export_excel()
@@ -1247,6 +1253,34 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             "status": "removed",
             "cp_name": cp_name,
             "approved_count": len(approved_cps),
+            "excel_sync": sync_res,
+        })
+
+    def _handle_update_cp_time(self):
+        """POST /api/update-cp-time — directly update arrival timestamp (rfq_a) for an approved CP."""
+        body = self._read_body()
+        raw_cp = str(body.get("cp_name", "")).strip()
+        cp_name = factory.normalize_cp_name(raw_cp)
+        raw_time = str(body.get("rfq_a", "")).strip()
+
+        target_key = next((k for k in approved_cps if factory.normalize_cp_name(k) == cp_name or k.upper().strip() == raw_cp.upper().strip()), None)
+        if not target_key:
+            return self._json_response({"error": f"Counterparty '{raw_cp}' is not approved in this RFQ"}, status=404)
+
+        try:
+            arrival = parse_rfq_arrival_time(raw_time, current_session.date)
+            formatted_time = arrival.strftime("%H:%M:%S")
+        except ValueError as exc:
+            return self._json_response({"error": str(exc)}, status=400)
+
+        approved_cps[target_key]["rfq_a"] = formatted_time
+        session_manager.save_session(current_session.to_dict(), approved_cps)
+        sync_res = self._auto_sync_master()
+
+        return self._json_response({
+            "status": "updated",
+            "cp_name": target_key,
+            "rfq_a": formatted_time,
             "excel_sync": sync_res,
         })
 
