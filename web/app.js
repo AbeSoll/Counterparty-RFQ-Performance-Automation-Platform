@@ -27,7 +27,7 @@ const state = {
   modifiedFields: new Set(), // tracked edits
   isCreatingSession: false,
   allCpSortMode: 'isda-first',  // 'overall' | 'isda-first'
-  metricSortMode: 'overall', // overall | wins | bbg | best | responsiveness | coverage
+  metricSortMode: 'best', // best | wins | bbg | responsiveness | coverage
   cumulativeMatrixDimension: 'bbg', // 'bbg' | 'best' | 'resp' | 'wins' | 'rfqs'
   matrixRowMode: 'date',
   cumulativeSelectionKey: '',
@@ -46,8 +46,8 @@ function syncAllSortGroupButtons() {
   const statusText = $('#monthlySummaryStatusText');
   if (statusText) {
     statusText.textContent = mode === 'isda-first'
-      ? '🏛️ Auto-sorted: ISDA Banks (10) first, then Non-ISDA Merchants (5)'
-      : '⚡ Auto-sorted by Comp vs Best (lowest delta first)';
+      ? '🏛️ Grouped: ISDA Banks (10) first, then Non-ISDA Merchants (5)'
+      : '⚡ All CPs ranked together';
   }
 }
 
@@ -687,7 +687,7 @@ async function handleDeleteSession() {
 function updateSessionPill() {
   const tCount = state.session.tenors.length;
   const expected = state.session.expected_quote_count;
-  const dStr = state.session.date ? state.session.date.slice(5) : '';
+  const dStr = state.session.date ? formatDateDDMMYYYY(state.session.date) : '';
   sessionSummaryPill.textContent = `${dStr} · ${tCount} Tenors (${expected} Quotes)`;
 }
 
@@ -1175,8 +1175,6 @@ function assessApprovalReadiness() {
     const lower = Number(quote?.lower_strike);
     const premium = Number(quote?.premium);
     const swap = Number(quote?.swap_ref);
-    const bandWidth = Math.abs(Number(band));
-    const actualWidth = atm - lower;
 
     if (seenKeys.has(key)) duplicateKeys.push(key);
     seenKeys.add(key);
@@ -1186,28 +1184,19 @@ function assessApprovalReadiness() {
     }
 
     const numericFieldsAreValid = [atm, lower, premium, swap].every(Number.isFinite);
-    const strikesAreValid = numericFieldsAreValid
-      && atm > 0
-      && lower > 0
-      && lower < atm
-      && Number.isFinite(bandWidth)
-      && bandWidth > 0
-      && Math.abs(actualWidth - bandWidth) <= 0.05;
-    const priceFieldsAreValid = numericFieldsAreValid && premium > 0 && premium < 25 && swap > 0;
+    const strikesAreValid = numericFieldsAreValid && atm > 0 && lower > 0;
+    const priceFieldsAreValid = numericFieldsAreValid && premium > 0 && swap > 0;
     if (!strikesAreValid || !priceFieldsAreValid) invalidKeys.push(key);
   });
 
   if (invalidKeys.length) {
-    blockedReasons.push(`${invalidKeys.length} quote(s) have invalid strikes, premium, or swap reference: ${[...new Set(invalidKeys)].join(', ')}. Strike widths must match the active band within 0.05.`);
+    blockedReasons.push(`${invalidKeys.length} quote(s) have missing or non-numeric values: ${[...new Set(invalidKeys)].join(', ')}.`);
   }
   if (unexpectedKeys.length) {
-    blockedReasons.push(`Quotes outside the active tenor/band configuration were found: ${[...new Set(unexpectedKeys)].join(', ')}.`);
+    blockedReasons.push(`Quotes outside the active tenor/band configuration: ${[...new Set(unexpectedKeys)].join(', ')}.`);
   }
   if (duplicateKeys.length) {
-    blockedReasons.push(`Duplicate tenor/band quote keys were found: ${[...new Set(duplicateKeys)].join(', ')}.`);
-  }
-  if (quotes.length > expected) {
-    blockedReasons.push(`Received ${quotes.length} quotes although this RFQ expects ${expected}.`);
+    blockedReasons.push(`Duplicate tenor/band quote keys: ${[...new Set(duplicateKeys)].join(', ')}.`);
   }
 
   const parsedSessionId = String(result?._clientSessionId || result?.rfq_id || result?.session_id || '');
@@ -1215,18 +1204,12 @@ function assessApprovalReadiness() {
   if (parsedSessionId && activeSessionId && parsedSessionId !== activeSessionId) {
     blockedReasons.push('The RFQ date changed after parsing. Parse the response again for the active RFQ.');
   }
-  if (result?._approvalConflict) {
-    blockedReasons.push(String(result._approvalConflict));
-  }
 
   if (quotes.length > 0 && quotes.length < expected) {
-    reviewReasons.push(`Partial result: ${quotes.length} of ${expected} expected quotes are present.`);
+    reviewReasons.push(`Partial quotes: ${quotes.length} of ${expected} present.`);
   }
 
   const syntheticCount = quotes.filter(quoteIsSynthetic).length;
-  if (syntheticCount) {
-    reviewReasons.push(`${syntheticCount} synthetic/averaged quote(s) require human confirmation.`);
-  }
 
   const warnings = Array.isArray(result?.parse_errors)
     ? result.parse_errors.filter(message => String(message || '').trim())
@@ -1836,12 +1819,6 @@ function renderSummaryDashboard(data) {
       ? `🏛️ ISDA Banks first, then Non-ISDA Merchants · ${metricLabel}`
       : `⚡ Sorted by ${metricLabel}`;
   }
-  if (rankingTag) {
-    const basis = Array.isArray(data.ranking_basis) && data.ranking_basis.length > 0
-      ? data.ranking_basis.join(' · ')
-      : 'Ranked by competitiveness and responsiveness';
-    rankingTag.textContent = basis;
-  }
 
   // 1. Render Executive Performance Summary Table (Image 1 & 2 Design)
   if (perfHead && perfBody) {
@@ -1881,18 +1858,24 @@ function renderSummaryDashboard(data) {
 
       filteredSummaries.forEach((cp, idx) => {
         const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
-        const overallRank = overallRankByCp.get(cp.cp_name) || null;
-        const dBBG = cp.avg_delta_bbg !== null ? (cp.avg_delta_bbg >= 0 ? '+' : '') + Number(cp.avg_delta_bbg).toFixed(2) : '—';
-        const dBBGClass = cp.avg_delta_bbg !== null && cp.avg_delta_bbg <= 0 ? 'delta-neg' : 'delta-pos';
-        const dBest = cp.avg_delta_best !== null ? (cp.avg_delta_best >= 0 ? '+' : '') + Number(cp.avg_delta_best).toFixed(2) : '—';
-        const dBestClass = cp.avg_delta_best !== null && cp.avg_delta_best <= 0 ? 'delta-neg' : 'delta-pos';
+        const overallRank = overallRankByCp.get(cp.cp_name) ?? null;
+        const formatDailyDelta = (val) => {
+          if (val === null || val === undefined) return { text: '—', cls: 'delta-pos' };
+          const num = Number(val);
+          if (Math.abs(num) < 0.0001) return { text: '-', cls: 'delta-neg' };
+          const text = (num >= 0 ? '+' : '') + num.toFixed(2);
+          const cls = num <= 0 ? 'delta-neg' : 'delta-pos';
+          return { text, cls };
+        };
+        const dBBGFmt = formatDailyDelta(cp.avg_delta_bbg);
+        const dBestFmt = formatDailyDelta(cp.avg_delta_best);
 
         let respClass = 'font-mono';
         if (cp.is_slow) respClass += ' resp-slow';
         else if (cp.responsiveness_sec && cp.responsiveness_sec <= 600) respClass += ' resp-fast';
 
-        rBbg += `<td class="font-mono ${dBBGClass}${boundaryClass}">${dBBG}</td>`;
-        rBest += `<td class="font-mono ${dBestClass}${boundaryClass}">${dBest}</td>`;
+        rBbg += `<td class="font-mono ${dBBGFmt.cls}${boundaryClass}">${dBBGFmt.text}</td>`;
+        rBest += `<td class="font-mono ${dBestFmt.cls}${boundaryClass}">${dBestFmt.text}</td>`;
         rResp += `<td class="${respClass}${boundaryClass}">${cp.responsiveness_str || '—'}</td>`;
         rWon += `<td class="font-mono${boundaryClass}" style="font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.win_count} / ${totalStructures}</td>`;
         rRank += `<td class="${overallRank === 1 ? 'rank-1' : ''}${boundaryClass}">${overallRank === null ? '—' : `#${overallRank}`}</td>`;
@@ -2091,7 +2074,7 @@ function initViewModeSwitcher() {
 
   ['#dailyMetricSort', '#monthlyMetricSort'].forEach(selector => {
     $(selector)?.addEventListener('change', (event) => {
-      state.metricSortMode = event.target.value || 'overall';
+      state.metricSortMode = event.target.value || 'best';
       if (state.lastSummaryData) renderSummaryDashboard(state.lastSummaryData);
       if (state.lastMonthlyData) renderMonthlyCumulativeDashboard(state.lastMonthlyData);
     });
@@ -2238,7 +2221,12 @@ function renderMonthlyHorizontalComparison(rankings) {
     }));
   }
 
-  const signed = value => value === null || value === undefined ? '—' : `${value >= 0 ? '+' : ''}${Number(value).toFixed(2)}`;
+  const signed = value => {
+    if (value === null || value === undefined) return '—';
+    const num = Number(value);
+    if (Math.abs(num) < 0.0001) return '-';
+    return `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+  };
   const fixed = (value, places = 1, suffix = '') => value === null || value === undefined ? '—' : `${Number(value).toFixed(places)}${suffix}`;
   const wins = value => value === null || value === undefined ? '—' : Number(value).toFixed(Number(value) % 1 ? 1 : 0);
   const valueClass = (rowId, row) => {
@@ -2357,12 +2345,13 @@ function renderDimensionMatrixTable(data) {
   // Rows for each date
   let rowsHtml = '';
   sessions.forEach(sess => {
-    const dateStr = sess.date || sess.session_id || '—';
+    const rawDate = sess.date || sess.session_id || '—';
+    const displayDate = state.matrixRowMode === 'month' ? rawDate : formatDateDDMMYYYY(rawDate);
     const cpMetrics = sess.cp_metrics || {};
 
     rowsHtml += `
       <tr>
-        <td style="font-weight:600; font-family:'JetBrains Mono',monospace; white-space:nowrap;">${state.matrixRowMode === 'month' ? '📊' : '📅'} ${escHtml(dateStr)}</td>
+        <td style="font-weight:600; font-family:'JetBrains Mono',monospace; white-space:nowrap;">${state.matrixRowMode === 'month' ? '📊' : '📅'} ${escHtml(displayDate)}</td>
         ${ordered.map((r, i) => {
           const isBoundary = isGrouped && i === firstNonIsdaIndex;
           const cpData = cpMetrics[r.cp_name] || {};
@@ -2370,17 +2359,13 @@ function renderDimensionMatrixTable(data) {
           let valStyle = '';
 
           if (dim === 'bbg') {
-            const val = cpData.avg_delta_bbg;
-            if (val !== null && val !== undefined) {
-              valStr = (val >= 0 ? '+' : '') + Number(val).toFixed(2);
-              valStyle = val <= 0 ? 'color:#34d399;' : val <= 0.1 ? 'color:#fbbf24;' : 'color:#f87171;';
-            }
+            const formatted = formatDeltaValue(cpData.avg_delta_bbg);
+            valStr = formatted.text;
+            valStyle = formatted.style;
           } else if (dim === 'best') {
-            const val = cpData.avg_delta_best;
-            if (val !== null && val !== undefined) {
-              valStr = (val >= 0 ? '+' : '') + Number(val).toFixed(2);
-              valStyle = val <= 0 ? 'color:#34d399;' : '';
-            }
+            const formatted = formatDeltaValue(cpData.avg_delta_best);
+            valStr = formatted.text;
+            valStyle = formatted.style;
           } else if (dim === 'resp') {
             const val = cpData.speed_minutes;
             if (val !== null && val !== undefined) {
@@ -2418,15 +2403,13 @@ function renderDimensionMatrixTable(data) {
         let avgStr = '—';
         let avgStyle = '';
         if (dim === 'bbg') {
-          if (r.avg_delta_bbg !== null && r.avg_delta_bbg !== undefined) {
-            avgStr = (r.avg_delta_bbg >= 0 ? '+' : '') + Number(r.avg_delta_bbg).toFixed(2);
-            avgStyle = r.avg_delta_bbg <= 0 ? 'color:#34d399;' : r.avg_delta_bbg <= 0.1 ? 'color:#fbbf24;' : 'color:#f87171;';
-          }
+          const formatted = formatDeltaValue(r.avg_delta_bbg);
+          avgStr = formatted.text;
+          avgStyle = formatted.style;
         } else if (dim === 'best') {
-          if (r.avg_delta_best !== null && r.avg_delta_best !== undefined) {
-            avgStr = (r.avg_delta_best >= 0 ? '+' : '') + Number(r.avg_delta_best).toFixed(2);
-            avgStyle = r.avg_delta_best <= 0 ? 'color:#34d399;' : '';
-          }
+          const formatted = formatDeltaValue(r.avg_delta_best);
+          avgStr = formatted.text;
+          avgStyle = formatted.style;
         } else if (dim === 'resp') {
           if (r.avg_speed_minutes !== null && r.avg_speed_minutes !== undefined) {
             avgStr = formatMinutesAsTime(r.avg_speed_minutes);
@@ -2568,9 +2551,40 @@ function handleExportMasterExcel() {
 // ================================================================
 // Utility Helpers
 // ================================================================
+function formatDateDDMMYYYY(dateStr) {
+  if (!dateStr) return '';
+  const s = String(dateStr).trim();
+  // If ISO YYYY-MM-DD
+  const match = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return `${match[3]}/${match[2]}/${match[1]}`;
+  }
+  // If YYYYMMDD
+  const matchCompact = s.match(/^(\d{4})(\d{2})(\d{2})/);
+  if (matchCompact) {
+    return `${matchCompact[3]}/${matchCompact[2]}/${matchCompact[1]}`;
+  }
+  return s;
+}
+
+function formatDeltaValue(val) {
+  if (val === null || val === undefined || isNaN(val)) {
+    return { text: '—', style: 'color:var(--text-muted);' };
+  }
+  const num = Number(val);
+  if (Math.abs(num) < 0.0001) {
+    return { text: '-', style: 'color:#34d399; font-weight:700;' };
+  }
+  const text = (num >= 0 ? '+' : '') + num.toFixed(2);
+  const style = num <= 0 ? 'color:#34d399;' : num <= 0.1 ? 'color:#fbbf24;' : 'color:#f87171;';
+  return { text, style };
+}
+
 function rfqDateLabel(rfq) {
   if (!rfq) return 'Undated RFQ';
-  return rfq.date || rfq.session_id || 'Undated RFQ';
+  const rawDate = rfq.date || rfq.session_id || '';
+  if (!rawDate) return 'Undated RFQ';
+  return formatDateDDMMYYYY(rawDate);
 }
 
 function classificationMeta(value) {

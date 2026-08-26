@@ -229,7 +229,8 @@ h1, h2, h3, h4, .header__title, .modal-title, .card-title, .table-header__title 
 .nav-tabs {
   display: flex;
   align-items: center;
-  /* Issue 4: flex-shrink allows tabs to compress before wrapping */
+  /* Center horizontally in topbar */
+  margin: 0 auto;
   flex-shrink: 0;
   background: var(--bg-input);
   border: 1px solid var(--border-subtle);

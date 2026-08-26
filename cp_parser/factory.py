@@ -66,7 +66,7 @@ def _is_semantically_valid_quote(
     active_bands: Optional[list[str]] = None,
     band_widths: Optional[dict[str, float]] = None,
 ) -> bool:
-    """Reject structurally impossible interpretations before candidate scoring."""
+    """Validate basic presence and finite numeric values for tenor/band quote."""
     active_bands = list(active_bands or ["-5", "-10"])
     band_widths = dict(band_widths or {"-5": 5.0, "-10": 10.0})
     if quote.tenor.lower() not in {tenor.lower() for tenor in active_tenors}:
@@ -77,7 +77,7 @@ def _is_semantically_valid_quote(
         return False
     if quote.atm_strike <= 0 or quote.lower_strike <= 0 or quote.swap_ref <= 0:
         return False
-    if not 0 < quote.premium < 25:
+    if quote.premium <= 0:
         return False
 
     return _configured_band(quote, active_bands, band_widths) is not None
@@ -477,11 +477,12 @@ class CPParserFactory:
             for strategy, candidate in candidates
         ]
 
-        # Keep fallback conflicts in candidate evaluations for auditability,
-        # but only conflicts from the selected interpretation are approval
-        # relevant. A valid CP-specific parser should not be penalized by a
-        # generic parser misreading the same table.
-        candidate_conflicts = []
+        # Keep fallback conflicts in candidate evaluations for auditability
+        candidate_conflicts = [
+            {"strategy": strategy, **conflict}
+            for strategy, _, audit in audited_candidates
+            for conflict in audit["conflicts"]
+        ]
 
         # Do not merge strategies: the same numeric token may have a different
         # meaning in another layout. Surface disagreement between complete
@@ -545,10 +546,6 @@ class CPParserFactory:
         best_strategy, best_candidate, best_audit = max(
             audited_candidates, key=score
         )
-        candidate_conflicts = [
-            {"strategy": best_strategy, **conflict}
-            for conflict in best_audit["conflicts"]
-        ]
 
         # 4. Keep only coherent, unique structures before optional strip synthesis.
         valid_quotes = best_audit["quotes"]

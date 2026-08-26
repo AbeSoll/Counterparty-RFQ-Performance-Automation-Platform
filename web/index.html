@@ -10,7 +10,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=8">
+  <link rel="stylesheet" href="styles.css?v=9">
 </head>
 
 <body>
@@ -30,7 +30,7 @@
     <!-- Navigation Tabs -->
     <nav class="nav-tabs">
       <button class="nav-tab active" data-tab="parserTab">💬 CP Parser</button>
-      <button class="nav-tab" data-tab="bbgTab">📈 BBG Benchmark <span class="tab-badge"
+      <button class="nav-tab" data-tab="bbgTab">📈 Bloomberg Benchmark <span class="tab-badge"
           id="bbgBadge">0/8</span></button>
       <button class="nav-tab" data-tab="summaryTab">📊 Live Comparison <span class="tab-badge" id="approvedBadge">0
           CP</span></button>
@@ -451,18 +451,17 @@
               <!-- Dedicated Sorting Switcher -->
               <div class="pill-group" id="allCpSortGroup" style="display:inline-flex;">
                 <button class="pill-btn active" id="btnSortOverall" data-sort="overall"
-                  title="Sort all counterparties strictly by overall ranking score (Rank #1 to #15)"
-                  style="font-size:11.5px; padding:5px 13px;">🏆 Overall Rank</button>
+                  title="Sort all counterparties strictly by overall ranking score"
+                  style="font-size:11.5px; padding:5px 13px;">🏆 All CPs (Ranked)</button>
                 <button class="pill-btn" id="btnSortIsdaFirst" data-sort="isda-first"
-                  title="Separate into ISDA Banks (10) first, followed by Non-ISDA Merchants (5) on the same table"
-                  style="font-size:11.5px; padding:5px 13px;">🏛️ ISDA First → Non-ISDA</button>
+                  title="Group into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
+                  style="font-size:11.5px; padding:5px 13px;">🏛️ Group by ISDA</button>
               </div>
                 <label class="analysis-sort-control">Sort by
                   <select id="dailyMetricSort" aria-label="Sort daily analysis by metric">
-                    <option value="overall">Overall ranking</option>
+                    <option value="best" selected>Competitiveness vs best</option>
                     <option value="wins">Best quotes won</option>
                     <option value="bbg">Competitiveness vs BBG</option>
-                    <option value="best">Competitiveness vs best</option>
                     <option value="responsiveness">Responsiveness</option>
                     <option value="coverage">Quote coverage</option>
                   </select>
@@ -484,7 +483,6 @@
           <div class="table-container" style="margin-bottom:20px;">
             <div class="table-header">
               <div class="table-header__title">🏆 Executive Ranking & Performance Summary (Daily)</div>
-              <div class="table-header__tag" id="rankingTag">Ranked by Competitiveness & Responsiveness</div>
             </div>
             <div class="matrix-table-wrap">
               <table id="perfSummaryTable" class="perf-summary-table">
@@ -618,17 +616,16 @@
               <div class="pill-group" id="monthlySortGroup" style="display:inline-flex;">
                 <button class="pill-btn active" id="btnMonthlySortOverall" data-sort="overall"
                   title="Sort all counterparties by cumulative overall ranking"
-                  style="font-size:11.5px; padding:5px 13px;">🏆 Overall Rank</button>
+                  style="font-size:11.5px; padding:5px 13px;">🏆 All CPs (Ranked)</button>
                 <button class="pill-btn" id="btnMonthlySortIsdaFirst" data-sort="isda-first"
-                  title="Separate into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
-                  style="font-size:11.5px; padding:5px 13px;">🏛️ ISDA First → Non-ISDA</button>
+                  title="Group into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
+                  style="font-size:11.5px; padding:5px 13px;">🏛️ Group by ISDA</button>
               </div>
               <label class="analysis-sort-control">Sort by
                 <select id="monthlyMetricSort" aria-label="Sort cumulative analysis by metric">
-                  <option value="overall">Overall ranking</option>
+                  <option value="best" selected>Competitiveness vs best</option>
                   <option value="wins">Best quotes won</option>
                   <option value="bbg">Competitiveness vs BBG</option>
-                  <option value="best">Competitiveness vs best</option>
                   <option value="responsiveness">Responsiveness</option>
                   <option value="coverage">Quote coverage</option>
                 </select>
