@@ -2370,7 +2370,7 @@ function renderDimensionMatrixTable(data) {
             const val = cpData.speed_minutes;
             if (val !== null && val !== undefined) {
               valStr = formatMinutesAsTime(val);
-              valStyle = val <= 10 ? 'color:#34d399;' : val <= 20 ? 'color:#fbbf24;' : 'color:#f87171;';
+              valStyle = val <= 10 ? 'color:var(--green); font-weight:700;' : val > 20 ? 'color:var(--red); font-weight:600;' : 'color:var(--text-primary);';
             }
           } else if (dim === 'wins') {
             const wins = cpData.win_count;
@@ -2413,7 +2413,7 @@ function renderDimensionMatrixTable(data) {
         } else if (dim === 'resp') {
           if (r.avg_speed_minutes !== null && r.avg_speed_minutes !== undefined) {
             avgStr = formatMinutesAsTime(r.avg_speed_minutes);
-            avgStyle = r.avg_speed_minutes <= 10 ? 'color:#34d399;' : r.avg_speed_minutes <= 20 ? 'color:#fbbf24;' : 'color:#f87171;';
+            avgStyle = r.avg_speed_minutes <= 10 ? 'color:var(--green); font-weight:700;' : r.avg_speed_minutes > 20 ? 'color:var(--red); font-weight:600;' : 'color:var(--text-primary);';
           }
         } else if (dim === 'wins') {
           avgStr = `${Number(r.best_quote_count || 0).toFixed(Number(r.best_quote_count) % 1 ? 1 : 0)} / ${r.total_quotes || 0}`;
