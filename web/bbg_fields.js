@@ -22,7 +22,7 @@
     if (!Number.isFinite(Number(text))) return { action: 'invalid', reference: '' };
 
     if (field === 'lower_strike') {
-      const width = String(band) === '-10' ? 10 : 5;
+      const width = Math.abs(parseFloat(band)) || 5;
       return { action: 'sync', reference: shiftStrike(text, width) };
     }
     return { action: 'sync', reference: text };

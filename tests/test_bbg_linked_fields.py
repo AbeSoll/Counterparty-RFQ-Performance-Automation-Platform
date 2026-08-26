@@ -30,9 +30,15 @@ assert.deepStrictEqual(
   { action: 'sync', reference: '74.715' }
 );
 assert.deepStrictEqual(
-  fields.deriveReference('lower_strike', '64.715', '-10'),
+  fields.deriveReference('lower_strike', '68.715', '-6'),
   { action: 'sync', reference: '74.715' }
 );
+assert.deepStrictEqual(
+  fields.deriveReference('lower_strike', '66.715', '-8'),
+  { action: 'sync', reference: '74.715' }
+);
+assert.strictEqual(fields.shiftStrike('74.715', -6), '68.715');
+assert.strictEqual(fields.shiftStrike('74.715', -8), '66.715');
 assert.strictEqual(fields.shiftStrike('74.715', -10), '64.715');
 """
         completed = subprocess.run(

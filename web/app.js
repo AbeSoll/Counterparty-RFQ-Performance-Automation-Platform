@@ -76,6 +76,11 @@ const tenorTagsContainer   = $('#tenorTags');
 const newTenorInput        = $('#newTenorInput');
 const addTenorBtn          = $('#addTenorBtn');
 const tenorCountLabel      = $('#tenorCountLabel');
+const bandTagsContainer    = $('#bandTags');
+const newBandInput         = $('#newBandInput');
+const addBandBtn           = $('#addBandBtn');
+const bandCountLabel       = $('#bandCountLabel');
+const bandQuickSelector    = $('#bandQuickSelector');
 const calcTenorCount       = $('#calcTenorCount');
 const calcBandCount        = $('#calcBandCount');
 const calcTotalExpected    = $('#calcTotalExpected');
@@ -174,18 +179,36 @@ async function init() {
     if ($('#confirmModal')?.classList.contains('visible')) $('#confirmModalClose')?.click();
   });
 
-  // 3. Tenor Manager Listeners
-  addTenorBtn.addEventListener('click', handleAddTenor);
-  newTenorInput.addEventListener('keydown', (e) => {
+  // 3. Tenor & Band Manager Listeners
+  addTenorBtn?.addEventListener('click', handleAddTenor);
+  newTenorInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       handleAddTenor();
     }
   });
 
-  // Presets
+  addBandBtn?.addEventListener('click', handleAddBand);
+  newBandInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleAddBand();
+    }
+  });
+
+  // Presets (Tenor & Band)
   $$('.btn-preset').forEach(btn => {
-    btn.addEventListener('click', () => applyTenorPreset(btn.dataset.preset));
+    btn.addEventListener('click', () => {
+      if (btn.dataset.preset) applyTenorPreset(btn.dataset.preset);
+      if (btn.dataset.bandPreset) applyBandPreset(btn.dataset.bandPreset);
+    });
+  });
+
+  // Quick Band Selector Toggles (5 to 10)
+  bandQuickSelector?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.band-toggle-btn');
+    if (!btn || !btn.dataset.band) return;
+    toggleBand(btn.dataset.band);
   });
 
   sessionRfqT.addEventListener('blur', () => {
@@ -474,7 +497,7 @@ async function loadSessionData() {
 }
 
 // ================================================================
-// Session Modal & Dynamic Tenor Manager
+// Session Modal, Dynamic Tenor & Band Protection Manager
 // ================================================================
 function openSessionModal() {
   const creating = Boolean(state.isCreatingSession);
@@ -484,6 +507,7 @@ function openSessionModal() {
   sessionCommodity.value = state.session.commodity || 'Brent (CO1)';
   sessionRfqT.value = state.session.rfq_t || '16:40:21';
   renderTenorTags();
+  renderBandTags();
   sessionModal.classList.add('visible');
 }
 
@@ -492,7 +516,20 @@ function closeSessionModalFn() {
   state.isCreatingSession = false;
 }
 
+function updateSessionStructureCalculation() {
+  const tCount = (state.session.tenors || []).length;
+  const bCount = (state.session.bands || []).length;
+  const total = tCount * bCount;
+
+  if (tenorCountLabel) tenorCountLabel.textContent = `${tCount} tenors selected`;
+  if (bandCountLabel) bandCountLabel.textContent = `${bCount} bands selected`;
+  if (calcTenorCount) calcTenorCount.textContent = tCount;
+  if (calcBandCount) calcBandCount.textContent = bCount;
+  if (calcTotalExpected) calcTotalExpected.textContent = `${total} structures`;
+}
+
 function renderTenorTags() {
+  if (!tenorTagsContainer) return;
   tenorTagsContainer.innerHTML = '';
   state.session.tenors.forEach(t => {
     const tag = document.createElement('span');
@@ -507,14 +544,7 @@ function renderTenorTags() {
     tenorTagsContainer.appendChild(tag);
   });
 
-  const tCount = state.session.tenors.length;
-  const bCount = state.session.bands.length;
-  const total = tCount * bCount;
-
-  tenorCountLabel.textContent = `${tCount} tenors selected`;
-  calcTenorCount.textContent = tCount;
-  calcBandCount.textContent = bCount;
-  calcTotalExpected.textContent = `${total} structures`;
+  updateSessionStructureCalculation();
 }
 
 function handleAddTenor() {
@@ -564,6 +594,102 @@ function applyTenorPreset(preset) {
   }
   renderTenorTags();
   showToast(`Applied preset: ${preset.toUpperCase()}`, 'success');
+}
+
+// Band Protection Manager
+function renderBandTags() {
+  if (!bandTagsContainer) return;
+  bandTagsContainer.innerHTML = '';
+  state.session.bands.forEach(b => {
+    const num = Math.abs(parseFloat(b)) || 5;
+    const tag = document.createElement('span');
+    tag.className = 'tenor-chip';
+    tag.innerHTML = `
+      <span class="band-tag band-${num}">${escHtml(b)}</span>
+      <span class="tenor-chip__del" data-band="${escHtml(b)}" title="Remove band">✕</span>
+    `;
+    tag.querySelector('.tenor-chip__del').addEventListener('click', () => {
+      removeBand(b);
+    });
+    bandTagsContainer.appendChild(tag);
+  });
+
+  // Sync quick selector active states
+  if (bandQuickSelector) {
+    bandQuickSelector.querySelectorAll('.band-toggle-btn').forEach(btn => {
+      const b = btn.dataset.band;
+      btn.classList.toggle('active', state.session.bands.includes(b));
+    });
+  }
+
+  updateSessionStructureCalculation();
+}
+
+function handleAddBand() {
+  if (!newBandInput) return;
+  const raw = newBandInput.value.trim();
+  if (!raw) return;
+
+  const formatted = formatBandInput(raw);
+  if (!formatted) {
+    showToast('Invalid band value. Enter e.g. -6, 6, -8', 'error');
+    return;
+  }
+  if (!state.session.bands.includes(formatted)) {
+    state.session.bands.push(formatted);
+    state.session.bands.sort((a, b) => Math.abs(parseFloat(a)) - Math.abs(parseFloat(b)));
+    renderBandTags();
+    newBandInput.value = '';
+    showToast(`Added band ${formatted}`, 'success');
+  } else {
+    showToast(`Band '${formatted}' already in list`, 'error');
+  }
+}
+
+function formatBandInput(raw) {
+  const s = raw.trim();
+  const num = Math.abs(parseFloat(s));
+  if (isNaN(num) || num <= 0) return null;
+  return `-${num % 1 === 0 ? num.toFixed(0) : num}`;
+}
+
+function toggleBand(band) {
+  if (state.session.bands.includes(band)) {
+    if (state.session.bands.length <= 1) {
+      showToast('RFQ must have at least 1 protection band', 'error');
+      return;
+    }
+    state.session.bands = state.session.bands.filter(b => b !== band);
+  } else {
+    state.session.bands.push(band);
+    state.session.bands.sort((a, b) => Math.abs(parseFloat(a)) - Math.abs(parseFloat(b)));
+  }
+  renderBandTags();
+}
+
+function removeBand(band) {
+  if (state.session.bands.length <= 1) {
+    showToast('RFQ must have at least 1 protection band', 'error');
+    return;
+  }
+  state.session.bands = state.session.bands.filter(b => b !== band);
+  renderBandTags();
+}
+
+function applyBandPreset(preset) {
+  if (preset === 'standard') {
+    state.session.bands = ['-5', '-10'];
+  } else if (preset === 'mid') {
+    state.session.bands = ['-6', '-8'];
+  } else if (preset === 'tight') {
+    state.session.bands = ['-5', '-6'];
+  } else if (preset === 'wide') {
+    state.session.bands = ['-8', '-10'];
+  } else if (preset === 'all') {
+    state.session.bands = ['-5', '-6', '-7', '-8', '-9', '-10'];
+  }
+  renderBandTags();
+  showToast(`Applied band preset: ${preset.toUpperCase()}`, 'success');
 }
 
 async function handleSaveSessionConfig() {
@@ -762,7 +888,7 @@ function syncLinkedBbgFields(tenor, sourceField, rawValue, sourceBand, sourceInp
       return;
     }
 
-    const width = row.dataset.band === '-10' ? 10 : 5;
+    const width = Math.abs(parseFloat(row.dataset.band)) || 5;
     // Never rewrite the active input while the user is typing. Reassigning
     // its value moves the caret and breaks intermediate values such as "60.".
     if (rowAtmInput && rowAtmInput !== sourceInput) rowAtmInput.value = derived.reference;
@@ -788,7 +914,8 @@ function renderBbgTable() {
       const saved = bbgMap[key] || {};
       if (saved.premium && parseFloat(saved.premium) > 0) filledCount++;
 
-      const bandClass = b === '-5' ? 'band-5' : 'band-10';
+      const num = Math.abs(parseFloat(b)) || 5;
+      const bandClass = `band-${num}`;
       const tr = document.createElement('tr');
       tr.dataset.key = key;
       tr.dataset.tenor = t;
@@ -2257,7 +2384,7 @@ function renderMonthlyHorizontalComparison(rankings) {
       ${ordered.map((r, i) => {
         const isBoundary = isGrouped && i === firstNonIsdaIndex;
         const semanticClass = valueClass(rowId, r);
-        return `<td style="text-align:center; font-family:'JetBrains Mono',monospace;${!r.has_activity ? 'opacity:.45;' : ''}" class="${semanticClass} ${isBoundary ? 'isda-group-boundary' : ''}">${getValue(r)}</td>`;
+        return `<td style="text-align:center; font-family:var(--font-mono);${!r.has_activity ? 'opacity:.45;' : ''}" class="${semanticClass} ${isBoundary ? 'isda-group-boundary' : ''}">${getValue(r)}</td>`;
       }).join('')}
     </tr>`).join('');
   body.querySelectorAll('[data-hide-row]').forEach(btn => btn.addEventListener('click', () => {
@@ -2346,48 +2473,60 @@ function renderDimensionMatrixTable(data) {
   let rowsHtml = '';
   sessions.forEach(sess => {
     const rawDate = sess.date || sess.session_id || '—';
-    const displayDate = state.matrixRowMode === 'month' ? rawDate : formatDateDDMMYYYY(rawDate);
+    const displayDate = state.matrixRowMode === 'month' ? formatMonthMMYYYY(rawDate) : formatDateDDMMYYYY(rawDate);
     const cpMetrics = sess.cp_metrics || {};
 
     rowsHtml += `
       <tr>
-        <td style="font-weight:600; font-family:'JetBrains Mono',monospace; white-space:nowrap;">${state.matrixRowMode === 'month' ? '📊' : '📅'} ${escHtml(displayDate)}</td>
+        <td style="font-weight:600; font-family:var(--font-mono); white-space:nowrap;">${state.matrixRowMode === 'month' ? '📊' : '📅'} ${escHtml(displayDate)}</td>
         ${ordered.map((r, i) => {
           const isBoundary = isGrouped && i === firstNonIsdaIndex;
           const cpData = cpMetrics[r.cp_name] || {};
           let valStr = '—';
-          let valStyle = '';
+          let semanticClass = '';
 
           if (dim === 'bbg') {
-            const formatted = formatDeltaValue(cpData.avg_delta_bbg);
-            valStr = formatted.text;
-            valStyle = formatted.style;
+            const val = cpData.avg_delta_bbg;
+            if (val === null || val === undefined) {
+              valStr = '—';
+              semanticClass = 'delta-zero';
+            } else {
+              const num = Number(val);
+              valStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+              semanticClass = num <= 0 ? 'delta-neg' : 'delta-pos';
+            }
           } else if (dim === 'best') {
-            const formatted = formatDeltaValue(cpData.avg_delta_best);
-            valStr = formatted.text;
-            valStyle = formatted.style;
+            const val = cpData.avg_delta_best;
+            if (val === null || val === undefined) {
+              valStr = '—';
+              semanticClass = 'delta-zero';
+            } else {
+              const num = Number(val);
+              valStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+              semanticClass = num <= 0 ? 'delta-neg' : 'delta-pos';
+            }
           } else if (dim === 'resp') {
             const val = cpData.speed_minutes;
             if (val !== null && val !== undefined) {
               valStr = formatMinutesAsTime(val);
-              valStyle = val <= 10 ? 'color:var(--green); font-weight:700;' : val > 20 ? 'color:var(--red); font-weight:600;' : 'color:var(--text-primary);';
+              semanticClass = val > 20 ? 'resp-slow' : val <= 10 ? 'resp-fast' : '';
             }
           } else if (dim === 'wins') {
             const wins = cpData.win_count;
             const quotes = cpData.quote_count || 0;
             if (quotes > 0) {
               valStr = `${wins || 0} / ${quotes}`;
-              valStyle = wins > 0 ? 'color:#34d399; font-weight:700;' : '';
+              semanticClass = wins > 0 ? 'delta-neg' : '';
             }
           } else if (dim === 'rfqs') {
             const quotes = cpData.quote_count;
             if (quotes !== undefined && quotes !== null) {
               valStr = `${quotes}`;
-              valStyle = quotes > 0 ? 'font-weight:700;' : 'opacity:0.5;';
+              semanticClass = quotes > 0 ? '' : 'delta-zero';
             }
           }
 
-          return `<td style="text-align:center; font-family:'JetBrains Mono',monospace; ${valStyle}" class="${isBoundary ? 'isda-group-boundary' : ''}">${valStr}</td>`;
+          return `<td style="text-align:center; font-family:var(--font-mono);" class="${semanticClass} ${isBoundary ? 'isda-group-boundary' : ''}">${valStr}</td>`;
         }).join('')}
       </tr>
     `;
@@ -2401,28 +2540,40 @@ function renderDimensionMatrixTable(data) {
       ${ordered.map((r, i) => {
         const isBoundary = isGrouped && i === firstNonIsdaIndex;
         let avgStr = '—';
-        let avgStyle = '';
+        let avgClass = '';
         if (dim === 'bbg') {
-          const formatted = formatDeltaValue(r.avg_delta_bbg);
-          avgStr = formatted.text;
-          avgStyle = formatted.style;
+          const val = r.avg_delta_bbg;
+          if (val === null || val === undefined) {
+            avgStr = '—';
+            avgClass = 'delta-zero';
+          } else {
+            const num = Number(val);
+            avgStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+            avgClass = num <= 0 ? 'delta-neg' : 'delta-pos';
+          }
         } else if (dim === 'best') {
-          const formatted = formatDeltaValue(r.avg_delta_best);
-          avgStr = formatted.text;
-          avgStyle = formatted.style;
+          const val = r.avg_delta_best;
+          if (val === null || val === undefined) {
+            avgStr = '—';
+            avgClass = 'delta-zero';
+          } else {
+            const num = Number(val);
+            avgStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+            avgClass = num <= 0 ? 'delta-neg' : 'delta-pos';
+          }
         } else if (dim === 'resp') {
           if (r.avg_speed_minutes !== null && r.avg_speed_minutes !== undefined) {
             avgStr = formatMinutesAsTime(r.avg_speed_minutes);
-            avgStyle = r.avg_speed_minutes <= 10 ? 'color:var(--green); font-weight:700;' : r.avg_speed_minutes > 20 ? 'color:var(--red); font-weight:600;' : 'color:var(--text-primary);';
+            avgClass = r.avg_speed_minutes > 20 ? 'resp-slow' : r.avg_speed_minutes <= 10 ? 'resp-fast' : '';
           }
         } else if (dim === 'wins') {
           avgStr = `${Number(r.best_quote_count || 0).toFixed(Number(r.best_quote_count) % 1 ? 1 : 0)} / ${r.total_quotes || 0}`;
-          avgStyle = 'font-weight:700; color:#34d399;';
+          avgClass = 'delta-neg';
         } else if (dim === 'rfqs') {
           avgStr = `${r.total_quotes || 0}`;
-          avgStyle = 'font-weight:700; color:var(--text-primary);';
+          avgClass = '';
         }
-        return `<td style="text-align:center; font-family:'JetBrains Mono',monospace; font-weight:700; ${avgStyle}" class="${isBoundary ? 'isda-group-boundary' : ''}">${avgStr}</td>`;
+        return `<td style="text-align:center; font-family:var(--font-mono); font-weight:700;" class="${avgClass} ${isBoundary ? 'isda-group-boundary' : ''}">${avgStr}</td>`;
       }).join('')}
     </tr>
   `;
@@ -2479,7 +2630,7 @@ function renderMonthlyCumulativeDashboard(data) {
 
   const statusEl = $('#monthlyRankingStatus');
   if (statusEl) {
-    statusEl.textContent = `Overall order follows the daily precedence: best quotes won, delta vs best, responsiveness, then quote coverage. Auto-calculated quarterly quotes included.`;
+    statusEl.textContent = '';
   }
 
   const summary = data.summary || {};
@@ -2551,6 +2702,16 @@ function handleExportMasterExcel() {
 // ================================================================
 // Utility Helpers
 // ================================================================
+function formatMonthMMYYYY(monthStr) {
+  if (!monthStr) return '';
+  const s = String(monthStr).trim();
+  const match = s.match(/^(\d{4})-(\d{2})/);
+  if (match) {
+    return `${match[2]}/${match[1]}`;
+  }
+  return s;
+}
+
 function formatDateDDMMYYYY(dateStr) {
   if (!dateStr) return '';
   const s = String(dateStr).trim();

@@ -8,9 +8,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=9">
+  <link rel="stylesheet" href="styles.css?v=10">
 </head>
 
 <body>
@@ -124,18 +124,43 @@
           </div>
         </div>
 
-        <!-- Protection Bands -->
+        <!-- Protection Bands Manager -->
         <div class="form-group">
-          <label class="label">Protection Bands</label>
-          <div class="checkbox-group">
-            <label class="checkbox-label">
-              <input type="checkbox" id="band5Check" checked disabled>
-              <span class="band-tag band-5">-5</span>
-            </label>
-            <label class="checkbox-label">
-              <input type="checkbox" id="band10Check" checked disabled>
-              <span class="band-tag band-10">-10</span>
-            </label>
+          <div class="label-row">
+            <label class="label">Protection Bands ($/bbl)</label>
+            <span class="text-muted" id="bandCountLabel">2 bands selected</span>
+          </div>
+
+          <!-- Quick Presets for Bands -->
+          <div class="preset-group" style="margin-bottom:8px;">
+            <span class="preset-label">Presets:</span>
+            <button class="btn-preset" type="button" data-band-preset="standard">-5 &amp; -10 (Standard)</button>
+            <button class="btn-preset" type="button" data-band-preset="mid">-6 &amp; -8</button>
+            <button class="btn-preset" type="button" data-band-preset="tight">-5 &amp; -6</button>
+            <button class="btn-preset" type="button" data-band-preset="wide">-8 &amp; -10</button>
+            <button class="btn-preset" type="button" data-band-preset="all">All (5 to 10)</button>
+          </div>
+
+          <!-- Quick Toggle Band Selector (5 to 10) -->
+          <div class="band-quick-selector" id="bandQuickSelector" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+            <button type="button" class="pill-btn band-toggle-btn active" data-band="-5">🛡️ -5</button>
+            <button type="button" class="pill-btn band-toggle-btn" data-band="-6">🛡️ -6</button>
+            <button type="button" class="pill-btn band-toggle-btn" data-band="-7">🛡️ -7</button>
+            <button type="button" class="pill-btn band-toggle-btn" data-band="-8">🛡️ -8</button>
+            <button type="button" class="pill-btn band-toggle-btn" data-band="-9">🛡️ -9</button>
+            <button type="button" class="pill-btn band-toggle-btn active" data-band="-10">🛡️ -10</button>
+          </div>
+
+          <!-- Active Band Tags Container -->
+          <div class="tenor-tags-container" id="bandTags" style="min-height:34px; margin-bottom:8px;">
+            <!-- Dynamic chips rendered by JS -->
+          </div>
+
+          <!-- Add Custom Band Input -->
+          <div class="add-tenor-bar">
+            <input type="text" id="newBandInput" class="input-field"
+              placeholder="Custom band width e.g. -4, -6, -8, -12...">
+            <button id="addBandBtn" class="btn btn-outline btn-sm" type="button">+ Add Band</button>
           </div>
         </div>
 
@@ -558,8 +583,6 @@
             </div>
             <div id="monthlySessionFilters" style="display:flex; gap:8px; flex-wrap:wrap; padding:12px 14px;">
               <span class="text-muted" style="font-size:12px;">Loading RFQ dates…</span>
-            </div>
-            <div id="monthlyRankingStatus" style="padding:0 14px 12px; font-size:11.5px; color:var(--text-muted);">
             </div>
           </div>
 

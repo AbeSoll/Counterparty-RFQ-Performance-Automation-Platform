@@ -4,7 +4,7 @@
    ================================================================ */
 
 /* ---- Google Fonts Import ---- */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap');
 
 /* ================================================================
    Design Tokens
@@ -13,7 +13,7 @@
   /* Typography */
   --font-display: 'Outfit', 'Segoe UI', sans-serif;
   --font-body: 'Inter', 'Segoe UI', sans-serif;
-  --font-mono: 'JetBrains Mono', 'SFMono-Regular', monospace;
+  --font-mono: 'Museo Sans 300', 'MuseoSans-300', 'Plus Jakarta Sans', 'Segoe UI', 'Inter', -apple-system, sans-serif;
 
   /* Premium dark treasury palette */
   --bg-primary: #0a101b;
@@ -973,16 +973,27 @@ tbody tr.stagger-enter {
   border-radius: 10px;
   font-size: 11px;
   font-weight: 700;
-}
-
-.band-tag.band-5 {
   background: rgba(14, 165, 233, 0.12);
   color: var(--accent);
 }
 
-.band-tag.band-10 {
-  background: rgba(168, 85, 247, 0.12);
-  color: #c084fc;
+.band-tag.band-5  { background: rgba(14, 165, 233, 0.14); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.25); }
+.band-tag.band-6  { background: rgba(16, 185, 129, 0.14); color: #34d399; border: 1px solid rgba(52, 211, 153, 0.25); }
+.band-tag.band-7  { background: rgba(245, 158, 11, 0.14); color: #fbbf24; border: 1px solid rgba(251, 191, 36, 0.25); }
+.band-tag.band-8  { background: rgba(244, 63, 94, 0.14);  color: #fb7185; border: 1px solid rgba(251, 113, 133, 0.25); }
+.band-tag.band-9  { background: rgba(217, 70, 239, 0.14); color: #e879f9; border: 1px solid rgba(232, 121, 249, 0.25); }
+.band-tag.band-10 { background: rgba(168, 85, 247, 0.14); color: #c084fc; border: 1px solid rgba(192, 132, 252, 0.25); }
+
+.band-toggle-btn {
+  font-size: 12px;
+  padding: 6px 12px;
+  font-weight: 600;
+}
+
+.band-toggle-btn.active {
+  background: linear-gradient(135deg, var(--accent), var(--accent-strong));
+  color: #ffffff;
+  box-shadow: 0 4px 12px -4px var(--accent-glow);
 }
 
 .badge-avg {

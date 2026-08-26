@@ -47,16 +47,16 @@ def _configured_band(
     band_widths: dict[str, float],
 ) -> Optional[str]:
     """Resolve a parser's band label against the RFQ configuration."""
+    if quote.band in active_bands:
+        return quote.band
     actual_width = float(quote.atm_strike) - float(quote.lower_strike)
     candidates = [
         band
         for band in active_bands
         if band in band_widths and abs(actual_width - band_widths[band]) <= 1.5
     ]
-    if quote.band in candidates:
-        return quote.band
-    if len(candidates) == 1:
-        return candidates[0]
+    if candidates:
+        return min(candidates, key=lambda b: abs(actual_width - band_widths[b]))
     return None
 
 
@@ -68,7 +68,12 @@ def _is_semantically_valid_quote(
 ) -> bool:
     """Validate basic presence and finite numeric values for tenor/band quote."""
     active_bands = list(active_bands or ["-5", "-10"])
-    band_widths = dict(band_widths or {"-5": 5.0, "-10": 10.0})
+    if not band_widths:
+        band_widths = {
+            str(b): abs(float(b))
+            for b in active_bands
+            if b.lstrip("-").replace(".", "", 1).isdigit()
+        }
     if quote.tenor.lower() not in {tenor.lower() for tenor in active_tenors}:
         return False
 
@@ -215,7 +220,14 @@ def auto_synthesize_strip_quotes(
     quotes_by_key = {f"{q.tenor.lower()}|{q.band}": q for q in quotes}
     synthesized = list(quotes)
     bands = list(active_bands or sorted(set(q.band for q in quotes)) or ["-5", "-10"])
-    configured_widths = dict(band_widths or {"-5": 5.0, "-10": 10.0})
+    if not band_widths:
+        configured_widths = {
+            str(b): abs(float(b))
+            for b in bands
+            if b.lstrip("-").replace(".", "", 1).isdigit()
+        }
+    else:
+        configured_widths = dict(band_widths)
 
     for t in active_tenors:
         constituents = get_constituent_tenors(t)

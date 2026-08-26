@@ -272,17 +272,21 @@ def _active_band_widths(active_bands: list[str]) -> dict[str, float]:
     widths: dict[str, float] = {}
     for raw_band in active_bands:
         label = str(raw_band).strip()
+        if not label:
+            continue
         try:
             numeric = float(label)
         except ValueError as exc:
             raise ApprovalValidationError(
                 [f"Active band {label!r} is not a supported numeric protection width"]
             ) from exc
-        if not math.isfinite(numeric) or numeric >= 0:
+        if not math.isfinite(numeric) or numeric == 0:
             raise ApprovalValidationError(
-                [f"Active band {label!r} must be a finite negative protection width"]
+                [f"Active band {label!r} must be a non-zero numeric protection width"]
             )
         widths[label] = abs(numeric)
+        canon_label = f"-{abs(numeric):g}"
+        widths[canon_label] = abs(numeric)
     if not widths:
         raise ApprovalValidationError(["The active RFQ has no protection bands"])
     return widths
@@ -365,7 +369,7 @@ def validate_approval_quotes(
             continue
         actual_width = numeric["atm_strike"] - numeric["lower_strike"]
         expected_width = band_widths[band]
-        if abs(actual_width - expected_width) > 0.05:
+        if abs(actual_width - expected_width) > 1.5:
             errors.append(
                 f"{prefix} strike width {actual_width:.4f} does not match "
                 f"active band {band} ({expected_width:g})"

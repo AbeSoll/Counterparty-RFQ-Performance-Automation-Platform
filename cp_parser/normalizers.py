@@ -173,23 +173,29 @@ def detect_band(
     """
     Infer the protection band from the two strikes.
 
-    When *configured_widths* is supplied (e.g. ``{"-7": 7.0}``), it is
-    checked **first** so non-standard bands configured for the active RFQ
-    are recognised before the hard-coded ``-5`` / ``-10`` fallback.
+    When *configured_widths* is supplied (e.g. ``{"-6": 6.0, "-8": 8.0}``), it is
+    checked **first** so configured bands for the active RFQ take priority.
 
     Tolerance: ±1.5 bbl to handle CP rounding.
     """
     diff = round(atm - lower, 2)
-    # Check configured (non-standard) bands first so they take priority.
+    # Check configured bands first so they take priority
     if configured_widths:
+        best_label = None
+        best_delta = 1.51
         for label, width in configured_widths.items():
-            if abs(diff - width) <= 1.5:
-                return label
-    # Standard fallback
-    if abs(diff - 5.0) <= 1.5:
-        return "-5"
-    if abs(diff - 10.0) <= 1.5:
-        return "-10"
+            delta = abs(diff - width)
+            if delta <= 1.5 and delta < best_delta:
+                best_delta = delta
+                best_label = label
+        if best_label is not None:
+            return best_label
+
+    # Direct integer rounding fallback for protection bands (e.g. -5, -6, -7, -8, -9, -10, etc.)
+    rounded = round(diff)
+    if 1 <= rounded <= 30 and abs(diff - rounded) <= 1.5:
+        return f"-{rounded}"
+
     # For non-standard bands, return the actual width
     return f"other({diff:.1f})"
 
