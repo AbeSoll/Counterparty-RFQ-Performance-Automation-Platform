@@ -27,12 +27,15 @@ const state = {
   modifiedFields: new Set(), // tracked edits
   isCreatingSession: false,
   allCpSortMode: 'isda-first',  // 'overall' | 'isda-first'
+  metricSortMode: 'overall', // overall | wins | bbg | best | responsiveness | coverage
   cumulativeMatrixDimension: 'bbg', // 'bbg' | 'best' | 'resp' | 'wins' | 'rfqs'
+  matrixRowMode: 'date',
   cumulativeSelectionKey: '',
   monthlySelectedSessionIds: new Set(),
   monthlyAvailableSessions: [],
   lastSummaryData: null,
   lastMonthlyData: null,
+  hiddenMonthlyRows: new Set(),
 };
 
 function syncAllSortGroupButtons() {
@@ -44,7 +47,7 @@ function syncAllSortGroupButtons() {
   if (statusText) {
     statusText.textContent = mode === 'isda-first'
       ? '🏛️ Auto-sorted: ISDA Banks (10) first, then Non-ISDA Merchants (5)'
-      : '⚡ Auto-sorted by Best Cumulative Rank (Rank #1 to #15)';
+      : '⚡ Auto-sorted by Comp vs Best (lowest delta first)';
   }
 }
 
@@ -164,6 +167,11 @@ async function init() {
   closeSessionModal.addEventListener('click', closeSessionModalFn);
   sessionModal.addEventListener('click', (e) => {
     if (e.target === sessionModal) closeSessionModalFn();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (sessionModal?.classList.contains('visible')) closeSessionModalFn();
+    if ($('#confirmModal')?.classList.contains('visible')) $('#confirmModalClose')?.click();
   });
 
   // 3. Tenor Manager Listeners
@@ -311,6 +319,10 @@ async function init() {
       renderDimensionMatrixTable(state.lastMonthlyData);
     }
   });
+  $('#matrixRowMode')?.addEventListener('change', (event) => {
+    state.matrixRowMode = event.target.value === 'month' ? 'month' : 'date';
+    if (state.lastMonthlyData) renderDimensionMatrixTable(state.lastMonthlyData);
+  });
 
   // 7. Load Initial Session & CPs from Backend
   await loadSupportedCPs();
@@ -397,6 +409,7 @@ async function handleSwitchSession() {
     state.approvedCPs = {};
     if (data.approved_cps) {
       data.approved_cps.forEach(cp => {
+        if (cp.rfq_a) cp.rfq_a = formatTimeString(cp.rfq_a);
         state.approvedCPs[cp.cp_name.toUpperCase()] = cp;
       });
     }
@@ -450,6 +463,7 @@ async function loadSessionData() {
     if (data.approved_cps) {
       state.approvedCPs = {};
       data.approved_cps.forEach(cp => {
+        if (cp.rfq_a) cp.rfq_a = formatTimeString(cp.rfq_a);
         state.approvedCPs[cp.cp_name.toUpperCase()] = cp;
       });
       renderApprovedSidebar();
@@ -683,6 +697,9 @@ function updateSessionPill() {
 function formatTimeString(val) {
   const s = String(val || '').trim();
   if (!s) return '16:34:59';
+
+  const isoMatch = s.match(/T(\d{2}:\d{2}(?::\d{2})?)/);
+  if (isoMatch) return formatTimeString(isoMatch[1]);
 
   // Already in HH:MM:SS or H:MM:SS
   if (/^\d{1,2}:\d{2}:\d{2}$/.test(s)) {
@@ -1175,13 +1192,13 @@ function assessApprovalReadiness() {
       && lower < atm
       && Number.isFinite(bandWidth)
       && bandWidth > 0
-      && Math.abs(actualWidth - bandWidth) <= 1.5;
+      && Math.abs(actualWidth - bandWidth) <= 0.05;
     const priceFieldsAreValid = numericFieldsAreValid && premium > 0 && premium < 25 && swap > 0;
     if (!strikesAreValid || !priceFieldsAreValid) invalidKeys.push(key);
   });
 
   if (invalidKeys.length) {
-    blockedReasons.push(`${invalidKeys.length} quote(s) have invalid strikes, premium, or swap reference: ${[...new Set(invalidKeys)].join(', ')}.`);
+    blockedReasons.push(`${invalidKeys.length} quote(s) have invalid strikes, premium, or swap reference: ${[...new Set(invalidKeys)].join(', ')}. Strike widths must match the active band within 0.05.`);
   }
   if (unexpectedKeys.length) {
     blockedReasons.push(`Quotes outside the active tenor/band configuration were found: ${[...new Set(unexpectedKeys)].join(', ')}.`);
@@ -1541,7 +1558,10 @@ async function handleApprove() {
     }
 
     if (!res.ok || data.error) {
-      const message = data.detail || data.error || `Approval API failed (${res.status})`;
+      const validationDetails = Array.isArray(data.details) && data.details.length
+        ? `: ${data.details.join(' · ')}`
+        : '';
+      const message = `${data.detail || data.error || `Approval API failed (${res.status})`}${validationDetails}`;
       if (res.status === 409) {
         state.currentParseResult._approvalConflict = `Server rejected this stale parse: ${message}. Parse the response again.`;
         updateApprovalGate();
@@ -1619,7 +1639,7 @@ function renderApprovedSidebar() {
       <div class="history-item__left" title="Click to view/edit quotes">
         <span class="history-item__cp">${escHtml(cp)}</span>
         <span class="history-item__info">
-          ${item.quotes ? item.quotes.length : 0} quotes · ${item.rfq_a || 'Approved'}
+          ${item.quotes ? item.quotes.length : 0} quotes · ${item.rfq_a ? formatTimeString(item.rfq_a) : 'Approved'}
         </span>
       </div>
       <button class="history-item__remove" title="Remove ${escHtml(cp)} from RFQ" data-cp="${escHtml(cp)}">✕</button>
@@ -1687,7 +1707,7 @@ function handleLoadApprovedCP(cpName) {
 
   cpSelect.value = cpName;
   if (rfqAInput && item.rfq_a) {
-    rfqAInput.value = item.rfq_a;
+    rfqAInput.value = formatTimeString(item.rfq_a);
     rfqAInput.dataset.userEdited = 'true';
   }
 
@@ -1706,6 +1726,7 @@ function handleLoadApprovedCP(cpName) {
     rfq_revision: item.rfq_revision,
     _clientSessionId: state.session.session_id || '',
   };
+  state.currentParseResult._approvalConflict = 'This response is already approved. Parse the response again before saving a new approval.';
   state.modifiedFields.clear();
   renderParseResults(state.currentParseResult);
   showToast(`Loaded saved quotes for ${cpName}`, 'success');
@@ -1725,6 +1746,51 @@ async function loadSummaryMatrix() {
   } catch (e) {
     showToast('Failed to load summary matrix: ' + e.message, 'error');
   }
+}
+
+function metricSortLabel(mode) {
+  return {
+    overall: 'Comp vs best',
+    wins: 'Best quotes won',
+    bbg: 'Competitiveness vs BBG',
+    best: 'Competitiveness vs best',
+    responsiveness: 'Responsiveness',
+    coverage: 'Quote coverage',
+  }[mode] || 'Comp vs best';
+}
+
+function sortByMetric(rows, mode = 'overall', monthly = false) {
+  const value = (row) => {
+    if (mode === 'wins') return Number(monthly ? row.best_quote_count : row.win_count) || 0;
+    if (mode === 'bbg') return row.avg_delta_bbg;
+    if (mode === 'best' || mode === 'overall') return row.avg_delta_best;
+    if (mode === 'responsiveness') return monthly ? row.avg_speed_minutes : row.responsiveness_sec;
+    if (mode === 'coverage') return row.coverage_pct;
+    return row.rank;
+  };
+  const descending = mode === 'wins' || mode === 'coverage';
+  return [...rows].sort((a, b) => {
+    const aValue = value(a);
+    const bValue = value(b);
+    const aInactive = aValue === null || aValue === undefined || aValue === '-';
+    const bInactive = bValue === null || bValue === undefined || bValue === '-';
+    if (aInactive !== bInactive) return aInactive ? 1 : -1;
+    if (aInactive && bInactive) return String(a.cp_name).localeCompare(String(b.cp_name));
+    const difference = descending ? Number(bValue) - Number(aValue) : Number(aValue) - Number(bValue);
+    return difference || String(a.cp_name).localeCompare(String(b.cp_name));
+  });
+}
+
+function nullableNumber(value) {
+  return value === null || value === undefined || value === '-' ? Number.POSITIVE_INFINITY : Number(value);
+}
+function formatMinutesAsTime(value) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) return '—';
+  const totalSeconds = Math.max(0, Math.round(Number(value) * 60));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
 function renderSummaryDashboard(data) {
@@ -1751,10 +1817,13 @@ function renderSummaryDashboard(data) {
     });
   }
 
-  let filteredSummaries = allSummaries;
+  let filteredSummaries = sortByMetric(allSummaries, state.metricSortMode, false);
+  const overallRankByCp = new Map(
+    sortByMetric(allSummaries, 'overall', false).map((cp, index) => [cp.cp_name, cp.rank === '-' ? null : index + 1])
+  );
   if (state.allCpSortMode === 'isda-first') {
-    const isdaList = allSummaries.filter(c => c.isda_category === 'ISDA');
-    const nonIsdaList = allSummaries.filter(c => c.isda_category !== 'ISDA');
+    const isdaList = filteredSummaries.filter(c => c.isda_category === 'ISDA');
+    const nonIsdaList = filteredSummaries.filter(c => c.isda_category !== 'ISDA');
     filteredSummaries = [...isdaList, ...nonIsdaList];
   }
 
@@ -1762,9 +1831,10 @@ function renderSummaryDashboard(data) {
   const firstNonIsdaIndex = isGroupedMode ? filteredSummaries.findIndex(c => c.isda_category === 'Non-ISDA') : -1;
 
   if (summaryStatusText) {
+    const metricLabel = metricSortLabel(state.metricSortMode);
     summaryStatusText.textContent = isGroupedMode
-      ? '🏛️ Auto-sorted: ISDA Banks (10) first, then Non-ISDA Merchants (5)'
-      : '⚡ Auto-sorted by Best Overall Quotes (Rank #1 to #15)';
+      ? `🏛️ ISDA Banks first, then Non-ISDA Merchants · ${metricLabel}`
+      : `⚡ Sorted by ${metricLabel}`;
   }
   if (rankingTag) {
     const basis = Array.isArray(data.ranking_basis) && data.ranking_basis.length > 0
@@ -1803,15 +1873,15 @@ function renderSummaryDashboard(data) {
       perfHead.innerHTML = headHtml;
 
       // Metric Rows (Exact format requested by user)
-      let rBbg = '<tr><td class="metric-title">Avg Premium Delta vs BBG ($/bbl)</td>';
-      let rBest = '<tr><td class="metric-title">Avg Premium Delta vs Best ($/bbl)</td>';
+      let rBbg = '<tr><td class="metric-title">Comp Against BBG ($/bbl)</td>';
+      let rBest = '<tr><td class="metric-title">Comp Against Best ($/bbl)</td>';
       let rResp = '<tr><td class="metric-title">Responsiveness (RFQ.A − RFQ.T)</td>';
       let rWon = '<tr><td class="metric-title">Winning Structures</td>';
       let rRank = '<tr class="rank-row"><td class="metric-title" style="font-weight:800; color:var(--text-primary);">Overall Rank</td>';
 
       filteredSummaries.forEach((cp, idx) => {
         const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
-        const overallRank = allSummaries.findIndex(c => c.cp_name === cp.cp_name) + 1;
+        const overallRank = overallRankByCp.get(cp.cp_name) || null;
         const dBBG = cp.avg_delta_bbg !== null ? (cp.avg_delta_bbg >= 0 ? '+' : '') + Number(cp.avg_delta_bbg).toFixed(2) : '—';
         const dBBGClass = cp.avg_delta_bbg !== null && cp.avg_delta_bbg <= 0 ? 'delta-neg' : 'delta-pos';
         const dBest = cp.avg_delta_best !== null ? (cp.avg_delta_best >= 0 ? '+' : '') + Number(cp.avg_delta_best).toFixed(2) : '—';
@@ -1825,7 +1895,7 @@ function renderSummaryDashboard(data) {
         rBest += `<td class="font-mono ${dBestClass}${boundaryClass}">${dBest}</td>`;
         rResp += `<td class="${respClass}${boundaryClass}">${cp.responsiveness_str || '—'}</td>`;
         rWon += `<td class="font-mono${boundaryClass}" style="font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.win_count} / ${totalStructures}</td>`;
-        rRank += `<td class="${overallRank === 1 ? 'rank-1' : ''}${boundaryClass}">#${overallRank}</td>`;
+        rRank += `<td class="${overallRank === 1 ? 'rank-1' : ''}${boundaryClass}">${overallRank === null ? '—' : `#${overallRank}`}</td>`;
       });
 
       rBbg += '</tr>';
@@ -1882,7 +1952,9 @@ function renderSummaryDashboard(data) {
       const cpQuotes = (approved[cp] && approved[cp].quotes) || [];
       const match = cpQuotes.find(q => cleanT(q.tenor) === cleanT(s.tenor) && q.band === s.band);
       if (match) {
-        const isBest = bestInfo && bestInfo.best_cp === cp;
+        const isBest = bestInfo && (Array.isArray(bestInfo.best_cps)
+          ? bestInfo.best_cps.includes(cp)
+          : bestInfo.best_cp === cp);
         const cellClass = isBest ? `matrix-best-cell font-mono${boundaryClass}` : `font-mono${boundaryClass}`;
         const premNum = Number(match.premium);
         const premTxt = Number.isFinite(premNum) ? premNum.toFixed(2) : '—';
@@ -2011,18 +2083,29 @@ function initViewModeSwitcher() {
   }
 
   $('#cumulativeScope')?.addEventListener('change', () => {
+    state.hiddenMonthlyRows.clear();
     resetCumulativeSelection();
     syncCumulativeScopeControls();
     loadMonthlyCumulativeSummary();
   });
+
+  ['#dailyMetricSort', '#monthlyMetricSort'].forEach(selector => {
+    $(selector)?.addEventListener('change', (event) => {
+      state.metricSortMode = event.target.value || 'overall';
+      if (state.lastSummaryData) renderSummaryDashboard(state.lastSummaryData);
+      if (state.lastMonthlyData) renderMonthlyCumulativeDashboard(state.lastMonthlyData);
+    });
+  });
   const monthPicker = $('#monthlyMonthPicker');
   monthPicker?.addEventListener('change', () => {
+    state.hiddenMonthlyRows.clear();
     resetCumulativeSelection();
     syncCumulativeScopeControls();
     loadMonthlyCumulativeSummary();
   });
   ['#cumulativeDateFrom', '#cumulativeDateTo'].forEach(selector => {
     $(selector)?.addEventListener('change', () => {
+      state.hiddenMonthlyRows.clear();
       resetCumulativeSelection();
       loadMonthlyCumulativeSummary();
     });
@@ -2104,9 +2187,10 @@ function renderMonthlySessionFilters(data) {
 
 function getSortedMonthlyRankings(rankings) {
   const mode = state.allCpSortMode || 'isda-first';
+  const sortedRankings = sortByMetric(rankings, state.metricSortMode, true);
   if (mode === 'isda-first') {
-    const isdaList = rankings.filter(r => r.isda_category === 'ISDA');
-    const nonIsdaList = rankings.filter(r => r.isda_category !== 'ISDA');
+    const isdaList = sortedRankings.filter(r => r.isda_category === 'ISDA');
+    const nonIsdaList = sortedRankings.filter(r => r.isda_category !== 'ISDA');
     return {
       ordered: [...isdaList, ...nonIsdaList],
       firstNonIsdaIndex: isdaList.length,
@@ -2114,11 +2198,7 @@ function getSortedMonthlyRankings(rankings) {
     };
   }
   // Overall rank
-  const ordered = [...rankings].sort((a, b) => {
-    const ra = typeof a.rank === 'number' ? a.rank : 999;
-    const rb = typeof b.rank === 'number' ? b.rank : 999;
-    return ra - rb;
-  });
+  const ordered = sortedRankings;
   return {
     ordered,
     firstNonIsdaIndex: -1,
@@ -2131,7 +2211,11 @@ function renderMonthlyHorizontalComparison(rankings) {
   const body = $('#monthlyPerformanceBody');
   if (!head || !body) return;
 
-  const { ordered, firstNonIsdaIndex, isGrouped } = getSortedMonthlyRankings(rankings);
+  const { ordered: sorted, isGrouped } = getSortedMonthlyRankings(rankings);
+  const ordered = sorted;
+  const firstNonIsdaIndex = ordered.findIndex(r => r.isda_category !== 'ISDA');
+  const dailyRanked = sortByMetric(rankings, 'overall', true);
+  const dailyRankByCp = new Map(dailyRanked.map((row, index) => [row.cp_name, row.has_activity ? index + 1 : null]));
 
   head.innerHTML = `<tr><th style="min-width:190px;">Performance Metric</th>${ordered.map((r, i) => {
     const classification = classificationMeta(r.isda_category);
@@ -2143,28 +2227,99 @@ function renderMonthlyHorizontalComparison(rankings) {
       </th>`;
   }).join('')}</tr>`;
 
+  const hidden = $('#monthlyHiddenRows');
+  if (hidden) {
+    hidden.innerHTML = state.hiddenMonthlyRows.size
+      ? `Hidden rows: ${[...state.hiddenMonthlyRows].map(rowId => `<button class="hidden-analysis-item" type="button" data-show-row="${escHtml(rowId)}">Show ${escHtml(metricRowLabel(rowId))}</button>`).join('')}`
+      : '';
+    hidden.querySelectorAll('[data-show-row]').forEach(btn => btn.addEventListener('click', () => {
+      state.hiddenMonthlyRows.delete(btn.dataset.showRow);
+      renderMonthlyHorizontalComparison(rankings);
+    }));
+  }
+
   const signed = value => value === null || value === undefined ? '—' : `${value >= 0 ? '+' : ''}${Number(value).toFixed(2)}`;
   const fixed = (value, places = 1, suffix = '') => value === null || value === undefined ? '—' : `${Number(value).toFixed(places)}${suffix}`;
   const wins = value => value === null || value === undefined ? '—' : Number(value).toFixed(Number(value) % 1 ? 1 : 0);
+  const valueClass = (rowId, row) => {
+    if (rowId === 'delta-bbg' || rowId === 'delta-best') {
+      const value = rowId === 'delta-bbg' ? row.avg_delta_bbg : row.avg_delta_best;
+      return value === null || value === undefined ? 'delta-zero' : value <= 0 ? 'delta-neg' : 'delta-pos';
+    }
+    if (rowId === 'responsiveness') {
+      if (row.avg_speed_minutes === null || row.avg_speed_minutes === undefined) return '';
+      return row.avg_speed_minutes > 20 ? 'resp-slow' : row.avg_speed_minutes <= 10 ? 'resp-fast' : '';
+    }
+    if (rowId === 'wins') return Number(row.best_quote_count) > 0 ? 'delta-neg' : '';
+    return '';
+  };
   const metrics = [
-    ['Avg Premium Delta vs BBG ($/bbl)', r => signed(r.avg_delta_bbg)],
-    ['Avg Premium Delta vs Best ($/bbl)', r => signed(r.avg_delta_best)],
-    ['Avg Responsiveness', r => fixed(r.avg_speed_minutes, 1, 'm')],
-    ['Winning Structures', r => `${wins(r.best_quote_count)} / ${r.total_quotes || 0}`],
-    ['Win Rate', r => fixed(r.win_rate_pct, 1, '%')],
-    ['Quote Coverage', r => fixed(r.coverage_pct, 1, '%')],
-    ['RFQ Dates Participated', r => `${r.sessions_participated || 0}`],
-    ['Weighted Rank Score', r => typeof r.weighted_score === 'number' ? r.weighted_score.toFixed(2) : '—'],
-    ['Overall Rank', r => typeof r.rank === 'number' ? `#${r.rank}` : '—'],
+    ['delta-bbg', 'Comp Against BBG ($/bbl)', r => signed(r.avg_delta_bbg)],
+    ['delta-best', 'Comp Against Best ($/bbl)', r => signed(r.avg_delta_best)],
+    ['responsiveness', 'Avg Responsiveness', r => formatMinutesAsTime(r.avg_speed_minutes)],
+    ['wins', 'Winning Structures', r => `${wins(r.best_quote_count)} / ${r.total_quotes || 0}`],
+    ['win-rate', 'Win Rate', r => fixed(r.win_rate_pct, 1, '%')],
+    ['coverage', 'Quote Coverage', r => fixed(r.coverage_pct, 1, '%')],
+    ['dates', 'RFQ Dates Participated', r => `${r.sessions_participated || 0}`],
+    ['rank', 'Overall Rank', r => dailyRankByCp.get(r.cp_name) ? `#${dailyRankByCp.get(r.cp_name)}` : '—'],
   ];
-  body.innerHTML = metrics.map(([label, getValue], rowIndex) => `
+  body.innerHTML = metrics.filter(([rowId]) => !state.hiddenMonthlyRows.has(rowId)).map(([rowId, label, getValue], rowIndex) => `
     <tr>
-      <td style="font-weight:${rowIndex === metrics.length - 1 ? '700' : '500'};">${label}</td>
+      <td style="font-weight:${rowIndex === metrics.length - 1 ? '700' : '500'};"><span>${label}</span> <button class="icon-action" type="button" data-hide-row="${rowId}" title="Hide ${label}" aria-label="Hide ${label}">×</button></td>
       ${ordered.map((r, i) => {
         const isBoundary = isGrouped && i === firstNonIsdaIndex;
-        return `<td style="text-align:center; font-family:'JetBrains Mono',monospace;${!r.has_activity ? 'opacity:.45;' : ''}" class="${isBoundary ? 'isda-group-boundary' : ''}">${getValue(r)}</td>`;
+        const semanticClass = valueClass(rowId, r);
+        return `<td style="text-align:center; font-family:'JetBrains Mono',monospace;${!r.has_activity ? 'opacity:.45;' : ''}" class="${semanticClass} ${isBoundary ? 'isda-group-boundary' : ''}">${getValue(r)}</td>`;
       }).join('')}
     </tr>`).join('');
+  body.querySelectorAll('[data-hide-row]').forEach(btn => btn.addEventListener('click', () => {
+    state.hiddenMonthlyRows.add(btn.dataset.hideRow);
+    renderMonthlyHorizontalComparison(rankings);
+  }));
+}
+
+function metricRowLabel(rowId) {
+  return {
+    'delta-bbg': 'Comp Against BBG',
+    'delta-best': 'Comp Against Best',
+    responsiveness: 'Avg Responsiveness',
+    wins: 'Winning Structures',
+    'win-rate': 'Win Rate',
+    coverage: 'Quote Coverage',
+    dates: 'RFQ Dates Participated',
+    rank: 'Overall Rank',
+  }[rowId] || rowId;
+}
+
+function getDimensionRows(sessions, rowMode) {
+  if (rowMode !== 'month') return sessions;
+  const grouped = new Map();
+  sessions.forEach(session => {
+    const month = String(session.date || session.session_id || '').slice(0, 7) || 'Unknown';
+    if (!grouped.has(month)) grouped.set(month, []);
+    grouped.get(month).push(session);
+  });
+  return [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([month, monthSessions]) => {
+    const cpMetrics = {};
+    const cpNames = new Set(monthSessions.flatMap(session => Object.keys(session.cp_metrics || {})));
+    cpNames.forEach(cpName => {
+      const metrics = monthSessions.map(session => (session.cp_metrics || {})[cpName]).filter(Boolean);
+      const quoteWeighted = key => {
+        const observations = metrics.filter(metric => Number(metric.quote_count) > 0 && metric[key] !== null && metric[key] !== undefined);
+        const weight = observations.reduce((sum, metric) => sum + Number(metric.quote_count), 0);
+        return weight ? observations.reduce((sum, metric) => sum + Number(metric[key]) * Number(metric.quote_count), 0) / weight : null;
+      };
+      const responseMetrics = metrics.filter(metric => Number(metric.quote_count) > 0 && metric.speed_minutes !== null && metric.speed_minutes !== undefined);
+      cpMetrics[cpName] = {
+        avg_delta_bbg: quoteWeighted('avg_delta_bbg'),
+        avg_delta_best: quoteWeighted('avg_delta_best'),
+        speed_minutes: responseMetrics.length ? responseMetrics.reduce((sum, metric) => sum + Number(metric.speed_minutes), 0) / responseMetrics.length : null,
+        win_count: metrics.reduce((sum, metric) => sum + Number(metric.win_count || 0), 0),
+        quote_count: metrics.reduce((sum, metric) => sum + Number(metric.quote_count || 0), 0),
+      };
+    });
+    return { date: month, session_id: month, cp_metrics: cpMetrics };
+  });
 }
 
 function renderDimensionMatrixTable(data) {
@@ -2173,14 +2328,15 @@ function renderDimensionMatrixTable(data) {
   if (!head || !body) return;
 
   const rankings = data.rankings || [];
-  const sessions = data.sessions || [];
+  const sessions = getDimensionRows(data.sessions || [], state.matrixRowMode);
   const dim = state.cumulativeMatrixDimension || 'bbg';
+  const rowLabel = state.matrixRowMode === 'month' ? 'RFQ Month' : 'RFQ Date';
   const { ordered, firstNonIsdaIndex, isGrouped } = getSortedMonthlyRankings(rankings);
 
   // Header
   head.innerHTML = `
     <tr>
-      <th style="min-width:140px;">RFQ Date</th>
+      <th style="min-width:140px;">${rowLabel}</th>
       ${ordered.map((r, i) => {
         const classification = classificationMeta(r.isda_category);
         const isBoundary = isGrouped && i === firstNonIsdaIndex;
@@ -2206,7 +2362,7 @@ function renderDimensionMatrixTable(data) {
 
     rowsHtml += `
       <tr>
-        <td style="font-weight:600; font-family:'JetBrains Mono',monospace; white-space:nowrap;">📅 ${escHtml(dateStr)}</td>
+        <td style="font-weight:600; font-family:'JetBrains Mono',monospace; white-space:nowrap;">${state.matrixRowMode === 'month' ? '📊' : '📅'} ${escHtml(dateStr)}</td>
         ${ordered.map((r, i) => {
           const isBoundary = isGrouped && i === firstNonIsdaIndex;
           const cpData = cpMetrics[r.cp_name] || {};
@@ -2228,7 +2384,7 @@ function renderDimensionMatrixTable(data) {
           } else if (dim === 'resp') {
             const val = cpData.speed_minutes;
             if (val !== null && val !== undefined) {
-              valStr = `${Number(val).toFixed(1)}m`;
+              valStr = formatMinutesAsTime(val);
               valStyle = val <= 10 ? 'color:#34d399;' : val <= 20 ? 'color:#fbbf24;' : 'color:#f87171;';
             }
           } else if (dim === 'wins') {
@@ -2273,7 +2429,7 @@ function renderDimensionMatrixTable(data) {
           }
         } else if (dim === 'resp') {
           if (r.avg_speed_minutes !== null && r.avg_speed_minutes !== undefined) {
-            avgStr = `${Number(r.avg_speed_minutes).toFixed(1)}m`;
+            avgStr = formatMinutesAsTime(r.avg_speed_minutes);
             avgStyle = r.avg_speed_minutes <= 10 ? 'color:#34d399;' : r.avg_speed_minutes <= 20 ? 'color:#fbbf24;' : 'color:#f87171;';
           }
         } else if (dim === 'wins') {
@@ -2317,7 +2473,6 @@ function renderDimensionMatrixTable(data) {
 function renderMonthlyCumulativeDashboard(data) {
   state.lastMonthlyData = data;
   const monthStr = data.month || '2026-08';
-  const tierPolicy = data.performance_tier_policy || { tier_1_max: 3, tier_2_max: 7 };
   let periodFormatted = data.period_label || monthStr;
   if (!data.period_label) {
     try {
@@ -2341,8 +2496,7 @@ function renderMonthlyCumulativeDashboard(data) {
 
   const statusEl = $('#monthlyRankingStatus');
   if (statusEl) {
-    const status = `Ranking uses measurable metrics only: BBG competitiveness, best-quote competitiveness, and responsiveness. Tier 1 score <= ${tierPolicy.tier_1_max}; Tier 2 > ${tierPolicy.tier_1_max} to ${tierPolicy.tier_2_max}; Tier 3 > ${tierPolicy.tier_2_max}.`;
-    statusEl.textContent = `${status} Calculation ${data.calculation_version || ''}. Auto-calculated quarterly quotes included.`;
+    statusEl.textContent = `Overall order follows the daily precedence: best quotes won, delta vs best, responsiveness, then quote coverage. Auto-calculated quarterly quotes included.`;
   }
 
   const summary = data.summary || {};
@@ -2357,15 +2511,17 @@ function renderMonthlyCumulativeDashboard(data) {
   if (statCPs) statCPs.textContent = `${summary.active_cps_count || 0} / 15 Active`;
 
   if (statAvgDelta) {
-    const dVal = summary.avg_market_delta_bbg || 0.0;
-    const dStr = (dVal >= 0 ? '+' : '') + dVal.toFixed(2) + ' $/bbl';
-    statAvgDelta.textContent = dStr;
-    statAvgDelta.style.color = dVal <= 0 ? '#34d399;' : dVal <= 0.1 ? '#fbbf24;' : '#f87171;';
+    const dVal = summary.avg_market_delta_bbg;
+    statAvgDelta.textContent = dVal === null || dVal === undefined
+      ? '—'
+      : `${dVal >= 0 ? '+' : ''}${dVal.toFixed(2)} $/bbl`;
+    statAvgDelta.style.color = dVal === null || dVal === undefined
+      ? 'var(--text-muted)' : dVal <= 0 ? 'var(--green)' : dVal <= 0.1 ? 'var(--amber)' : 'var(--red)';
   }
 
   if (statAvgSpeed) {
-    const sVal = summary.avg_market_speed_mins || 0.0;
-    statAvgSpeed.textContent = `${sVal.toFixed(1)} mins`;
+    const sVal = summary.avg_market_speed_mins;
+    statAvgSpeed.textContent = formatMinutesAsTime(sVal);
   }
 
   const deltaCard = $('#marketAvgDeltaCard');
@@ -2377,103 +2533,9 @@ function renderMonthlyCumulativeDashboard(data) {
     speedCard.title = `Formula: Sum CP response minutes / CP-date responses. Current scope: ${Number(summary.market_speed_total_mins || 0).toFixed(4)} / ${summary.market_speed_observation_count || 0}.`;
   }
 
-  const weights = data.effective_weights || {};
-  const weightLabel = key => `${((weights[key] || 0) * 100).toFixed(1)}%`;
-  const bbgWeight = $('#monthlyBbgWeight');
-  const bestWeight = $('#monthlyBestWeight');
-  const respWeight = $('#monthlyRespWeight');
-  if (bbgWeight) bbgWeight.textContent = weightLabel('bbg');
-  if (bestWeight) bestWeight.textContent = weightLabel('best');
-  if (respWeight) respWeight.textContent = weightLabel('responsiveness');
-
-  const tbody = $('#monthlyCumulativeBody');
-  if (!tbody) return;
-
   const rankings = data.rankings || [];
   renderMonthlyHorizontalComparison(rankings);
   renderDimensionMatrixTable(data);
-
-  if (rankings.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="9" class="empty-hint" style="text-align:center; padding:30px;">No RFQ data found for this analysis range.</td></tr>';
-    return;
-  }
-
-  let rowsHtml = '';
-  rankings.forEach(r => {
-    const classification = classificationMeta(r.isda_category);
-    const catBadge = `<span class="${classification.className}">${classification.label}</span>`;
-
-    let rankBadge = `<span style="font-weight:700; color:var(--text-muted);">—</span>`;
-    if (r.rank === 1) rankBadge = `<span style="display:inline-block; width:26px; height:26px; line-height:26px; background:#fbbf24; color:#18181b; font-weight:800; border-radius:50%;">1</span>`;
-    else if (r.rank === 2) rankBadge = `<span style="display:inline-block; width:26px; height:26px; line-height:26px; background:#94a3b8; color:#18181b; font-weight:800; border-radius:50%;">2</span>`;
-    else if (r.rank === 3) rankBadge = `<span style="display:inline-block; width:26px; height:26px; line-height:26px; background:#d97706; color:#ffffff; font-weight:800; border-radius:50%;">3</span>`;
-    else if (typeof r.rank === 'number') rankBadge = `<span style="font-weight:700;">#${r.rank}</span>`;
-
-    let tierClass = 'badge-tier badge-tier-inactive';
-    let tierTitle = 'No eligible activity in the selected scope.';
-    if ((r.performance_tier || '').includes('Tier 1')) {
-      tierClass = 'badge-tier badge-tier-1';
-      tierTitle = `Tier 1 (Leader): weighted rank score <= ${tierPolicy.tier_1_max}.`;
-    } else if ((r.performance_tier || '').includes('Tier 2')) {
-      tierClass = 'badge-tier badge-tier-2';
-      tierTitle = `Tier 2 (Competitive): weighted rank score > ${tierPolicy.tier_1_max} and <= ${tierPolicy.tier_2_max}.`;
-    } else if ((r.performance_tier || '').includes('Tier 3')) {
-      tierClass = 'badge-tier badge-tier-3';
-      tierTitle = `Tier 3 (Follower): weighted rank score > ${tierPolicy.tier_2_max}.`;
-    }
-
-    const dBBG = r.avg_delta_bbg !== null ? (r.avg_delta_bbg >= 0 ? '+' : '') + Number(r.avg_delta_bbg).toFixed(2) : '—';
-    const dBBGColor = r.avg_delta_bbg !== null && r.avg_delta_bbg <= 0 ? 'color:#34d399;' : r.avg_delta_bbg !== null && r.avg_delta_bbg <= 0.1 ? 'color:#fbbf24;' : 'color:inherit;';
-    const bbgRankBadge = r.rank_bbg !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_bbg})</span>` : '';
-
-    const dBest = r.avg_delta_best !== null ? (r.avg_delta_best >= 0 ? '+' : '') + Number(r.avg_delta_best).toFixed(2) : '—';
-    const bestRankBadge = r.rank_best !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_best})</span>` : '';
-
-    const speedStr = r.avg_speed_minutes !== null ? `${r.avg_speed_minutes.toFixed(1)}m` : '—';
-    const speedRankBadge = r.rank_resp !== '-' ? `<span style="font-size:10.5px; opacity:0.75; margin-left:4px;">(#${r.rank_resp})</span>` : '';
-
-    const scoreStr = typeof r.weighted_score === 'number' ? r.weighted_score.toFixed(2) : (r.weighted_score || '—');
-
-    rowsHtml += `
-      <tr style="${!r.has_activity ? 'opacity:0.5;' : ''}">
-        <td style="text-align:center;">${rankBadge}</td>
-        <td style="font-weight:700; font-size:13.5px; color:var(--text-primary);">
-          ${escHtml(r.cp_name)}
-        </td>
-        <td>
-          <div style="display:flex; align-items:center; gap:6px;">
-            ${catBadge}
-            <span class="${tierClass}" title="${tierTitle}">${escHtml(r.performance_tier)}</span>
-          </div>
-        </td>
-        <td style="text-align:right; font-family:'JetBrains Mono',monospace; font-weight:700; ${dBBGColor}">
-          ${dBBG} ${bbgRankBadge}
-        </td>
-        <td style="text-align:right; font-family:'JetBrains Mono',monospace;">
-          ${dBest} ${bestRankBadge}
-        </td>
-        <td style="text-align:center; font-family:'JetBrains Mono',monospace;">
-          ${speedStr} ${speedRankBadge}
-        </td>
-        <td style="text-align:center; font-family:'JetBrains Mono',monospace; font-weight:800; font-size:13px; color:var(--accent);">
-          ${scoreStr}
-        </td>
-        <td style="text-align:center; font-family:'JetBrains Mono',monospace; font-weight:700; color:${r.best_quote_count > 0 ? '#34d399' : 'inherit'};">
-          ${Number(r.best_quote_count).toFixed(Number(r.best_quote_count) % 1 ? 1 : 0)}
-        </td>
-        <td style="text-align:center;">
-          <div style="display:flex; align-items:center; justify-content:center; gap:6px;">
-            <div style="width:45px; height:6px; background:rgba(255,255,255,0.1); border-radius:3px; overflow:hidden;">
-              <div style="width:${Math.min(100, r.win_rate_pct)}%; height:100%; background:${r.win_rate_pct >= 50 ? '#34d399' : r.win_rate_pct >= 20 ? '#3b82f6' : '#fbbf24'};"></div>
-            </div>
-            <span style="font-family:'JetBrains Mono',monospace; font-size:12px; font-weight:700;">${r.win_rate_pct.toFixed(1)}%</span>
-          </div>
-        </td>
-      </tr>
-    `;
-  });
-
-  tbody.innerHTML = rowsHtml;
 }
 
 // ================================================================

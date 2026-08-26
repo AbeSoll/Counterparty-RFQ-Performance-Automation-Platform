@@ -216,6 +216,64 @@ def test_anz_switches_to_slash_shorthand():
     assert res.is_complete is True
 
 
+def test_bnpp_alias_uses_bnp_parser():
+    text = """
+    tenor\tswap ref\tput spread\toffer
+    Jan-27\t80.65\t80.65/75.65\t2.76
+    Jan-27\t80.65\t80.65/70.65\t4.80
+    Feb-27\t79.72\t79.72/74.72\t2.71
+    Feb-27\t79.72\t79.72/69.72\t4.72
+    Mar-27\t78.92\t78.92/73.92\t2.63
+    Mar-27\t78.92\t78.92/68.92\t4.61
+    Jan27-Mar27\t79.77\t79.77/74.77\t2.70
+    Jan27-Mar27\t79.77\t79.77/69.77\t4.71
+    """
+    res = factory.parse("BNPP", text, rfq_a=datetime(2026, 8, 24, 16, 52, 3))
+    assert res.cp_name == "BNP"
+    assert len(res.quotes) == 8
+    assert res.is_complete is True
+
+
+def test_mlil_alternate_ps_format_uses_atm_as_swap_ref():
+    text = """
+    MLIL
+    Jan'27
+    82/77ps .../2.61
+    82/72ps .../4.50
+    Feb'27
+    81/76ps .../2.59
+    81/71ps .../4.42
+    Mar'27
+    80/75ps .../2.55
+    80/70ps .../4.42
+    Q1'27
+    81/76ps .../2.59
+    81/71ps .../4.48
+    """
+    res = factory.parse("MLIL", text, rfq_a=datetime(2026, 8, 24, 16, 56, 38))
+    assert len(res.quotes) == 8
+    assert res.is_complete is True
+    quote = res.get_quote("Jan27", "-5")
+    assert quote.atm_strike == 82.0
+    assert quote.swap_ref == 82.0
+
+
+def test_anz_compact_format_keeps_first_slash_value_as_atm():
+    text = """
+    Jan27 82.50/77.50 & 72.50 2.63 & 4.52
+    Feb27 81.75/76.75 & 71.75 2.59 & 4.42
+    Mar27 80.75/75.75 & 70.75 2.55 & 4.42
+    Q127 81.80/76.80 & 71.80 2.59 & 4.48
+    """
+    res = factory.parse("ANZ", text, rfq_a=datetime(2026, 8, 24, 17, 4, 59))
+    assert len(res.quotes) == 8
+    assert res.is_complete is True
+    quote = res.get_quote("Jan27", "-10")
+    assert quote.atm_strike == 82.50
+    assert quote.lower_strike == 72.50
+    assert quote.swap_ref == 82.50
+
+
 def test_macq_7column_single_row():
     """MACQ sends 7-column single-row table with both -5 and -10 bands."""
     text = """

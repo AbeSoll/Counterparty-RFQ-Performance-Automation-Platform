@@ -51,10 +51,29 @@ class ANZParser(BaseCPParser):
     _COL_PREM5  = 5   # index 4 is sometimes blank/put-strike col
     _COL_SELL10 = 6
     _COL_PREM10 = 8
+    _COMPACT_ROW = re.compile(
+        r"^(?P<tenor>\S+)\s+(?P<spread>[\d.]+\s*/\s*[\d.]+)\s*&\s*(?P<lower10>[\d.]+)\s+(?P<prem5>[\d.]+)\s*&\s*(?P<prem10>[\d.]+)$"
+    )
 
     def _parse(self, raw_text: str, rfq_a: Optional[datetime]) -> CPQuote:
         quotes: List[TenorQuote] = []
         errors: List[str] = []
+        for line in raw_text.splitlines():
+            compact = self._COMPACT_ROW.match(line.strip())
+            if not compact:
+                continue
+            try:
+                tenor = normalize_tenor(compact.group("tenor"))
+                atm, lower5 = (clean_price(value) for value in compact.group("spread").split("/"))
+                lower10 = clean_price(compact.group("lower10"))
+                prem5 = clean_price(compact.group("prem5"))
+                prem10 = clean_price(compact.group("prem10"))
+                quotes.append(TenorQuote(tenor, "-5", atm, lower5, prem5, atm))
+                quotes.append(TenorQuote(tenor, "-10", atm, lower10, prem10, atm))
+            except (ValueError, IndexError) as exc:
+                errors.append(f"ANZ compact row parse error: {exc}")
+        if quotes:
+            return self._make_quote(self.CP_NAME, rfq_a, quotes, raw_text, errors)
         rows = extract_table_rows(raw_text, skip_header=True)
 
         for row in rows:

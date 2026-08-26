@@ -507,7 +507,7 @@ def build_approved_record(
     result = draft.get("result") or {}
     return {
         "cp_name": cp_name,
-        "rfq_a": arrival.isoformat(),
+        "rfq_a": arrival.strftime("%H:%M:%S"),
         "quotes": quotes,
         "confidence": float(result.get("confidence") or 0.0),
         "expected_count": int(result.get("expected_count") or len(quotes)),

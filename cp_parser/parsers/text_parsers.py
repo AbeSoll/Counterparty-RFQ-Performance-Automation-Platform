@@ -48,7 +48,8 @@ class MLILParser(BaseCPParser):
     )
     # Matches: "81/76 ... 2.81"  or  "81/76...2.81"
     _QUOTE_LINE = re.compile(
-        r"([\d.]+)\s*/\s*([\d.]+)\s*\.+\s*([\d.]+)"
+        r"([\d.]+)\s*/\s*([\d.]+)(?:\s*(?:ps|put\s*spread))?\s*(?:\.\.\.)?\s*/?\s*([\d.]+)",
+        re.IGNORECASE,
     )
 
     def _parse(self, raw_text: str, rfq_a: Optional[datetime]) -> CPQuote:
@@ -71,6 +72,16 @@ class MLILParser(BaseCPParser):
                 tenor_str = raw_tenor + (yr_suffix if yr_suffix else "27")
                 current_tenor = normalize_tenor(tenor_str)
                 current_swap  = safe_float(m_tenor.group(3))
+                continue
+
+            tenor_only = re.match(
+                r"^(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|q[1-4])['\-\s]?(\d{2})?\b",
+                line,
+                re.IGNORECASE,
+            )
+            if tenor_only:
+                current_tenor = normalize_tenor(tenor_only.group(1) + (tenor_only.group(2) or "27"))
+                current_swap = 0.0
                 continue
 
             m_quote = self._QUOTE_LINE.search(line)

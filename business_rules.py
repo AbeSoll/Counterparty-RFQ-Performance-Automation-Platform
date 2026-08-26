@@ -51,6 +51,7 @@ CP_CLASSIFICATION = {
 CP_ALIASES = {
     "ANZ": "ANZ",
     "BNP": "BNP",
+    "BNPP": "BNP",
     "CITI": "CITI",
     "CITIBANK": "CITI",
     "CIMB": "CIMB/I",

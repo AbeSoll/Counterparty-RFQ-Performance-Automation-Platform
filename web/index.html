@@ -10,7 +10,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=7">
+  <link rel="stylesheet" href="styles.css?v=8">
 </head>
 
 <body>
@@ -70,10 +70,10 @@
   <!-- ============================================================ -->
   <!-- RFQ Configuration Modal / Drawer                             -->
   <!-- ============================================================ -->
-  <div class="modal-backdrop" id="sessionModal">
+  <div class="modal-backdrop" id="sessionModal" role="dialog" aria-modal="true" aria-labelledby="sessionModalTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <div class="modal-title">⚙️ RFQ & Tenor Configuration</div>
+        <div class="modal-title" id="sessionModalTitle">⚙️ RFQ & Tenor Configuration</div>
         <button class="modal-close" id="closeSessionModal">✕</button>
       </div>
 
@@ -457,6 +457,16 @@
                   title="Separate into ISDA Banks (10) first, followed by Non-ISDA Merchants (5) on the same table"
                   style="font-size:11.5px; padding:5px 13px;">🏛️ ISDA First → Non-ISDA</button>
               </div>
+                <label class="analysis-sort-control">Sort by
+                  <select id="dailyMetricSort" aria-label="Sort daily analysis by metric">
+                    <option value="overall">Overall ranking</option>
+                    <option value="wins">Best quotes won</option>
+                    <option value="bbg">Competitiveness vs BBG</option>
+                    <option value="best">Competitiveness vs best</option>
+                    <option value="responsiveness">Responsiveness</option>
+                    <option value="coverage">Quote coverage</option>
+                  </select>
+                </label>
             </div>
             <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
               <span id="summaryStatusText">Auto-sorted by Best Overall Quotes</span>
@@ -613,6 +623,16 @@
                   title="Separate into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
                   style="font-size:11.5px; padding:5px 13px;">🏛️ ISDA First → Non-ISDA</button>
               </div>
+              <label class="analysis-sort-control">Sort by
+                <select id="monthlyMetricSort" aria-label="Sort cumulative analysis by metric">
+                  <option value="overall">Overall ranking</option>
+                  <option value="wins">Best quotes won</option>
+                  <option value="bbg">Competitiveness vs BBG</option>
+                  <option value="best">Competitiveness vs best</option>
+                  <option value="responsiveness">Responsiveness</option>
+                  <option value="coverage">Quote coverage</option>
+                </select>
+              </label>
             </div>
             <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
               <span id="monthlySummaryStatusText">Auto-sorted by Best Cumulative Rank</span>
@@ -625,6 +645,7 @@
               <div class="table-header__title">🏆 Cumulative Cross-Counterparty Comparison</div>
               <div class="table-header__tag">Selected Scope Performance</div>
             </div>
+            <div id="monthlyHiddenRows" class="hidden-analysis-items" aria-live="polite"></div>
             <div class="matrix-table-wrap">
               <table id="monthlyPerformanceTable" class="perf-summary-table" style="width:100%; min-width:1500px;">
                 <thead id="monthlyPerformanceHead"></thead>
@@ -653,6 +674,12 @@
                 <button class="pill-btn" data-dim="rfqs" style="font-size:11.5px; padding:5px 11px;">📋 # of
                   Quotes</button>
               </div>
+              <label class="analysis-sort-control">Rows
+                <select id="matrixRowMode" aria-label="Historical matrix row grouping">
+                  <option value="date">RFQ Date</option>
+                  <option value="month">RFQ Month</option>
+                </select>
+              </label>
             </div>
             <div class="matrix-table-wrap" id="dimensionMatrixWrap">
               <table id="dimensionMatrixTable" class="perf-summary-table" style="width:100%; min-width:1500px;">
@@ -662,44 +689,13 @@
             </div>
           </div>
 
-          <!-- Monthly Leaderboard Table -->
-          <div class="table-container">
-            <div class="table-header">
-              <div class="table-header__title">🏅 Cumulative Leaderboard & Ranking (<span id="monthlyTableTitle">Aug
-                  2026</span>)</div>
-              <div class="table-header__tag">Aggregated Across Selected RFQ Dates</div>
-            </div>
-            <div class="matrix-table-wrap">
-              <table id="monthlyCumulativeTable" style="width:100%;">
-                <thead>
-                  <tr>
-                    <th style="width:65px; text-align:center;">Final Rank</th>
-                    <th>Counterparty</th>
-                    <th
-                      title="Classification shows the ISDA category and performance tier. Tier 1: score <= 3; Tier 2: score > 3 to 7; Tier 3: score > 7. Lower score is better.">
-                      Classification</th>
-                    <th style="text-align:right;">Comp vs BBG (<span id="monthlyBbgWeight">25%</span>)</th>
-                    <th style="text-align:right;">Comp vs Best (<span id="monthlyBestWeight">25%</span>)</th>
-                    <th style="text-align:center;">Responsiveness (<span id="monthlyRespWeight">40%</span>)</th>
-                    <th style="text-align:center; font-weight:700; color:var(--accent);"
-                      title="Lower weighted rank score is better">Rank Score</th>
-                    <th style="text-align:center;">Wins (Best Quotes)</th>
-                    <th style="text-align:center;">Win Rate (%)</th>
-                  </tr>
-                </thead>
-                <tbody id="monthlyCumulativeBody">
-                  <!-- Dynamically populated monthly rankings -->
-                </tbody>
-              </table>
-            </div>
-          </div>
         </div>
 
       </div>
     </div>
 
     <!-- Custom Confirmation Modal (Enterprise Non-blocking) -->
-    <div class="modal-backdrop" id="confirmModal" style="z-index: 2000;">
+    <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitleText" aria-describedby="confirmModalMessage" style="z-index: 2000;">
       <div class="modal-card"
         style="max-width: 440px; border-color: rgba(248, 113, 113, 0.4); box-shadow: 0 25px 60px rgba(0, 0, 0, 0.7);">
         <div class="modal-header">
@@ -725,7 +721,7 @@
     <div class="toast-container" id="toastContainer"></div>
 
     <script src="bbg_fields.js?v=1"></script>
-    <script src="app.js?v=12"></script>
+    <script src="app.js?v=19"></script>
 </body>
 
 </html>

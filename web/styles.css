@@ -1734,3 +1734,59 @@ tbody tr.stagger-enter {
 .cell-rank-1 { background: rgba(251, 191, 36, 0.25); color: #fbbf24; }
 .cell-rank-2 { background: rgba(148, 163, 184, 0.25); color: #cbd5e1; }
 .cell-rank-3 { background: rgba(217, 119, 6, 0.25); color: #f59e0b; }
+
+.analysis-sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.analysis-sort-control select {
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.icon-action {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.icon-action:hover,
+.icon-action:focus-visible {
+  border-color: var(--red);
+  color: var(--red);
+}
+
+.hidden-analysis-items {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.hidden-analysis-item {
+  padding: 4px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--bg-input);
+  color: var(--accent-strong);
+  cursor: pointer;
+  font: inherit;
+}

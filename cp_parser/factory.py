@@ -285,6 +285,7 @@ class CPParserFactory:
     _CANONICAL_MAP: Dict[str, str] = {
         "ANZ": "ANZ",
         "BNP": "BNP",
+        "BNPP": "BNP",
         "CITI": "CITI",
         "CITIBANK": "CITI",
         "CIMB": "CIMB/I",
@@ -324,6 +325,7 @@ class CPParserFactory:
     _REGISTRY: Dict[str, Type[BaseCPParser]] = {
         "ANZ":       ANZParser,
         "BNP":       BNPParser,
+        "BNPP":      BNPParser,
         "CITI":      CITIParser,
         "CIMB":      CIMBParser,
         "CIMB/I":    CIMBParser,
@@ -475,11 +477,11 @@ class CPParserFactory:
             for strategy, candidate in candidates
         ]
 
-        candidate_conflicts = [
-            {"strategy": strategy, **conflict}
-            for strategy, _, audit in audited_candidates
-            for conflict in audit["conflicts"]
-        ]
+        # Keep fallback conflicts in candidate evaluations for auditability,
+        # but only conflicts from the selected interpretation are approval
+        # relevant. A valid CP-specific parser should not be penalized by a
+        # generic parser misreading the same table.
+        candidate_conflicts = []
 
         # Do not merge strategies: the same numeric token may have a different
         # meaning in another layout. Surface disagreement between complete
@@ -543,6 +545,10 @@ class CPParserFactory:
         best_strategy, best_candidate, best_audit = max(
             audited_candidates, key=score
         )
+        candidate_conflicts = [
+            {"strategy": best_strategy, **conflict}
+            for conflict in best_audit["conflicts"]
+        ]
 
         # 4. Keep only coherent, unique structures before optional strip synthesis.
         valid_quotes = best_audit["quotes"]
