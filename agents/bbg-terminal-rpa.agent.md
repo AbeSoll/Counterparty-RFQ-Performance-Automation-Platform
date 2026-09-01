@@ -1,4 +1,4 @@
----
+----
 name: bbg-terminal-rpa
 description: "Owns safe, auditable Bloomberg benchmark acquisition through approved manual paste, file ingest, or explicitly authorised terminal RPA."
 model: Claude Sonnet 4.6
