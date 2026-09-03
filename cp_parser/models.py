@@ -7,9 +7,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from business_rules import normalize_tenor_band_pairs, session_tenor_band_pairs
+
 EXPECTED_TENORS = ["Jan27", "Feb27", "Mar27", "Q127"]
 EXPECTED_BANDS  = ["-5", "-10"]
-PARSER_VERSION = "2.1.0"
+PARSER_VERSION = "2.2.0"
 
 
 @dataclass
@@ -246,14 +248,23 @@ class SessionConfig:
     commodity:      str = "Brent (CO1)"
     tenors:         List[str] = field(default_factory=lambda: ["Jan27", "Feb27", "Mar27", "Q127"])
     bands:          List[str] = field(default_factory=lambda: ["-5", "-10"])
+    tenor_band_pairs: Optional[List[dict]] = None
     rfq_t:          str = ""             # e.g. "16:40:21"
     bbg_benchmarks: dict = field(default_factory=dict) # key: "Jan27|-5" -> dict
     source_workbook: str = ""             # stable import identity (internal only)
     source_sheet_name: str = ""           # stable import identity (internal only)
 
+    def __post_init__(self) -> None:
+        source = {"tenors": self.tenors, "bands": self.bands}
+        if self.tenor_band_pairs is not None:
+            source["tenor_band_pairs"] = self.tenor_band_pairs
+        self.tenor_band_pairs = session_tenor_band_pairs(source)
+        self.tenors = list(dict.fromkeys(pair["tenor"] for pair in self.tenor_band_pairs))
+        self.bands = list(dict.fromkeys(pair["band"] for pair in self.tenor_band_pairs))
+
     @property
     def expected_quote_count(self) -> int:
-        return len(self.tenors) * len(self.bands)
+        return len(self.tenor_band_pairs)
 
     def to_dict(self) -> dict:
         return {
@@ -263,6 +274,7 @@ class SessionConfig:
             "commodity":            self.commodity,
             "tenors":               self.tenors,
             "bands":                self.bands,
+            "tenor_band_pairs":     list(self.tenor_band_pairs),
             "rfq_t":                self.rfq_t,
             "expected_quote_count": self.expected_quote_count,
             "bbg_benchmarks":       self.bbg_benchmarks,
@@ -272,7 +284,10 @@ class SessionConfig:
 
     @classmethod
     def from_dict(cls, data: dict) -> SessionConfig:
-        exercise_sequence = 1
+        try:
+            exercise_sequence = max(1, int(data.get("exercise_sequence") or 1))
+        except (TypeError, ValueError):
+            exercise_sequence = 1
 
         benchmarks = {
             str(key): {k: v for k, v in benchmark.items() if k != "dealer"}
@@ -287,6 +302,11 @@ class SessionConfig:
             commodity=data.get("commodity", "Brent (CO1)"),
             tenors=data.get("tenors", ["Jan27", "Feb27", "Mar27", "Q127"]),
             bands=data.get("bands", ["-5", "-10"]),
+            tenor_band_pairs=(
+                normalize_tenor_band_pairs(data.get("tenor_band_pairs"))
+                if "tenor_band_pairs" in data
+                else None
+            ),
             rfq_t=data.get("rfq_t", ""),
             bbg_benchmarks=benchmarks,
             source_workbook=str(data.get("source_workbook") or ""),

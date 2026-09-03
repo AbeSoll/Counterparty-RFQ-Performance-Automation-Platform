@@ -17,6 +17,12 @@ const state = {
     commodity: 'Brent (CO1)',
     tenors: ['Jan27', 'Feb27', 'Mar27', 'Q127'],
     bands: ['-5', '-10'],
+    tenor_band_pairs: [
+      { tenor: 'Jan27', band: '-5' }, { tenor: 'Jan27', band: '-10' },
+      { tenor: 'Feb27', band: '-5' }, { tenor: 'Feb27', band: '-10' },
+      { tenor: 'Mar27', band: '-5' }, { tenor: 'Mar27', band: '-10' },
+      { tenor: 'Q127', band: '-5' }, { tenor: 'Q127', band: '-10' },
+    ],
     rfq_t: '16:40:21',
     expected_quote_count: 8,
     bbg_benchmarks: {},
@@ -81,6 +87,7 @@ const newBandInput         = $('#newBandInput');
 const addBandBtn           = $('#addBandBtn');
 const bandCountLabel       = $('#bandCountLabel');
 const bandQuickSelector    = $('#bandQuickSelector');
+const tenorBandPairSelector = $('#tenorBandPairSelector');
 const calcTenorCount       = $('#calcTenorCount');
 const calcBandCount        = $('#calcBandCount');
 const calcTotalExpected    = $('#calcTotalExpected');
@@ -209,6 +216,11 @@ async function init() {
     const btn = e.target.closest('.band-toggle-btn');
     if (!btn || !btn.dataset.band) return;
     toggleBand(btn.dataset.band);
+  });
+  tenorBandPairSelector?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-pair-tenor][data-pair-band]');
+    if (!btn) return;
+    toggleTenorBandPair(btn.dataset.pairTenor, btn.dataset.pairBand);
   });
 
   sessionRfqT.addEventListener('blur', () => {
@@ -474,7 +486,7 @@ async function handleNewSessionClick() {
   openSessionModal();
   sessionDate.value = new Date().toISOString().slice(0, 10);
   sessionRfqT.value = '00:00:00';
-  showToast('Choose a date and click Save to create or open its RFQ', 'info');
+  showToast('Choose a date and click Save to create its next RFQ', 'info');
 }
 
 // ================================================================
@@ -542,13 +554,54 @@ function closeSessionModalFn() {
 function updateSessionStructureCalculation() {
   const tCount = (state.session.tenors || []).length;
   const bCount = (state.session.bands || []).length;
-  const total = tCount * bCount;
+  const total = getSessionPairs().length;
 
   if (tenorCountLabel) tenorCountLabel.textContent = `${tCount} tenors selected`;
   if (bandCountLabel) bandCountLabel.textContent = `${bCount} bands selected`;
   if (calcTenorCount) calcTenorCount.textContent = tCount;
   if (calcBandCount) calcBandCount.textContent = bCount;
-  if (calcTotalExpected) calcTotalExpected.textContent = `${total} structures`;
+  if (calcTotalExpected) calcTotalExpected.textContent = `${total} selected structures`;
+}
+
+function getSessionPairs() {
+  const pairs = Array.isArray(state.session.tenor_band_pairs)
+    ? state.session.tenor_band_pairs
+    : [];
+  const seen = new Set();
+  return pairs.filter(pair => {
+    const tenor = String(pair?.tenor || '').trim();
+    const band = String(pair?.band || '').trim();
+    const key = `${tenor.toLowerCase()}|${band}`;
+    if (!tenor || !band || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).map(pair => ({ tenor: String(pair.tenor).trim(), band: String(pair.band).trim() }));
+}
+
+function renderTenorBandPairs() {
+  if (!tenorBandPairSelector) return;
+  const selected = new Set(getSessionPairs().map(pair => `${pair.tenor}|${pair.band}`));
+  tenorBandPairSelector.innerHTML = (state.session.tenors || []).map(tenor => `
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <strong style="min-width:64px;">${escHtml(tenor)}</strong>
+      ${(state.session.bands || []).map(band => {
+        const active = selected.has(`${tenor}|${band}`);
+        return `<button type="button" class="pill-btn${active ? ' active' : ''}"
+          data-pair-tenor="${escHtml(tenor)}" data-pair-band="${escHtml(band)}"
+          aria-pressed="${active}">${escHtml(band)}</button>`;
+      }).join('')}
+    </div>
+  `).join('');
+  updateSessionStructureCalculation();
+}
+
+function toggleTenorBandPair(tenor, band) {
+  const pairs = getSessionPairs();
+  const index = pairs.findIndex(pair => pair.tenor === tenor && pair.band === band);
+  if (index >= 0) pairs.splice(index, 1);
+  else pairs.push({ tenor, band });
+  state.session.tenor_band_pairs = pairs;
+  renderTenorBandPairs();
 }
 
 function renderTenorTags() {
@@ -568,6 +621,7 @@ function renderTenorTags() {
   });
 
   updateSessionStructureCalculation();
+  renderTenorBandPairs();
 }
 
 function handleAddTenor() {
@@ -590,6 +644,7 @@ function removeTenor(tenor) {
     return;
   }
   state.session.tenors = state.session.tenors.filter(t => t !== tenor);
+  state.session.tenor_band_pairs = getSessionPairs().filter(pair => pair.tenor !== tenor);
   renderTenorTags();
 }
 
@@ -602,21 +657,23 @@ function formatTenorInput(raw) {
 }
 
 function applyTenorPreset(preset) {
-  if (preset === 'q1') {
-    state.session.tenors = ['Jan27', 'Feb27', 'Mar27', 'Q127'];
-  } else if (preset === 'q2') {
-    state.session.tenors = ['Apr27', 'May27', 'Jun27', 'Q227'];
-  } else if (preset === 'h1') {
-    state.session.tenors = ['Jan27', 'Feb27', 'Mar27', 'Apr27', 'May27', 'Jun27', 'Q127', 'Q227'];
-  } else if (preset === 'full') {
-    state.session.tenors = [
-      'Jan27', 'Feb27', 'Mar27', 'Apr27', 'May27', 'Jun27',
-      'Jul27', 'Aug27', 'Sep27', 'Oct27', 'Nov27', 'Dec27',
-      'Q127', 'Q227', 'Q327', 'Q427'
-    ];
+  try {
+    const tenors = window.RFQTenorPresets.quarterTenors(
+      preset,
+      sessionDate.value || state.session.date
+    );
+    const preservedPairs = window.RFQTenorPresets.preservePairsForTenors(
+      getSessionPairs(),
+      tenors
+    );
+
+    state.session.tenors = tenors;
+    state.session.tenor_band_pairs = preservedPairs;
+    renderTenorTags();
+    showToast(`Applied ${preset.toUpperCase()} tenor preset`, 'success');
+  } catch (error) {
+    showToast(error.message, 'error');
   }
-  renderTenorTags();
-  showToast(`Applied preset: ${preset.toUpperCase()}`, 'success');
 }
 
 // Band Protection Manager
@@ -646,6 +703,7 @@ function renderBandTags() {
   }
 
   updateSessionStructureCalculation();
+  renderTenorBandPairs();
 }
 
 function handleAddBand() {
@@ -683,6 +741,7 @@ function toggleBand(band) {
       return;
     }
     state.session.bands = state.session.bands.filter(b => b !== band);
+    state.session.tenor_band_pairs = getSessionPairs().filter(pair => pair.band !== band);
   } else {
     state.session.bands.push(band);
     state.session.bands.sort((a, b) => Math.abs(parseFloat(a)) - Math.abs(parseFloat(b)));
@@ -696,6 +755,7 @@ function removeBand(band) {
     return;
   }
   state.session.bands = state.session.bands.filter(b => b !== band);
+  state.session.tenor_band_pairs = getSessionPairs().filter(pair => pair.band !== band);
   renderBandTags();
 }
 
@@ -711,6 +771,7 @@ function applyBandPreset(preset) {
   } else if (preset === 'all') {
     state.session.bands = ['-5', '-6', '-7', '-8', '-9', '-10'];
   }
+  state.session.tenor_band_pairs = getSessionPairs().filter(pair => state.session.bands.includes(pair.band));
   renderBandTags();
   showToast(`Applied band preset: ${preset.toUpperCase()}`, 'success');
 }
@@ -722,7 +783,13 @@ async function handleSaveSessionConfig() {
     rfq_t: sessionRfqT.value,
     tenors: state.session.tenors,
     bands: state.session.bands,
+    tenor_band_pairs: getSessionPairs(),
   };
+
+  if (!payload.tenor_band_pairs.length) {
+    showToast('Select at least one tenor-band pair', 'error');
+    return;
+  }
 
   try {
     const endpoint = state.isCreatingSession ? '/api/sessions/new' : '/api/session';
@@ -751,10 +818,10 @@ async function handleSaveSessionConfig() {
       renderApprovedSidebar();
       closeSessionModalFn();
       await loadSessionList();
-      const message = data.status === 'existing'
-        ? `RFQ date ${state.session.date} already existed and was opened`
-        : `RFQ saved: ${state.session.expected_quote_count} quotes expected`;
-      showToast(message, data.status === 'existing' ? 'info' : 'success');
+      showToast(
+        `Created ${rfqDateLabel(state.session)}: ${state.session.expected_quote_count} quotes expected`,
+        'success'
+      );
     }
   } catch (e) {
     showToast('Failed to save RFQ configuration: ' + e.message, 'error');
@@ -837,7 +904,7 @@ function updateSessionPill() {
   const tCount = state.session.tenors.length;
   const expected = state.session.expected_quote_count;
   const dStr = state.session.date ? formatDateDDMMYYYY(state.session.date) : '';
-  sessionSummaryPill.textContent = `${dStr} · ${tCount} Tenors (${expected} Quotes)`;
+  sessionSummaryPill.textContent = `${dStr} · ${tCount} Tenors (${expected} Explicit Pairs)`;
 }
 
 // ================================================================
@@ -924,15 +991,15 @@ function syncLinkedBbgFields(tenor, sourceField, rawValue, sourceBand, sourceInp
 
 function renderBbgTable() {
   bbgTableBody.innerHTML = '';
-  const tenors = state.session.tenors;
-  const bands  = state.session.bands;
+  const pairs = getSessionPairs();
   const bbgMap = state.session.bbg_benchmarks || {};
 
   let filledCount = 0;
-  const totalRows = tenors.length * bands.length;
+  const totalRows = pairs.length;
 
-  for (const t of tenors) {
-    for (const b of bands) {
+  for (const pair of pairs) {
+      const t = pair.tenor;
+      const b = pair.band;
       const key = `${t}|${b}`;
       const saved = bbgMap[key] || {};
       if (saved.premium && parseFloat(saved.premium) > 0) filledCount++;
@@ -990,7 +1057,6 @@ function renderBbgTable() {
       });
 
       bbgTableBody.appendChild(tr);
-    }
   }
 
   bbgBadge.textContent = `${filledCount}/${totalRows}`;
@@ -1300,7 +1366,7 @@ function assessApprovalReadiness() {
     1,
     Number(result?.expected_count)
       || Number(state.session.expected_quote_count)
-      || ((state.session.tenors || []).length * (state.session.bands || []).length)
+      || getSessionPairs().length
       || 1,
   );
   const blockedReasons = [];
@@ -1310,8 +1376,7 @@ function assessApprovalReadiness() {
     blockedReasons.push('No valid quotes are available to approve.');
   }
 
-  const activeTenors = new Set((state.session.tenors || []).map(String));
-  const activeBands = new Set((state.session.bands || []).map(String));
+  const activePairs = new Set(getSessionPairs().map(pair => `${pair.tenor}|${pair.band}`));
   const seenKeys = new Set();
   const invalidKeys = [];
   const unexpectedKeys = [];
@@ -1329,7 +1394,7 @@ function assessApprovalReadiness() {
     if (seenKeys.has(key)) duplicateKeys.push(key);
     seenKeys.add(key);
 
-    if ((activeTenors.size && !activeTenors.has(tenor)) || (activeBands.size && !activeBands.has(band))) {
+    if (activePairs.size && !activePairs.has(key)) {
       unexpectedKeys.push(key);
     }
 
@@ -1971,27 +2036,7 @@ function metricSortLabel(mode) {
   }[mode] || 'Comp vs best';
 }
 
-function sortByMetric(rows, mode = 'overall', monthly = false) {
-  const value = (row) => {
-    if (mode === 'wins') return Number(monthly ? row.best_quote_count : row.win_count) || 0;
-    if (mode === 'bbg') return row.avg_delta_bbg;
-    if (mode === 'best' || mode === 'overall') return row.avg_delta_best;
-    if (mode === 'responsiveness') return monthly ? row.avg_speed_minutes : row.responsiveness_sec;
-    if (mode === 'coverage') return row.coverage_pct;
-    return row.rank;
-  };
-  const descending = mode === 'wins' || mode === 'coverage';
-  return [...rows].sort((a, b) => {
-    const aValue = value(a);
-    const bValue = value(b);
-    const aInactive = aValue === null || aValue === undefined || aValue === '-';
-    const bInactive = bValue === null || bValue === undefined || bValue === '-';
-    if (aInactive !== bInactive) return aInactive ? 1 : -1;
-    if (aInactive && bInactive) return String(a.cp_name).localeCompare(String(b.cp_name));
-    const difference = descending ? Number(bValue) - Number(aValue) : Number(aValue) - Number(bValue);
-    return difference || String(a.cp_name).localeCompare(String(b.cp_name));
-  });
-}
+const { sortByMetric, rankByMetric, sortByDimension, rankByDimension } = window.RFQRanking;
 
 function nullableNumber(value) {
   return value === null || value === undefined || value === '-' ? Number.POSITIVE_INFINITY : Number(value);
@@ -2029,10 +2074,7 @@ function renderSummaryDashboard(data) {
     });
   }
 
-  let filteredSummaries = sortByMetric(allSummaries, state.metricSortMode, false);
-  const overallRankByCp = new Map(
-    sortByMetric(allSummaries, 'overall', false).map((cp, index) => [cp.cp_name, cp.rank === '-' ? null : index + 1])
-  );
+  let filteredSummaries = [...allSummaries];
   if (state.allCpSortMode === 'isda-first') {
     const isdaList = filteredSummaries.filter(c => c.isda_category === 'ISDA');
     const nonIsdaList = filteredSummaries.filter(c => c.isda_category !== 'ISDA');
@@ -2043,10 +2085,9 @@ function renderSummaryDashboard(data) {
   const firstNonIsdaIndex = isGroupedMode ? filteredSummaries.findIndex(c => c.isda_category === 'Non-ISDA') : -1;
 
   if (summaryStatusText) {
-    const metricLabel = metricSortLabel(state.metricSortMode);
     summaryStatusText.textContent = isGroupedMode
-      ? `🏛️ ISDA Banks first, then Non-ISDA Merchants · ${metricLabel}`
-      : `⚡ Sorted by ${metricLabel}`;
+      ? '🏛️ ISDA Banks first, then Non-ISDA Merchants · Overall rank'
+      : '⚡ Sorted by overall rank';
   }
 
   // 1. Render Executive Performance Summary Table (Image 1 & 2 Design)
@@ -2083,11 +2124,11 @@ function renderSummaryDashboard(data) {
       let rBest = '<tr><td class="metric-title">Comp Against Best ($/bbl)</td>';
       let rResp = '<tr><td class="metric-title">Responsiveness (RFQ.A − RFQ.T)</td>';
       let rWon = '<tr><td class="metric-title">Winning Structures</td>';
-      let rRank = '<tr class="rank-row"><td class="metric-title" style="font-weight:800; color:var(--text-primary);">Overall Rank</td>';
+      let rRank = '<tr class="rank-row"><td class="metric-title" style="font-weight:800; color:var(--text-primary);">Rank</td>';
 
       filteredSummaries.forEach((cp, idx) => {
         const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
-        const overallRank = overallRankByCp.get(cp.cp_name) ?? null;
+        const selectedRank = cp.rank === '-' || cp.rank === null || cp.rank === undefined ? null : cp.rank;
         const formatDailyDelta = (val) => {
           if (val === null || val === undefined) return { text: '—', cls: 'delta-pos' };
           const num = Number(val);
@@ -2107,7 +2148,7 @@ function renderSummaryDashboard(data) {
         rBest += `<td class="font-mono ${dBestFmt.cls}${boundaryClass}">${dBestFmt.text}</td>`;
         rResp += `<td class="${respClass}${boundaryClass}">${cp.responsiveness_str || '—'}</td>`;
         rWon += `<td class="font-mono${boundaryClass}" style="font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.win_count} / ${totalStructures}</td>`;
-        rRank += `<td class="${overallRank === 1 ? 'rank-1' : ''}${boundaryClass}">${overallRank === null ? '—' : `#${overallRank}`}</td>`;
+        rRank += `<td class="${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}">${selectedRank === null ? '—' : `#${selectedRank}`}</td>`;
       });
 
       rBbg += '</tr>';
@@ -2301,12 +2342,9 @@ function initViewModeSwitcher() {
     loadMonthlyCumulativeSummary();
   });
 
-  ['#dailyMetricSort', '#monthlyMetricSort'].forEach(selector => {
-    $(selector)?.addEventListener('change', (event) => {
-      state.metricSortMode = event.target.value || 'best';
-      if (state.lastSummaryData) renderSummaryDashboard(state.lastSummaryData);
-      if (state.lastMonthlyData) renderMonthlyCumulativeDashboard(state.lastMonthlyData);
-    });
+  $('#monthlyMetricSort')?.addEventListener('change', (event) => {
+    state.metricSortMode = event.target.value || 'best';
+    if (state.lastMonthlyData) renderMonthlyCumulativeDashboard(state.lastMonthlyData);
   });
   const monthPicker = $('#monthlyMonthPicker');
   monthPicker?.addEventListener('change', () => {
@@ -2418,6 +2456,25 @@ function getSortedMonthlyRankings(rankings) {
   };
 }
 
+function getDimensionSortedMonthlyRankings(rankings, dimension) {
+  const mode = state.allCpSortMode || 'isda-first';
+  const sortedRankings = sortByDimension(rankings, dimension);
+  if (mode === 'isda-first') {
+    const isdaList = sortedRankings.filter(r => r.isda_category === 'ISDA');
+    const nonIsdaList = sortedRankings.filter(r => r.isda_category !== 'ISDA');
+    return {
+      ordered: [...isdaList, ...nonIsdaList],
+      firstNonIsdaIndex: isdaList.length,
+      isGrouped: true,
+    };
+  }
+  return {
+    ordered: sortedRankings,
+    firstNonIsdaIndex: -1,
+    isGrouped: false,
+  };
+}
+
 function renderMonthlyHorizontalComparison(rankings) {
   const head = $('#monthlyPerformanceHead');
   const body = $('#monthlyPerformanceBody');
@@ -2426,8 +2483,7 @@ function renderMonthlyHorizontalComparison(rankings) {
   const { ordered: sorted, isGrouped } = getSortedMonthlyRankings(rankings);
   const ordered = sorted;
   const firstNonIsdaIndex = ordered.findIndex(r => r.isda_category !== 'ISDA');
-  const dailyRanked = sortByMetric(rankings, 'overall', true);
-  const dailyRankByCp = new Map(dailyRanked.map((row, index) => [row.cp_name, row.has_activity ? index + 1 : null]));
+  const selectedRankByCp = rankByMetric(rankings, state.metricSortMode, true);
 
   head.innerHTML = `<tr><th style="min-width:190px;">Performance Metric</th>${ordered.map((r, i) => {
     const classification = classificationMeta(r.isda_category);
@@ -2478,7 +2534,7 @@ function renderMonthlyHorizontalComparison(rankings) {
     ['win-rate', 'Win Rate', r => fixed(r.win_rate_pct, 1, '%')],
     ['coverage', 'Quote Coverage', r => fixed(r.coverage_pct, 1, '%')],
     ['dates', 'RFQ Dates Participated', r => `${r.sessions_participated || 0}`],
-    ['rank', 'Overall Rank', r => dailyRankByCp.get(r.cp_name) ? `#${dailyRankByCp.get(r.cp_name)}` : '—'],
+    ['rank', `Rank (${metricSortLabel(state.metricSortMode)})`, r => selectedRankByCp[r.cp_name] ? `#${selectedRankByCp[r.cp_name]}` : '—'],
   ];
   body.innerHTML = metrics.filter(([rowId]) => !state.hiddenMonthlyRows.has(rowId)).map(([rowId, label, getValue], rowIndex) => `
     <tr>
@@ -2504,7 +2560,7 @@ function metricRowLabel(rowId) {
     'win-rate': 'Win Rate',
     coverage: 'Quote Coverage',
     dates: 'RFQ Dates Participated',
-    rank: 'Overall Rank',
+    rank: 'Selected Sort Rank',
   }[rowId] || rowId;
 }
 
@@ -2548,7 +2604,8 @@ function renderDimensionMatrixTable(data) {
   const sessions = getDimensionRows(data.sessions || [], state.matrixRowMode);
   const dim = state.cumulativeMatrixDimension || 'bbg';
   const rowLabel = state.matrixRowMode === 'month' ? 'RFQ Month' : 'RFQ Date';
-  const { ordered, firstNonIsdaIndex, isGrouped } = getSortedMonthlyRankings(rankings);
+  const { ordered, firstNonIsdaIndex, isGrouped } = getDimensionSortedMonthlyRankings(rankings, dim);
+  const dimensionRankByCp = rankByDimension(rankings, dim);
 
   // Header
   head.innerHTML = `
@@ -2686,11 +2743,7 @@ function renderDimensionMatrixTable(data) {
       <td style="font-weight:800; color:var(--amber); font-size:12px;">🏆 DIMENSION RANK</td>
       ${ordered.map((r, i) => {
         const isBoundary = isGrouped && i === firstNonIsdaIndex;
-        let rankVal = '-';
-        if (dim === 'bbg') rankVal = r.rank_bbg;
-        else if (dim === 'best') rankVal = r.rank_best;
-        else if (dim === 'resp') rankVal = r.rank_resp;
-        else rankVal = r.rank;
+        const rankVal = dimensionRankByCp[r.cp_name] ?? '-';
 
         let rankClass = 'cell-rank-pill';
         if (rankVal === 1 || rankVal === '1') rankClass += ' cell-rank-1';
@@ -2847,7 +2900,15 @@ function rfqDateLabel(rfq) {
   if (!rfq) return 'Undated RFQ';
   const rawDate = rfq.date || rfq.session_id || '';
   if (!rawDate) return 'Undated RFQ';
-  return formatDateDDMMYYYY(rawDate);
+  const match = String(rawDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  let dateLabel = formatDateDDMMYYYY(rawDate);
+  if (match) {
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    dateLabel = `${match[3]} ${monthNames[Number(match[2]) - 1]} ${match[1]}`;
+  }
+  const idMatch = String(rfq.session_id || '').match(/-(\d+)$/);
+  const sequence = Number(rfq.exercise_sequence || (idMatch ? idMatch[1] : 1)) || 1;
+  return `${dateLabel} RFQ${sequence}`;
 }
 
 function classificationMeta(value) {

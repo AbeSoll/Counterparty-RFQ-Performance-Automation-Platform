@@ -106,8 +106,7 @@ class RFQExcelReader:
             for m in re.finditer(r'<Relationship Id="([^"]+)"[^>]*Target="([^"]+)"', wb_rels_xml):
                 rel_map[m.group(1)] = m.group(2)
 
-            dated_sheet_by_date: Dict[str, str] = {}
-
+            seen_session_keys = set()
             for m in re.finditer(r'<sheet [^>]*name="([^"]+)"[^>]*r:id="([^"]+)"', wb_xml):
                 sheet_name = m.group(1)
                 rid = m.group(2)
@@ -116,7 +115,7 @@ class RFQExcelReader:
                 # Dated sheet, optionally carrying a numeric exercise suffix.
                 # Legacy AM/PM suffixes remain readable for migration only.
                 if re.match(
-                    r"^\d{1,2}_[A-Za-z]{3}_\d{2}(?:_(?:AM|PM))?(?:_\d+)?$",
+                    r"^\d{1,2}_[A-Za-z]{3}_\d{2}(?:_RFQ\d+|_(?:AM|PM)|_\d+)?$",
                     sheet_name,
                 ):
                     target_file = f"xl/{target}"
@@ -126,12 +125,13 @@ class RFQExcelReader:
                             sess_dict = parsed["session"]
                             approved = parsed["approved_cps"]
                             date_str = sess_dict["date"]
-                            if date_str in dated_sheet_by_date:
+                            session_key = (date_str, sess_dict["exercise_sequence"])
+                            if session_key in seen_session_keys:
                                 raise ValueError(
-                                    "Master workbook contains more than one RFQ sheet for "
-                                    f"{date_str}: {dated_sheet_by_date[date_str]} and {sheet_name}"
+                                    "Master workbook contains duplicate RFQ sequence "
+                                    f"{date_str} RFQ{sess_dict['exercise_sequence']}"
                                 )
-                            dated_sheet_by_date[date_str] = sheet_name
+                            seen_session_keys.add(session_key)
                             source_workbook = self.workbook_path.name
                             resolution = self.session_manager.resolve_excel_import(
                                 sess_dict["date"],
@@ -209,7 +209,7 @@ class RFQExcelReader:
 
         # Parse session date from sheet name e.g. '6_Aug_26' -> '2026-08-06'
         m = re.match(
-            r"^(\d{1,2})_([A-Za-z]{3})_(\d{2})(?:_(AM|PM))?(?:_(\d+))?$",
+            r"^(\d{1,2})_([A-Za-z]{3})_(\d{2})(?:_RFQ(\d+)|_(AM|PM)|_(\d+))?$",
             sheet_name,
         )
         if m:
@@ -222,10 +222,10 @@ class RFQExcelReader:
         else:
             date_str = grid.get(17, {}).get("C", "2026-08-06")
 
-        # One dated worksheet represents one daily RFQ. Numeric/legacy suffixes
-        # remain parseable only so ambiguous workbooks can be rejected clearly.
-        exercise_sequence = 1
-        session_id = f"{date_str.replace('-', '')}-01"
+        # Legacy unsuffixed/AM/PM sheets map to RFQ1. Approved RFQn and legacy
+        # numeric suffixes retain their explicit sequence.
+        exercise_sequence = int((m.group(4) or m.group(6) or 1) if m else 1)
+        session_id = f"{date_str.replace('-', '')}-{exercise_sequence:02d}"
 
         # Extract RFQ.T from row 17 Column Q
         raw_rfq_t = grid.get(17, {}).get("Q", "")
@@ -336,6 +336,10 @@ class RFQExcelReader:
             "rfq_t": detected_rfq_t,
             "tenors": ["Jan27", "Feb27", "Mar27", "Q127"],
             "bands": ["-5", "-10"],
+            "tenor_band_pairs": [
+                {"tenor": block["tenor"], "band": block["band"]}
+                for block in blocks
+            ],
             "expected_quote_count": 8,
             "bbg_benchmarks": bbg_benchmarks,
         }

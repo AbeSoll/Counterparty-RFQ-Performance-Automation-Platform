@@ -63,11 +63,10 @@ class SessionManager:
         return f"{date_part}-{max(1, int(sequence)):02d}"
 
     def next_exercise_sequence(self, date_str: str) -> int:
-        """Legacy compatibility: every date has exactly one RFQ."""
-        return 1
+        return self.repository.next_exercise_sequence(str(date_str))
 
     def next_session_id(self, date_str: str) -> str:
-        return self.build_session_id(date_str, 1)
+        return self.build_session_id(date_str, self.next_exercise_sequence(date_str))
 
     @staticmethod
     def _without_dealer_fields(session_dict: dict) -> dict:
@@ -93,11 +92,15 @@ class SessionManager:
         session = self._without_dealer_fields(session_dict)
         date_str = str(session.get("date") or datetime.now().strftime("%Y-%m-%d"))
         session["date"] = date_str
-        session["exercise_sequence"] = 1
-        session_id = (
-            self.repository.find_active_session_id_by_date(date_str)
-            or self.build_session_id(date_str, 1)
-        )
+        session_id = str(session.get("session_id") or "").strip()
+        if not session_id:
+            session["exercise_sequence"] = self.next_exercise_sequence(date_str)
+            session_id = self.build_session_id(date_str, session["exercise_sequence"])
+        else:
+            try:
+                session["exercise_sequence"] = max(1, int(session.get("exercise_sequence") or 1))
+            except (TypeError, ValueError):
+                session["exercise_sequence"] = 1
         session["session_id"] = session_id
         clean_cps = self._canonicalize_approved_cps(approved_cps)
         db_path = self.repository.save(session, clean_cps, event_type=event_type)
@@ -135,7 +138,7 @@ class SessionManager:
         source_workbook: str,
         source_sheet_name: str,
     ) -> dict:
-        """Return the one deterministic daily RFQ row an Excel sheet must update."""
+        """Resolve one Excel RFQ sheet without conflating same-date sessions."""
         return self.repository.resolve_import_target(
             date_str,
             exercise_sequence,

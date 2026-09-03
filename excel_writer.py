@@ -31,6 +31,16 @@ def find_template_workbook() -> Path:
 
 TEMPLATE_WORKBOOK = find_template_workbook()
 
+
+def rfq_sheet_name(session_data: dict) -> str:
+    dt_str = session_data.get("date", datetime.now().strftime("%Y-%m-%d"))
+    try:
+        dt = datetime.strptime(dt_str, "%Y-%m-%d")
+    except ValueError:
+        dt = datetime.now()
+    sequence = max(1, int(session_data.get("exercise_sequence") or 1))
+    return f"{dt.day}_{dt.strftime('%b')}_{dt.strftime('%y')}_RFQ{sequence}"
+
 # The 8 canonical structure blocks in the session sheet
 # (4 tenors × 2 bands)
 DEFAULT_STRUCTURE_BLOCKS = [
@@ -141,7 +151,7 @@ class RFQExcelWriter:
         except ValueError:
             dt = datetime.now()
 
-        sheet_name = f"{dt.day}_{dt.strftime('%b')}_{dt.strftime('%y')}"
+        sheet_name = rfq_sheet_name(session_data)
         timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
 
         if output_path is None:
@@ -371,17 +381,6 @@ class RFQExcelWriter:
             new_rel_entries = []
             new_content_type_overrides = []
 
-            date_counts: Dict[str, int] = {}
-            for session_data, _ in sessions_to_export:
-                date_key = str(session_data.get("date") or "")
-                date_counts[date_key] = date_counts.get(date_key, 0) + 1
-            duplicate_dates = sorted(date for date, count in date_counts.items() if count > 1)
-            if duplicate_dates:
-                raise ValueError(
-                    "Only one RFQ worksheet is allowed per date: "
-                    + ", ".join(duplicate_dates)
-                )
-
             for session_index, (session_data, approved_cps) in enumerate(sessions_to_export, start=1):
                 dt_str = session_data.get("date", datetime.now().strftime("%Y-%m-%d"))
                 try:
@@ -389,8 +388,19 @@ class RFQExcelWriter:
                 except ValueError:
                     dt = datetime.now()
 
-                base_sheet_name = f"{dt.day}_{dt.strftime('%b')}_{dt.strftime('%y')}"
-                sheet_name = base_sheet_name
+                sheet_name = rfq_sheet_name(session_data)
+
+                # Upgrade an existing legacy RFQ1 sheet in place so master
+                # workbooks do not end up with duplicate representations.
+                legacy_sheet_name = f"{dt.day}_{dt.strftime('%b')}_{dt.strftime('%y')}"
+                sequence = max(1, int(session_data.get("exercise_sequence") or 1))
+                if sheet_name not in sheet_map and sequence == 1 and legacy_sheet_name in sheet_map:
+                    sheet_map[sheet_name] = sheet_map.pop(legacy_sheet_name)
+                    wb_xml = wb_xml.replace(
+                        f'name="{legacy_sheet_name}"',
+                        f'name="{sheet_name}"',
+                        1,
+                    )
 
                 if sheet_name in sheet_map:
                     # Update existing day sheet in place
@@ -442,7 +452,13 @@ class RFQExcelWriter:
                 if m_sheet_name in sheet_map:
                     target_file = f"xl/{sheet_map[m_sheet_name]}"
                     m_base_xml = zin.read(target_file).decode("utf-8")
-                    m_sorted = sorted(m_sessions, key=lambda x: x[0].get("date", ""))
+                    m_sorted = sorted(
+                        m_sessions,
+                        key=lambda x: (
+                            x[0].get("date", ""),
+                            int(x[0].get("exercise_sequence") or 1),
+                        ),
+                    )
                     m_pop_xml, shared_strings = self._populate_monthly_sheet_xml(
                         m_base_xml,
                         m_sheet_name,

@@ -11,6 +11,33 @@ from session_manager import SessionManager
 
 
 class TestExcelReader(unittest.TestCase):
+    def test_same_date_rfq_sheets_ingest_as_separate_sessions(self):
+        workbook_path = self.temp_dir / "same-date.xlsx"
+        sessions = {
+            "20991230-01": {
+                "session": {"session_id": "20991230-01", "date": "2099-12-30", "exercise_sequence": 1},
+                "approved_cps": {},
+            },
+            "20991230-02": {
+                "session": {"session_id": "20991230-02", "date": "2099-12-30", "exercise_sequence": 2},
+                "approved_cps": {},
+            },
+        }
+        RFQExcelWriter().export_monthly_master("2099-12", sessions, workbook_path)
+        manager = SessionManager(storage_dir=self.temp_dir / "same-date-sessions", write_json_backup=False)
+
+        imported = RFQExcelReader(workbook_path, manager).ingest_all_dated_sheets()
+
+        expected_ids = {"20991230-01", "20991230-02"}
+        self.assertEqual(
+            {row["session_id"] for row in imported if row["date"] == "2099-12-30"},
+            expected_ids,
+        )
+        self.assertEqual(
+            {row["session_id"] for row in manager.list_sessions() if row["date"] == "2099-12-30"},
+            expected_ids,
+        )
+
     def setUp(self):
         self.temp_dir = Path(tempfile.mkdtemp())
 
@@ -56,7 +83,7 @@ class TestExcelReader(unittest.TestCase):
         self.assertTrue(all(row["action"] == "updated" for row in second_import))
 
         first = manager.load_session("20991229-01")
-        self.assertEqual(first["session"]["source_sheet_name"], "29_Dec_99")
+        self.assertEqual(first["session"]["source_sheet_name"], "29_Dec_99_RFQ1")
         self.assertNotIn("dealer_by_structure", first["session"])
         self.assertNotIn("dealer", first["session"]["bbg_benchmarks"]["Jan27|-5"])
 

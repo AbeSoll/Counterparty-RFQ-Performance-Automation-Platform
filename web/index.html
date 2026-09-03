@@ -39,9 +39,9 @@
     <!-- Header Status & RFQ Date Actions -->
     <div class="header__status">
       <div class="session-selector-wrap">
-        <label for="sessionSelect" class="session-label">📅 RFQ Date:</label>
+        <label for="sessionSelect" class="session-label">📅 RFQ Session:</label>
         <select id="sessionSelect" class="session-select"></select>
-        <button id="btnNewSession" class="btn btn-xs btn-outline" title="Create or open an RFQ date">+ New RFQ</button>
+        <button id="btnNewSession" class="btn btn-xs btn-outline" title="Create the next RFQ session for a date">+ New RFQ</button>
         <button id="btnIngestExcelQuick" class="btn btn-xs btn-outline"
           style="border-color:rgba(16,185,129,0.4); color:#10b981;"
           title="Scan & Ingest historical sheets from Master Excel">📥 Ingest</button>
@@ -105,10 +105,10 @@
           <!-- Quick Presets -->
           <div class="preset-group">
             <span class="preset-label">Presets:</span>
-            <button class="btn-preset" data-preset="q1">Q1 (Jan, Feb, Mar, Q1)</button>
-            <button class="btn-preset" data-preset="q2">Q2 (Apr, May, Jun, Q2)</button>
-            <button class="btn-preset" data-preset="h1">H1 (Jan-Jun + Q1 + Q2)</button>
-            <button class="btn-preset" data-preset="full">Full Year (12M + 4Q)</button>
+            <button class="btn-preset" data-preset="q1">Q1</button>
+            <button class="btn-preset" data-preset="q2">Q2</button>
+            <button class="btn-preset" data-preset="q3">Q3</button>
+            <button class="btn-preset" data-preset="q4">Q4</button>
           </div>
 
           <!-- Active Tenor Tags -->
@@ -122,6 +122,14 @@
               placeholder="Enter tenor e.g. Apr27, Q227, Dec28...">
             <button id="addTenorBtn" class="btn btn-primary btn-sm">+ Add Tenor</button>
           </div>
+        </div>
+
+        <div class="form-group">
+          <div class="label-row">
+            <label class="label">Explicit Tenor-Band Pairs</label>
+            <span class="text-muted">Select only structures included in this RFQ</span>
+          </div>
+          <div id="tenorBandPairSelector" class="tenor-tags-container" style="display:grid; gap:8px;"></div>
         </div>
 
         <!-- Protection Bands Manager -->
@@ -418,7 +426,7 @@
               </tr>
             </thead>
             <tbody id="bbgTableBody">
-              <!-- Dynamically generated rows based on session tenors & bands -->
+              <!-- Dynamically generated rows based on explicit tenor-band pairs -->
             </tbody>
           </table>
         </div>
@@ -483,15 +491,6 @@
                   title="Group into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
                   style="font-size:11.5px; padding:5px 13px;">🏛️ Group by ISDA</button>
               </div>
-                <label class="analysis-sort-control">Sort by
-                  <select id="dailyMetricSort" aria-label="Sort daily analysis by metric">
-                    <option value="best" selected>Competitiveness vs best</option>
-                    <option value="wins">Best quotes won</option>
-                    <option value="bbg">Competitiveness vs BBG</option>
-                    <option value="responsiveness">Responsiveness</option>
-                    <option value="coverage">Quote coverage</option>
-                  </select>
-                </label>
             </div>
             <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
               <span id="summaryStatusText">Auto-sorted by Best Overall Quotes</span>
@@ -742,7 +741,9 @@
     <div class="toast-container" id="toastContainer"></div>
 
     <script src="bbg_fields.js?v=1"></script>
-    <script src="app.js?v=19"></script>
+    <script src="ranking.js?v=2"></script>
+    <script src="tenor_presets.js?v=1"></script>
+    <script src="app.js?v=24"></script>
 </body>
 
 </html>

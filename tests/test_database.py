@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from session_manager import SessionManager
+from database import SQLiteSessionRepository
 
 
 class TestSQLitePersistence(unittest.TestCase):
@@ -116,6 +117,78 @@ class TestSQLitePersistence(unittest.TestCase):
             connection.close()
         self.assertTrue(deleted_at)
         self.assertEqual(deleted_events, 1)
+
+    def test_schema_supports_multiple_active_sessions_per_date(self):
+        self.manager.save_session(self.session, self.approved)
+        second = dict(self.session)
+        second.update({
+            "session_id": "20260821-02",
+            "exercise_sequence": 2,
+            "source_workbook": "",
+            "source_sheet_name": "",
+        })
+        self.manager.save_session(second, {})
+
+        connection = sqlite3.connect(self.manager.db_path)
+        try:
+            rows = connection.execute(
+                "SELECT session_id,exercise_sequence FROM rfq_sessions "
+                "WHERE exercise_date='2026-08-21' ORDER BY exercise_sequence"
+            ).fetchall()
+            version = connection.execute(
+                "SELECT value FROM schema_metadata WHERE key='schema_version'"
+            ).fetchone()[0]
+            indexes = {row[1] for row in connection.execute("PRAGMA index_list(rfq_sessions)")}
+        finally:
+            connection.close()
+
+        self.assertEqual(rows, [("20260821-01", 1), ("20260821-02", 2)])
+        self.assertEqual(version, "5")
+        self.assertIn("idx_rfq_sessions_date_sequence", indexes)
+        self.assertNotIn("idx_rfq_sessions_one_active_date", indexes)
+
+    def test_v4_auto_archived_duplicate_is_restored_and_sequenced(self):
+        db_path = self.temp_dir / "legacy-v4.db"
+        connection = sqlite3.connect(db_path)
+        try:
+            connection.executescript(
+                """
+                CREATE TABLE rfq_sessions (
+                    session_id TEXT PRIMARY KEY, exercise_date TEXT NOT NULL,
+                    session_type TEXT NOT NULL DEFAULT '', exercise_sequence INTEGER NOT NULL DEFAULT 1,
+                    source_workbook TEXT, source_sheet_name TEXT, commodity TEXT NOT NULL,
+                    rfq_t TEXT, session_json TEXT NOT NULL, saved_at TEXT NOT NULL, deleted_at TEXT
+                );
+                CREATE TABLE audit_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, event_type TEXT NOT NULL,
+                    entity_type TEXT NOT NULL, entity_id TEXT NOT NULL,
+                    payload_json TEXT NOT NULL, created_at TEXT NOT NULL
+                );
+                CREATE UNIQUE INDEX idx_rfq_sessions_one_active_date
+                    ON rfq_sessions(exercise_date) WHERE deleted_at IS NULL;
+                """
+            )
+            payload1 = json.dumps({"session_id": "20260821-01", "date": "2026-08-21"})
+            payload2 = json.dumps({"session_id": "20260821-02", "date": "2026-08-21"})
+            connection.execute(
+                "INSERT INTO rfq_sessions VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                ("20260821-01", "2026-08-21", "", 1, None, None, "Brent", "", payload1, "2026-08-21T10:00:00", None),
+            )
+            connection.execute(
+                "INSERT INTO rfq_sessions VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                ("20260821-02", "2026-08-21", "", 1, None, None, "Brent", "", payload2, "2026-08-21T11:00:00", "2026-08-21T12:00:00"),
+            )
+            connection.execute(
+                "INSERT INTO audit_events(event_type,entity_type,entity_id,payload_json,created_at) VALUES(?,?,?,?,?)",
+                ("duplicate_date_archived", "rfq_session", "20260821-02", "{}", "2026-08-21T12:00:00"),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        repository = SQLiteSessionRepository(db_path)
+        self.assertEqual(repository.next_exercise_sequence("2026-08-21"), 3)
+        self.assertIsNotNone(repository.load("20260821-02"))
 
 
 if __name__ == "__main__":

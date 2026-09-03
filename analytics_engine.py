@@ -19,6 +19,7 @@ from business_rules import (
     canonical_cp_name,
     get_cp_classification,
 )
+from business_rules import session_tenor_band_pairs
 
 
 def _decimal(value: Any) -> Optional[Decimal]:
@@ -172,13 +173,10 @@ def calculate_session_summary(
 ) -> dict:
     """Calculate one RFQ session using shared-win and Decimal rules."""
     approved = _canonical_approved(approved_cps)
-    tenors = [str(t).strip() for t in session.get("tenors", []) if str(t).strip()]
-    bands = [str(b).strip() for b in session.get("bands", []) if str(b).strip()]
     bbg = session.get("bbg_benchmarks", {}) or {}
     structures = [
-        {"tenor": tenor, "band": band, "key": f"{tenor}|{band}"}
-        for tenor in tenors
-        for band in bands
+        {**pair, "key": f"{pair['tenor']}|{pair['band']}"}
+        for pair in session_tenor_band_pairs(session)
     ]
 
     best_quotes: Dict[str, dict] = {}

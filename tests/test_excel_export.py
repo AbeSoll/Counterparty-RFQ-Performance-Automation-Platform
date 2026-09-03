@@ -9,7 +9,7 @@ from excel_writer import RFQExcelWriter
 
 
 class TestExcelExport(unittest.TestCase):
-    def test_same_day_duplicate_rfqs_are_rejected(self):
+    def test_same_day_rfqs_use_approved_sheet_names(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             output_path = Path(tmp_dir) / "same_day.xlsx"
             sessions = {
@@ -22,8 +22,11 @@ class TestExcelExport(unittest.TestCase):
                     "approved_cps": {},
                 },
             }
-            with self.assertRaisesRegex(ValueError, "one RFQ worksheet"):
-                RFQExcelWriter().export_monthly_master("2099-12", sessions, output_path)
+            RFQExcelWriter().export_monthly_master("2099-12", sessions, output_path)
+            with zipfile.ZipFile(output_path) as workbook:
+                workbook_xml = workbook.read("xl/workbook.xml").decode("utf-8")
+            self.assertIn('name="30_Dec_99_RFQ1"', workbook_xml)
+            self.assertIn('name="30_Dec_99_RFQ2"', workbook_xml)
 
     def test_new_session_sheet_preserves_template_namespaces(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
@@ -80,8 +83,7 @@ class TestExcelExport(unittest.TestCase):
 
             with zipfile.ZipFile(output_path) as z:
                 wb_xml = z.read("xl/workbook.xml").decode("utf-8")
-                self.assertIn('name="18_Aug_26"', wb_xml)
-                self.assertNotIn('name="18_Aug_26_2"', wb_xml)
+                self.assertIn('name="18_Aug_26_RFQ1"', wb_xml)
                 self.assertNotIn("ns0:", wb_xml)
 
 

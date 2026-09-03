@@ -78,6 +78,7 @@ class BloombergBOPExtractor:
         bop_map: Dict[str, str],
         active_tenors: Optional[List[str]] = None,
         active_bands: Optional[List[str]] = None,
+        expected_keys: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Extract benchmark metrics using blpapi for given BOP identifiers.
@@ -103,7 +104,10 @@ class BloombergBOPExtractor:
 
         # Format tickers e.g. "BOP12345678 Comdty"
         ticker_to_key = {}
+        requested = {str(key).lower() for key in (expected_keys or [])}
         for key, bop_raw in bop_map.items():
+            if requested and str(key).lower() not in requested:
+                continue
             bop_clean = str(bop_raw).strip()
             if not bop_clean:
                 continue
@@ -211,6 +215,7 @@ class BloombergBOPExtractor:
         raw_text: str,
         active_tenors: Optional[List[str]] = None,
         active_bands: Optional[List[str]] = None,
+        expected_keys: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         """
         Parses pasted text containing BOP IDs, OVML deals, BDP formulas, or tabular benchmark data.
@@ -223,10 +228,10 @@ class BloombergBOPExtractor:
         tenors = active_tenors or ["Jan27", "Feb27", "Mar27", "Q127"]
         bands = active_bands or ["-5", "-10"]
 
-        expected_structures = []
-        for t in tenors:
-            for b in bands:
-                expected_structures.append(f"{t}|{b}")
+        expected_structures = list(expected_keys or [])
+        if not expected_structures:
+            expected_structures = [f"{t}|{b}" for t in tenors for b in bands]
+        expected_set = {key.lower() for key in expected_structures}
 
         benchmarks: Dict[str, Dict[str, Any]] = {}
         lines = [line.strip() for line in raw_text.strip().splitlines() if line.strip()]
@@ -253,6 +258,8 @@ class BloombergBOPExtractor:
 
                 if t_found and b_found:
                     key = f"{t_found}|{b_found}"
+                    if key.lower() not in expected_set:
+                        continue
                     # Find numbers and BOP ID
                     nums = []
                     bop_code = ""

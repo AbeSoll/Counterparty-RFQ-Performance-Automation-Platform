@@ -133,6 +133,11 @@ def _audit_quotes(quotes: list[TenorQuote], context: ParseContext) -> dict[str, 
             continue
         band = _configured_band(quote, context.active_bands, context.band_widths)
         canonical = quote if quote.band == band else replace(quote, band=str(band))
+        if f"{canonical.tenor}|{canonical.band}".lower() not in {
+            key.lower() for key in context.expected_keys
+        }:
+            invalid.append(_quote_snapshot(canonical))
+            continue
         groups.setdefault((canonical.tenor.lower(), canonical.band), []).append(canonical)
 
     reconciled: list[TenorQuote] = []
@@ -212,6 +217,7 @@ def auto_synthesize_strip_quotes(
     active_tenors: list[str],
     active_bands: Optional[list[str]] = None,
     band_widths: Optional[dict[str, float]] = None,
+    expected_keys: Optional[list[str]] = None,
 ) -> list[TenorQuote]:
     """
     If an active session tenor is a quarterly strip (e.g. Q127) and the CP did not quote it directly,
@@ -228,6 +234,7 @@ def auto_synthesize_strip_quotes(
         }
     else:
         configured_widths = dict(band_widths)
+    requested = {str(key).lower() for key in (expected_keys or [])}
 
     for t in active_tenors:
         constituents = get_constituent_tenors(t)
@@ -236,6 +243,8 @@ def auto_synthesize_strip_quotes(
 
         for band in bands:
             key = f"{t.lower()}|{band}"
+            if requested and key not in requested:
+                continue
             if key in quotes_by_key:
                 continue  # Already explicitly quoted by CP
 
@@ -566,6 +575,7 @@ class CPParserFactory:
             tenor_list,
             context.active_bands,
             context.band_widths,
+            context.expected_keys,
         )
 
         parse_errors = list(best_candidate.parse_errors)

@@ -99,13 +99,13 @@ class TestSessionManager(unittest.TestCase):
                 date_to="2026-08-01",
             )
 
-    def test_rfq_identity_is_unique_by_date(self):
+    def test_same_date_rfqs_get_distinct_never_reused_sequences(self):
         self.assertEqual(self.sm.next_session_id("2026-08-21"), "20260821-01")
         self.sm.save_session(
             {"session_id": "20260821-01", "date": "2026-08-21", "exercise_sequence": 1},
             {},
         )
-        self.assertEqual(self.sm.next_session_id("2026-08-21"), "20260821-01")
+        self.assertEqual(self.sm.next_session_id("2026-08-21"), "20260821-02")
         self.sm.save_session(
             {
                 "session_id": "20260821-02",
@@ -115,12 +115,22 @@ class TestSessionManager(unittest.TestCase):
             },
             {},
         )
-        self.assertEqual(len(self.sm.list_sessions()), 1)
-        self.assertIsNone(self.sm.load_session("20260821-02"))
-        existing = self.sm.get_session_by_date("2026-08-21")
-        self.assertEqual(existing["session"]["session_id"], "20260821-01")
-        self.assertEqual(existing["session"]["exercise_sequence"], 1)
-        self.assertEqual(existing["session"]["commodity"], "Updated Brent")
+        self.sm.save_session(
+            {"session_id": "20260821-03", "date": "2026-08-21", "exercise_sequence": 3},
+            {},
+        )
+        self.assertEqual(len(self.sm.list_sessions()), 3)
+        self.assertEqual(self.sm.load_session("20260821-02")["session"]["commodity"], "Updated Brent")
+        self.assertTrue(self.sm.delete_session("20260821-03"))
+        self.assertEqual(self.sm.next_session_id("2026-08-21"), "20260821-04")
+
+    def test_legacy_unsuffixed_session_remains_loadable(self):
+        self.sm.save_session(
+            {"session_id": "20260811", "date": "2026-08-11", "exercise_sequence": 1},
+            {},
+        )
+        self.assertIsNotNone(self.sm.load_session("20260811"))
+        self.assertEqual(self.sm.next_session_id("2026-08-11"), "20260811-02")
 
 
 if __name__ == "__main__":

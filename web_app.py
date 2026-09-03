@@ -51,7 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cp_parser import CPParserFactory
 from cp_parser.models import SessionConfig, ParseContext
 from analytics_engine import calculate_session_summary
-from business_rules import get_cp_classification
+from business_rules import get_cp_classification, normalize_tenor_band_pairs, session_tenor_band_pairs
 from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly_to_excel
 from excel_reader import RFQExcelReader
 from session_manager import SessionManager
@@ -228,6 +228,7 @@ def get_rfq_revision(session: SessionConfig | dict) -> str:
         "commodity": str(data.get("commodity") or ""),
         "tenors": [str(value) for value in (data.get("tenors") or [])],
         "bands": [str(value) for value in (data.get("bands") or [])],
+        "tenor_band_pairs": session_tenor_band_pairs(data),
         "rfq_t": str(data.get("rfq_t") or ""),
         "source_workbook": str(data.get("source_workbook") or ""),
         "source_sheet_name": str(data.get("source_sheet_name") or ""),
@@ -295,10 +296,23 @@ def _active_band_widths(active_bands: list[str]) -> dict[str, float]:
     return widths
 
 
+def validate_tenor_band_pairs(values: object) -> list[dict[str, str]]:
+    if not isinstance(values, list):
+        raise ApprovalValidationError(["tenor_band_pairs must be an array"])
+    pairs = normalize_tenor_band_pairs(values)
+    if not pairs:
+        raise ApprovalValidationError(["At least one tenor-band pair is required"])
+    if len(pairs) != len(values):
+        raise ApprovalValidationError(["Tenor-band pairs must be complete and unique"])
+    _active_band_widths(list(dict.fromkeys(pair["band"] for pair in pairs)))
+    return pairs
+
+
 def validate_approval_quotes(
     quotes: object,
     active_tenors: list[str],
     active_bands: list[str],
+    expected_keys: list[str] | None = None,
 ) -> tuple[list[dict], list[str]]:
     """Validate and normalize quote rows; return clean rows and missing structure keys."""
     errors: list[str] = []
@@ -310,11 +324,18 @@ def validate_approval_quotes(
         raise ApprovalValidationError(["The active RFQ has no tenors"])
     band_widths = _active_band_widths(active_bands)
     band_lookup = {label.lower(): label for label in band_widths}
-    expected_keys = {
-        (tenor.lower(), band)
-        for tenor in tenor_lookup.values()
-        for band in band_widths
-    }
+    expected_pair_list = [
+        (str(key).partition("|")[0].strip().lower(), str(key).partition("|")[2].strip())
+        for key in (expected_keys or [])
+        if "|" in str(key)
+    ]
+    if not expected_pair_list:
+        expected_pair_list = [
+            (tenor.lower(), band)
+            for tenor in tenor_lookup.values()
+            for band in band_widths
+        ]
+    expected_pairs = set(expected_pair_list)
 
     seen: set[tuple[str, str]] = set()
     cleaned: list[dict] = []
@@ -333,6 +354,8 @@ def validate_approval_quotes(
         band = band_lookup.get(raw_band.lower())
         if band is None:
             errors.append(f"{prefix} band {raw_band!r} is not active for this RFQ")
+        elif tenor is not None and (tenor.lower(), band) not in expected_pairs:
+            errors.append(f"{prefix} structure {tenor}|{band} is not selected for this RFQ")
 
         if tenor is None or band is None:
             continue
@@ -397,12 +420,11 @@ def validate_approval_quotes(
         raise ApprovalValidationError(errors)
 
     missing = [
-        f"{tenor}|{band}"
-        for tenor in tenor_lookup.values()
-        for band in band_widths
-        if (tenor.lower(), band) not in seen
+        f"{tenor_lookup.get(tenor, tenor)}|{band}"
+        for tenor, band in expected_pair_list
+        if (tenor, band) not in seen
     ]
-    unexpected = seen - expected_keys
+    unexpected = seen - expected_pairs
     if unexpected:
         raise ApprovalValidationError(
             ["Unexpected structures: " + ", ".join(f"{tenor}|{band}" for tenor, band in unexpected)]
@@ -557,7 +579,7 @@ def generate_executive_narrative(session_dict: dict, approved_dict: dict, cp_sum
         date_formatted = date_str
         day_tag = date_str
 
-    total_structures = len(session_dict.get("tenors", [])) * len(session_dict.get("bands", []))
+    total_structures = len(session_tenor_band_pairs(session_dict))
     
     # Leaderboard calculations
     rank1 = cp_summaries[0]
@@ -761,7 +783,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         })
 
     def _handle_new_session(self):
-        """POST /api/sessions/new — create or open the one RFQ for a date."""
+        """POST /api/sessions/new — create the next RFQ sequence for a date."""
         global current_session, approved_cps
         body = self._read_body()
         date_str = body.get("date") or datetime.now().strftime("%Y-%m-%d")
@@ -770,21 +792,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         except ValueError:
             return self._json_response({"error": "date must use YYYY-MM-DD"}, status=400)
 
-        existing = session_manager.get_session_by_date(date_str)
-        if existing:
-            current_session = SessionConfig.from_dict(existing.get("session", {}))
-            approved_cps = existing.get("approved_cps", {})
-            parse_drafts.clear()
-            return self._json_response({
-                "status": "existing",
-                "message": f"RFQ date {date_str} already exists and was opened",
-                "session": current_session.to_dict(),
-                "approved_count": len(approved_cps),
-                "approved_cps": list(approved_cps.values()),
-            })
         commodity = body.get("commodity") or "Brent (CO1)"
-        tenors = body.get("tenors") or ["Jan27", "Feb27", "Mar27", "Q127"]
-        bands = body.get("bands") or ["-5", "-10"]
+        try:
+            pairs = validate_tenor_band_pairs(body.get("tenor_band_pairs"))
+        except ApprovalValidationError as exc:
+            return self._json_response({"error": str(exc)}, status=400)
+        tenors = list(dict.fromkeys(pair["tenor"] for pair in pairs))
+        bands = list(dict.fromkeys(pair["band"] for pair in pairs))
         rfq_t = body.get("rfq_t") or ""
         if not isinstance(tenors, list) or not tenors or not isinstance(bands, list) or not bands:
             return self._json_response(
@@ -796,8 +810,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             except ValueError:
                 return self._json_response({"error": "rfq_t must use HH:MM:SS"}, status=400)
 
-        exercise_sequence = 1
-        sess_id = session_manager.build_session_id(date_str, 1)
+        exercise_sequence = session_manager.next_exercise_sequence(date_str)
+        sess_id = session_manager.build_session_id(date_str, exercise_sequence)
         current_session = SessionConfig(
             session_id=sess_id,
             date=date_str,
@@ -805,6 +819,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             commodity=commodity,
             tenors=tenors,
             bands=bands,
+            tenor_band_pairs=pairs,
             rfq_t=rfq_t,
             bbg_benchmarks={},
         )
@@ -898,6 +913,14 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 current_session.tenors = clean_tenors
         if "bands" in body and isinstance(body["bands"], list):
             current_session.bands = [str(b).strip() for b in body["bands"] if str(b).strip()]
+        if "tenor_band_pairs" in body:
+            try:
+                pairs = validate_tenor_band_pairs(body["tenor_band_pairs"])
+            except ApprovalValidationError as exc:
+                return self._json_response({"error": str(exc)}, status=400)
+            current_session.tenor_band_pairs = pairs
+            current_session.tenors = list(dict.fromkeys(pair["tenor"] for pair in pairs))
+            current_session.bands = list(dict.fromkeys(pair["band"] for pair in pairs))
 
         session_manager.save_session(current_session.to_dict(), approved_cps)
         parse_drafts.clear()
@@ -999,13 +1022,20 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         extractor = BloombergBOPExtractor()
         tenors = list(current_session.tenors)
         bands = list(current_session.bands)
+        expected_keys = [
+            f"{pair['tenor']}|{pair['band']}"
+            for pair in current_session.tenor_band_pairs
+        ]
 
         conn = extractor.check_connection()
 
         # 1. If Desktop API is connected and a BOP mapping is supplied, pull live via blpapi
         if conn.get("connected") and bop_map:
             try:
-                res = extractor.extract_from_api(bop_map, active_tenors=tenors, active_bands=bands)
+                res = extractor.extract_from_api(
+                    bop_map, active_tenors=tenors, active_bands=bands,
+                    expected_keys=expected_keys,
+                )
                 res["blpapi_connected"] = True
                 return self._json_response(res)
             except Exception as e:
@@ -1014,7 +1044,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         # 2. Resilient fallback: parse raw text, BDP formulas, or BOP deal tokens
         if raw_input:
-            res = extractor.parse_raw_bop_input(raw_input, active_tenors=tenors, active_bands=bands)
+            res = extractor.parse_raw_bop_input(
+                raw_input, active_tenors=tenors, active_bands=bands,
+                expected_keys=expected_keys,
+            )
             res["blpapi_connected"] = conn.get("connected", False)
             res["blpapi_status"] = conn
             return self._json_response(res)
@@ -1051,6 +1084,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             band_widths={str(band): abs(float(band)) for band in current_session.bands},
             rfq_date=current_session.date,
             commodity=current_session.commodity,
+            expected_keys=[
+                f"{pair['tenor']}|{pair['band']}"
+                for pair in current_session.tenor_band_pairs
+            ],
         )
         expected = parse_context.expected_count
         result = factory.parse(
@@ -1134,10 +1171,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         result = draft.get("result") or {}
         try:
             original_clean, original_missing = validate_approval_quotes(
-                result.get("quotes"), current_session.tenors, current_session.bands
+                result.get("quotes"), current_session.tenors, current_session.bands,
+                [f"{pair['tenor']}|{pair['band']}" for pair in current_session.tenor_band_pairs],
             )
             edited_clean, edited_missing = validate_approval_quotes(
-                body.get("quotes"), current_session.tenors, current_session.bands
+                body.get("quotes"), current_session.tenors, current_session.bands,
+                [f"{pair['tenor']}|{pair['band']}" for pair in current_session.tenor_band_pairs],
             )
             if set(original_missing) != set(edited_missing):
                 raise ApprovalValidationError(

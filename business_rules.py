@@ -104,7 +104,7 @@ TIER_2_MAX_SCORE = Decimal("7")
 PRICE_TIE_TOLERANCE = Decimal("0.0001")
 EXCLUDE_SYNTHETIC_FROM_OFFICIAL_RANKING = False
 SLOW_RESPONSE_SECONDS = 20 * 60
-CALCULATION_VERSION = "2.1.0"
+CALCULATION_VERSION = "2.2.0"
 
 
 def canonical_cp_name(value: object) -> str:
@@ -114,3 +114,36 @@ def canonical_cp_name(value: object) -> str:
 
 def get_cp_classification(value: object) -> str:
     return CP_CLASSIFICATION.get(canonical_cp_name(value), "Unclassified")
+
+
+def normalize_tenor_band_pairs(values) -> list[dict[str, str]]:
+    """Normalize explicit tenor-band pairs while preserving selection order."""
+    result: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for value in values or []:
+        if isinstance(value, str):
+            tenor, separator, band = value.partition("|")
+            if not separator:
+                continue
+        elif isinstance(value, dict):
+            tenor, band = value.get("tenor"), value.get("band")
+        else:
+            continue
+        tenor = str(tenor or "").strip()
+        band = str(band or "").strip()
+        if not tenor or not band or (tenor.lower(), band) in seen:
+            continue
+        seen.add((tenor.lower(), band))
+        result.append({"tenor": tenor, "band": band})
+    return result
+
+
+def session_tenor_band_pairs(session) -> list[dict[str, str]]:
+    """Return canonical pairs; legacy sessions retain their historical grid."""
+    if "tenor_band_pairs" in session:
+        return normalize_tenor_band_pairs(session.get("tenor_band_pairs"))
+    return normalize_tenor_band_pairs(
+        {"tenor": tenor, "band": band}
+        for tenor in (session.get("tenors") or [])
+        for band in (session.get("bands") or [])
+    )
