@@ -10,7 +10,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=13">
 </head>
 
 <body>
@@ -41,7 +41,8 @@
       <div class="session-selector-wrap">
         <label for="sessionSelect" class="session-label">📅 RFQ Session:</label>
         <select id="sessionSelect" class="session-select"></select>
-        <button id="btnNewSession" class="btn btn-xs btn-primary" title="Create the next RFQ session for a date">+ New RFQ</button>
+        <button id="btnNewSession" class="btn btn-xs btn-primary" title="Create the next RFQ session for a date">+ New
+          RFQ</button>
         <button id="btnIngestExcelQuick" class="btn btn-xs btn-primary"
           style="border-color:rgba(16,185,129,0.4); color:#10b981;"
           title="Scan & Ingest historical sheets from Master Excel">📥 Ingest</button>
@@ -152,7 +153,8 @@
           </div>
 
           <!-- Quick Toggle Band Selector (5 to 10) -->
-          <div class="band-quick-selector" id="bandQuickSelector" style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+          <div class="band-quick-selector" id="bandQuickSelector"
+            style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
             <button type="button" class="pill-btn band-toggle-btn active" data-band="-5">🛡️ -5</button>
             <button type="button" class="pill-btn band-toggle-btn" data-band="-6">🛡️ -6</button>
             <button type="button" class="pill-btn band-toggle-btn" data-band="-7">🛡️ -7</button>
@@ -190,7 +192,8 @@
           Configuration</button>
         <button id="btnIngestExcel" class="btn btn-primary"
           title="Import historical sheets directly from Master Excel">📥 Ingest from Excel</button>
-        <button id="resetSessionBtn" class="btn btn-secondary" title="Clear approved CP quotes from the current RFQ">Clear
+        <button id="resetSessionBtn" class="btn btn-secondary"
+          title="Clear approved CP quotes from the current RFQ">Clear
           Quotes</button>
         <button id="deleteSessionBtn" class="btn btn-danger"
           style="color:var(--red); border-color:rgba(248,113,113,0.3);" title="Delete this RFQ record">🗑️ Delete
@@ -227,7 +230,9 @@
               <div>
                 <div class="label-row">
                   <label class="label" for="rfqAInput">RFQ.A Arrival Time</label>
-                  <span id="updateRfqABadge" style="display:none; font-size:11px; font-weight:600; color:var(--accent); cursor:pointer;" title="Click to update approved arrival time">⚡ Save Time</span>
+                  <span id="updateRfqABadge"
+                    style="display:none; font-size:11px; font-weight:600; color:var(--accent); cursor:pointer;"
+                    title="Click to update approved arrival time">⚡ Save Time</span>
                 </div>
                 <input type="text" id="rfqAInput" class="input-field font-mono" placeholder="HH:MM:SS (e.g. 00:00:00)"
                   style="height: 42px; font-size:13px;" />
@@ -506,59 +511,52 @@
                 id="countNonIsda">0</span>)</button>
           </div>
 
-          <!-- R4 Insight maintenance: inputs live beside the Daily ranking they affect. -->
-          <section id="insightPanel" class="table-container insight-panel" aria-labelledby="insightPanelTitle">
-            <div class="table-header insight-panel__header">
-              <div>
-                <div class="table-header__title" id="insightPanelTitle">Insight Score Inputs</div>
-                <div class="table-header__sub">Score each counterparty from 0 to 5. Inherited values remain unchanged until explicitly overridden.</div>
+          <!-- 1. Input Counterparties Insight Score Table (Dedicated) -->
+          <div class="table-container" id="insightScoreContainer" style="margin-bottom:20px;">
+            <div class="table-header" style="display:flex; align-items:center; justify-content:space-between;">
+              <div class="table-header__title">💡 Input Counterparties Insight Score: <span style="font-size:12px; font-weight:normal; opacity:0.8;">(Insight Score Inputs)</span></div>
+              <div style="display:flex; align-items:center; gap:12px;">
+                <span id="insightSaveStatus" style="font-size:12px; color:var(--text-muted); font-family:var(--font-mono);">Auto-saved</span>
+                <button type="button" class="btn btn--secondary btn--sm" id="btnSaveInsight" style="padding:4px 12px; font-size:12px; height:28px;">💾 Save Scores</button>
               </div>
-              <label class="insight-rater-field">
-                <span>Updated by <span class="text-muted">(optional)</span></span>
-                <input id="insightRaterInput" type="text" maxlength="80" autocomplete="name" placeholder="Name or initials">
-              </label>
             </div>
-            <div class="scoring-policy-strip" aria-label="Approved weighted scoring policy">
-              <span><strong>20%</strong> Comp vs BBG</span>
-              <span><strong>20%</strong> Comp vs Best</span>
-              <span><strong>20%</strong> Best #Quote (total wins)</span>
-              <span><strong>30%</strong> Responsiveness</span>
-              <span><strong>10%</strong> Insight</span>
-            </div>
-            <div id="insightCompletionStatus" class="ranking-status ranking-status--neutral" role="status" aria-live="polite">
-              Select a saved RFQ to load Insight scores.
-            </div>
-            <div id="insightPanelMessage" class="insight-panel__message" role="status" aria-live="polite" hidden></div>
-            <div class="matrix-table-wrap insight-table-wrap">
-              <table id="insightRatingsTable" class="insight-ratings-table">
-                <thead>
-                  <tr>
-                    <th>Counterparty</th>
-                    <th>Score (0-5)</th>
-                    <th>Source</th>
-                    <th>Source RFQ</th>
-                    <th>Rationale</th>
-                    <th>Action</th>
-                  </tr>
+            <div class="matrix-table-wrap">
+              <table id="insightScoreTable" class="perf-summary-table insight-score-table">
+                <thead id="insightHead">
+                  <!-- Dynamically generated ISDA/Non-ISDA and CP headers -->
                 </thead>
-                <tbody id="insightRatingsBody">
-                  <tr><td colspan="6" class="empty-hint">Insight scores load with the Daily summary.</td></tr>
+                <tbody id="insightBody">
+                  <!-- Dynamically generated Insight Score input row -->
                 </tbody>
               </table>
             </div>
-          </section>
+          </div>
 
-          <!-- Executive Performance Table (Image 1 & 2 Layout) -->
-          <div class="table-container" style="margin-bottom:20px;">
-            <div class="table-header ranking-table-header">
-              <div>
-                <div class="table-header__title">🏆 Executive Ranking & Performance Summary (Daily)</div>
-                <div class="table-header__sub">Raw metrics, pillar ranks, weighted score, and final rank</div>
-              </div>
-              <div id="dailyRankingStatus" class="ranking-status ranking-status--neutral" role="status" aria-live="polite">Ranking status unavailable</div>
+          <!-- 2. Weighted Counterparty Scoring Framework (Daily - Dedicated) -->
+          <div class="table-container" id="dailyScoringContainer" style="margin-bottom:20px;">
+            <div class="table-header" style="display:flex; align-items:center; justify-content:space-between;">
+              <div class="table-header__title">⚖️ Weighted Counterparty Scoring Framework (Daily)</div>
+              <div class="table-header__tag" id="dailyScoringTag">100% Weight Basis</div>
             </div>
             <div class="matrix-table-wrap">
-              <table id="perfSummaryTable" class="perf-summary-table weighted-ranking-table">
+              <table id="dailyScoringTable" class="perf-summary-table weighted-scoring-table">
+                <thead id="dailyScoringHead">
+                  <!-- Dynamically generated headers with Wt% and CP columns -->
+                </thead>
+                <tbody id="dailyScoringBody">
+                  <!-- 5-pillar ranks, TOTAL, and RANK rows -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- 3. Operational Executive Performance Table (Daily - Clean Raw Metrics) -->
+          <div class="table-container" style="margin-bottom:20px;">
+            <div class="table-header">
+              <div class="table-header__title">🏆 Executive Ranking &amp; Performance Summary (Daily - Operational Metrics)</div>
+            </div>
+            <div class="matrix-table-wrap">
+              <table id="perfSummaryTable" class="perf-summary-table">
                 <thead id="perfHead">
                   <!-- Dynamically generated CP header columns -->
                 </thead>
@@ -694,10 +692,9 @@
               </div>
               <label class="analysis-sort-control">Sort by
                 <select id="monthlyMetricSort" aria-label="Sort cumulative analysis by metric">
-                  <option value="overall" selected>Final weighted rank</option>
+                  <option value="best" selected>Competitiveness vs best</option>
                   <option value="wins">Best quotes won</option>
                   <option value="bbg">Competitiveness vs BBG</option>
-                  <option value="best">Competitiveness vs best</option>
                   <option value="responsiveness">Responsiveness</option>
                   <option value="coverage">Quote coverage</option>
                 </select>
@@ -708,18 +705,34 @@
             </div>
           </div>
 
-          <!-- Horizontal comparison requested for cumulative/date combinations -->
-          <div class="table-container" style="margin-bottom:16px;">
-            <div class="table-header ranking-table-header">
-              <div>
-                <div class="table-header__title">🏆 Cumulative Cross-Counterparty Comparison</div>
-                <div class="table-header__sub">Raw metrics, pillar ranks, weighted score, and final rank across the selected scope</div>
-              </div>
-              <div id="monthlyRankingStatus" class="ranking-status ranking-status--neutral" role="status" aria-live="polite">Ranking status unavailable</div>
+          <!-- Cumulative Weighted Counterparty Scoring Framework Table (Dedicated) -->
+          <div class="table-container" id="monthlyScoringContainer" style="margin-bottom:20px;">
+            <div class="table-header" style="display:flex; align-items:center; justify-content:space-between;">
+              <div class="table-header__title">⚖️ Weighted Counterparty Scoring Framework (Cumulative)</div>
+              <div class="table-header__tag" id="monthlyScoringTag">100% Weight Basis</div>
             </div>
+            <div class="matrix-table-wrap">
+              <table id="monthlyScoringTable" class="perf-summary-table weighted-scoring-table" style="width:100%; min-width:1500px;">
+                <thead id="monthlyScoringHead">
+                  <!-- Dynamically generated headers with Wt% and CP columns -->
+                </thead>
+                <tbody id="monthlyScoringBody">
+                  <!-- Cumulative 5-pillar ranks, TOTAL, and RANK rows -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Horizontal comparison requested for cumulative/date combinations (Operational Metrics) -->
+          <div class="table-container" style="margin-bottom:16px;">
+            <div class="table-header">
+              <div class="table-header__title">🏆 Cumulative Cross-Counterparty Comparison (Operational Metrics)</div>
+              <div class="table-header__tag">Selected Scope Performance</div>
+            </div>
+            <div id="monthlyRankingStatus" class="ranking-status" aria-live="polite"></div>
             <div id="monthlyHiddenRows" class="hidden-analysis-items" aria-live="polite"></div>
             <div class="matrix-table-wrap">
-              <table id="monthlyPerformanceTable" class="perf-summary-table weighted-ranking-table" style="width:100%; min-width:1500px;">
+              <table id="monthlyPerformanceTable" class="perf-summary-table" style="width:100%; min-width:1500px;">
                 <thead id="monthlyPerformanceHead"></thead>
                 <tbody id="monthlyPerformanceBody"></tbody>
               </table>
@@ -767,7 +780,8 @@
     </div>
 
     <!-- Custom Confirmation Modal (Enterprise Non-blocking) -->
-    <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitleText" aria-describedby="confirmModalMessage" style="z-index: 2000;">
+    <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true"
+      aria-labelledby="confirmModalTitleText" aria-describedby="confirmModalMessage" style="z-index: 2000;">
       <div class="modal-card"
         style="max-width: 440px; border-color: rgba(248, 113, 113, 0.4); box-shadow: 0 25px 60px rgba(0, 0, 0, 0.7);">
         <div class="modal-header">
@@ -798,7 +812,7 @@
     <script src="session_dropdown.js?v=2"></script>
     <script src="ranking.js?v=3"></script>
     <script src="tenor_presets.js?v=1"></script>
-    <script src="app.js?v=29"></script>
+    <script src="app.js?v=30"></script>
 </body>
 
 </html>

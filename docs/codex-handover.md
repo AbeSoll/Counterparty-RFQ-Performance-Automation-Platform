@@ -23084,7 +23084,24 @@ Build a staged, revision-aware import platform rather than extending the current
 
 
 
-The key architectural decision is to separate \*\*workbook storage\*\*, \*\*worksheet interpretation\*\*, \*\*staged import\*\*, and \*\*canonical RFQ data\*\*. That separation supports historical workbooks, multiple RFQs per date, R1 explicit pairs, safe corrections, auditability, and reliable exports without making spreadsheet naming conventions a business-critical dependency.
+The key architectural decision is to separate **workbook storage**, **worksheet interpretation**, **staged import**, and **canonical RFQ data**. That separation supports historical workbooks, multiple RFQs per date, R1 explicit pairs, safe corrections, auditability, and reliable exports without making spreadsheet naming conventions a business-critical dependency.
+
+---
+
+## Phase 4 & Phase 5 Handover — Separated Scoring Framework (Image 2 Parity)
+
+### Status: Complete & Verified
+- **Architecture**: Separated scoring framework from operational metrics into dedicated standalone cards.
+- **Daily View**:
+  1. `💡 Input Counterparties Insight Score:` (ISDA `#0f2b5c`, NON-ISDA `#064e3b` headers, decimal inputs 0.0–10.0, auto-save status and manual Save button).
+  2. `⚖️ Weighted Counterparty Scoring Framework (Daily):` (5 pillars: Comp vs BBG 20%, Comp vs Best 20%, Best #Quote 20%, Responsiv 30%, Insight 10%, TOTAL 100%, RANK).
+  3. `🏆 Executive Ranking & Performance Summary (Daily):` (Clean 5 operational rows: Comp vs BBG, Comp vs Best, Responsiveness, Winning Structures, Rank).
+- **Cumulative View**:
+  1. `⚖️ Weighted Counterparty Scoring Framework (Cumulative):` (100% weight basis, cumulative unrounded 5-pillar ranks, TOTAL, RANK).
+  2. `🏆 Cumulative Cross-Counterparty Comparison:` (Clean operational metrics).
+  3. `📊 Historical Dimension Matrix Explorer`
+- **Verification**: 100% pass across all 110 automated tests (27 test files). Visual layout confirmed via browser session recording and screenshots.
+
 
 
 

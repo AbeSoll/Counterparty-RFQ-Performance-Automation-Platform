@@ -1715,9 +1715,15 @@ def main():
         sys.exit(1)
 
     ThreadingHTTPServer.allow_reuse_address = True
-    server = ThreadingHTTPServer((HOST, PORT), DashboardHandler)
+    port = PORT
+    if "--port" in sys.argv:
+        try:
+            port = int(sys.argv[sys.argv.index("--port") + 1])
+        except (IndexError, ValueError):
+            pass
+    server = ThreadingHTTPServer((HOST, port), DashboardHandler)
     display_host = "localhost" if HOST in {"127.0.0.1", "::1"} else HOST
-    url = f"http://{display_host}:{PORT}"
+    url = f"http://{display_host}:{port}"
     print(f"\n{'='*60}")
     print(f"  RFQ Review Dashboard")
     print(f"  {url}")

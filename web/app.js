@@ -30,15 +30,12 @@ const state = {
     bbg_benchmarks: {},
   },
   approvedCPs: {},           // cp_name -> CPQuote dict
-  supportedCPs: [],          // canonical CP display order from backend
-  insightPayload: null,      // current RFQ Insight values and provenance
-  insightLoading: false,
   currentParseResult: null,  // latest CP quote parsed
   currentQuoteById: new Map(), // stable client quote id -> parsed quote object
   modifiedFields: new Set(), // tracked edits
   isCreatingSession: false,
   allCpSortMode: 'isda-first',  // 'overall' | 'isda-first'
-  metricSortMode: 'overall', // overall | best | wins | bbg | responsiveness | coverage
+  metricSortMode: 'best', // best | wins | bbg | responsiveness | coverage
   cumulativeMatrixDimension: 'bbg', // 'bbg' | 'best' | 'resp' | 'wins' | 'rfqs'
   matrixRowMode: 'date',
   cumulativeSelectionKey: '',
@@ -70,84 +67,97 @@ const $$ = (sel) => document.querySelectorAll(sel);
 const deploymentWarning = $('#deploymentWarning');
 
 // Header & Tabs
-const navTabs              = $$('.nav-tab');
-const tabPanes             = $$('.tab-pane');
-const sessionSummaryPill   = $('#sessionSummaryPill');
-const sessionConfigBtn     = $('#sessionConfigBtn');
-const bbgBadge             = $('#bbgBadge');
-const approvedBadge        = $('#approvedBadge');
+const navTabs = $$('.nav-tab');
+const tabPanes = $$('.tab-pane');
+const sessionSummaryPill = $('#sessionSummaryPill');
+const sessionConfigBtn = $('#sessionConfigBtn');
+const bbgBadge = $('#bbgBadge');
+const approvedBadge = $('#approvedBadge');
 const approvedSidebarCount = $('#approvedSidebarCount');
 
 // Modal Elements
-const sessionModal         = $('#sessionModal');
-const closeSessionModal    = $('#closeSessionModal');
-const sessionDate          = $('#sessionDate');
-const sessionCommodity     = $('#sessionCommodity');
-const sessionRfqT          = $('#sessionRfqT');
-const tenorTagsContainer   = $('#tenorTags');
-const newTenorInput        = $('#newTenorInput');
-const addTenorBtn          = $('#addTenorBtn');
-const tenorCountLabel      = $('#tenorCountLabel');
-const bandTagsContainer    = $('#bandTags');
-const newBandInput         = $('#newBandInput');
-const addBandBtn           = $('#addBandBtn');
-const bandCountLabel       = $('#bandCountLabel');
-const bandQuickSelector    = $('#bandQuickSelector');
+const sessionModal = $('#sessionModal');
+const closeSessionModal = $('#closeSessionModal');
+const sessionDate = $('#sessionDate');
+const sessionCommodity = $('#sessionCommodity');
+const sessionRfqT = $('#sessionRfqT');
+const tenorTagsContainer = $('#tenorTags');
+const newTenorInput = $('#newTenorInput');
+const addTenorBtn = $('#addTenorBtn');
+const tenorCountLabel = $('#tenorCountLabel');
+const bandTagsContainer = $('#bandTags');
+const newBandInput = $('#newBandInput');
+const addBandBtn = $('#addBandBtn');
+const bandCountLabel = $('#bandCountLabel');
+const bandQuickSelector = $('#bandQuickSelector');
 const tenorBandPairSelector = $('#tenorBandPairSelector');
-const calcTenorCount       = $('#calcTenorCount');
-const calcBandCount        = $('#calcBandCount');
-const calcTotalExpected    = $('#calcTotalExpected');
+const calcTenorCount = $('#calcTenorCount');
+const calcBandCount = $('#calcBandCount');
+const calcTotalExpected = $('#calcTotalExpected');
 const saveSessionConfigBtn = $('#saveSessionConfigBtn');
-const resetSessionBtn      = $('#resetSessionBtn');
-const deleteSessionBtn     = $('#deleteSessionBtn');
+const resetSessionBtn = $('#resetSessionBtn');
+const deleteSessionBtn = $('#deleteSessionBtn');
 
 // Parser Tab
-const cpSelect             = $('#cpSelect');
-const rfqAInput            = $('#rfqAInput');
-const pasteArea            = $('#pasteArea');
-const parseBtn             = $('#parseBtn');
-const clearBtn             = $('#clearBtn');
-const emptyState           = $('#emptyState');
-const statsRow             = $('#statsRow');
-const statCP               = $('#statCP');
-const statSelectedStrategy   = $('#statSelectedStrategy');
-const statQuotes           = $('#statQuotes');
-const statCoverageBreakdown  = $('#statCoverageBreakdown');
-const statConfidence       = $('#statConfidence');
-const confidenceBar        = $('#confidenceBar');
-const statReviewStatus     = $('#statReviewStatus');
-const statReviewSub        = $('#statReviewSub');
-const statTurnaround       = $('#statTurnaround');
-const errorsPanel          = $('#errorsPanel');
-const errorsList           = $('#errorsList');
-const tableContainer       = $('#tableContainer');
-const quoteTableBody       = $('#quoteTableBody');
-const tableTag             = $('#tableTag');
-const approveGroup         = $('#approveGroup');
-const approveBtn           = $('#approveBtn');
-const approveCpName        = $('#approveCpName');
-const approvalStatus       = $('#approvalStatus');
-const approvalStatusTitle  = $('#approvalStatusTitle');
+const cpSelect = $('#cpSelect');
+const rfqAInput = $('#rfqAInput');
+const pasteArea = $('#pasteArea');
+const parseBtn = $('#parseBtn');
+const clearBtn = $('#clearBtn');
+const emptyState = $('#emptyState');
+const statsRow = $('#statsRow');
+const statCP = $('#statCP');
+const statSelectedStrategy = $('#statSelectedStrategy');
+const statQuotes = $('#statQuotes');
+const statCoverageBreakdown = $('#statCoverageBreakdown');
+const statConfidence = $('#statConfidence');
+const confidenceBar = $('#confidenceBar');
+const statReviewStatus = $('#statReviewStatus');
+const statReviewSub = $('#statReviewSub');
+const statTurnaround = $('#statTurnaround');
+const errorsPanel = $('#errorsPanel');
+const errorsList = $('#errorsList');
+const tableContainer = $('#tableContainer');
+const quoteTableBody = $('#quoteTableBody');
+const tableTag = $('#tableTag');
+const approveGroup = $('#approveGroup');
+const approveBtn = $('#approveBtn');
+const approveCpName = $('#approveCpName');
+const approvalStatus = $('#approvalStatus');
+const approvalStatusTitle = $('#approvalStatusTitle');
 const approvalStatusReasons = $('#approvalStatusReasons');
 const approvalAcknowledgeWrap = $('#approvalAcknowledgeWrap');
-const approvalAcknowledge  = $('#approvalAcknowledge');
-const historyList          = $('#historyList');
+const approvalAcknowledge = $('#approvalAcknowledge');
+const historyList = $('#historyList');
 
 // Topbar Session Selector
-const sessionSelect         = $('#sessionSelect');
-const btnNewSession         = $('#btnNewSession');
+const sessionSelect = $('#sessionSelect');
+const btnNewSession = $('#btnNewSession');
 
 // BBG Tab
-const bbgTableBody         = $('#bbgTableBody');
-const saveBbgBtn           = $('#saveBbgBtn');
+const bbgTableBody = $('#bbgTableBody');
+const saveBbgBtn = $('#saveBbgBtn');
 
 // Summary Tab
+const insightScoreContainer = $('#insightScoreContainer');
+const insightHead           = $('#insightHead');
+const insightBody           = $('#insightBody');
+const insightSaveStatus     = $('#insightSaveStatus');
+const btnSaveInsight        = $('#btnSaveInsight');
+const dailyScoringContainer = $('#dailyScoringContainer');
+const dailyScoringTable     = $('#dailyScoringTable');
+const dailyScoringHead      = $('#dailyScoringHead');
+const dailyScoringBody      = $('#dailyScoringBody');
 const perfSummaryTable      = $('#perfSummaryTable');
 const perfHead              = $('#perfHead');
 const perfBody              = $('#perfBody');
-const matrixHead           = $('#matrixHead');
-const matrixBody           = $('#matrixBody');
-const refreshSummaryBtn    = $('#refreshSummaryBtn');
+const matrixHead            = $('#matrixHead');
+const matrixBody            = $('#matrixBody');
+const monthlyScoringContainer = $('#monthlyScoringContainer');
+const monthlyScoringTable     = $('#monthlyScoringTable');
+const monthlyScoringHead      = $('#monthlyScoringHead');
+const monthlyScoringBody      = $('#monthlyScoringBody');
+const refreshSummaryBtn     = $('#refreshSummaryBtn');
 const exportMonthlyExcelBtn = $('#exportMonthlyExcelBtn');
 const isdaFilterGroup       = $('#isdaFilterGroup');
 const countAll              = $('#countAll');
@@ -155,8 +165,6 @@ const countIsda             = $('#countIsda');
 const countNonIsda          = $('#countNonIsda');
 const summaryStatusText     = $('#summaryStatusText');
 const rankingTag            = $('#rankingTag');
-const insightRatingsBody    = $('#insightRatingsBody');
-const insightRaterInput     = $('#insightRaterInput');
 
 // ================================================================
 // Initialization
@@ -334,8 +342,8 @@ async function init() {
       loadMonthlyCumulativeSummary();
     }
   });
+  btnSaveInsight?.addEventListener('click', saveInsightScoresNow);
   exportMonthlyExcelBtn?.addEventListener('click', handleExportMasterExcel);
-  initInsightRatingHandlers();
   initViewModeSwitcher();
 
   // Topbar Session Selector Listeners
@@ -431,12 +439,7 @@ async function checkBackendVersion() {
 }
 
 function setActiveSession(session, source) {
-  const changedSession = state.session?.session_id && state.session.session_id !== session?.session_id;
   state.session = session;
-  if (changedSession) {
-    state.insightPayload = null;
-    setInsightPanelMessage('');
-  }
   if (!Array.isArray(session?.tenor_band_pairs)) {
     console.warn(
       '[RFQ deployment] Session payload is missing tenor_band_pairs.',
@@ -554,9 +557,8 @@ async function loadSupportedCPs() {
   try {
     const res = await fetch('/api/supported-cps');
     const data = await res.json();
-    state.supportedCPs = Array.isArray(data.cps) ? data.cps : [];
     cpSelect.innerHTML = '<option value="">— Select Counterparty —</option>';
-    for (const cp of state.supportedCPs) {
+    for (const cp of data.cps) {
       const opt = document.createElement('option');
       opt.value = cp;
       opt.textContent = cp;
@@ -644,11 +646,11 @@ function renderTenorBandPairs() {
     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
       <strong style="min-width:64px;">${escHtml(tenor)}</strong>
       ${(state.session.bands || []).map(band => {
-        const active = selected.has(`${tenor}|${band}`);
-        return `<button type="button" class="pill-btn${active ? ' active' : ''}"
+    const active = selected.has(`${tenor}|${band}`);
+    return `<button type="button" class="pill-btn${active ? ' active' : ''}"
           data-pair-tenor="${escHtml(tenor)}" data-pair-band="${escHtml(band)}"
           aria-pressed="${active}">${escHtml(band)}</button>`;
-      }).join('')}
+  }).join('')}
     </div>
   `).join('');
   updateSessionStructureCalculation();
@@ -1056,19 +1058,19 @@ function renderBbgTable() {
   const totalRows = pairs.length;
 
   for (const pair of pairs) {
-      const t = pair.tenor;
-      const b = pair.band;
-      const key = `${t}|${b}`;
-      const saved = bbgMap[key] || {};
-      if (saved.premium && parseFloat(saved.premium) > 0) filledCount++;
+    const t = pair.tenor;
+    const b = pair.band;
+    const key = `${t}|${b}`;
+    const saved = bbgMap[key] || {};
+    if (saved.premium && parseFloat(saved.premium) > 0) filledCount++;
 
-      const bandClass = window.RFQBandColors.className(b);
-      const tr = document.createElement('tr');
-      tr.dataset.key = key;
-      tr.dataset.tenor = t;
-      tr.dataset.band = b;
+    const bandClass = window.RFQBandColors.className(b);
+    const tr = document.createElement('tr');
+    tr.dataset.key = key;
+    tr.dataset.tenor = t;
+    tr.dataset.band = b;
 
-      tr.innerHTML = `
+    tr.innerHTML = `
         <td style="font-weight:700; color:var(--text-primary);">${escHtml(t)}</td>
         <td><span class="band-tag ${bandClass}">${escHtml(b)}</span></td>
         <td><input class="input-field bbg-cell font-mono" style="width:110px; font-weight:600;" type="text" data-field="bop_id" value="${saved.bop_id || ''}" placeholder="e.g. BOP1001"></td>
@@ -1080,40 +1082,40 @@ function renderBbgTable() {
         <td><span class="status-indicator">${saved.premium ? '✓ Ready' : '—'}</span></td>
       `;
 
-      // Smart synchronization across same tenor
-      const atmInput  = tr.querySelector('[data-field="atm_strike"]');
-      const lwrInput  = tr.querySelector('[data-field="lower_strike"]');
-      const swapInput = tr.querySelector('[data-field="swap_ref"]');
-      const tsInput   = tr.querySelector('[data-field="timestamp"]');
+    // Smart synchronization across same tenor
+    const atmInput = tr.querySelector('[data-field="atm_strike"]');
+    const lwrInput = tr.querySelector('[data-field="lower_strike"]');
+    const swapInput = tr.querySelector('[data-field="swap_ref"]');
+    const tsInput = tr.querySelector('[data-field="timestamp"]');
 
-      [atmInput, lwrInput, swapInput].forEach(input => {
-        input.addEventListener('input', () => {
-          syncLinkedBbgFields(t, input.dataset.field, input.value, b, input);
-        });
+    [atmInput, lwrInput, swapInput].forEach(input => {
+      input.addEventListener('input', () => {
+        syncLinkedBbgFields(t, input.dataset.field, input.value, b, input);
       });
+    });
 
-      // Table-wide Timestamp live sync
-      tsInput.addEventListener('input', () => {
-        const rawTs = tsInput.value.trim();
-        // Sync across ALL rows in the table
-        const allTsInputs = bbgTableBody.querySelectorAll('input[data-field="timestamp"]');
-        allTsInputs.forEach(input => {
-          if (input !== tsInput) {
-            input.value = rawTs;
-          }
-        });
+    // Table-wide Timestamp live sync
+    tsInput.addEventListener('input', () => {
+      const rawTs = tsInput.value.trim();
+      // Sync across ALL rows in the table
+      const allTsInputs = bbgTableBody.querySelectorAll('input[data-field="timestamp"]');
+      allTsInputs.forEach(input => {
+        if (input !== tsInput) {
+          input.value = rawTs;
+        }
       });
+    });
 
-      // Auto-format timestamp to HH:MM:SS on blur / change (e.g. 13:00 -> 13:00:00)
-      tsInput.addEventListener('blur', () => {
-        const formatted = formatTimeString(tsInput.value);
-        const allTsInputs = bbgTableBody.querySelectorAll('input[data-field="timestamp"]');
-        allTsInputs.forEach(input => {
-          input.value = formatted;
-        });
+    // Auto-format timestamp to HH:MM:SS on blur / change (e.g. 13:00 -> 13:00:00)
+    tsInput.addEventListener('blur', () => {
+      const formatted = formatTimeString(tsInput.value);
+      const allTsInputs = bbgTableBody.querySelectorAll('input[data-field="timestamp"]');
+      allTsInputs.forEach(input => {
+        input.value = formatted;
       });
+    });
 
-      bbgTableBody.appendChild(tr);
+    bbgTableBody.appendChild(tr);
   }
 
   bbgBadge.textContent = `${filledCount}/${totalRows}`;
@@ -1139,13 +1141,13 @@ async function handleSaveBbgBenchmarks() {
     const key = tr.dataset.key;
     const parts = key.split('|');
     const tenor = parts[0];
-    const band  = parts[1];
+    const band = parts[1];
 
-    const atm   = readNumber(tr, 'atm_strike', 'Upper ATM Strike');
+    const atm = readNumber(tr, 'atm_strike', 'Upper ATM Strike');
     const lower = readNumber(tr, 'lower_strike', 'Lower Strike');
-    const prem  = readNumber(tr, 'premium', 'BBG Premium');
-    const swap  = readNumber(tr, 'swap_ref', 'Swap Ref');
-    const ts    = tr.querySelector('[data-field="timestamp"]')?.value || '';
+    const prem = readNumber(tr, 'premium', 'BBG Premium');
+    const swap = readNumber(tr, 'swap_ref', 'Swap Ref');
+    const ts = tr.querySelector('[data-field="timestamp"]')?.value || '';
     const bopId = tr.querySelector('[data-field="bop_id"]')?.value.trim() || '';
 
     benchmarks[key] = {
@@ -1320,7 +1322,7 @@ function calcLatency(rfqTStr, rfqAStr) {
 // Parser Tab (CP Quotes)
 // ================================================================
 async function handleParse() {
-  const cpName  = cpSelect.value;
+  const cpName = cpSelect.value;
   const rawText = pasteArea.value.trim();
   if (!cpName || !rawText) return;
 
@@ -1422,9 +1424,9 @@ function assessApprovalReadiness() {
   const expected = Math.max(
     1,
     Number(result?.expected_count)
-      || Number(state.session.expected_quote_count)
-      || getSessionPairs().length
-      || 1,
+    || Number(state.session.expected_quote_count)
+    || getSessionPairs().length
+    || 1,
   );
   const blockedReasons = [];
   const reviewReasons = [];
@@ -2004,13 +2006,13 @@ async function handleRemoveCP(cpName) {
     delete state.approvedCPs[cpName.toUpperCase()];
     renderApprovedSidebar();
     await loadSessionList();
-    
+
     // If currently on summary tab, refresh live comparison
     const summaryTab = $('#summaryTab');
     if (summaryTab && summaryTab.classList.contains('active')) {
       loadSummaryMatrix();
     }
-    
+
     // If currently parsing this CP, clear view
     if (state.currentParseResult && state.currentParseResult.cp_name.toUpperCase() === cpName.toUpperCase()) {
       handleClearParser();
@@ -2060,294 +2062,9 @@ function handleLoadApprovedCP(cpName) {
 // ================================================================
 // Summary & Comparison Matrix Tab
 // ================================================================
-function rankingStatusPresentation(data = {}) {
-  const status = data.ranking_status || '';
-  const completion = data.insight_completion || {};
-  const rated = Number(completion.rated_active_cps || 0);
-  const active = Number(completion.active_cps || 0);
-  if (status === 'official') {
-    return {
-      tone: 'official',
-      text: active ? `Official ranking · Insight complete ${rated}/${active}` : 'Official ranking',
-    };
-  }
-  if (status === 'provisional_incomplete_fo_insight') {
-    return {
-      tone: 'provisional',
-      text: `Provisional ranking · Insight complete ${rated}/${active}`,
-    };
-  }
-  if (status === 'provisional_no_fo_insight') {
-    return {
-      tone: 'provisional',
-      text: `Provisional ranking · Insight not rated (0/${active})`,
-    };
-  }
-  if (status === 'not_applicable_no_activity') {
-    return { tone: 'neutral', text: 'No ranking · No active quotes' };
-  }
-  return { tone: 'neutral', text: 'Ranking status unavailable' };
-}
-
-function renderRankingStatus(element, data) {
-  if (!element) return;
-  const presentation = rankingStatusPresentation(data);
-  element.className = `ranking-status ranking-status--${presentation.tone}`;
-  element.textContent = presentation.text;
-  const effectiveWeights = data?.effective_weights || {};
-  const weightText = Object.entries(effectiveWeights)
-    .map(([pillar, weight]) => `${pillar}: ${(Number(weight) * 100).toFixed(1)}%`)
-    .join(', ');
-  element.title = weightText
-    ? `Backend ranking policy ${data.ranking_policy_version || ''}. Effective weights: ${weightText}`
-    : `Backend ranking policy ${data?.ranking_policy_version || 'unavailable'}`;
-}
-
-function setInsightPanelMessage(message = '', tone = 'neutral') {
-  const element = $('#insightPanelMessage');
-  if (!element) return;
-  element.textContent = message;
-  element.className = `insight-panel__message insight-panel__message--${tone}`;
-  element.hidden = !message;
-}
-
-function formatInsightTimestamp(value) {
-  if (!value) return '';
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString();
-}
-
-function renderInsightRatings(payload) {
-  state.insightPayload = payload || null;
-  if (!insightRatingsBody) return;
-
-  const ratings = payload?.ratings || {};
-  const active = new Set(payload?.active_cp_codes || []);
-  const canonical = state.supportedCPs.length
-    ? state.supportedCPs
-    : [...new Set([...(payload?.active_cp_codes || []), ...Object.keys(ratings)])];
-  const originalIndex = new Map(canonical.map((cp, index) => [cp, index]));
-  const counterparties = [...canonical].sort((a, b) => {
-    const activityOrder = Number(active.has(b)) - Number(active.has(a));
-    return activityOrder || (originalIndex.get(a) || 0) - (originalIndex.get(b) || 0);
-  });
-
-  renderRankingStatus($('#insightCompletionStatus'), payload || {});
-  if (!counterparties.length) {
-    insightRatingsBody.innerHTML = '<tr><td colspan="6" class="empty-hint">No supported counterparties are available.</td></tr>';
-    return;
-  }
-
-  insightRatingsBody.innerHTML = counterparties.map(cp => {
-    const rating = ratings[cp] || null;
-    const sourceType = rating?.source_type || 'missing';
-    const sourceLabel = {
-      inherited: 'Inherited',
-      override: 'Override',
-      manual: 'Manual',
-      missing: 'Not set',
-    }[sourceType] || sourceType;
-    const sourceSession = rating?.source_session_id || (rating ? payload.session_id : '—');
-    const score = rating?.score === null || rating?.score === undefined ? '' : String(rating.score);
-    const rationale = rating?.rationale || '';
-    const provenance = [
-      rating?.rated_by ? `Updated by ${rating.rated_by}` : '',
-      rating?.rated_at ? formatInsightTimestamp(rating.rated_at) : '',
-      rating?.inherited_at ? `Inherited ${formatInsightTimestamp(rating.inherited_at)}` : '',
-    ].filter(Boolean).join(' · ');
-    const needsOverrideRationale = sourceType === 'inherited';
-    return `
-      <tr data-insight-cp="${escHtml(cp)}" class="${active.has(cp) ? 'insight-row--active' : ''}">
-        <td data-label="Counterparty">
-          <span class="insight-cp-name">${escHtml(cp)}</span>
-          <span class="insight-activity-badge ${active.has(cp) ? 'is-active' : ''}">${active.has(cp) ? 'Active RFQ' : 'No quote'}</span>
-        </td>
-        <td data-label="Score (0-5)">
-          <input class="insight-score-input" data-insight-score type="number" inputmode="decimal" min="0" max="5" step="0.1"
-            value="${escHtml(score)}" aria-label="Insight score for ${escHtml(cp)}" placeholder="0-5">
-        </td>
-        <td data-label="Source">
-          <span class="insight-source insight-source--${escHtml(sourceType)}" title="${escHtml(provenance)}">${escHtml(sourceLabel)}</span>
-        </td>
-        <td data-label="Source RFQ" class="font-mono insight-source-session">${escHtml(sourceSession)}</td>
-        <td data-label="Rationale">
-          <input class="insight-rationale-input" data-insight-rationale type="text" maxlength="500"
-            value="${escHtml(rationale)}" aria-label="Insight rationale for ${escHtml(cp)}"
-            placeholder="${needsOverrideRationale ? 'Required when overriding inherited score' : 'Optional rationale'}">
-        </td>
-        <td data-label="Action">
-          <div class="insight-row-actions">
-            <button class="btn btn-sm btn-primary" type="button" data-insight-save>Save</button>
-            ${sourceType === 'override' ? '<button class="btn btn-sm btn-secondary" type="button" data-insight-reset>Restore inherited</button>' : ''}
-          </div>
-        </td>
-      </tr>`;
-  }).join('');
-}
-
-async function loadInsightRatings({ showLoading = true } = {}) {
-  const sessionId = state.session.session_id;
-  if (!sessionId) return null;
-  if (showLoading && !state.insightPayload && insightRatingsBody) {
-    insightRatingsBody.innerHTML = '<tr><td colspan="6" class="empty-hint">Loading Insight scores…</td></tr>';
-  }
-  state.insightLoading = true;
-  setInsightPanelMessage('');
+async function loadSummaryMatrix() {
   try {
-    const res = await fetch(`/api/insight-ratings?session_id=${encodeURIComponent(sessionId)}`);
-    const data = await res.json();
-    if (!res.ok || data.error) {
-      throw new Error(data.error || `Insight API failed (${res.status})`);
-    }
-    if (state.session.session_id !== sessionId) return null;
-    renderInsightRatings(data);
-    return data;
-  } catch (error) {
-    if (state.session.session_id === sessionId) {
-      setInsightPanelMessage(`Unable to load Insight scores: ${error.message}`, 'error');
-      renderRankingStatus($('#insightCompletionStatus'), {});
-    }
-    return null;
-  } finally {
-    state.insightLoading = false;
-  }
-}
-
-async function refreshRankingsAfterInsightChange() {
-  await loadSummaryMatrix({ refreshInsight: false });
-  const monthlyContainer = $('#monthlyCumulativeViewContainer');
-  if (monthlyContainer && monthlyContainer.style.display !== 'none') {
-    await loadMonthlyCumulativeSummary();
-  }
-}
-
-async function saveInsightRating(row) {
-  const cp = row?.dataset.insightCp;
-  if (!cp || !state.session.session_id) return;
-  const scoreInput = row.querySelector('[data-insight-score]');
-  const rationaleInput = row.querySelector('[data-insight-rationale]');
-  const saveButton = row.querySelector('[data-insight-save]');
-  const rawScore = scoreInput?.value.trim() || '';
-  const score = Number(rawScore);
-  const existing = state.insightPayload?.ratings?.[cp];
-  const rationale = rationaleInput?.value.trim() || '';
-  if (!rawScore || !Number.isFinite(score) || score < 0 || score > 5) {
-    scoreInput?.focus();
-    setInsightPanelMessage(`${cp}: enter a numeric Insight score from 0 to 5.`, 'error');
-    return;
-  }
-  if (existing?.source_type === 'inherited' && !rationale) {
-    rationaleInput?.focus();
-    setInsightPanelMessage(`${cp}: rationale is required when overriding an inherited score.`, 'error');
-    return;
-  }
-
-  const sessionId = state.session.session_id;
-  if (saveButton) {
-    saveButton.disabled = true;
-    saveButton.textContent = 'Saving…';
-  }
-  setInsightPanelMessage(`Saving ${cp}…`, 'neutral');
-  try {
-    const res = await fetch('/api/insight-ratings', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        session_id: sessionId,
-        rated_by: insightRaterInput?.value.trim() || '',
-        ratings: { [cp]: { score, rationale } },
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok || data.error) {
-      throw new Error(data.error || `Insight save failed (${res.status})`);
-    }
-    if (state.session.session_id !== sessionId) return;
-    renderInsightRatings(data);
-    setInsightPanelMessage(`${cp} Insight score saved.`, 'success');
-    showToast(`${cp} Insight score saved`, 'success');
-    await refreshRankingsAfterInsightChange();
-  } catch (error) {
-    setInsightPanelMessage(`Unable to save ${cp}: ${error.message}`, 'error');
-    if (saveButton?.isConnected) {
-      saveButton.disabled = false;
-      saveButton.textContent = 'Save';
-    }
-  }
-}
-
-async function resetInsightRating(row) {
-  const cp = row?.dataset.insightCp;
-  if (!cp || !state.session.session_id) return;
-  const confirmed = await showConfirmDialog({
-    title: 'Restore inherited Insight score',
-    message: `Replace the current ${cp} override with its latest prior-RFQ Insight value?`,
-    actionText: 'Restore inherited',
-    isDanger: false,
-  });
-  if (!confirmed) return;
-
-  const sessionId = state.session.session_id;
-  const resetButton = row.querySelector('[data-insight-reset]');
-  if (resetButton) {
-    resetButton.disabled = true;
-    resetButton.textContent = 'Restoring…';
-  }
-  setInsightPanelMessage(`Restoring ${cp}…`, 'neutral');
-  try {
-    const res = await fetch('/api/insight-ratings/reset', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: sessionId, cp_codes: [cp] }),
-    });
-    const data = await res.json();
-    if (!res.ok || data.error) {
-      throw new Error(data.error || `Insight reset failed (${res.status})`);
-    }
-    if (state.session.session_id !== sessionId) return;
-    renderInsightRatings(data);
-    setInsightPanelMessage(`${cp} restored to its latest inherited value.`, 'success');
-    showToast(`${cp} Insight score restored`, 'success');
-    await refreshRankingsAfterInsightChange();
-  } catch (error) {
-    setInsightPanelMessage(`Unable to restore ${cp}: ${error.message}`, 'error');
-    if (resetButton?.isConnected) {
-      resetButton.disabled = false;
-      resetButton.textContent = 'Restore inherited';
-    }
-  }
-}
-
-function initInsightRatingHandlers() {
-  if (insightRaterInput) {
-    try {
-      insightRaterInput.value = localStorage.getItem('rfq_insight_rater') || '';
-    } catch (error) {}
-    insightRaterInput.addEventListener('change', () => {
-      try {
-        localStorage.setItem('rfq_insight_rater', insightRaterInput.value.trim());
-      } catch (error) {}
-    });
-  }
-  insightRatingsBody?.addEventListener('click', event => {
-    const row = event.target.closest('[data-insight-cp]');
-    if (!row) return;
-    if (event.target.closest('[data-insight-save]')) saveInsightRating(row);
-    if (event.target.closest('[data-insight-reset]')) resetInsightRating(row);
-  });
-  insightRatingsBody?.addEventListener('keydown', event => {
-    if (event.key !== 'Enter') return;
-    const row = event.target.closest('[data-insight-cp]');
-    if (!row) return;
-    event.preventDefault();
-    saveInsightRating(row);
-  });
-}
-
-async function loadSummaryMatrix({ refreshInsight = true } = {}) {
-  const insightPromise = refreshInsight ? loadInsightRatings() : Promise.resolve(null);
-  try {
-    const [res] = await Promise.all([fetch('/api/summary'), insightPromise]);
+    const res = await fetch('/api/summary');
     const data = await res.json();
     if (!res.ok || data.error) {
       throw new Error(data.detail || data.error || `Summary API failed (${res.status})`);
@@ -2360,13 +2077,13 @@ async function loadSummaryMatrix({ refreshInsight = true } = {}) {
 
 function metricSortLabel(mode) {
   return {
-    overall: 'Final weighted rank',
+    overall: 'Comp vs best',
     wins: 'Best quotes won',
     bbg: 'Competitiveness vs BBG',
     best: 'Competitiveness vs best',
     responsiveness: 'Responsiveness',
     coverage: 'Quote coverage',
-  }[mode] || 'Final weighted rank';
+  }[mode] || 'Comp vs best';
 }
 
 const { sortByMetric, rankByMetric, sortByDimension, rankByDimension, quoteWeightedAverage } = window.RFQRanking;
@@ -2383,13 +2100,192 @@ function formatMinutesAsTime(value) {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
+let insightSaveDebounceTimer = null;
+
+function renderInsightScoreTable(data) {
+  if (!insightScoreContainer || !insightHead || !insightBody) return;
+  const allSummaries = data.cp_summaries || [];
+  if (allSummaries.length === 0) {
+    insightScoreContainer.style.display = 'none';
+    return;
+  }
+  insightScoreContainer.style.display = 'block';
+
+  // Group by ISDA first to match Image 2
+  const isdaList = allSummaries.filter(c => c.isda_category === 'ISDA');
+  const nonIsdaList = allSummaries.filter(c => c.isda_category !== 'ISDA');
+  const orderedList = [...isdaList, ...nonIsdaList];
+
+  // Thead Row 1: Category Group Headers
+  let headHtml = '<tr><th style="width:140px; text-align:left; background:var(--bg-card); color:var(--text-secondary); font-size:11px; padding:6px 10px;">Classification</th>';
+  if (isdaList.length > 0) {
+    headHtml += `<th colspan="${isdaList.length}" class="group-header-isda">ISDA CP</th>`;
+  }
+  if (nonIsdaList.length > 0) {
+    headHtml += `<th colspan="${nonIsdaList.length}" class="group-header-nonisda">NON-ISDA CP</th>`;
+  }
+  headHtml += '</tr>';
+
+  // Thead Row 2: CP Names
+  headHtml += '<tr><th style="text-align:left; font-size:11px; color:var(--text-muted); padding:6px 10px;">Counterparty</th>';
+  orderedList.forEach(cp => {
+    headHtml += `<th style="text-align:center; padding:6px 4px;"><div class="cp-header-name" style="font-size:12px;">${escHtml(cp.cp_name)}</div></th>`;
+  });
+  headHtml += '</tr>';
+  insightHead.innerHTML = headHtml;
+
+  // Tbody: Insight Score inputs
+  let bodyHtml = '<tr><td style="font-weight:700; font-size:12px; color:var(--text-primary); padding:6px 10px;">Insight Score</td>';
+  orderedList.forEach(cp => {
+    const val = (cp.insight_score !== null && cp.insight_score !== undefined) ? cp.insight_score : '';
+    bodyHtml += `
+      <td style="text-align:center; padding:4px;">
+        <input type="number" step="0.1" min="0" max="10" class="insight-input"
+               data-cp="${escHtml(cp.cp_name)}"
+               value="${val}"
+               placeholder="—">
+      </td>
+    `;
+  });
+  bodyHtml += '</tr>';
+  insightBody.innerHTML = bodyHtml;
+
+  // Event handlers
+  insightBody.querySelectorAll('.insight-input').forEach(input => {
+    input.addEventListener('input', () => {
+      if (insightSaveStatus) insightSaveStatus.textContent = 'Editing...';
+      clearTimeout(insightSaveDebounceTimer);
+      insightSaveDebounceTimer = setTimeout(() => {
+        saveInsightScoresNow();
+      }, 750);
+    });
+    input.addEventListener('change', () => {
+      clearTimeout(insightSaveDebounceTimer);
+      saveInsightScoresNow();
+    });
+  });
+}
+
+async function saveInsightScoresNow() {
+  if (!insightBody) return;
+  const inputs = insightBody.querySelectorAll('.insight-input');
+  const ratings = {};
+  inputs.forEach(input => {
+    const cp = input.dataset.cp;
+    const val = input.value.trim();
+    if (val !== '' && !isNaN(Number(val))) {
+      ratings[cp] = parseFloat(val);
+    }
+  });
+
+  if (insightSaveStatus) insightSaveStatus.textContent = 'Saving...';
+  try {
+    const sessionId = (state.lastSummaryData && state.lastSummaryData.session && state.lastSummaryData.session.session_id) || state.currentSessionId || '';
+    const res = await fetch('/api/insight-ratings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        session_id: sessionId,
+        ratings: ratings,
+        rated_by: 'user'
+      })
+    });
+    const result = await res.json();
+    if (!res.ok || result.error) {
+      throw new Error(result.error || `Save failed (${res.status})`);
+    }
+    if (insightSaveStatus) insightSaveStatus.textContent = '✓ Saved';
+    await loadSummaryMatrix();
+  } catch (err) {
+    if (insightSaveStatus) insightSaveStatus.textContent = '⚠️ Save failed';
+    showToast('Failed to save insight scores: ' + err.message, 'error');
+  }
+}
+
+function renderDailyScoringTable(data, filteredSummaries, isGroupedMode, firstNonIsdaIndex) {
+  if (!dailyScoringHead || !dailyScoringBody) return;
+  if (!dailyScoringContainer) return;
+
+  if (filteredSummaries.length === 0) {
+    dailyScoringContainer.style.display = 'none';
+    return;
+  }
+  dailyScoringContainer.style.display = 'block';
+
+  // Header Row 1: Category Group Headers matching Image 2
+  let headHtml = '';
+  if (isGroupedMode) {
+    headHtml += '<tr><th colspan="2" style="background:var(--bg-card); border-bottom:none;"></th>';
+    const isdaCount = filteredSummaries.filter(c => c.isda_category === 'ISDA').length;
+    const nonIsdaCount = filteredSummaries.filter(c => c.isda_category !== 'ISDA').length;
+    if (isdaCount > 0) headHtml += `<th colspan="${isdaCount}" class="group-header-isda">ISDA CP</th>`;
+    if (nonIsdaCount > 0) headHtml += `<th colspan="${nonIsdaCount}" class="group-header-nonisda">NON-ISDA CP</th>`;
+    headHtml += '</tr>';
+  }
+
+  // Header Row 2: Columns
+  headHtml += '<tr><th class="metric-col-head" style="text-align:left;">PERFORMANCE METRIC</th><th style="width:50px; text-align:center; font-size:11px; color:var(--text-muted);">Wt%</th>';
+  filteredSummaries.forEach((cp, idx) => {
+    const classification = classificationMeta(cp.isda_category);
+    const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
+    headHtml += `
+      <th class="${boundaryClass}" style="text-align:center;">
+        <div class="cp-header-name">${escHtml(cp.cp_name)}</div>
+        <div style="margin-top:3px;"><span class="${classification.className}">${classification.label}</span></div>
+      </th>
+    `;
+  });
+  headHtml += '</tr>';
+  dailyScoringHead.innerHTML = headHtml;
+
+  // 5-Pillar Rows (Matching Image 2 exactly)
+  let rBbg = '<tr><td class="metric-title">Comp vs BBG</td><td class="pillar-weight text-center">20%</td>';
+  let rBest = '<tr><td class="metric-title">Comp vs Best</td><td class="pillar-weight text-center">20%</td>';
+  let rBestQuote = '<tr><td class="metric-title">Best #Quote</td><td class="pillar-weight text-center">20%</td>';
+  let rResp = '<tr><td class="metric-title">Responsiv</td><td class="pillar-weight text-center">30%</td>';
+  let rInsight = '<tr><td class="metric-title">Insight</td><td class="pillar-weight text-center">10%</td>';
+  let rTotal = '<tr class="total-row"><td class="metric-title" style="font-weight:800; color:var(--text-primary);">TOTAL</td><td class="pillar-weight text-center" style="color:var(--accent); font-weight:800;">100%</td>';
+  let rRank = '<tr class="rank-row"><td class="metric-title" style="font-weight:900; color:var(--text-primary);">RANK</td><td class="text-center font-mono" style="color:var(--text-muted); font-size:11px;">—</td>';
+
+  filteredSummaries.forEach((cp, idx) => {
+    const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
+    const rankBbgDisp = (cp.rank_bbg !== '-' && cp.rank_bbg !== undefined && cp.rank_bbg !== null) ? cp.rank_bbg : '—';
+    const rankBestDisp = (cp.rank_best !== '-' && cp.rank_best !== undefined && cp.rank_best !== null) ? cp.rank_best : '—';
+    const rankQuoteDisp = (cp.rank_best_quotes !== '-' && cp.rank_best_quotes !== undefined && cp.rank_best_quotes !== null) ? cp.rank_best_quotes : (cp.rank_best_quote !== '-' && cp.rank_best_quote !== undefined && cp.rank_best_quote !== null) ? cp.rank_best_quote : '—';
+    const rankRespDisp = (cp.rank_resp !== '-' && cp.rank_resp !== undefined && cp.rank_resp !== null) ? cp.rank_resp : '—';
+    const rankInsightDisp = (cp.rank_insight !== '-' && cp.rank_insight !== undefined && cp.rank_insight !== null) ? cp.rank_insight : '—';
+    const totalDisp = (cp.weighted_score !== '-' && cp.weighted_score !== null && cp.weighted_score !== undefined) ? Number(cp.weighted_score).toFixed(2) : '—';
+    const selectedRank = (cp.rank !== '-' && cp.rank !== null && cp.rank !== undefined) ? cp.rank : null;
+
+    rBbg += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankBbgDisp}</td>`;
+    rBest += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankBestDisp}</td>`;
+    rBestQuote += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankQuoteDisp}</td>`;
+    rResp += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankRespDisp}</td>`;
+    rInsight += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankInsightDisp}</td>`;
+    rTotal += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:800; color:var(--accent); font-size:13px;">${totalDisp}</td>`;
+    rRank += `<td class="font-mono text-center ${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}" style="font-weight:900; font-size:14px;">${selectedRank === null ? '—' : `#${selectedRank}`}</td>`;
+  });
+
+  rBbg += '</tr>';
+  rBest += '</tr>';
+  rBestQuote += '</tr>';
+  rResp += '</tr>';
+  rInsight += '</tr>';
+  rTotal += '</tr>';
+  rRank += '</tr>';
+
+  dailyScoringBody.innerHTML = rBbg + rBest + rBestQuote + rResp + rInsight + rTotal + rRank;
+}
+
 function renderSummaryDashboard(data) {
   state.lastSummaryData = data;
-  renderRankingStatus($('#dailyRankingStatus'), data);
   const allSummaries = data.cp_summaries || [];
   const structures = window.RFQStructureSorting.sortStructuresForDisplay(data.structures || []);
   const totalStructures = structures.length;
   const currentFilter = state.currentFilter || 'all';
+
+  // Render Dedicated Insight Input Table
+  renderInsightScoreTable(data);
 
   // Update filter pill counts (DOM elements are hidden but counts still tracked)
   const isdaCount = allSummaries.filter(c => c.isda_category === 'ISDA').length;
@@ -2424,7 +2320,10 @@ function renderSummaryDashboard(data) {
       : '⚡ Sorted by overall rank';
   }
 
-  // 1. Render Executive Performance Summary Table (Image 1 & 2 Design)
+  // Render Dedicated 5-Pillar Weighted Counterparty Scoring Table (Daily)
+  renderDailyScoringTable(data, filteredSummaries, isGroupedMode, firstNonIsdaIndex);
+
+  // 1. Render Clean Operational Performance Summary Table (Daily)
   if (perfHead && perfBody) {
     if (filteredSummaries.length === 0) {
       perfHead.innerHTML = '<tr><th class="metric-col-head">PERFORMANCE METRIC</th><th>Status</th></tr>';
@@ -2453,52 +2352,45 @@ function renderSummaryDashboard(data) {
       headHtml += '</tr>';
       perfHead.innerHTML = headHtml;
 
-      const formatDailyDelta = value => {
-        if (value === null || value === undefined) return '—';
-        const number = Number(value);
-        if (Math.abs(number) < 0.0001) return '-';
-        return `${number >= 0 ? '+' : ''}${number.toFixed(2)}`;
-      };
-      const displayRank = value => value === '-' || value === null || value === undefined ? '—' : `#${value}`;
-      const rankCellClass = value => value === 1 ? 'rank-1' : '';
-      const metricRows = [
-        {
-          id: 'bbg-raw',
-          label: 'Comp Against BBG ($/bbl)',
-          value: cp => formatDailyDelta(cp.avg_delta_bbg),
-          cellClass: cp => cp.avg_delta_bbg === null || cp.avg_delta_bbg === undefined ? 'delta-zero' : Number(cp.avg_delta_bbg) <= 0 ? 'delta-neg' : 'delta-pos',
-        },
-        { id: 'bbg-rank', label: 'BBG Pillar Rank (20%)', rowClass: 'pillar-rank-row', value: cp => displayRank(cp.rank_bbg), cellClass: cp => rankCellClass(cp.rank_bbg) },
-        {
-          id: 'best-raw',
-          label: 'Comp Against Best ($/bbl)',
-          value: cp => formatDailyDelta(cp.avg_delta_best),
-          cellClass: cp => cp.avg_delta_best === null || cp.avg_delta_best === undefined ? 'delta-zero' : Number(cp.avg_delta_best) <= 0 ? 'delta-neg' : 'delta-pos',
-        },
-        { id: 'best-rank', label: 'Best Pillar Rank (20%)', rowClass: 'pillar-rank-row', value: cp => displayRank(cp.rank_best), cellClass: cp => rankCellClass(cp.rank_best) },
-        { id: 'wins-raw', label: 'Best #Quote (Total Wins)', value: cp => `${cp.win_count || 0} / ${totalStructures}`, cellClass: cp => Number(cp.win_count) > 0 ? 'delta-neg' : '' },
-        { id: 'wins-rank', label: 'Best #Quote Pillar Rank (20%)', rowClass: 'pillar-rank-row', value: cp => displayRank(cp.rank_best_quotes), cellClass: cp => rankCellClass(cp.rank_best_quotes) },
-        {
-          id: 'responsiveness-raw',
-          label: 'Responsiveness (RFQ.A − RFQ.T)',
-          value: cp => cp.responsiveness_str || '—',
-          cellClass: cp => cp.is_slow ? 'resp-slow' : cp.responsiveness_sec !== null && cp.responsiveness_sec !== undefined && cp.responsiveness_sec <= 600 ? 'resp-fast' : '',
-        },
-        { id: 'responsiveness-rank', label: 'Responsiveness Pillar Rank (30%)', rowClass: 'pillar-rank-row', value: cp => displayRank(cp.rank_resp), cellClass: cp => rankCellClass(cp.rank_resp) },
-        { id: 'insight-raw', label: 'Insight Score (0-5)', value: cp => cp.insight_score === null || cp.insight_score === undefined ? 'Not rated' : `${Number(cp.insight_score).toFixed(1)} / 5` },
-        { id: 'insight-rank', label: 'Insight Pillar Rank (10%)', rowClass: 'pillar-rank-row', value: cp => displayRank(cp.rank_insight), cellClass: cp => rankCellClass(cp.rank_insight) },
-        { id: 'weighted-score', label: 'Weighted Score (lower is better)', rowClass: 'weighted-score-row', value: cp => cp.weighted_score === '-' || cp.weighted_score === null || cp.weighted_score === undefined ? '—' : Number(cp.weighted_score).toFixed(2) },
-        { id: 'final-rank', label: 'Final Rank', rowClass: 'rank-row final-rank-row', value: cp => displayRank(cp.rank), cellClass: cp => rankCellClass(cp.rank) },
-      ];
+      // Metric Rows (Exact format requested by user)
+      let rBbg = '<tr><td class="metric-title">Comp Against BBG ($/bbl)</td>';
+      let rBest = '<tr><td class="metric-title">Comp Against Best ($/bbl)</td>';
+      let rResp = '<tr><td class="metric-title">Responsiveness (RFQ.A − RFQ.T)</td>';
+      let rWon = '<tr><td class="metric-title">Winning Structures</td>';
+      let rRank = '<tr class="rank-row"><td class="metric-title" style="font-weight:800; color:var(--text-primary);">Rank</td>';
 
-      perfBody.innerHTML = metricRows.map(metric => `
-        <tr class="${metric.rowClass || ''}" data-ranking-metric="${metric.id}">
-          <td class="metric-title">${metric.label}</td>
-          ${filteredSummaries.map((cp, idx) => {
-            const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
-            return `<td class="font-mono ${metric.cellClass ? metric.cellClass(cp) : ''}${boundaryClass}">${metric.value(cp)}</td>`;
-          }).join('')}
-        </tr>`).join('');
+      filteredSummaries.forEach((cp, idx) => {
+        const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
+        const selectedRank = cp.rank === '-' || cp.rank === null || cp.rank === undefined ? null : cp.rank;
+        const formatDailyDelta = (val) => {
+          if (val === null || val === undefined) return { text: '—', cls: 'delta-pos' };
+          const num = Number(val);
+          if (Math.abs(num) < 0.0001) return { text: '-', cls: 'delta-neg' };
+          const text = (num >= 0 ? '+' : '') + num.toFixed(2);
+          const cls = num <= 0 ? 'delta-neg' : 'delta-pos';
+          return { text, cls };
+        };
+        const dBBGFmt = formatDailyDelta(cp.avg_delta_bbg);
+        const dBestFmt = formatDailyDelta(cp.avg_delta_best);
+
+        let respClass = 'font-mono';
+        if (cp.is_slow) respClass += ' resp-slow';
+        else if (cp.responsiveness_sec && cp.responsiveness_sec <= 600) respClass += ' resp-fast';
+
+        rBbg += `<td class="font-mono ${dBBGFmt.cls}${boundaryClass}">${dBBGFmt.text}</td>`;
+        rBest += `<td class="font-mono ${dBestFmt.cls}${boundaryClass}">${dBestFmt.text}</td>`;
+        rResp += `<td class="${respClass}${boundaryClass}">${cp.responsiveness_str || '—'}</td>`;
+        rWon += `<td class="font-mono${boundaryClass}" style="font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.win_count} / ${totalStructures}</td>`;
+        rRank += `<td class="${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}">${selectedRank === null ? '—' : `#${selectedRank}`}</td>`;
+      });
+
+      rBbg += '</tr>';
+      rBest += '</tr>';
+      rResp += '</tr>';
+      rWon += '</tr>';
+      rRank += '</tr>';
+
+      perfBody.innerHTML = rBbg + rBest + rResp + rWon + rRank;
     }
   }
 
@@ -2684,7 +2576,7 @@ function initViewModeSwitcher() {
   });
 
   $('#monthlyMetricSort')?.addEventListener('change', (event) => {
-    state.metricSortMode = event.target.value || 'overall';
+    state.metricSortMode = event.target.value || 'best';
     if (state.lastMonthlyData) renderMonthlyCumulativeDashboard(state.lastMonthlyData);
   });
   const monthPicker = $('#monthlyMonthPicker');
@@ -2816,7 +2708,87 @@ function getDimensionSortedMonthlyRankings(rankings, dimension) {
   };
 }
 
+function renderMonthlyScoringTable(rankings) {
+  const head = $('#monthlyScoringHead');
+  const body = $('#monthlyScoringBody');
+  const container = $('#monthlyScoringContainer');
+  if (!head || !body) return;
+  if (!rankings || rankings.length === 0) {
+    if (container) container.style.display = 'none';
+    return;
+  }
+  if (container) container.style.display = 'block';
+
+  const { ordered, isGrouped, firstNonIsdaIndex } = getSortedMonthlyRankings(rankings);
+
+  // Group Header row matching Image 2
+  let headHtml = '';
+  if (isGrouped) {
+    headHtml += '<tr><th colspan="2" style="background:var(--bg-card); border-bottom:none;"></th>';
+    const isdaCount = ordered.filter(r => r.isda_category === 'ISDA').length;
+    const nonIsdaCount = ordered.filter(r => r.isda_category !== 'ISDA').length;
+    if (isdaCount > 0) headHtml += `<th colspan="${isdaCount}" class="group-header-isda">ISDA CP</th>`;
+    if (nonIsdaCount > 0) headHtml += `<th colspan="${nonIsdaCount}" class="group-header-nonisda">NON-ISDA CP</th>`;
+    headHtml += '</tr>';
+  }
+
+  // Header Row: Columns
+  headHtml += '<tr><th class="metric-col-head" style="min-width:180px; text-align:left;">CUMULATIVE METRIC</th><th style="width:50px; text-align:center; font-size:11px; color:var(--text-muted);">Wt%</th>';
+  ordered.forEach((r, i) => {
+    const classification = classificationMeta(r.isda_category);
+    const isBoundary = isGrouped && i === firstNonIsdaIndex;
+    headHtml += `
+      <th style="text-align:center; min-width:86px;" class="${isBoundary ? 'isda-group-boundary' : ''}">
+        <div class="cp-header-name">${escHtml(r.cp_name)}</div>
+        <div style="margin-top:3px;"><span class="${classification.className}" style="font-size:9px;">${classification.label}</span></div>
+      </th>
+    `;
+  });
+  headHtml += '</tr>';
+  head.innerHTML = headHtml;
+
+  // 5-Pillar Rows (Matching Image 2 exactly)
+  let rBbg = '<tr><td class="metric-title">Comp vs BBG</td><td class="pillar-weight text-center">20%</td>';
+  let rBest = '<tr><td class="metric-title">Comp vs Best</td><td class="pillar-weight text-center">20%</td>';
+  let rBestQuote = '<tr><td class="metric-title">Best #Quote</td><td class="pillar-weight text-center">20%</td>';
+  let rResp = '<tr><td class="metric-title">Responsiv</td><td class="pillar-weight text-center">30%</td>';
+  let rInsight = '<tr><td class="metric-title">Insight</td><td class="pillar-weight text-center">10%</td>';
+  let rTotal = '<tr class="total-row"><td class="metric-title" style="font-weight:800; color:var(--text-primary);">TOTAL</td><td class="pillar-weight text-center" style="color:var(--accent); font-weight:800;">100%</td>';
+  let rRank = '<tr class="rank-row"><td class="metric-title" style="font-weight:900; color:var(--text-primary);">RANK</td><td class="text-center font-mono" style="color:var(--text-muted); font-size:11px;">—</td>';
+
+  ordered.forEach((r, i) => {
+    const isBoundary = isGrouped && i === firstNonIsdaIndex;
+    const boundaryClass = isBoundary ? ' isda-group-boundary' : '';
+    const rankBbgDisp = (r.rank_bbg !== '-' && r.rank_bbg !== undefined && r.rank_bbg !== null) ? r.rank_bbg : '—';
+    const rankBestDisp = (r.rank_best !== '-' && r.rank_best !== undefined && r.rank_best !== null) ? r.rank_best : '—';
+    const rankQuoteDisp = (r.rank_best_quote !== '-' && r.rank_best_quote !== undefined && r.rank_best_quote !== null) ? r.rank_best_quote : '—';
+    const rankRespDisp = (r.rank_resp !== '-' && r.rank_resp !== undefined && r.rank_resp !== null) ? r.rank_resp : '—';
+    const rankInsightDisp = (r.rank_insight !== '-' && r.rank_insight !== undefined && r.rank_insight !== null) ? r.rank_insight : '—';
+    const totalDisp = (r.weighted_score !== '-' && r.weighted_score !== null && r.weighted_score !== undefined) ? Number(r.weighted_score).toFixed(2) : '—';
+    const selectedRank = (r.rank !== '-' && r.rank !== null && r.rank !== undefined) ? r.rank : null;
+
+    rBbg += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankBbgDisp}</td>`;
+    rBest += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankBestDisp}</td>`;
+    rBestQuote += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankQuoteDisp}</td>`;
+    rResp += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankRespDisp}</td>`;
+    rInsight += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankInsightDisp}</td>`;
+    rTotal += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:800; color:var(--accent); font-size:13px;">${totalDisp}</td>`;
+    rRank += `<td class="font-mono text-center ${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}" style="font-weight:900; font-size:14px;">${selectedRank === null ? '—' : `#${selectedRank}`}</td>`;
+  });
+
+  rBbg += '</tr>';
+  rBest += '</tr>';
+  rBestQuote += '</tr>';
+  rResp += '</tr>';
+  rInsight += '</tr>';
+  rTotal += '</tr>';
+  rRank += '</tr>';
+
+  body.innerHTML = rBbg + rBest + rBestQuote + rResp + rInsight + rTotal + rRank;
+}
+
 function renderMonthlyHorizontalComparison(rankings) {
+  renderMonthlyScoringTable(rankings);
   const head = $('#monthlyPerformanceHead');
   const body = $('#monthlyPerformanceBody');
   if (!head || !body) return;
@@ -2855,7 +2827,6 @@ function renderMonthlyHorizontalComparison(rankings) {
   };
   const fixed = (value, places = 1, suffix = '') => value === null || value === undefined ? '—' : `${Number(value).toFixed(places)}${suffix}`;
   const wins = value => value === null || value === undefined ? '—' : Number(value).toFixed(Number(value) % 1 ? 1 : 0);
-  const displayRank = value => value === '-' || value === null || value === undefined ? '—' : `#${value}`;
   const valueClass = (rowId, row) => {
     if (rowId === 'delta-bbg' || rowId === 'delta-best') {
       const value = rowId === 'delta-bbg' ? row.avg_delta_bbg : row.avg_delta_best;
@@ -2869,33 +2840,23 @@ function renderMonthlyHorizontalComparison(rankings) {
     return '';
   };
   const metrics = [
-    ['delta-bbg', 'Comp Against BBG ($/bbl)', r => signed(r.avg_delta_bbg), ''],
-    ['rank-bbg', 'BBG Pillar Rank (20%)', r => displayRank(r.rank_bbg), 'pillar-rank-row'],
-    ['delta-best', 'Comp Against Best ($/bbl)', r => signed(r.avg_delta_best), ''],
-    ['rank-best', 'Best Pillar Rank (20%)', r => displayRank(r.rank_best), 'pillar-rank-row'],
-    ['wins', 'Best #Quote (Total Wins)', r => `${wins(r.best_quote_count)} / ${r.total_quotes || 0}`, ''],
-    ['rank-wins', 'Best #Quote Pillar Rank (20%)', r => displayRank(r.rank_best_quotes), 'pillar-rank-row'],
-    ['responsiveness', 'Avg Responsiveness', r => formatMinutesAsTime(r.avg_speed_minutes), ''],
-    ['rank-responsiveness', 'Responsiveness Pillar Rank (30%)', r => displayRank(r.rank_resp), 'pillar-rank-row'],
-    ['insight', 'Insight Score (0-5)', r => r.insight_score === null || r.insight_score === undefined ? 'Not rated' : `${Number(r.insight_score).toFixed(1)} / 5`, ''],
-    ['rank-insight', 'Insight Pillar Rank (10%)', r => displayRank(r.rank_insight), 'pillar-rank-row'],
-    ['weighted-score', 'Weighted Score (lower is better)', r => r.weighted_score === '-' || r.weighted_score === null || r.weighted_score === undefined ? '—' : Number(r.weighted_score).toFixed(2), 'weighted-score-row'],
-    ['final-rank', 'Final Rank', r => displayRank(r.rank), 'rank-row final-rank-row'],
-    ['win-rate', 'Win Rate (reference)', r => fixed(r.win_rate_pct, 1, '%'), 'supporting-metric-row'],
-    ['coverage', 'Quote Coverage', r => fixed(r.coverage_pct, 1, '%'), 'supporting-metric-row'],
-    ['dates', 'RFQ Dates Participated', r => `${r.sessions_participated || 0}`, 'supporting-metric-row'],
+    ['delta-bbg', 'Comp Against BBG ($/bbl)', r => signed(r.avg_delta_bbg)],
+    ['delta-best', 'Comp Against Best ($/bbl)', r => signed(r.avg_delta_best)],
+    ['responsiveness', 'Avg Responsiveness', r => formatMinutesAsTime(r.avg_speed_minutes)],
+    ['wins', 'Winning Structures', r => `${wins(r.best_quote_count)} / ${r.total_quotes || 0}`],
+    ['win-rate', 'Win Rate', r => fixed(r.win_rate_pct, 1, '%')],
+    ['coverage', 'Quote Coverage', r => fixed(r.coverage_pct, 1, '%')],
+    ['dates', 'RFQ Dates Participated', r => `${r.sessions_participated || 0}`],
+    ['rank', `Rank (${metricSortLabel(state.metricSortMode)})`, r => selectedRankByCp[r.cp_name] ? `#${selectedRankByCp[r.cp_name]}` : '—'],
   ];
-  if (state.metricSortMode !== 'overall') {
-    metrics.push(['selected-rank', `Selected Sort Rank (${metricSortLabel(state.metricSortMode)})`, r => displayRank(selectedRankByCp[r.cp_name]), 'selected-sort-rank-row']);
-  }
-  body.innerHTML = metrics.filter(([rowId]) => !state.hiddenMonthlyRows.has(rowId)).map(([rowId, label, getValue, rowClass]) => `
-    <tr class="${rowClass}">
-      <td><span>${label}</span> <button class="icon-action" type="button" data-hide-row="${rowId}" title="Hide ${label}" aria-label="Hide ${label}">×</button></td>
+  body.innerHTML = metrics.filter(([rowId]) => !state.hiddenMonthlyRows.has(rowId)).map(([rowId, label, getValue], rowIndex) => `
+    <tr>
+      <td style="font-weight:${rowIndex === metrics.length - 1 ? '700' : '500'};"><span>${label}</span> <button class="icon-action" type="button" data-hide-row="${rowId}" title="Hide ${label}" aria-label="Hide ${label}">×</button></td>
       ${ordered.map((r, i) => {
-        const isBoundary = isGrouped && i === firstNonIsdaIndex;
-        const semanticClass = valueClass(rowId, r);
-        return `<td style="text-align:center; font-family:var(--font-mono);${!r.has_activity ? 'opacity:.45;' : ''}" class="${semanticClass} ${isBoundary ? 'isda-group-boundary' : ''}">${getValue(r)}</td>`;
-      }).join('')}
+    const isBoundary = isGrouped && i === firstNonIsdaIndex;
+    const semanticClass = valueClass(rowId, r);
+    return `<td style="text-align:center; font-family:var(--font-mono);${!r.has_activity ? 'opacity:.45;' : ''}" class="${semanticClass} ${isBoundary ? 'isda-group-boundary' : ''}">${getValue(r)}</td>`;
+  }).join('')}
     </tr>`).join('');
   body.querySelectorAll('[data-hide-row]').forEach(btn => btn.addEventListener('click', () => {
     state.hiddenMonthlyRows.add(btn.dataset.hideRow);
@@ -2906,21 +2867,13 @@ function renderMonthlyHorizontalComparison(rankings) {
 function metricRowLabel(rowId) {
   return {
     'delta-bbg': 'Comp Against BBG',
-    'rank-bbg': 'BBG Pillar Rank',
     'delta-best': 'Comp Against Best',
-    'rank-best': 'Best Pillar Rank',
     responsiveness: 'Avg Responsiveness',
-    'rank-responsiveness': 'Responsiveness Pillar Rank',
-    wins: 'Best #Quote (Total Wins)',
-    'rank-wins': 'Best #Quote Pillar Rank',
-    insight: 'Insight Score',
-    'rank-insight': 'Insight Pillar Rank',
-    'weighted-score': 'Weighted Score',
-    'final-rank': 'Final Rank',
+    wins: 'Winning Structures',
     'win-rate': 'Win Rate',
     coverage: 'Quote Coverage',
     dates: 'RFQ Dates Participated',
-    'selected-rank': 'Selected Sort Rank',
+    rank: 'Selected Sort Rank',
   }[rowId] || rowId;
 }
 
@@ -2971,14 +2924,14 @@ function renderDimensionMatrixTable(data) {
     <tr>
       <th style="min-width:140px;">${rowLabel}</th>
       ${ordered.map((r, i) => {
-        const classification = classificationMeta(r.isda_category);
-        const isBoundary = isGrouped && i === firstNonIsdaIndex;
-        return `
+    const classification = classificationMeta(r.isda_category);
+    const isBoundary = isGrouped && i === firstNonIsdaIndex;
+    return `
           <th style="text-align:center; min-width:86px;" class="${isBoundary ? 'isda-group-boundary' : ''}">
             <div>${escHtml(r.cp_name)}</div>
             <span class="${classification.className}" style="font-size:9px;">${classification.label}</span>
           </th>`;
-      }).join('')}
+  }).join('')}
     </tr>
   `;
 
@@ -2998,54 +2951,54 @@ function renderDimensionMatrixTable(data) {
       <tr>
         <td style="font-weight:600; font-family:var(--font-mono); white-space:nowrap;">${state.matrixRowMode === 'month' ? '📊' : '📅'} ${escHtml(displayDate)}</td>
         ${ordered.map((r, i) => {
-          const isBoundary = isGrouped && i === firstNonIsdaIndex;
-          const cpData = cpMetrics[r.cp_name] || {};
-          let valStr = '—';
-          let semanticClass = '';
+      const isBoundary = isGrouped && i === firstNonIsdaIndex;
+      const cpData = cpMetrics[r.cp_name] || {};
+      let valStr = '—';
+      let semanticClass = '';
 
-          if (dim === 'bbg') {
-            const val = cpData.avg_delta_bbg;
-            if (val === null || val === undefined) {
-              valStr = '—';
-              semanticClass = 'delta-zero';
-            } else {
-              const num = Number(val);
-              valStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
-              semanticClass = num <= 0 ? 'delta-neg' : 'delta-pos';
-            }
-          } else if (dim === 'best') {
-            const val = cpData.avg_delta_best;
-            if (val === null || val === undefined) {
-              valStr = '—';
-              semanticClass = 'delta-zero';
-            } else {
-              const num = Number(val);
-              valStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
-              semanticClass = num <= 0 ? 'delta-neg' : 'delta-pos';
-            }
-          } else if (dim === 'resp') {
-            const val = cpData.speed_minutes;
-            if (val !== null && val !== undefined) {
-              valStr = formatMinutesAsTime(val);
-              semanticClass = val > 20 ? 'resp-slow' : val <= 10 ? 'resp-fast' : '';
-            }
-          } else if (dim === 'wins') {
-            const wins = cpData.win_count;
-            const quotes = cpData.quote_count || 0;
-            if (quotes > 0) {
-              valStr = `${wins || 0} / ${quotes}`;
-              semanticClass = wins > 0 ? 'delta-neg' : '';
-            }
-          } else if (dim === 'rfqs') {
-            const quotes = cpData.quote_count;
-            if (quotes !== undefined && quotes !== null) {
-              valStr = `${quotes}`;
-              semanticClass = quotes > 0 ? '' : 'delta-zero';
-            }
-          }
+      if (dim === 'bbg') {
+        const val = cpData.avg_delta_bbg;
+        if (val === null || val === undefined) {
+          valStr = '—';
+          semanticClass = 'delta-zero';
+        } else {
+          const num = Number(val);
+          valStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+          semanticClass = num <= 0 ? 'delta-neg' : 'delta-pos';
+        }
+      } else if (dim === 'best') {
+        const val = cpData.avg_delta_best;
+        if (val === null || val === undefined) {
+          valStr = '—';
+          semanticClass = 'delta-zero';
+        } else {
+          const num = Number(val);
+          valStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+          semanticClass = num <= 0 ? 'delta-neg' : 'delta-pos';
+        }
+      } else if (dim === 'resp') {
+        const val = cpData.speed_minutes;
+        if (val !== null && val !== undefined) {
+          valStr = formatMinutesAsTime(val);
+          semanticClass = val > 20 ? 'resp-slow' : val <= 10 ? 'resp-fast' : '';
+        }
+      } else if (dim === 'wins') {
+        const wins = cpData.win_count;
+        const quotes = cpData.quote_count || 0;
+        if (quotes > 0) {
+          valStr = `${wins || 0} / ${quotes}`;
+          semanticClass = wins > 0 ? 'delta-neg' : '';
+        }
+      } else if (dim === 'rfqs') {
+        const quotes = cpData.quote_count;
+        if (quotes !== undefined && quotes !== null) {
+          valStr = `${quotes}`;
+          semanticClass = quotes > 0 ? '' : 'delta-zero';
+        }
+      }
 
-          return `<td style="text-align:center; font-family:var(--font-mono);" class="${semanticClass} ${isBoundary ? 'isda-group-boundary' : ''}">${valStr}</td>`;
-        }).join('')}
+      return `<td style="text-align:center; font-family:var(--font-mono);" class="${semanticClass} ${isBoundary ? 'isda-group-boundary' : ''}">${valStr}</td>`;
+    }).join('')}
       </tr>
     `;
   });
@@ -3056,43 +3009,43 @@ function renderDimensionMatrixTable(data) {
     <tr class="matrix-row-wavg">
       <td style="font-weight:800; color:var(--accent); font-size:12px;">📊 ${wAvgLabel}</td>
       ${ordered.map((r, i) => {
-        const isBoundary = isGrouped && i === firstNonIsdaIndex;
-        let avgStr = '—';
-        let avgClass = '';
-        if (dim === 'bbg') {
-          const val = r.avg_delta_bbg;
-          if (val === null || val === undefined) {
-            avgStr = '—';
-            avgClass = 'delta-zero';
-          } else {
-            const num = Number(val);
-            avgStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
-            avgClass = num <= 0 ? 'delta-neg' : 'delta-pos';
-          }
-        } else if (dim === 'best') {
-          const val = r.avg_delta_best;
-          if (val === null || val === undefined) {
-            avgStr = '—';
-            avgClass = 'delta-zero';
-          } else {
-            const num = Number(val);
-            avgStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
-            avgClass = num <= 0 ? 'delta-neg' : 'delta-pos';
-          }
-        } else if (dim === 'resp') {
-          if (r.avg_speed_minutes !== null && r.avg_speed_minutes !== undefined) {
-            avgStr = formatMinutesAsTime(r.avg_speed_minutes);
-            avgClass = r.avg_speed_minutes > 20 ? 'resp-slow' : r.avg_speed_minutes <= 10 ? 'resp-fast' : '';
-          }
-        } else if (dim === 'wins') {
-          avgStr = `${Number(r.best_quote_count || 0).toFixed(Number(r.best_quote_count) % 1 ? 1 : 0)} / ${r.total_quotes || 0}`;
-          avgClass = 'delta-neg';
-        } else if (dim === 'rfqs') {
-          avgStr = `${r.total_quotes || 0}`;
-          avgClass = '';
-        }
-        return `<td style="text-align:center; font-family:var(--font-mono); font-weight:700;" class="${avgClass} ${isBoundary ? 'isda-group-boundary' : ''}">${avgStr}</td>`;
-      }).join('')}
+    const isBoundary = isGrouped && i === firstNonIsdaIndex;
+    let avgStr = '—';
+    let avgClass = '';
+    if (dim === 'bbg') {
+      const val = r.avg_delta_bbg;
+      if (val === null || val === undefined) {
+        avgStr = '—';
+        avgClass = 'delta-zero';
+      } else {
+        const num = Number(val);
+        avgStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+        avgClass = num <= 0 ? 'delta-neg' : 'delta-pos';
+      }
+    } else if (dim === 'best') {
+      const val = r.avg_delta_best;
+      if (val === null || val === undefined) {
+        avgStr = '—';
+        avgClass = 'delta-zero';
+      } else {
+        const num = Number(val);
+        avgStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+        avgClass = num <= 0 ? 'delta-neg' : 'delta-pos';
+      }
+    } else if (dim === 'resp') {
+      if (r.avg_speed_minutes !== null && r.avg_speed_minutes !== undefined) {
+        avgStr = formatMinutesAsTime(r.avg_speed_minutes);
+        avgClass = r.avg_speed_minutes > 20 ? 'resp-slow' : r.avg_speed_minutes <= 10 ? 'resp-fast' : '';
+      }
+    } else if (dim === 'wins') {
+      avgStr = `${Number(r.best_quote_count || 0).toFixed(Number(r.best_quote_count) % 1 ? 1 : 0)} / ${r.total_quotes || 0}`;
+      avgClass = 'delta-neg';
+    } else if (dim === 'rfqs') {
+      avgStr = `${r.total_quotes || 0}`;
+      avgClass = '';
+    }
+    return `<td style="text-align:center; font-family:var(--font-mono); font-weight:700;" class="${avgClass} ${isBoundary ? 'isda-group-boundary' : ''}">${avgStr}</td>`;
+  }).join('')}
     </tr>
   `;
 
@@ -3101,17 +3054,17 @@ function renderDimensionMatrixTable(data) {
     <tr class="matrix-row-rank">
       <td style="font-weight:800; color:var(--amber); font-size:12px;">🏆 DIMENSION RANK</td>
       ${ordered.map((r, i) => {
-        const isBoundary = isGrouped && i === firstNonIsdaIndex;
-        const rankVal = dimensionRankByCp[r.cp_name] ?? '-';
+    const isBoundary = isGrouped && i === firstNonIsdaIndex;
+    const rankVal = dimensionRankByCp[r.cp_name] ?? '-';
 
-        let rankClass = 'cell-rank-pill';
-        if (rankVal === 1 || rankVal === '1') rankClass += ' cell-rank-1';
-        else if (rankVal === 2 || rankVal === '2') rankClass += ' cell-rank-2';
-        else if (rankVal === 3 || rankVal === '3') rankClass += ' cell-rank-3';
+    let rankClass = 'cell-rank-pill';
+    if (rankVal === 1 || rankVal === '1') rankClass += ' cell-rank-1';
+    else if (rankVal === 2 || rankVal === '2') rankClass += ' cell-rank-2';
+    else if (rankVal === 3 || rankVal === '3') rankClass += ' cell-rank-3';
 
-        const displayRank = (rankVal && rankVal !== '-') ? `#${rankVal}` : '—';
-        return `<td style="text-align:center;" class="${isBoundary ? 'isda-group-boundary' : ''}"><span class="${rankClass}">${displayRank}</span></td>`;
-      }).join('')}
+    const displayRank = (rankVal && rankVal !== '-') ? `#${rankVal}` : '—';
+    return `<td style="text-align:center;" class="${isBoundary ? 'isda-group-boundary' : ''}"><span class="${rankClass}">${displayRank}</span></td>`;
+  }).join('')}
     </tr>
   `;
 
@@ -3127,7 +3080,7 @@ function renderMonthlyCumulativeDashboard(data) {
       const [y, m] = monthStr.split('-');
       const dt = new Date(parseInt(y), parseInt(m) - 1, 1);
       periodFormatted = dt.toLocaleString('en-US', { month: 'short', year: 'numeric' });
-    } catch (e) {}
+    } catch (e) { }
   }
 
   const mLabel = $('#monthlyLabel');
@@ -3142,7 +3095,10 @@ function renderMonthlyCumulativeDashboard(data) {
   syncAllSortGroupButtons();
   renderMonthlySessionFilters(data);
 
-  renderRankingStatus($('#monthlyRankingStatus'), data);
+  const statusEl = $('#monthlyRankingStatus');
+  if (statusEl) {
+    statusEl.textContent = '';
+  }
 
   const summary = data.summary || {};
   const statSessions = $('#statMonthlySessions');
@@ -3179,6 +3135,7 @@ function renderMonthlyCumulativeDashboard(data) {
   }
 
   const rankings = data.rankings || [];
+  renderMonthlyScoringTable(rankings);
   renderMonthlyHorizontalComparison(rankings);
   renderDimensionMatrixTable(data);
 }
@@ -3226,15 +3183,215 @@ function formatMonthMMYYYY(monthStr) {
 function formatDateDDMMYYYY(dateStr) {
   if (!dateStr) return '';
   const s = String(dateStr).trim();
-  // If ISO YYYY-MM-DD
   const match = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (match) {
     return `${match[3]}/${match[2]}/${match[1]}`;
   }
-  // If YYYYMMDD
   const matchCompact = s.match(/^(\d{4})(\d{2})(\d{2})/);
   if (matchCompact) {
     return `${matchCompact[3]}/${matchCompact[2]}/${matchCompact[1]}`;
+  }
+  return s;
+}
+
+function formatDeltaValue(val) {
+  if (val === null || val === undefined || isNaN(val)) {
+    return { text: '—', style: 'color:var(--text-muted);' };
+  }
+  const num = Number(val);
+  if (Math.abs(num) < 0.0001) {
+    return { text: '-', style: 'color:#34d399; font-weight:700;' };
+  }
+  const text = (num >= 0 ? '+' : '') + num.toFixed(2);
+  const style = num <= 0 ? 'color:#34d399;' : num <= 0.1 ? 'color:#fbbf24;' : 'color:#f87171;';
+  return { text, style };
+}
+
+function rfqDateLabel(rfq) {
+  if (!rfq) return 'Undated RFQ';
+  const rawDate = rfq.date || rfq.session_id || '';
+  if (!rawDate) return 'Undated RFQ';
+  const match = String(rawDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  let dateLabel = formatDateDDMMYYYY(rawDate);
+  if (match) {
+    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    dateLabel = `${match[3]} ${monthNames[Number(match[2]) - 1]} ${match[1]}`;
+  }
+  const idMatch = String(rfq.session_id || '').match(/-(\d+)$/);
+  const sequence = Number(rfq.exercise_sequence || (idMatch ? idMatch[1] : 1)) || 1;
+  return `${dateLabel} RFQ${sequence}`;
+}
+
+function rfqDropdownLabel(rfq) {
+  return rfqDateLabel({
+    ...rfq,
+    exercise_sequence: Number(rfq.display_sequence || 1),
+  });
+}
+
+function classificationMeta(value) {
+  if (value === 'ISDA') return { label: 'ISDA', className: 'badge-isda' };
+  if (value === 'Non-ISDA') return { label: 'Non-ISDA', className: 'badge-nonisda' };
+  return { label: 'Unclassified', className: 'badge-inactive' };
+}
+
+function escHtml(str) {
+  if (!str) return '';
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+function showConfirmDialog({ title = 'Confirm Action', message = 'Are you sure?', actionText = 'Confirm', isDanger = true } = {}) {
+  return new Promise((resolve) => {
+    const modal = $('#confirmModal');
+    const titleEl = $('#confirmModalTitleText');
+    const msgEl = $('#confirmModalMessage');
+    const cancelBtn = $('#confirmModalCancelBtn');
+    const actionBtn = $('#confirmModalActionBtn');
+    const closeBtn = $('#confirmModalClose');
+
+    if (!modal || !actionBtn) {
+      resolve(true);
+      return;
+    }
+
+    if (titleEl) titleEl.textContent = title;
+    if (msgEl) msgEl.textContent = message;
+    actionBtn.textContent = actionText;
+
+    actionBtn.className = `btn ${isDanger ? 'btn-danger' : 'btn-primary'}`;
+
+    const cleanup = (result) => {
+      modal.classList.remove('visible');
+      cancelBtn.onclick = null;
+      actionBtn.onclick = null;
+      closeBtn.onclick = null;
+      resolve(result);
+    };
+
+    cancelBtn.onclick = () => cleanup(false);
+    closeBtn.onclick = () => cleanup(false);
+    actionBtn.onclick = () => cleanup(true);
+
+    modal.classList.add('visible');
+  });
+}
+
+function updateMasterSyncBadge(syncResult) {
+  const dot = $('#masterSyncDot');
+  const text = $('#masterSyncText');
+  if (!dot || !text) return;
+
+  if (syncResult && syncResult.locked) {
+    dot.style.background = '#f59e0b';
+    text.textContent = 'Excel: Open in Desktop';
+  } else if (syncResult && syncResult.success === false) {
+    dot.style.background = '#ef4444';
+    text.textContent = 'Excel: Sync Failed';
+  } else {
+    dot.style.background = '#10b981';
+    text.textContent = 'Excel: Live Synced';
+  }
+}
+
+async function handleSyncMasterExcel() {
+  const dot = $('#masterSyncDot');
+  const text = $('#masterSyncText');
+  if (dot) dot.style.background = '#3b82f6';
+  if (text) text.textContent = 'Excel: Syncing...';
+
+  try {
+    const res = await fetch('/api/sync-master-excel', { method: 'POST' });
+    const data = await res.json();
+    updateMasterSyncBadge(data);
+    if (data.success) {
+      showToast('Master Excel (FY2027 PCHP CP P&R Analysis.xlsx) live synced successfully', 'success');
+    } else if (data.locked) {
+      showToast(data.message, 'warning');
+    } else {
+      showToast(data.message || 'Sync failed', 'error');
+    }
+  } catch (err) {
+    updateMasterSyncBadge({ success: false });
+    showToast('Failed to sync master workbook: ' + err.message, 'error');
+  }
+}
+
+async function handleIngestMasterExcel() {
+  const btn1 = $('#btnIngestExcel');
+  const btn2 = $('#btnIngestExcelQuick');
+  if (btn1) btn1.textContent = '📥 Ingesting...';
+  if (btn2) btn2.textContent = '📥 Ingesting...';
+
+  try {
+    const res = await fetch('/api/ingest-master-excel', { method: 'POST' });
+    const data = await res.json();
+    if (data.error) {
+      showToast('Ingest error: ' + data.error, 'error');
+      return;
+    }
+
+    await loadSessionList();
+    await loadSessionData();
+    closeSessionModalFn();
+
+    const sheetNames = (data.sheets || []).map(s => s.sheet_name).join(', ');
+    const ingestSummary = [
+      `${data.created_count || 0} created`,
+      `${data.updated_count || 0} updated`,
+      `${data.restored_count || 0} restored`,
+    ].join(' · ');
+    showToast(`Excel processed ${data.processed_count || 0} sheet(s): ${ingestSummary}. ${sheetNames}`, 'success');
+  } catch (err) {
+    showToast('Failed to ingest from Master Excel: ' + err.message, 'error');
+  } finally {
+    if (btn1) btn1.textContent = '📥 Ingest from Excel';
+    if (btn2) btn2.textContent = '📥 Ingest';
+  }
+}
+
+function showToast(message, type = 'success') {
+  const container = $('#toastContainer');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.textContent = message;
+  container.appendChild(toast);
+  setTimeout(() => toast.remove(), 3200);
+}
+
+function initTheme() {
+  const saved = localStorage.getItem('rfq_theme') || 'dark';
+  applyTheme(saved);
+}
+
+function applyTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  localStorage.setItem('rfq_theme', theme);
+  const btn = $('#themeToggleBtn');
+  const txt = $('#themeToggleText');
+  if (theme === 'light') {
+    if (btn) {
+      btn.title = 'Switch to Night Mode';
+      btn.innerHTML = '🌙 <span id="themeToggleText">Night Mode</span>';
+    }
+  } else {
+    if (btn) {
+      btn.title = 'Switch to Day Mode';
+      btn.innerHTML = '☀️ <span id="themeToggleText">Day Mode</span>';
+    }
+  }
+}
+function formatDateDDMMYYYY(dateStr) {
+  if (!dateStr) return '';
+  const s = String(dateStr).trim();
+  const match = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (match) {
+    return match[3] + '/' + match[2] + '/' + match[1];
+  }
+  const matchCompact = s.match(/^(\d{4})(\d{2})(\d{2})/);
+  if (matchCompact) {
+    return matchCompact[3] + '/' + matchCompact[2] + '/' + matchCompact[1];
   }
   return s;
 }

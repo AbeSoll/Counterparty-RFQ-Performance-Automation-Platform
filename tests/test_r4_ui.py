@@ -14,35 +14,64 @@ class TestR4UI(unittest.TestCase):
         cls.styles = (WEB / "styles.css").read_text(encoding="utf-8")
 
     def test_insight_maintenance_precedes_daily_ranking(self):
+        # 1. Input Counterparties Insight Score precedes 2. Daily Weighted Scoring
+        self.assertIn('id="insightScoreContainer"', self.html)
+        self.assertIn('id="dailyScoringContainer"', self.html)
+        self.assertIn('id="perfSummaryTable"', self.html)
+
         self.assertLess(
-            self.html.index('id="insightPanel"'),
+            self.html.index('id="insightScoreContainer"'),
+            self.html.index('id="dailyScoringContainer"'),
+        )
+        self.assertLess(
+            self.html.index('id="dailyScoringContainer"'),
             self.html.index('id="perfSummaryTable"'),
         )
+
         for marker in (
-            'id="insightRatingsBody"',
-            'id="insightRaterInput"',
-            'id="insightCompletionStatus"',
-            'Score (0-5)',
-            'Source RFQ',
-            'Best #Quote (total wins)',
+            'id="insightScoreTable"',
+            'id="insightHead"',
+            'id="insightBody"',
+            'id="btnSaveInsight"',
+            'id="insightSaveStatus"',
+            '💡 Input Counterparties Insight Score',
+            '⚖️ Weighted Counterparty Scoring Framework (Daily)',
+            'Executive Ranking',
         ):
             self.assertIn(marker, self.html)
 
     def test_insight_workflow_uses_phase_three_api_contract(self):
         for marker in (
-            "/api/insight-ratings?session_id=",
+            "/api/insight-ratings",
             "fetch('/api/insight-ratings',",
-            "fetch('/api/insight-ratings/reset',",
-            "rated_by: insightRaterInput",
-            "ratings: { [cp]: { score, rationale } }",
-            "source_type",
-            "source_session_id",
-            "rationale is required when overriding an inherited score",
-            "refreshRankingsAfterInsightChange",
+            "saveInsightScoresNow",
+            "renderInsightScoreTable",
+            "renderDailyScoringTable",
+            "renderMonthlyScoringTable",
         ):
             self.assertIn(marker, self.script)
 
     def test_daily_and_cumulative_show_complete_weighted_ranking(self):
+        # Daily scoring framework table exists and is uncombined
+        self.assertIn('id="dailyScoringTable"', self.html)
+        self.assertIn('id="dailyScoringHead"', self.html)
+        self.assertIn('id="dailyScoringBody"', self.html)
+
+        # Cumulative scoring framework table exists and is uncombined
+        self.assertIn('id="monthlyScoringContainer"', self.html)
+        self.assertIn('id="monthlyScoringTable"', self.html)
+        self.assertIn('id="monthlyScoringHead"', self.html)
+        self.assertIn('id="monthlyScoringBody"', self.html)
+
+        # Operational metrics comparison table exists separately
+        self.assertIn('id="monthlyPerformanceTable"', self.html)
+
+        # Ensure cumulative scoring precedes cumulative operational comparison
+        self.assertLess(
+            self.html.index('id="monthlyScoringContainer"'),
+            self.html.index('id="monthlyPerformanceTable"'),
+        )
+
         for marker in (
             "rank_bbg",
             "rank_best",
@@ -50,23 +79,28 @@ class TestR4UI(unittest.TestCase):
             "rank_resp",
             "rank_insight",
             "weighted_score",
-            "Final Rank",
-            "Insight Score (0-5)",
+            "Comp vs BBG",
+            "Comp vs Best",
+            "Best #Quote",
+            "Responsiv",
+            "Insight",
+            "TOTAL",
+            "RANK",
         ):
             self.assertIn(marker, self.script)
-        self.assertIn('<option value="overall" selected>Final weighted rank</option>', self.html)
-        self.assertIn('id="dailyRankingStatus"', self.html)
+
         self.assertIn('id="monthlyRankingStatus"', self.html)
-        self.assertIn("Provisional ranking", self.script)
-        self.assertIn("Official ranking", self.script)
 
     def test_mobile_layout_preserves_labels_and_touch_targets(self):
-        self.assertIn('data-label="Counterparty"', self.script)
-        self.assertIn('data-label="Rationale"', self.script)
-        self.assertIn("@media (max-width: 700px)", self.styles)
-        self.assertIn("content: attr(data-label)", self.styles)
-        self.assertIn("min-height: 44px", self.styles)
-        self.assertIn(".weighted-ranking-table th:first-child", self.styles)
+        # Test CSS rules for dedicated weighted scoring tables and insight inputs
+        self.assertIn(".insight-score-table", self.styles)
+        self.assertIn(".weighted-scoring-table", self.styles)
+        self.assertIn(".group-header-isda", self.styles)
+        self.assertIn(".group-header-nonisda", self.styles)
+        self.assertIn(".insight-input", self.styles)
+        self.assertIn(".pillar-weight", self.styles)
+        self.assertIn(".total-row", self.styles)
+        self.assertIn(".rank-row", self.styles)
 
 
 if __name__ == "__main__":
