@@ -65,7 +65,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
 DEPLOYMENT_VERSION = "2026.09.03.3"
-API_CONTRACT_VERSION = "2"
+API_CONTRACT_VERSION = "3"
 factory = CPParserFactory()
 session_manager = SessionManager()
 state_lock = RLock()
@@ -193,6 +193,40 @@ def deployment_version_payload() -> dict[str, str]:
     return {
         "backend_version": DEPLOYMENT_VERSION,
         "api_contract_version": API_CONTRACT_VERSION,
+    }
+
+
+def insight_ratings_payload(manager: SessionManager, session_id: str) -> dict | None:
+    """Build the provenance-aware Insight API representation for one RFQ."""
+    stored = manager.load_session(str(session_id))
+    if not stored:
+        return None
+    ratings = manager.load_insight_scores(str(session_id))
+    summary = calculate_session_summary(
+        stored.get("session", {}),
+        stored.get("approved_cps", {}),
+        insight_scores=ratings,
+    )
+    active_cp_codes = [
+        row["cp_name"]
+        for row in summary.get("cp_summaries", [])
+        if row.get("has_activity")
+    ]
+    rated_active_cp_codes = [
+        cp_code for cp_code in active_cp_codes if cp_code in ratings
+    ]
+    return {
+        "session_id": str(session_id),
+        "ratings": ratings,
+        "rating_count": len(ratings),
+        "active_cp_codes": active_cp_codes,
+        "rated_active_cp_codes": rated_active_cp_codes,
+        "missing_active_cp_codes": [
+            cp_code for cp_code in active_cp_codes if cp_code not in ratings
+        ],
+        "insight_completion": summary.get("insight_completion", {}),
+        "ranking_status": summary.get("ranking_status", ""),
+        "ranking_policy_version": summary.get("ranking_policy_version", ""),
     }
 
 
@@ -687,6 +721,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/monthly-summary":
             return self._handle_get_monthly_summary()
 
+        if path == "/api/insight-ratings":
+            return self._handle_get_insight_ratings()
+
         if path == "/api/generate-commentary":
             return self._handle_generate_commentary()
 
@@ -755,6 +792,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/insight-ratings":
             return self._handle_save_insight_ratings()
+
+        if path == "/api/insight-ratings/reset":
+            return self._handle_reset_insight_ratings()
 
         if path == "/api/export":
             return self._handle_export()
@@ -841,14 +881,21 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             bbg_benchmarks={},
         )
         approved_cps = {}
-        session_manager.save_session(current_session.to_dict(), approved_cps)
+        session_manager.save_session(
+            current_session.to_dict(),
+            approved_cps,
+            inherit_insights=True,
+        )
         parse_drafts.clear()
+
+        insight = insight_ratings_payload(session_manager, sess_id)
 
         return self._json_response({
             "status": "created",
             "session": current_session.to_dict(),
             "approved_count": 0,
             "approved_cps": [],
+            "insight": insight,
         })
 
     def _handle_delete_session(self):
@@ -1350,10 +1397,17 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         try:
             query = parse_qs(urlparse(self.path).query)
             include_synthetic = query.get("include_synthetic", ["true"])[0].lower() != "false"
+            stored = session_manager.load_session(current_session.session_id)
+            insight_scores = (
+                session_manager.load_insight_scores(current_session.session_id)
+                if stored
+                else {}
+            )
             result = calculate_session_summary(
                 current_session.to_dict(),
                 approved_cps,
                 include_synthetic=include_synthetic,
+                insight_scores=insight_scores,
             )
             return self._json_response(result)
         except Exception as exc:
@@ -1404,6 +1458,20 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             traceback.print_exc()
             return self._json_response({"error": str(exc)}, status=500)
 
+    def _handle_get_insight_ratings(self):
+        """GET /api/insight-ratings — return scores and inheritance provenance."""
+        query = parse_qs(urlparse(self.path).query)
+        session_id = str(
+            query.get("session_id", [current_session.session_id])[0]
+            or current_session.session_id
+        )
+        payload = insight_ratings_payload(session_manager, session_id)
+        if payload is None:
+            return self._json_response(
+                {"error": f"Session {session_id} not found"}, status=404
+            )
+        return self._json_response(payload)
+
     def _handle_save_insight_ratings(self):
         """POST /api/insight-ratings — save auditable FO insight scores."""
         body = self._read_body()
@@ -1411,6 +1479,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         ratings = body.get("ratings", {})
         if not isinstance(ratings, dict) or not ratings:
             return self._json_response({"error": "ratings object is required"}, status=400)
+        if not session_manager.load_session(session_id):
+            return self._json_response(
+                {"error": f"Session {session_id} not found"}, status=404
+            )
         try:
             session_manager.save_insight_scores(
                 session_id,
@@ -1419,12 +1491,49 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             )
         except ValueError as exc:
             return self._json_response({"error": str(exc)}, status=400)
-        return self._json_response(
-            {"status": "saved", "session_id": session_id, "rating_count": len(ratings)}
-        )
+        payload = insight_ratings_payload(session_manager, session_id) or {}
+        return self._json_response({
+            "status": "saved",
+            "updated_cp_codes": list(ratings),
+            **payload,
+        })
+
+    def _handle_reset_insight_ratings(self):
+        """POST /api/insight-ratings/reset — restore latest prior snapshots."""
+        body = self._read_body()
+        session_id = str(body.get("session_id") or current_session.session_id)
+        cp_codes = body.get("cp_codes")
+        if not isinstance(cp_codes, list) or not cp_codes:
+            return self._json_response(
+                {"error": "cp_codes must be a non-empty array"}, status=400
+            )
+        if not session_manager.load_session(session_id):
+            return self._json_response(
+                {"error": f"Session {session_id} not found"}, status=404
+            )
+        try:
+            session_manager.reset_insight_scores_to_inherited(session_id, cp_codes)
+        except ValueError as exc:
+            return self._json_response({"error": str(exc)}, status=400)
+        payload = insight_ratings_payload(session_manager, session_id) or {}
+        return self._json_response({
+            "status": "reset",
+            "reset_cp_codes": cp_codes,
+            **payload,
+        })
 
     def _compute_summary_data(self) -> dict:
-        result = calculate_session_summary(current_session.to_dict(), approved_cps)
+        stored = session_manager.load_session(current_session.session_id)
+        insight_scores = (
+            session_manager.load_insight_scores(current_session.session_id)
+            if stored
+            else {}
+        )
+        result = calculate_session_summary(
+            current_session.to_dict(),
+            approved_cps,
+            insight_scores=insight_scores,
+        )
         return {
             "structures": result["structures"],
             "best_quotes": result["best_quotes"],
