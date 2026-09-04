@@ -10,7 +10,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=11">
+  <link rel="stylesheet" href="styles.css?v=13">
 </head>
 
 <body>
@@ -41,12 +41,12 @@
       <div class="session-selector-wrap">
         <label for="sessionSelect" class="session-label">📅 RFQ Session:</label>
         <select id="sessionSelect" class="session-select"></select>
-        <button id="btnNewSession" class="btn btn-xs btn-outline" title="Create the next RFQ session for a date">+ New RFQ</button>
-        <button id="btnIngestExcelQuick" class="btn btn-xs btn-outline"
+        <button id="btnNewSession" class="btn btn-xs btn-primary" title="Create the next RFQ session for a date">+ New RFQ</button>
+        <button id="btnIngestExcelQuick" class="btn btn-xs btn-primary"
           style="border-color:rgba(16,185,129,0.4); color:#10b981;"
           title="Scan & Ingest historical sheets from Master Excel">📥 Ingest</button>
       </div>
-      <button id="sessionConfigBtn" class="btn btn-sm btn-outline">
+      <button id="sessionConfigBtn" class="btn btn-sm btn-secondary">
         ⚙️ <span id="sessionSummaryPill">Aug 18 · 4 Tenors (8 Quotes)</span>
       </button>
       <div id="masterSyncBadge" class="status-badge"
@@ -55,7 +55,7 @@
         <div id="masterSyncDot" class="dot" style="background:#10b981;"></div>
         <span id="masterSyncText">Excel: Live Synced</span>
       </div>
-      <button id="themeToggleBtn" class="btn btn-xs btn-outline"
+      <button id="themeToggleBtn" class="btn btn-xs btn-secondary"
         style="cursor: pointer; font-size:12px; padding: 4px 8px; display:flex; align-items:center; gap:4px;"
         title="Toggle Day / Night Mode">
         ☀️ <span id="themeToggleText">Day Mode</span>
@@ -66,6 +66,8 @@
       </div>
     </div>
   </header>
+
+  <div id="deploymentWarning" class="deployment-warning" role="alert" hidden></div>
 
   <!-- ============================================================ -->
   <!-- RFQ Configuration Modal / Drawer                             -->
@@ -168,7 +170,7 @@
           <div class="add-tenor-bar">
             <input type="text" id="newBandInput" class="input-field"
               placeholder="Custom band width e.g. -4, -6, -8, -12...">
-            <button id="addBandBtn" class="btn btn-outline btn-sm" type="button">+ Add Band</button>
+            <button id="addBandBtn" class="btn btn-primary btn-sm" type="button">+ Add Band</button>
           </div>
         </div>
 
@@ -186,11 +188,11 @@
       <div class="modal-footer" style="display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap;">
         <button id="saveSessionConfigBtn" class="btn btn-primary" style="flex:1; min-width:180px;">Apply & Save
           Configuration</button>
-        <button id="btnIngestExcel" class="btn btn-outline" style="color:#10b981; border-color:rgba(16,185,129,0.3);"
+        <button id="btnIngestExcel" class="btn btn-primary"
           title="Import historical sheets directly from Master Excel">📥 Ingest from Excel</button>
-        <button id="resetSessionBtn" class="btn btn-outline" title="Clear approved CP quotes from the current RFQ">Clear
+        <button id="resetSessionBtn" class="btn btn-secondary" title="Clear approved CP quotes from the current RFQ">Clear
           Quotes</button>
-        <button id="deleteSessionBtn" class="btn btn-outline"
+        <button id="deleteSessionBtn" class="btn btn-danger"
           style="color:var(--red); border-color:rgba(248,113,113,0.3);" title="Delete this RFQ record">🗑️ Delete
           RFQ</button>
       </div>
@@ -250,7 +252,7 @@
               <span class="spinner"></span>
               <span class="btn-text">⚡ Parse Response</span>
             </button>
-            <button id="clearBtn" class="btn btn-outline">Clear</button>
+            <button id="clearBtn" class="btn btn-secondary">Clear</button>
           </div>
 
           <!-- Approved List Sidebar -->
@@ -350,7 +352,7 @@
               <input type="checkbox" id="approvalAcknowledge">
               <span>I reviewed the warnings, synthetic quotes, and edited values shown above.</span>
             </label>
-            <button id="approveBtn" class="btn btn-success"
+            <button id="approveBtn" class="btn btn-primary"
               style="flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:700;">
               ✓ Approve & Save for <span id="approveCpName">CP</span>
             </button>
@@ -397,7 +399,7 @@
                 <span class="spinner"></span>
                 <span class="btn-text">⚡ Fetch & Auto-Fill</span>
               </button>
-              <button id="clearBopBtn" class="btn btn-sm btn-outline" type="button"
+              <button id="clearBopBtn" class="btn btn-sm btn-secondary" type="button"
                 style="padding:6px 12px;">Clear</button>
             </div>
           </div>
@@ -578,7 +580,7 @@
                       style="margin-left:4px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
                   </label>
                 </div>
-                <button id="monthlySelectAllBtn" class="btn btn-sm btn-outline" type="button">Select all</button>
+                <button id="monthlySelectAllBtn" class="btn btn-sm btn-secondary" type="button">Select all</button>
               </div>
             </div>
             <div id="monthlySessionFilters" style="display:flex; gap:8px; flex-wrap:wrap; padding:12px 14px;">
@@ -730,8 +732,8 @@
           </p>
         </div>
         <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:10px;">
-          <button id="confirmModalCancelBtn" class="btn btn-outline">Cancel</button>
-          <button id="confirmModalActionBtn" class="btn"
+          <button id="confirmModalCancelBtn" class="btn btn-secondary">Cancel</button>
+          <button id="confirmModalActionBtn" class="btn btn-danger"
             style="background:var(--red); color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:600; cursor:pointer;">Confirm</button>
         </div>
       </div>
@@ -741,9 +743,12 @@
     <div class="toast-container" id="toastContainer"></div>
 
     <script src="bbg_fields.js?v=1"></script>
+    <script src="band_colors.js?v=1"></script>
+    <script src="structure_sorting.js?v=1"></script>
+    <script src="session_dropdown.js?v=2"></script>
     <script src="ranking.js?v=2"></script>
     <script src="tenor_presets.js?v=1"></script>
-    <script src="app.js?v=24"></script>
+    <script src="app.js?v=28"></script>
 </body>
 
 </html>

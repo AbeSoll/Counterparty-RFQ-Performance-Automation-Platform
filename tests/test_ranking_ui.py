@@ -25,6 +25,8 @@ class TestRankingUI(unittest.TestCase):
         self.assertIn("let filteredSummaries = [...allSummaries]", script)
         self.assertIn("getDimensionSortedMonthlyRankings(rankings, dim)", script)
         self.assertIn("rankByDimension(rankings, dim)", script)
+        self.assertIn("quoteWeightedAverage(metrics, 'raw_avg_delta_bbg', 'avg_delta_bbg')", script)
+        self.assertIn("quoteWeightedAverage(metrics, 'raw_avg_delta_best', 'avg_delta_best')", script)
 
     def test_cumulative_and_dimension_rankings_are_independent(self):
         node = shutil.which("node")
@@ -49,6 +51,11 @@ function assertEqual(actual, expected, label) {
     throw new Error(label + ': expected ' + JSON.stringify(expected) + ', got ' + JSON.stringify(actual));
   }
 }
+function assertClose(actual, expected, label) {
+  if (Math.abs(actual - expected) > 1e-15) {
+    throw new Error(label + ': expected ' + expected + ', got ' + actual);
+  }
+}
 var daily = DAILY_ROWS;
 var monthly = MONTHLY_ROWS;
 assertEqual(RFQRanking.rankByMetric(monthly, 'best', true), {BNP: 1, ANZ: 2, CITI: 3, ICBC: null}, 'monthly best ranks');
@@ -64,6 +71,18 @@ assertEqual(RFQRanking.rankByDimension(monthly, 'rfqs'), {ANZ: 1, CITI: 2, BNP: 
 var grouped = [monthly[0], monthly[2], monthly[1], monthly[3]];
 assertEqual(RFQRanking.rankByMetric(grouped, 'best', true), {BNP: 1, ANZ: 2, CITI: 3, ICBC: null}, 'grouping does not change ranks');
 assertEqual(RFQRanking.rankByDimension(grouped, 'resp'), {CITI: 1, ANZ: 2, BNP: 3, ICBC: null}, 'matrix grouping does not change ranks');
+var precisionRows = [
+  {cp_name: 'ANZ', has_activity: true, avg_delta_best: 0.0001, raw_avg_delta_best: 0.000149, avg_delta_bbg: 0.0001, raw_avg_delta_bbg: 0.000149},
+  {cp_name: 'BNP', has_activity: true, avg_delta_best: 0.0001, raw_avg_delta_best: 0.000101, avg_delta_bbg: 0.0001, raw_avg_delta_bbg: 0.000101}
+];
+assertEqual(RFQRanking.sortByMetric(precisionRows, 'best', true).map(function (r) { return r.cp_name; }), ['BNP', 'ANZ'], 'cumulative best uses raw values');
+assertEqual(RFQRanking.rankByMetric(precisionRows, 'bbg', true), {BNP: 1, ANZ: 2}, 'cumulative BBG rank uses raw values');
+assertEqual(RFQRanking.rankByDimension(precisionRows, 'best'), {BNP: 1, ANZ: 2}, 'matrix rank uses raw values');
+var rawWeighted = RFQRanking.quoteWeightedAverage([
+  {quote_count: 2, avg_delta_best: 0.0001, raw_avg_delta_best: 0.000149},
+  {quote_count: 1, avg_delta_best: 0.0001, raw_avg_delta_best: 0.000101}
+], 'raw_avg_delta_best', 'avg_delta_best');
+assertClose(rawWeighted, ((0.000149 * 2) + 0.000101) / 3, 'matrix aggregation uses raw values');
 """.replace("DAILY_ROWS", json.dumps(daily)).replace("MONTHLY_ROWS", json.dumps(monthly))
 
         ranking_path = ROOT / "web" / "ranking.js"

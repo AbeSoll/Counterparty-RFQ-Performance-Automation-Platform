@@ -105,6 +105,51 @@ class TestAnalyticsEngine(unittest.TestCase):
         self.assertEqual(result["cp_summaries"][0]["avg_delta_best"], 0.0001)
         self.assertEqual(result["cp_summaries"][1]["avg_delta_best"], 0.0001)
 
+    def test_monthly_payload_preserves_raw_price_metrics_for_ui_analytics(self):
+        session = {
+            "session_id": "20260811-01",
+            "date": "2026-08-11",
+            "rfq_t": "10:00:00",
+            "tenor_band_pairs": [
+                {"tenor": "Jan27", "band": "-5"},
+                {"tenor": "Feb27", "band": "-5"},
+            ],
+            "bbg_benchmarks": {
+                "Jan27|-5": {"premium": 1},
+                "Feb27|-5": {"premium": 1},
+            },
+        }
+        approved = {
+            "ANZ": {
+                "rfq_a": "10:01:00",
+                "quotes": [
+                    {"tenor": "Jan27", "band": "-5", "premium": 1},
+                    {"tenor": "Feb27", "band": "-5", "premium": 1.000298},
+                ],
+            },
+            "BNP": {
+                "rfq_a": "10:01:00",
+                "quotes": [
+                    {"tenor": "Jan27", "band": "-5", "premium": 1.000202},
+                    {"tenor": "Feb27", "band": "-5", "premium": 1},
+                ],
+            },
+        }
+
+        result = calculate_monthly_summary(
+            "2026-08",
+            {"20260811-01": {"session": session, "approved_cps": approved}},
+        )
+        session_metrics = result["sessions"][0]["cp_metrics"]
+        rankings = {row["cp_name"]: row for row in result["rankings"]}
+
+        self.assertEqual(session_metrics["ANZ"]["avg_delta_best"], 0.0001)
+        self.assertEqual(session_metrics["BNP"]["avg_delta_best"], 0.0001)
+        self.assertAlmostEqual(session_metrics["ANZ"]["raw_avg_delta_best"], 0.000149, places=12)
+        self.assertAlmostEqual(session_metrics["BNP"]["raw_avg_delta_best"], 0.000101, places=12)
+        self.assertAlmostEqual(rankings["ANZ"]["raw_avg_delta_bbg"], 0.000149, places=12)
+        self.assertAlmostEqual(rankings["BNP"]["raw_avg_delta_bbg"], 0.000101, places=12)
+
     def test_response_time_handles_midnight_rollover(self):
         self.assertEqual(response_seconds("23:58:00", "00:03:00", "2026-08-11"), 300)
 

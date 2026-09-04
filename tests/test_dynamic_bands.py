@@ -107,6 +107,24 @@ class TestDynamicMultiBands(unittest.TestCase):
         self.assertEqual(q1_8.premium, 2.90)
         self.assertTrue(q1_8.is_synthetic)
 
+    def test_auto_synthesize_preserves_unrounded_premium_average(self):
+        quotes = [
+            TenorQuote("Jan27", "-6", 74.0, 68.0, 4.3520, 74.0),
+            TenorQuote("Feb27", "-6", 75.0, 69.0, 4.3240, 75.0),
+            TenorQuote("Mar27", "-6", 76.0, 70.0, 4.3780, 76.0),
+        ]
+
+        synthesized = auto_synthesize_strip_quotes(
+            quotes,
+            active_tenors=["Jan27", "Feb27", "Mar27", "Q127"],
+            active_bands=["-6"],
+            band_widths={"-6": 6.0},
+        )
+
+        quarter = next(q for q in synthesized if q.tenor == "Q127")
+        self.assertAlmostEqual(quarter.premium, 4.351333333333333, places=14)
+        self.assertNotEqual(quarter.premium, 4.351)
+
     def test_validate_approval_quotes_dynamic_bands(self):
         active_tenors = ["Jan27", "Feb27"]
         active_bands = ["-6", "-8"]

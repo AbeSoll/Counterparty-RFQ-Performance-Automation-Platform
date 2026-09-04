@@ -158,7 +158,8 @@ def test_transposed_swap_premium_matrix_synthesizes_missing_quarter():
     assert q15 is not None and q15.is_synthetic is True
     assert (q15.atm_strike, q15.lower_strike, q15.premium) == (79.88, 74.88, 2.6)
     assert q110 is not None and q110.is_synthetic is True
-    assert (q110.atm_strike, q110.lower_strike, q110.premium) == (79.88, 69.88, 4.593)
+    assert (q110.atm_strike, q110.lower_strike) == (79.88, 69.88)
+    assert abs(q110.premium - ((4.72 + 4.59 + 4.47) / 3)) < 1e-14
 
 def test_citi_switches_to_freetext():
     """CITI normally sends a table, but today sends free-text like MSCG."""

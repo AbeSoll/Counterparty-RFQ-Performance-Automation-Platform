@@ -9,6 +9,8 @@
 // ================================================================
 // State
 // ================================================================
+const FRONTEND_VERSION = '2026.09.03.3';
+
 const state = {
   session: {
     session_id: '',
@@ -62,6 +64,7 @@ function syncAllSortGroupButtons() {
 // ================================================================
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
+const deploymentWarning = $('#deploymentWarning');
 
 // Header & Tabs
 const navTabs              = $$('.nav-tab');
@@ -154,6 +157,8 @@ const rankingTag            = $('#rankingTag');
 // Initialization
 // ================================================================
 async function init() {
+  await checkBackendVersion();
+
   // 1. Setup Tab Navigation
   navTabs.forEach(tab => {
     tab.addEventListener('click', () => {
@@ -388,6 +393,47 @@ async function init() {
   await loadSessionData();
 }
 
+function showDeploymentWarning(message) {
+  if (!deploymentWarning) return;
+  deploymentWarning.textContent = message;
+  deploymentWarning.hidden = false;
+}
+
+async function checkBackendVersion() {
+  try {
+    const res = await fetch('/api/version', { cache: 'no-store' });
+    if (!res.ok) {
+      throw new Error(`version endpoint returned ${res.status}`);
+    }
+    const data = await res.json();
+    const backendVersion = String(data.backend_version || 'unknown');
+    if (backendVersion !== FRONTEND_VERSION) {
+      console.warn(
+        '[RFQ deployment] Frontend/backend version mismatch.',
+        { frontendVersion: FRONTEND_VERSION, backendVersion }
+      );
+      showDeploymentWarning(
+        `Deployment mismatch: frontend ${FRONTEND_VERSION}, backend ${backendVersion}. Restart the backend, then refresh this browser.`
+      );
+    }
+  } catch (error) {
+    console.warn('[RFQ deployment] Backend version check failed.', error);
+    showDeploymentWarning(
+      `Backend version could not be verified. Restart the backend, then refresh this browser. (${error.message})`
+    );
+  }
+}
+
+function setActiveSession(session, source) {
+  state.session = session;
+  if (!Array.isArray(session?.tenor_band_pairs)) {
+    console.warn(
+      '[RFQ deployment] Session payload is missing tenor_band_pairs.',
+      { source, session_id: session?.session_id || 'unknown', benchmark_count: Object.keys(session?.bbg_benchmarks || {}).length }
+    );
+  }
+}
+
 // ================================================================
 // Multi-Day Session Management
 // ================================================================
@@ -397,10 +443,11 @@ async function loadSessionList() {
     const data = await res.json();
     if (data.sessions && sessionSelect) {
       sessionSelect.innerHTML = '';
+      const displaySessions = window.RFQSessionDropdown.withDisplaySequences(data.sessions);
 
       // Group sessions by Month (e.g. "August 2026")
       const monthGroups = {};
-      data.sessions.forEach(s => {
+      displaySessions.forEach(s => {
         let monthLabel = 'Other RFQ Dates';
         if (s.date && s.date.length >= 7) {
           try {
@@ -424,7 +471,7 @@ async function loadSessionList() {
           const opt = document.createElement('option');
           opt.value = s.session_id;
           const badge = s.approved_count > 0 ? ` (${s.approved_count} CPs)` : ' (Empty)';
-          opt.textContent = `${rfqDateLabel(s)}${badge}`;
+          opt.textContent = `${rfqDropdownLabel(s)}${badge}`;
           if (s.session_id === data.active_session_id) {
             opt.selected = true;
           }
@@ -454,7 +501,7 @@ async function handleSwitchSession() {
       return;
     }
     if (data.session) {
-      state.session = data.session;
+      setActiveSession(data.session, 'session switch');
       const activeMonth = (state.session.date || '').slice(0, 7);
       const monthPicker = $('#monthlyMonthPicker');
       if (monthPicker && activeMonth) monthPicker.value = activeMonth;
@@ -513,7 +560,7 @@ async function loadSessionData() {
     const res = await fetch('/api/session');
     const data = await res.json();
     if (data.session) {
-      state.session = data.session;
+      setActiveSession(data.session, 'initial session load');
       updateSessionPill();
       renderTenorTags();
       renderBbgTable();
@@ -681,11 +728,10 @@ function renderBandTags() {
   if (!bandTagsContainer) return;
   bandTagsContainer.innerHTML = '';
   state.session.bands.forEach(b => {
-    const num = Math.abs(parseFloat(b)) || 5;
     const tag = document.createElement('span');
     tag.className = 'tenor-chip';
     tag.innerHTML = `
-      <span class="band-tag band-${num}">${escHtml(b)}</span>
+      <span class="band-tag ${window.RFQBandColors.className(b)}">${escHtml(b)}</span>
       <span class="tenor-chip__del" data-band="${escHtml(b)}" title="Remove band">✕</span>
     `;
     tag.querySelector('.tenor-chip__del').addEventListener('click', () => {
@@ -803,7 +849,7 @@ async function handleSaveSessionConfig() {
       throw new Error(data.error || `RFQ update failed (${res.status})`);
     }
     if (data.session) {
-      state.session = data.session;
+      setActiveSession(data.session, 'session configuration save');
       state.isCreatingSession = false;
       const monthPicker = $('#monthlyMonthPicker');
       if (monthPicker) monthPicker.value = (state.session.date || '').slice(0, 7);
@@ -876,7 +922,7 @@ async function handleDeleteSession() {
     }
 
     if (data.active_session) {
-      state.session = data.active_session;
+      setActiveSession(data.active_session, 'session delete fallback');
       updateSessionPill();
       renderTenorTags();
       renderBbgTable();
@@ -991,7 +1037,7 @@ function syncLinkedBbgFields(tenor, sourceField, rawValue, sourceBand, sourceInp
 
 function renderBbgTable() {
   bbgTableBody.innerHTML = '';
-  const pairs = getSessionPairs();
+  const pairs = window.RFQStructureSorting.sortStructuresForDisplay(getSessionPairs());
   const bbgMap = state.session.bbg_benchmarks || {};
 
   let filledCount = 0;
@@ -1004,8 +1050,7 @@ function renderBbgTable() {
       const saved = bbgMap[key] || {};
       if (saved.premium && parseFloat(saved.premium) > 0) filledCount++;
 
-      const num = Math.abs(parseFloat(b)) || 5;
-      const bandClass = `band-${num}`;
+      const bandClass = window.RFQBandColors.className(b);
       const tr = document.createElement('tr');
       tr.dataset.key = key;
       tr.dataset.tenor = t;
@@ -1586,20 +1631,11 @@ function renderParseResults(data) {
 
   const bbgMap = state.session.bbg_benchmarks || {};
 
-  // Sort quotes matching active session tenors in chronological order (Jan27, Feb27, Mar27, Q127...)
-  const sessionTenors = state.session.tenors || ['Jan27', 'Feb27', 'Mar27', 'Q127'];
-  const sortedQuotes = [...data.quotes].sort((a, b) => {
-    const idxA = sessionTenors.indexOf(a.tenor);
-    const idxB = sessionTenors.indexOf(b.tenor);
-    const orderA = idxA >= 0 ? idxA : 999;
-    const orderB = idxB >= 0 ? idxB : 999;
-    if (orderA !== orderB) return orderA - orderB;
-    return a.band === '-5' ? -1 : 1;
-  });
+  const sortedQuotes = window.RFQStructureSorting.sortStructuresForDisplay(data.quotes);
 
   sortedQuotes.forEach((q) => {
     const key = `${q.tenor}|${q.band}`;
-    const bandClass = q.band === '-5' ? 'band-5' : 'band-10';
+    const bandClass = window.RFQBandColors.className(q.band);
 
     // BBG Benchmark value
     const bbgPrem = (bbgMap[key] && bbgMap[key].premium > 0) ? parseFloat(bbgMap[key].premium).toFixed(3) : '—';
@@ -2036,7 +2072,7 @@ function metricSortLabel(mode) {
   }[mode] || 'Comp vs best';
 }
 
-const { sortByMetric, rankByMetric, sortByDimension, rankByDimension } = window.RFQRanking;
+const { sortByMetric, rankByMetric, sortByDimension, rankByDimension, quoteWeightedAverage } = window.RFQRanking;
 
 function nullableNumber(value) {
   return value === null || value === undefined || value === '-' ? Number.POSITIVE_INFINITY : Number(value);
@@ -2053,7 +2089,7 @@ function formatMinutesAsTime(value) {
 function renderSummaryDashboard(data) {
   state.lastSummaryData = data;
   const allSummaries = data.cp_summaries || [];
-  const structures = data.structures || [];
+  const structures = window.RFQStructureSorting.sortStructuresForDisplay(data.structures || []);
   const totalStructures = structures.length;
   const currentFilter = state.currentFilter || 'all';
 
@@ -2185,7 +2221,7 @@ function renderSummaryDashboard(data) {
   matrixBody.innerHTML = '';
   structures.forEach(s => {
     const key = s.key;
-    const bandClass = s.band === '-5' ? 'band-5' : 'band-10';
+    const bandClass = window.RFQBandColors.className(s.band);
     const bbgNum = Number(bbg[key] && bbg[key].premium);
     const bbgVal = Number.isFinite(bbgNum) ? bbgNum.toFixed(2) : '—';
     const bestInfo = bestQuotes[key];
@@ -2577,15 +2613,14 @@ function getDimensionRows(sessions, rowMode) {
     const cpNames = new Set(monthSessions.flatMap(session => Object.keys(session.cp_metrics || {})));
     cpNames.forEach(cpName => {
       const metrics = monthSessions.map(session => (session.cp_metrics || {})[cpName]).filter(Boolean);
-      const quoteWeighted = key => {
-        const observations = metrics.filter(metric => Number(metric.quote_count) > 0 && metric[key] !== null && metric[key] !== undefined);
-        const weight = observations.reduce((sum, metric) => sum + Number(metric.quote_count), 0);
-        return weight ? observations.reduce((sum, metric) => sum + Number(metric[key]) * Number(metric.quote_count), 0) / weight : null;
-      };
+      const rawAvgDeltaBbg = quoteWeightedAverage(metrics, 'raw_avg_delta_bbg', 'avg_delta_bbg');
+      const rawAvgDeltaBest = quoteWeightedAverage(metrics, 'raw_avg_delta_best', 'avg_delta_best');
       const responseMetrics = metrics.filter(metric => Number(metric.quote_count) > 0 && metric.speed_minutes !== null && metric.speed_minutes !== undefined);
       cpMetrics[cpName] = {
-        avg_delta_bbg: quoteWeighted('avg_delta_bbg'),
-        avg_delta_best: quoteWeighted('avg_delta_best'),
+        avg_delta_bbg: rawAvgDeltaBbg,
+        avg_delta_best: rawAvgDeltaBest,
+        raw_avg_delta_bbg: rawAvgDeltaBbg,
+        raw_avg_delta_best: rawAvgDeltaBest,
         speed_minutes: responseMetrics.length ? responseMetrics.reduce((sum, metric) => sum + Number(metric.speed_minutes), 0) / responseMetrics.length : null,
         win_count: metrics.reduce((sum, metric) => sum + Number(metric.win_count || 0), 0),
         quote_count: metrics.reduce((sum, metric) => sum + Number(metric.quote_count || 0), 0),
@@ -2911,6 +2946,13 @@ function rfqDateLabel(rfq) {
   return `${dateLabel} RFQ${sequence}`;
 }
 
+function rfqDropdownLabel(rfq) {
+  return rfqDateLabel({
+    ...rfq,
+    exercise_sequence: Number(rfq.display_sequence || 1),
+  });
+}
+
 function classificationMeta(value) {
   if (value === 'ISDA') return { label: 'ISDA', className: 'badge-isda' };
   if (value === 'Non-ISDA') return { label: 'Non-ISDA', className: 'badge-nonisda' };
@@ -2942,13 +2984,7 @@ function showConfirmDialog({ title = 'Confirm Action', message = 'Are you sure?'
     if (msgEl) msgEl.textContent = message;
     actionBtn.textContent = actionText;
 
-    if (isDanger) {
-      actionBtn.style.background = 'var(--red)';
-      actionBtn.style.color = '#ffffff';
-    } else {
-      actionBtn.style.background = 'var(--accent)';
-      actionBtn.style.color = '#ffffff';
-    }
+    actionBtn.className = `btn ${isDanger ? 'btn-danger' : 'btn-primary'}`;
 
     const cleanup = (result) => {
       modal.classList.remove('visible');

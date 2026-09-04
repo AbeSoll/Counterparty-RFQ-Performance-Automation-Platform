@@ -190,7 +190,7 @@ class BloombergBOPExtractor:
                         benchmarks[key] = {
                             "tenor": tenor,
                             "band": band,
-                            "premium": _round_half_up(premium, 3) if premium is not None else "",
+                            "premium": premium if premium is not None else "",
                             "atm_strike": _round_half_up(atm_strike, 3) if atm_strike is not None else "",
                             "lower_strike": _round_half_up(lower_strike, 3) if lower_strike is not None else "",
                             "swap_ref": _round_half_up(swap_ref or atm_strike, 3) if (swap_ref or atm_strike) is not None else "",
@@ -303,7 +303,7 @@ class BloombergBOPExtractor:
                     benchmarks[key] = {
                         "tenor": t_found,
                         "band": b_found,
-                        "premium": _round_half_up(prem, 3) if prem is not None else "",
+                        "premium": prem if prem is not None else "",
                         "atm_strike": _round_half_up(atm, 3) if atm is not None else "",
                         "lower_strike": _round_half_up(lower, 3) if lower is not None else "",
                         "swap_ref": _round_half_up(swap, 3) if swap is not None else "",

@@ -53,7 +53,7 @@ from cp_parser.models import SessionConfig, ParseContext
 from analytics_engine import calculate_session_summary
 from business_rules import get_cp_classification, normalize_tenor_band_pairs, session_tenor_band_pairs
 from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly_to_excel
-from excel_reader import RFQExcelReader
+from excel_reader import RFQExcelReader, WorkbookValidationError
 from session_manager import SessionManager
 from bbg_extractor import BloombergBOPExtractor
 
@@ -64,6 +64,8 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
+DEPLOYMENT_VERSION = "2026.09.03.3"
+API_CONTRACT_VERSION = "2"
 factory = CPParserFactory()
 session_manager = SessionManager()
 state_lock = RLock()
@@ -184,6 +186,14 @@ else:
 def get_isda_category(cp_name: str) -> str:
     """Backward-compatible public helper backed by canonical business rules."""
     return get_cp_classification(cp_name)
+
+
+def deployment_version_payload() -> dict[str, str]:
+    """Expose the server build and API contract for frontend deployment checks."""
+    return {
+        "backend_version": DEPLOYMENT_VERSION,
+        "api_contract_version": API_CONTRACT_VERSION,
+    }
 
 
 def synchronized(method):
@@ -662,6 +672,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 "cps": factory.supported_cps(),
             })
 
+        if path == "/api/version":
+            return self._handle_version()
+
         if path == "/api/sessions":
             return self._handle_list_sessions()
 
@@ -751,6 +764,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     # ------------------------------------------------------------------ #
     # API Handlers
     # ------------------------------------------------------------------ #
+
+    def _handle_version(self):
+        """GET /api/version - report the loaded backend deployment version."""
+        return self._json_response(deployment_version_payload())
 
     def _handle_list_sessions(self):
         """GET /api/sessions — return all saved sessions and the currently active session ID."""
@@ -989,6 +1006,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 "active_session_id": current_session.session_id,
                 "sheets": results,
             })
+        except WorkbookValidationError as e:
+            return self._json_response(
+                {"error": str(e), "code": "invalid_master_workbook"},
+                status=422,
+            )
         except Exception as e:
             return self._json_response({"error": str(e)}, status=500)
 

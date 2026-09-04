@@ -8,8 +8,16 @@
 }(typeof self !== 'undefined' ? self : this, function () {
   function metricValue(row, mode, monthly) {
     if (mode === 'wins') return Number(monthly ? row.best_quote_count : row.win_count) || 0;
-    if (mode === 'bbg') return row.avg_delta_bbg;
-    if (mode === 'best' || mode === 'overall') return row.avg_delta_best;
+    if (mode === 'bbg') {
+      return monthly && !isMissing(row.raw_avg_delta_bbg)
+        ? row.raw_avg_delta_bbg
+        : row.avg_delta_bbg;
+    }
+    if (mode === 'best' || mode === 'overall') {
+      return monthly && !isMissing(row.raw_avg_delta_best)
+        ? row.raw_avg_delta_best
+        : row.avg_delta_best;
+    }
     if (mode === 'responsiveness') return monthly ? row.avg_speed_minutes : row.responsiveness_sec;
     if (mode === 'coverage') return row.coverage_pct;
     return row.rank;
@@ -64,6 +72,21 @@
     return ranks;
   }
 
+  function quoteWeightedAverage(rows, rawKey, fallbackKey) {
+    var observations = (rows || []).map(function (row) {
+      var value = !isMissing(row[rawKey]) ? row[rawKey] : row[fallbackKey];
+      return { value: value, weight: Number(row.quote_count) };
+    }).filter(function (observation) {
+      return observation.weight > 0 && !isMissing(observation.value);
+    });
+    var weight = observations.reduce(function (sum, observation) {
+      return sum + observation.weight;
+    }, 0);
+    return weight ? observations.reduce(function (sum, observation) {
+      return sum + Number(observation.value) * observation.weight;
+    }, 0) / weight : null;
+  }
+
   function dimensionMetricMode(dimension) {
     if (dimension === 'resp') return 'responsiveness';
     if (dimension === 'rfqs') return 'rfqs';
@@ -107,6 +130,7 @@
     compareByMetric: compareByMetric,
     sortByMetric: sortByMetric,
     rankByMetric: rankByMetric,
+    quoteWeightedAverage: quoteWeightedAverage,
     compareByDimension: compareByDimension,
     sortByDimension: sortByDimension,
     rankByDimension: rankByDimension

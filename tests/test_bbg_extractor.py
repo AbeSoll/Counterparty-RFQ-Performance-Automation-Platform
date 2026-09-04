@@ -59,6 +59,22 @@ class TestBloombergBOPExtractor(unittest.TestCase):
         self.assertEqual(q1_10["premium"], 3.95)
         self.assertEqual(q1_10["bop_id"], "BOP9908")
 
+    def test_parse_ovml_table_preserves_premium_beyond_three_decimals(self):
+        raw_table = """
+        Jan27\t-5\t74.25\t69.25\t4.3527\t74.25\t16:34:59\tBOP9901
+        Feb27\t-5\t73.80\t68.80\t2.1234\t73.80\t16:34:59\tBOP9902
+        """
+
+        result = self.extractor.parse_raw_bop_input(
+            raw_table,
+            active_tenors=self.tenors,
+            active_bands=self.bands,
+        )
+
+        self.assertTrue(result["success"])
+        self.assertEqual(result["benchmarks"]["Jan27|-5"]["premium"], 4.3527)
+        self.assertEqual(result["benchmarks"]["Feb27|-5"]["premium"], 2.1234)
+
 
 if __name__ == "__main__":
     unittest.main()

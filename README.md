@@ -49,6 +49,17 @@ python web_app.py
 
 Open `http://localhost:8080`. The application does not modify workbooks without explicit user action. Master Excel sync is fully automated upon benchmark save or counterparty quote approvals.
 
+## Deployment Procedure
+
+The frontend and backend must be deployed and restarted together. The dashboard checks `/api/version` at startup and shows a warning banner when the browser and loaded server are not from the same deployment.
+
+1. Stop the running `web_app.py` server.
+2. Deploy the complete release, including `web/` assets and Python source files.
+3. Restart the server with `start.bat` or `python web_app.py`.
+4. Refresh the browser page. Use a hard refresh if the deployment warning remains.
+
+Do not replace frontend files while an older backend process is still running. That mismatch can prevent legacy sessions from rendering Bloomberg benchmark rows.
+
 ## Test
 
 ```powershell

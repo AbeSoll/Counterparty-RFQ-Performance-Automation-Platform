@@ -37,7 +37,7 @@ class TestExcelSyncIngestE2E(unittest.TestCase):
 
         self.assertGreater(len(ingest_results), 0, "Should ingest at least 1 dated sheet from template")
         sheet_names = [r["sheet_name"] for r in ingest_results]
-        self.assertIn("11_Aug_26", sheet_names)
+        self.assertIn("11_Aug_26_RFQ1", sheet_names)
 
         # Verify ingested session in database
         aug11_session = self.session_manager.get_session_by_date("2026-08-11")

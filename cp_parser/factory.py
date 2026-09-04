@@ -193,6 +193,11 @@ def _mean_half_up(values: list[float], digits: int) -> float:
     return _round_half_up(total / Decimal(len(values)), digits)
 
 
+def _mean_unrounded(values: list[float]) -> float:
+    total = sum((Decimal(str(value)) for value in values), Decimal("0"))
+    return float(total / Decimal(len(values)))
+
+
 def get_constituent_tenors(strip_tenor: str) -> list[str]:
     """
     Maps quarterly strip tenors (e.g. 'Q127', '1Q27', 'Q227') to their 3 constituent months.
@@ -253,7 +258,7 @@ def auto_synthesize_strip_quotes(
             if all(cq is not None for cq in c_quotes):
                 avg_atm = _mean_half_up([cq.atm_strike for cq in c_quotes], 2)
                 avg_swap = _mean_half_up([cq.swap_ref for cq in c_quotes], 2)
-                avg_prem = _mean_half_up([cq.premium for cq in c_quotes], 3)
+                avg_prem = _mean_unrounded([cq.premium for cq in c_quotes])
 
                 width = configured_widths.get(
                     band,

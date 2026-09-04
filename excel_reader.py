@@ -7,6 +7,7 @@ and all 15 Counterparty quotes, and creates/updates session JSON files.
 """
 from __future__ import annotations
 
+import logging
 import re
 import zipfile
 import xml.etree.ElementTree as ET
@@ -15,6 +16,30 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from session_manager import SessionManager
+
+
+logger = logging.getLogger(__name__)
+
+OOXML_REQUIRED_PARTS = {
+    "[Content_Types].xml",
+    "xl/workbook.xml",
+    "xl/_rels/workbook.xml.rels",
+}
+OLE_COMPOUND_SIGNATURE = bytes.fromhex("D0 CF 11 E0 A1 B1 1A E1")
+PROTECTED_WORKBOOK_ERROR = (
+    "The master workbook is protected by a Microsoft Sensitivity Label / "
+    "Rights Management policy and cannot be processed by the automation "
+    "platform. Please use an unprotected .xlsx workbook."
+)
+INVALID_WORKBOOK_ERROR = (
+    "The master workbook is not a valid OOXML .xlsx workbook and cannot be "
+    "processed by the automation platform. Please use a valid, unprotected "
+    ".xlsx workbook."
+)
+
+
+class WorkbookValidationError(ValueError):
+    """Raised when the configured master workbook cannot be safely ingested."""
 
 
 def find_template_workbook() -> Path:
@@ -77,6 +102,65 @@ class RFQExcelReader:
         self.workbook_path = Path(workbook_path or find_template_workbook())
         self.session_manager = session_manager or SessionManager()
 
+    def _validate_ooxml_workbook(self) -> None:
+        """Reject protected, corrupt, and non-OOXML files before ingestion."""
+        workbook_path = self.workbook_path.resolve()
+        with workbook_path.open("rb") as workbook_file:
+            signature_bytes = workbook_file.read(8)
+        signature = " ".join(f"{byte:02X}" for byte in signature_bytes) or "<empty>"
+
+        if zipfile.is_zipfile(workbook_path):
+            with zipfile.ZipFile(workbook_path, "r") as workbook_zip:
+                missing_parts = OOXML_REQUIRED_PARTS.difference(workbook_zip.namelist())
+            if not missing_parts:
+                logger.info(
+                    "Workbook pre-validation succeeded: path=%s signature=%s detected_type=%s",
+                    workbook_path,
+                    signature,
+                    "OOXML ZIP package",
+                )
+                return
+            detected_type = "ZIP archive without required OOXML workbook parts"
+        elif signature_bytes.startswith(OLE_COMPOUND_SIGNATURE):
+            # MIP/IRM-protected OOXML files use an OLE container whose directory
+            # contains these UTF-16 stream names instead of exposing a ZIP package.
+            compound_data = workbook_path.read_bytes()
+            mip_markers = (
+                "EncryptedPackage".encode("utf-16le"),
+                "DRMEncryptedDataSpace".encode("utf-16le"),
+                "LabelInfo".encode("utf-16le"),
+            )
+            if all(marker in compound_data for marker in mip_markers):
+                detected_type = "Microsoft MIP/IRM-protected Office document"
+                message = PROTECTED_WORKBOOK_ERROR
+            elif "EncryptedPackage".encode("utf-16le") in compound_data:
+                detected_type = "Encrypted Microsoft Office document"
+                message = PROTECTED_WORKBOOK_ERROR
+            else:
+                detected_type = "Legacy Microsoft OLE workbook"
+                message = INVALID_WORKBOOK_ERROR
+            logger.error(
+                "Workbook pre-validation failed: path=%s signature=%s detected_type=%s",
+                workbook_path,
+                signature,
+                detected_type,
+            )
+            raise WorkbookValidationError(message)
+        elif signature_bytes.startswith(b"PK"):
+            detected_type = "Corrupt or incomplete ZIP package"
+        elif not signature_bytes:
+            detected_type = "Empty file"
+        else:
+            detected_type = "Unsupported non-OOXML file"
+
+        logger.error(
+            "Workbook pre-validation failed: path=%s signature=%s detected_type=%s",
+            workbook_path,
+            signature,
+            detected_type,
+        )
+        raise WorkbookValidationError(INVALID_WORKBOOK_ERROR)
+
     def _read_shared_strings(self, z: zipfile.ZipFile) -> List[str]:
         if "xl/sharedStrings.xml" not in z.namelist():
             return []
@@ -96,6 +180,7 @@ class RFQExcelReader:
         if not self.workbook_path.exists():
             return []
 
+        self._validate_ooxml_workbook()
         results = []
         with zipfile.ZipFile(self.workbook_path, "r") as z:
             shared_strings = self._read_shared_strings(z)
