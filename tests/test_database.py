@@ -143,9 +143,103 @@ class TestSQLitePersistence(unittest.TestCase):
             connection.close()
 
         self.assertEqual(rows, [("20260821-01", 1), ("20260821-02", 2)])
-        self.assertEqual(version, "5")
+        self.assertEqual(version, "6")
         self.assertIn("idx_rfq_sessions_date_sequence", indexes)
         self.assertNotIn("idx_rfq_sessions_one_active_date", indexes)
+
+    def test_v5_insight_rows_migrate_with_manual_provenance(self):
+        self.manager.save_session(self.session, self.approved)
+        self.manager.save_insight_scores(
+            "20260821-01",
+            {"CITI": {"score": 4.0, "rationale": "Legacy rating"}},
+            rated_by="legacy-user",
+        )
+
+        connection = sqlite3.connect(self.manager.db_path)
+        try:
+            connection.executescript(
+                """
+                ALTER TABLE fo_insight_ratings RENAME TO fo_insight_ratings_v6;
+                CREATE TABLE fo_insight_ratings (
+                    session_id TEXT NOT NULL,
+                    cp_code TEXT NOT NULL,
+                    score TEXT NOT NULL,
+                    rationale TEXT,
+                    rated_by TEXT,
+                    rated_at TEXT NOT NULL,
+                    PRIMARY KEY (session_id, cp_code),
+                    FOREIGN KEY (session_id) REFERENCES rfq_sessions(session_id) ON DELETE CASCADE,
+                    FOREIGN KEY (cp_code) REFERENCES counterparties(code)
+                );
+                INSERT INTO fo_insight_ratings(
+                    session_id, cp_code, score, rationale, rated_by, rated_at
+                )
+                SELECT session_id, cp_code, score, rationale, rated_by, rated_at
+                FROM fo_insight_ratings_v6;
+                DROP TABLE fo_insight_ratings_v6;
+                UPDATE schema_metadata SET value='5' WHERE key='schema_version';
+                """
+            )
+        finally:
+            connection.close()
+
+        repository = SQLiteSessionRepository(self.manager.db_path)
+        rating = repository.load_insight_scores("20260821-01")["CITI"]
+        self.assertEqual(rating["score"], 4.0)
+        self.assertEqual(rating["rationale"], "Legacy rating")
+        self.assertEqual(rating["source_type"], "manual")
+        self.assertIsNone(rating["source_session_id"])
+        self.assertIsNone(rating["inherited_at"])
+
+        # Re-initialising an already migrated database must be idempotent.
+        SQLiteSessionRepository(self.manager.db_path)
+        connection = sqlite3.connect(self.manager.db_path)
+        try:
+            version = connection.execute(
+                "SELECT value FROM schema_metadata WHERE key='schema_version'"
+            ).fetchone()[0]
+            columns = {
+                row[1]
+                for row in connection.execute("PRAGMA table_info(fo_insight_ratings)")
+            }
+        finally:
+            connection.close()
+        self.assertEqual(version, "6")
+        self.assertTrue(
+            {"source_type", "source_session_id", "inherited_at"}.issubset(columns)
+        )
+
+    def test_session_and_inherited_insights_are_one_transaction(self):
+        self.manager.save_session(self.session, self.approved)
+        self.manager.save_insight_scores("20260821-01", {"CITI": 4.0})
+
+        connection = sqlite3.connect(self.manager.db_path)
+        try:
+            connection.execute(
+                """
+                CREATE TRIGGER reject_inherited_insight
+                BEFORE INSERT ON fo_insight_ratings
+                WHEN NEW.source_type='inherited'
+                BEGIN
+                    SELECT RAISE(ABORT, 'test inheritance failure');
+                END
+                """
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "inheritance failure"):
+            self.manager.save_session(
+                {
+                    "session_id": "20260822-01",
+                    "date": "2026-08-22",
+                    "exercise_sequence": 1,
+                },
+                {},
+                inherit_insights=True,
+            )
+        self.assertIsNone(self.manager.load_session("20260822-01"))
 
     def test_v4_auto_archived_duplicate_is_restored_and_sequenced(self):
         db_path = self.temp_dir / "legacy-v4.db"

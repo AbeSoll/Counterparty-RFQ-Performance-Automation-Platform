@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from calendar import monthrange
 from datetime import datetime
@@ -88,6 +89,7 @@ class SessionManager:
         approved_cps: dict,
         *,
         event_type: str = "session_saved",
+        inherit_insights: bool = False,
     ) -> Path:
         session = self._without_dealer_fields(session_dict)
         date_str = str(session.get("date") or datetime.now().strftime("%Y-%m-%d"))
@@ -103,7 +105,12 @@ class SessionManager:
                 session["exercise_sequence"] = 1
         session["session_id"] = session_id
         clean_cps = self._canonicalize_approved_cps(approved_cps)
-        db_path = self.repository.save(session, clean_cps, event_type=event_type)
+        db_path = self.repository.save(
+            session,
+            clean_cps,
+            event_type=event_type,
+            inherit_insights=inherit_insights,
+        )
 
         if self.write_json_backup:
             path = self._get_path(session_id)
@@ -251,6 +258,7 @@ class SessionManager:
     ) -> None:
         if not self.load_session(session_id):
             raise ValueError(f"Session {session_id} not found")
+        existing = self.repository.load_insight_scores(session_id)
         canonical: Dict[str, Any] = {}
         for raw_cp, value in ratings.items():
             cp = canonical_cp_name(raw_cp)
@@ -261,15 +269,48 @@ class SessionManager:
                 score = float(raw_score)
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"FO Insight score for {cp} must be numeric") from exc
-            if not 0 <= score <= 5:
+            if not math.isfinite(score) or not 0 <= score <= 5:
                 raise ValueError(f"FO Insight score for {cp} must be between 0 and 5")
             if isinstance(value, dict):
                 value = dict(value)
                 value["score"] = score
+                rationale = str(value.get("rationale") or "").strip()
             else:
                 value = score
+                rationale = ""
+            if (
+                existing.get(cp, {}).get("source_type") == "inherited"
+                and not rationale
+            ):
+                raise ValueError(
+                    f"Rationale is required when overriding inherited FO Insight score for {cp}"
+                )
             canonical[cp] = value
         self.repository.save_insight_scores(session_id, canonical, rated_by=rated_by)
+
+    def load_insight_scores(self, session_id: str) -> Dict[str, dict]:
+        if not self.load_session(session_id):
+            raise ValueError(f"Session {session_id} not found")
+        return self.repository.load_insight_scores(session_id)
+
+    def load_insight_scores_for_sessions(
+        self, session_ids: Iterable[str]
+    ) -> List[dict]:
+        return self.repository.load_insight_scores_for_sessions(session_ids)
+
+    def reset_insight_scores_to_inherited(
+        self, session_id: str, cp_codes: Iterable[str]
+    ) -> None:
+        if not self.load_session(session_id):
+            raise ValueError(f"Session {session_id} not found")
+        canonical: List[str] = []
+        for raw_cp in cp_codes:
+            cp = canonical_cp_name(raw_cp)
+            if cp not in CANONICAL_CPS:
+                raise ValueError(f"Unsupported counterparty: {raw_cp}")
+            if cp not in canonical:
+                canonical.append(cp)
+        self.repository.reset_insight_scores_to_inherited(session_id, canonical)
 
     def get_month_insight_scores(self, session_ids: Iterable[str]) -> Dict[str, float]:
         return self.repository.load_month_insight_scores(session_ids)

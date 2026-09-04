@@ -13,7 +13,7 @@ from typing import Any, Dict, Iterable, Optional
 from business_rules import CANONICAL_CPS, CP_CLASSIFICATION
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 class SQLiteSessionRepository:
@@ -120,6 +120,9 @@ class SQLiteSessionRepository:
                     rationale TEXT,
                     rated_by TEXT,
                     rated_at TEXT NOT NULL,
+                    source_type TEXT NOT NULL DEFAULT 'manual',
+                    source_session_id TEXT,
+                    inherited_at TEXT,
                     PRIMARY KEY (session_id, cp_code),
                     FOREIGN KEY (session_id) REFERENCES rfq_sessions(session_id) ON DELETE CASCADE,
                     FOREIGN KEY (cp_code) REFERENCES counterparties(code)
@@ -138,6 +141,8 @@ class SQLiteSessionRepository:
                     ON cp_quotes(session_id, tenor, band);
                 CREATE INDEX IF NOT EXISTS idx_audit_entity
                     ON audit_events(entity_type, entity_id, created_at);
+                CREATE INDEX IF NOT EXISTS idx_fo_insight_cp_session
+                    ON fo_insight_ratings(cp_code, session_id);
                 """
             )
             session_columns = {
@@ -155,6 +160,26 @@ class SQLiteSessionRepository:
             benchmark_columns = {
                 row["name"] for row in connection.execute("PRAGMA table_info(bbg_benchmarks)")
             }
+            insight_columns = {
+                row["name"] for row in connection.execute("PRAGMA table_info(fo_insight_ratings)")
+            }
+            if "source_type" not in insight_columns:
+                connection.execute(
+                    "ALTER TABLE fo_insight_ratings "
+                    "ADD COLUMN source_type TEXT NOT NULL DEFAULT 'manual'"
+                )
+            if "source_session_id" not in insight_columns:
+                connection.execute(
+                    "ALTER TABLE fo_insight_ratings ADD COLUMN source_session_id TEXT"
+                )
+            if "inherited_at" not in insight_columns:
+                connection.execute(
+                    "ALTER TABLE fo_insight_ratings ADD COLUMN inherited_at TEXT"
+                )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_fo_insight_cp_session "
+                "ON fo_insight_ratings(cp_code, session_id)"
+            )
 
             connection.execute("DROP INDEX IF EXISTS idx_rfq_sessions_date")
             connection.execute(
@@ -348,7 +373,14 @@ class SQLiteSessionRepository:
             "was_deleted": bool(row["deleted_at"]),
         }
 
-    def save(self, session: dict, approved_cps: dict, *, event_type: str = "session_saved") -> Path:
+    def save(
+        self,
+        session: dict,
+        approved_cps: dict,
+        *,
+        event_type: str = "session_saved",
+        inherit_insights: bool = False,
+    ) -> Path:
         session = self._sanitize_session(session)
         session_id = str(session["session_id"])
         date_str = str(session.get("date", ""))
@@ -356,6 +388,10 @@ class SQLiteSessionRepository:
         session["exercise_sequence"] = sequence
         saved_at = datetime.now().isoformat()
         with self._connection() as connection:
+            is_new_session = connection.execute(
+                "SELECT 1 FROM rfq_sessions WHERE session_id=?",
+                (session_id,),
+            ).fetchone() is None
             connection.execute(
                 """
                 INSERT INTO rfq_sessions(
@@ -456,6 +492,8 @@ class SQLiteSessionRepository:
                 """,
                 (event_type, session_id, self._json({"approved_count": len(approved_cps)}), saved_at),
             )
+            if inherit_insights and is_new_session:
+                self._inherit_latest_insight_scores(connection, session_id, saved_at)
         return self.db_path
 
     def load(self, session_id: str) -> Optional[dict]:
@@ -552,29 +590,303 @@ class SQLiteSessionRepository:
                 )
             return bool(cursor.rowcount)
 
-    def save_insight_scores(self, session_id: str, ratings: Dict[str, Any], *, rated_by: str = "") -> None:
+    @staticmethod
+    def _rating_record(row: sqlite3.Row) -> dict:
+        return {
+            "session_id": str(row["session_id"]),
+            "cp_code": str(row["cp_code"]),
+            "score": float(row["score"]),
+            "rationale": row["rationale"],
+            "rated_by": row["rated_by"] or "",
+            "rated_at": str(row["rated_at"]),
+            "source_type": row["source_type"] or "manual",
+            "source_session_id": row["source_session_id"],
+            "inherited_at": row["inherited_at"],
+        }
+
+    def _latest_prior_insight_rows(
+        self,
+        connection: sqlite3.Connection,
+        target_session_id: str,
+        cp_codes: Optional[Iterable[str]] = None,
+    ) -> Dict[str, sqlite3.Row]:
+        target = connection.execute(
+            "SELECT exercise_date, exercise_sequence FROM rfq_sessions "
+            "WHERE session_id=? AND deleted_at IS NULL",
+            (target_session_id,),
+        ).fetchone()
+        if target is None:
+            raise ValueError(f"Session {target_session_id} not found")
+
+        requested = list(dict.fromkeys(str(cp) for cp in (cp_codes or [])))
+        params: list[Any] = [
+            target["exercise_date"],
+            target["exercise_date"],
+            int(target["exercise_sequence"] or 1),
+        ]
+        cp_filter = ""
+        if requested:
+            placeholders = ",".join("?" for _ in requested)
+            cp_filter = f" AND i.cp_code IN ({placeholders})"
+            params.extend(requested)
+
+        rows = connection.execute(
+            "SELECT i.session_id, i.cp_code, i.score, i.rationale, i.rated_by, "
+            "i.rated_at, i.source_type, i.source_session_id, i.inherited_at "
+            "FROM fo_insight_ratings i "
+            "JOIN rfq_sessions s ON s.session_id=i.session_id "
+            "WHERE s.deleted_at IS NULL "
+            "AND (s.exercise_date < ? OR "
+            "(s.exercise_date = ? AND s.exercise_sequence < ?))"
+            + cp_filter
+            + " ORDER BY s.exercise_date DESC, s.exercise_sequence DESC, "
+            "i.rated_at DESC, i.session_id DESC, i.cp_code",
+            params,
+        ).fetchall()
+
+        latest: Dict[str, sqlite3.Row] = {}
+        for row in rows:
+            latest.setdefault(str(row["cp_code"]), row)
+        return latest
+
+    def _inherit_latest_insight_scores(
+        self,
+        connection: sqlite3.Connection,
+        target_session_id: str,
+        inherited_at: str,
+    ) -> list[dict]:
+        inherited: list[dict] = []
+        for cp_code, source in self._latest_prior_insight_rows(
+            connection, target_session_id, CANONICAL_CPS
+        ).items():
+            connection.execute(
+                """
+                INSERT INTO fo_insight_ratings(
+                    session_id, cp_code, score, rationale, rated_by, rated_at,
+                    source_type, source_session_id, inherited_at
+                ) VALUES(?,?,?,?,?,?,'inherited',?,?)
+                """,
+                (
+                    target_session_id,
+                    cp_code,
+                    source["score"],
+                    source["rationale"],
+                    source["rated_by"],
+                    source["rated_at"],
+                    source["session_id"],
+                    inherited_at,
+                ),
+            )
+            inherited.append(
+                {
+                    "cp_code": cp_code,
+                    "score": float(source["score"]),
+                    "source_session_id": str(source["session_id"]),
+                }
+            )
+
+        if inherited:
+            connection.execute(
+                """
+                INSERT INTO audit_events(
+                    event_type, entity_type, entity_id, payload_json, created_at
+                ) VALUES('insight_scores_inherited','rfq_session',?,?,?)
+                """,
+                (
+                    target_session_id,
+                    self._json({"rating_count": len(inherited), "ratings": inherited}),
+                    inherited_at,
+                ),
+            )
+        return inherited
+
+    def save_insight_scores(
+        self,
+        session_id: str,
+        ratings: Dict[str, Any],
+        *,
+        rated_by: str = "",
+    ) -> None:
         rated_at = datetime.now().isoformat()
         with self._connection() as connection:
+            changes: list[dict] = []
             for cp_code, value in ratings.items():
                 score = value.get("score") if isinstance(value, dict) else value
                 rationale = value.get("rationale") if isinstance(value, dict) else None
+                previous_row = connection.execute(
+                    "SELECT session_id, cp_code, score, rationale, rated_by, rated_at, "
+                    "source_type, source_session_id, inherited_at "
+                    "FROM fo_insight_ratings WHERE session_id=? AND cp_code=?",
+                    (session_id, cp_code),
+                ).fetchone()
+                source_type = (
+                    "override"
+                    if previous_row is not None
+                    and (previous_row["source_type"] or "manual")
+                    in {"inherited", "override"}
+                    else "manual"
+                )
                 connection.execute(
                     """
-                    INSERT INTO fo_insight_ratings(session_id,cp_code,score,rationale,rated_by,rated_at)
-                    VALUES(?,?,?,?,?,?) ON CONFLICT(session_id,cp_code) DO UPDATE SET
-                    score=excluded.score,rationale=excluded.rationale,rated_by=excluded.rated_by,rated_at=excluded.rated_at
+                    INSERT INTO fo_insight_ratings(
+                        session_id, cp_code, score, rationale, rated_by, rated_at,
+                        source_type, source_session_id, inherited_at
+                    ) VALUES(?,?,?,?,?,?,?,NULL,NULL)
+                    ON CONFLICT(session_id,cp_code) DO UPDATE SET
+                        score=excluded.score,
+                        rationale=excluded.rationale,
+                        rated_by=excluded.rated_by,
+                        rated_at=excluded.rated_at,
+                        source_type=excluded.source_type,
+                        source_session_id=NULL,
+                        inherited_at=NULL
                     """,
-                    (session_id, cp_code, str(score), rationale, rated_by, rated_at),
+                    (
+                        session_id,
+                        cp_code,
+                        str(score),
+                        rationale,
+                        rated_by,
+                        rated_at,
+                        source_type,
+                    ),
+                )
+                changes.append(
+                    {
+                        "cp_code": cp_code,
+                        "previous": self._rating_record(previous_row) if previous_row else None,
+                        "current": {
+                            "score": float(score),
+                            "rationale": rationale,
+                            "rated_by": rated_by,
+                            "rated_at": rated_at,
+                            "source_type": source_type,
+                            "source_session_id": None,
+                            "inherited_at": None,
+                        },
+                    }
+                )
+            if changes:
+                connection.execute(
+                    """
+                    INSERT INTO audit_events(
+                        event_type, entity_type, entity_id, payload_json, created_at
+                    ) VALUES('insight_scores_updated','rfq_session',?,?,?)
+                    """,
+                    (session_id, self._json({"changes": changes}), rated_at),
                 )
 
-    def load_month_insight_scores(self, session_ids: Iterable[str]) -> Dict[str, float]:
-        ids = list(session_ids)
+    def reset_insight_scores_to_inherited(
+        self, session_id: str, cp_codes: Iterable[str]
+    ) -> None:
+        reset_at = datetime.now().isoformat()
+        requested = list(dict.fromkeys(str(cp) for cp in cp_codes))
+        if not requested:
+            return
+        with self._connection() as connection:
+            latest = self._latest_prior_insight_rows(connection, session_id, requested)
+            changes: list[dict] = []
+            for cp_code in requested:
+                previous_row = connection.execute(
+                    "SELECT session_id, cp_code, score, rationale, rated_by, rated_at, "
+                    "source_type, source_session_id, inherited_at "
+                    "FROM fo_insight_ratings WHERE session_id=? AND cp_code=?",
+                    (session_id, cp_code),
+                ).fetchone()
+                source = latest.get(cp_code)
+                if source is None:
+                    connection.execute(
+                        "DELETE FROM fo_insight_ratings WHERE session_id=? AND cp_code=?",
+                        (session_id, cp_code),
+                    )
+                    current = None
+                else:
+                    connection.execute(
+                        """
+                        INSERT INTO fo_insight_ratings(
+                            session_id, cp_code, score, rationale, rated_by, rated_at,
+                            source_type, source_session_id, inherited_at
+                        ) VALUES(?,?,?,?,?,?,'inherited',?,?)
+                        ON CONFLICT(session_id,cp_code) DO UPDATE SET
+                            score=excluded.score,
+                            rationale=excluded.rationale,
+                            rated_by=excluded.rated_by,
+                            rated_at=excluded.rated_at,
+                            source_type='inherited',
+                            source_session_id=excluded.source_session_id,
+                            inherited_at=excluded.inherited_at
+                        """,
+                        (
+                            session_id,
+                            cp_code,
+                            source["score"],
+                            source["rationale"],
+                            source["rated_by"],
+                            source["rated_at"],
+                            source["session_id"],
+                            reset_at,
+                        ),
+                    )
+                    current = {
+                        "score": float(source["score"]),
+                        "rationale": source["rationale"],
+                        "rated_by": source["rated_by"] or "",
+                        "rated_at": str(source["rated_at"]),
+                        "source_type": "inherited",
+                        "source_session_id": str(source["session_id"]),
+                        "inherited_at": reset_at,
+                    }
+                changes.append(
+                    {
+                        "cp_code": cp_code,
+                        "previous": self._rating_record(previous_row) if previous_row else None,
+                        "current": current,
+                    }
+                )
+            connection.execute(
+                """
+                INSERT INTO audit_events(
+                    event_type, entity_type, entity_id, payload_json, created_at
+                ) VALUES('insight_score_reset','rfq_session',?,?,?)
+                """,
+                (session_id, self._json({"changes": changes}), reset_at),
+            )
+
+    def load_insight_scores(self, session_id: str) -> Dict[str, dict]:
+        with self._connection() as connection:
+            rows = connection.execute(
+                "SELECT session_id, cp_code, score, rationale, rated_by, rated_at, "
+                "source_type, source_session_id, inherited_at "
+                "FROM fo_insight_ratings WHERE session_id=? ORDER BY cp_code",
+                (session_id,),
+            ).fetchall()
+        return {str(row["cp_code"]): self._rating_record(row) for row in rows}
+
+    def load_insight_scores_for_sessions(
+        self, session_ids: Iterable[str]
+    ) -> list[dict]:
+        ids = list(dict.fromkeys(str(session_id) for session_id in session_ids))
         if not ids:
-            return {}
+            return []
         placeholders = ",".join("?" for _ in ids)
         with self._connection() as connection:
             rows = connection.execute(
-                f"SELECT cp_code,AVG(CAST(score AS REAL)) avg_score FROM fo_insight_ratings WHERE session_id IN ({placeholders}) GROUP BY cp_code",
+                "SELECT session_id, cp_code, score, rationale, rated_by, rated_at, "
+                "source_type, source_session_id, inherited_at "
+                f"FROM fo_insight_ratings WHERE session_id IN ({placeholders}) "
+                "ORDER BY session_id, cp_code",
                 ids,
             ).fetchall()
-        return {row["cp_code"]: float(row["avg_score"]) for row in rows}
+        return [self._rating_record(row) for row in rows]
+
+    def load_month_insight_scores(self, session_ids: Iterable[str]) -> Dict[str, float]:
+        rows = self.load_insight_scores_for_sessions(session_ids)
+        if not rows:
+            return {}
+        totals: Dict[str, list[float]] = {}
+        for row in rows:
+            totals.setdefault(row["cp_code"], []).append(float(row["score"]))
+        return {
+            cp_code: sum(scores) / len(scores)
+            for cp_code, scores in totals.items()
+        }
