@@ -13,7 +13,10 @@
         ? row.raw_avg_delta_bbg
         : row.avg_delta_bbg;
     }
-    if (mode === 'best' || mode === 'overall') {
+    if (mode === 'overall') {
+      return !isMissing(row.raw_weighted_score) ? row.raw_weighted_score : row.weighted_score;
+    }
+    if (mode === 'best') {
       return monthly && !isMissing(row.raw_avg_delta_best)
         ? row.raw_avg_delta_best
         : row.avg_delta_best;
@@ -60,6 +63,14 @@
   function rankByMetric(rows, mode, monthly) {
     var sorted = sortByMetric(rows, mode, monthly);
     var ranks = {};
+    if ((mode || 'overall') === 'overall') {
+      sorted.forEach(function (row) {
+        ranks[row.cp_name] = isInactive(row, Boolean(monthly)) || isMissing(row.rank)
+          ? null
+          : Number(row.rank);
+      });
+      return ranks;
+    }
     var nextRank = 1;
     sorted.forEach(function (row) {
       if (isInactive(row, Boolean(monthly))) {

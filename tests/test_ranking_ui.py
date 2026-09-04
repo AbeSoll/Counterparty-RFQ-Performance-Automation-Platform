@@ -40,10 +40,10 @@ class TestRankingUI(unittest.TestCase):
             {"cp_name": "CITI", "rank": 3, "avg_delta_best": 0.3, "avg_delta_bbg": 0.1, "win_count": 2, "responsiveness_sec": 120, "coverage_pct": 90},
         ]
         monthly = [
-            {"cp_name": "ANZ", "has_activity": True, "avg_delta_best": 0.2, "avg_delta_bbg": -0.1, "best_quote_count": 1, "avg_speed_minutes": 5, "coverage_pct": 100, "total_quotes": 9},
-            {"cp_name": "BNP", "has_activity": True, "avg_delta_best": 0.1, "avg_delta_bbg": 0.2, "best_quote_count": 3, "avg_speed_minutes": 10, "coverage_pct": 80, "total_quotes": 5},
-            {"cp_name": "CITI", "has_activity": True, "avg_delta_best": 0.3, "avg_delta_bbg": 0.1, "best_quote_count": 2, "avg_speed_minutes": 2, "coverage_pct": 90, "total_quotes": 7},
-            {"cp_name": "ICBC", "has_activity": False, "avg_delta_best": None, "avg_delta_bbg": None, "best_quote_count": 0, "avg_speed_minutes": None, "coverage_pct": 0, "total_quotes": 0},
+            {"cp_name": "ANZ", "has_activity": True, "rank": 2, "raw_weighted_score": 2.0, "weighted_score": 2.0, "avg_delta_best": 0.2, "avg_delta_bbg": -0.1, "best_quote_count": 1, "avg_speed_minutes": 5, "coverage_pct": 100, "total_quotes": 9},
+            {"cp_name": "BNP", "has_activity": True, "rank": 1, "raw_weighted_score": 1.5, "weighted_score": 1.5, "avg_delta_best": 0.1, "avg_delta_bbg": 0.2, "best_quote_count": 3, "avg_speed_minutes": 10, "coverage_pct": 80, "total_quotes": 5},
+            {"cp_name": "CITI", "has_activity": True, "rank": 2, "raw_weighted_score": 2.0, "weighted_score": 2.0, "avg_delta_best": 0.3, "avg_delta_bbg": 0.1, "best_quote_count": 2, "avg_speed_minutes": 2, "coverage_pct": 90, "total_quotes": 7},
+            {"cp_name": "ICBC", "has_activity": False, "rank": "-", "raw_weighted_score": "-", "weighted_score": "-", "avg_delta_best": None, "avg_delta_bbg": None, "best_quote_count": 0, "avg_speed_minutes": None, "coverage_pct": 0, "total_quotes": 0},
         ]
         assertions = """
 function assertEqual(actual, expected, label) {
@@ -58,6 +58,8 @@ function assertClose(actual, expected, label) {
 }
 var daily = DAILY_ROWS;
 var monthly = MONTHLY_ROWS;
+assertEqual(RFQRanking.sortByMetric(monthly, 'overall', true).map(function (r) { return r.cp_name; }), ['BNP', 'ANZ', 'CITI', 'ICBC'], 'overall uses raw weighted score');
+assertEqual(RFQRanking.rankByMetric(monthly, 'overall', true), {BNP: 1, ANZ: 2, CITI: 2, ICBC: null}, 'overall preserves backend competition ranks');
 assertEqual(RFQRanking.rankByMetric(monthly, 'best', true), {BNP: 1, ANZ: 2, CITI: 3, ICBC: null}, 'monthly best ranks');
 assertEqual(RFQRanking.rankByMetric(monthly, 'wins', true), {BNP: 1, CITI: 2, ANZ: 3, ICBC: null}, 'monthly wins ranks');
 assertEqual(RFQRanking.rankByMetric(monthly, 'bbg', true), {ANZ: 1, CITI: 2, BNP: 3, ICBC: null}, 'monthly BBG ranks');

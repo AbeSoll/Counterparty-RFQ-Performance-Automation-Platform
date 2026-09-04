@@ -10,7 +10,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="styles.css?v=14">
 </head>
 
 <body>
@@ -506,13 +506,59 @@
                 id="countNonIsda">0</span>)</button>
           </div>
 
+          <!-- R4 Insight maintenance: inputs live beside the Daily ranking they affect. -->
+          <section id="insightPanel" class="table-container insight-panel" aria-labelledby="insightPanelTitle">
+            <div class="table-header insight-panel__header">
+              <div>
+                <div class="table-header__title" id="insightPanelTitle">Insight Score Inputs</div>
+                <div class="table-header__sub">Score each counterparty from 0 to 5. Inherited values remain unchanged until explicitly overridden.</div>
+              </div>
+              <label class="insight-rater-field">
+                <span>Updated by <span class="text-muted">(optional)</span></span>
+                <input id="insightRaterInput" type="text" maxlength="80" autocomplete="name" placeholder="Name or initials">
+              </label>
+            </div>
+            <div class="scoring-policy-strip" aria-label="Approved weighted scoring policy">
+              <span><strong>20%</strong> Comp vs BBG</span>
+              <span><strong>20%</strong> Comp vs Best</span>
+              <span><strong>20%</strong> Best #Quote (total wins)</span>
+              <span><strong>30%</strong> Responsiveness</span>
+              <span><strong>10%</strong> Insight</span>
+            </div>
+            <div id="insightCompletionStatus" class="ranking-status ranking-status--neutral" role="status" aria-live="polite">
+              Select a saved RFQ to load Insight scores.
+            </div>
+            <div id="insightPanelMessage" class="insight-panel__message" role="status" aria-live="polite" hidden></div>
+            <div class="matrix-table-wrap insight-table-wrap">
+              <table id="insightRatingsTable" class="insight-ratings-table">
+                <thead>
+                  <tr>
+                    <th>Counterparty</th>
+                    <th>Score (0-5)</th>
+                    <th>Source</th>
+                    <th>Source RFQ</th>
+                    <th>Rationale</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
+                <tbody id="insightRatingsBody">
+                  <tr><td colspan="6" class="empty-hint">Insight scores load with the Daily summary.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
           <!-- Executive Performance Table (Image 1 & 2 Layout) -->
           <div class="table-container" style="margin-bottom:20px;">
-            <div class="table-header">
-              <div class="table-header__title">🏆 Executive Ranking & Performance Summary (Daily)</div>
+            <div class="table-header ranking-table-header">
+              <div>
+                <div class="table-header__title">🏆 Executive Ranking & Performance Summary (Daily)</div>
+                <div class="table-header__sub">Raw metrics, pillar ranks, weighted score, and final rank</div>
+              </div>
+              <div id="dailyRankingStatus" class="ranking-status ranking-status--neutral" role="status" aria-live="polite">Ranking status unavailable</div>
             </div>
             <div class="matrix-table-wrap">
-              <table id="perfSummaryTable" class="perf-summary-table">
+              <table id="perfSummaryTable" class="perf-summary-table weighted-ranking-table">
                 <thead id="perfHead">
                   <!-- Dynamically generated CP header columns -->
                 </thead>
@@ -648,9 +694,10 @@
               </div>
               <label class="analysis-sort-control">Sort by
                 <select id="monthlyMetricSort" aria-label="Sort cumulative analysis by metric">
-                  <option value="best" selected>Competitiveness vs best</option>
+                  <option value="overall" selected>Final weighted rank</option>
                   <option value="wins">Best quotes won</option>
                   <option value="bbg">Competitiveness vs BBG</option>
+                  <option value="best">Competitiveness vs best</option>
                   <option value="responsiveness">Responsiveness</option>
                   <option value="coverage">Quote coverage</option>
                 </select>
@@ -663,13 +710,16 @@
 
           <!-- Horizontal comparison requested for cumulative/date combinations -->
           <div class="table-container" style="margin-bottom:16px;">
-            <div class="table-header">
-              <div class="table-header__title">🏆 Cumulative Cross-Counterparty Comparison</div>
-              <div class="table-header__tag">Selected Scope Performance</div>
+            <div class="table-header ranking-table-header">
+              <div>
+                <div class="table-header__title">🏆 Cumulative Cross-Counterparty Comparison</div>
+                <div class="table-header__sub">Raw metrics, pillar ranks, weighted score, and final rank across the selected scope</div>
+              </div>
+              <div id="monthlyRankingStatus" class="ranking-status ranking-status--neutral" role="status" aria-live="polite">Ranking status unavailable</div>
             </div>
             <div id="monthlyHiddenRows" class="hidden-analysis-items" aria-live="polite"></div>
             <div class="matrix-table-wrap">
-              <table id="monthlyPerformanceTable" class="perf-summary-table" style="width:100%; min-width:1500px;">
+              <table id="monthlyPerformanceTable" class="perf-summary-table weighted-ranking-table" style="width:100%; min-width:1500px;">
                 <thead id="monthlyPerformanceHead"></thead>
                 <tbody id="monthlyPerformanceBody"></tbody>
               </table>
@@ -746,9 +796,9 @@
     <script src="band_colors.js?v=1"></script>
     <script src="structure_sorting.js?v=1"></script>
     <script src="session_dropdown.js?v=2"></script>
-    <script src="ranking.js?v=2"></script>
+    <script src="ranking.js?v=3"></script>
     <script src="tenor_presets.js?v=1"></script>
-    <script src="app.js?v=28"></script>
+    <script src="app.js?v=29"></script>
 </body>
 
 </html>
