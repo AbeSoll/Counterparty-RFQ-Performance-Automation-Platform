@@ -7,12 +7,14 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Iterable, Mapping, Optional
 
 from business_rules import (
+    BEST_QUOTE_PILLAR_BASIS,
     CALCULATION_VERSION,
     CANONICAL_CPS,
     EXCLUDE_SYNTHETIC_FROM_OFFICIAL_RANKING,
     FO_INSIGHT_ENABLED,
     OFFICIAL_RANKING_WEIGHTS,
     PRICE_TIE_TOLERANCE,
+    RANKING_POLICY_VERSION,
     SLOW_RESPONSE_SECONDS,
     TIER_1_MAX_SCORE,
     TIER_2_MAX_SCORE,
@@ -170,6 +172,7 @@ def calculate_session_summary(
     approved_cps: Mapping[str, Any],
     *,
     include_synthetic: bool = not EXCLUDE_SYNTHETIC_FROM_OFFICIAL_RANKING,
+    insight_scores: Optional[Mapping[str, Any]] = None,
 ) -> dict:
     """Calculate one RFQ session using shared-win and Decimal rules."""
     approved = _canonical_approved(approved_cps)
@@ -206,6 +209,7 @@ def calculate_session_summary(
                 "is_shared_win": len(winners) > 1,
             }
 
+    insight_scores = insight_scores or {}
     summaries = []
     total_structures = len(structures)
     for cp_name, cp_data in approved.items():
@@ -253,10 +257,12 @@ def calculate_session_summary(
         latency = response_seconds(session.get("rfq_t"), cp_data.get("rfq_a"), session.get("date"))
         avg_delta_bbg = _average(deltas_bbg)
         avg_delta_best = _average(deltas_best)
+        insight = _insight_score(insight_scores.get(cp_name))
         summaries.append(
             {
                 "cp_name": cp_name,
                 "isda_category": get_cp_classification(cp_name),
+                "has_activity": eligible_count > 0,
                 "quote_count": eligible_count,
                 "requested_quote_count": total_structures,
                 "coverage_pct": round((eligible_count / total_structures) * 100, 1) if total_structures else 0.0,
@@ -268,30 +274,22 @@ def calculate_session_summary(
                 "raw_avg_delta_bbg": float(avg_delta_bbg) if avg_delta_bbg is not None else None,
                 "raw_avg_delta_best": float(avg_delta_best) if avg_delta_best is not None else None,
                 "win_count": win_count,
+                "best_quote_count": win_count,
                 "win_rate_pct": round((win_count / eligible_count) * 100, 1) if eligible_count else 0.0,
                 "rfq_a": cp_data.get("rfq_a"),
                 "responsiveness_sec": latency,
                 "responsiveness_str": format_seconds(latency),
                 "is_slow": latency is not None and latency > SLOW_RESPONSE_SECONDS,
-                "_metric_delta_best": avg_delta_best,
+                "insight_score": _float(insight, 2),
+                "_metric_bbg": avg_delta_bbg,
+                "_metric_best": avg_delta_best,
+                "_metric_best_quotes": Decimal(win_count),
+                "_metric_speed": Decimal(latency) if latency is not None else None,
+                "_metric_insight": insight,
             }
         )
 
-    def daily_key(item: Mapping[str, Any]) -> tuple:
-        return (
-            -int(item.get("win_count", 0)),
-            item.get("_metric_delta_best")
-            if item.get("_metric_delta_best") is not None
-            else Decimal("Infinity"),
-            item.get("responsiveness_sec") if item.get("responsiveness_sec") is not None else 10**12,
-            -float(item.get("coverage_pct", 0)),
-            str(item.get("cp_name", "")),
-        )
-
-    summaries.sort(key=daily_key)
-    for position, item in enumerate(summaries, start=1):
-        item["rank"] = position
-        item.pop("_metric_delta_best", None)
+    summaries, scoring = _apply_weighted_ranking(summaries)
 
     return {
         "session": dict(session),
@@ -302,12 +300,7 @@ def calculate_session_summary(
         "synthetic_quote_count": sum(row["synthetic_quote_count"] for row in summaries),
         "include_synthetic": include_synthetic,
         "calculation_version": CALCULATION_VERSION,
-        "ranking_basis": [
-            "Best quotes won (descending; shared wins allowed)",
-            "Average delta vs best (ascending)",
-            "Responsiveness RFQ.A - RFQ.T (ascending)",
-            "Quote coverage (descending)",
-        ],
+        **scoring,
     }
 
 
@@ -327,6 +320,163 @@ def _rank_eq(values: Mapping[str, Optional[Decimal]], ascending: bool = True) ->
     for name in values:
         ranks.setdefault(name, "-")
     return ranks
+
+
+def _insight_score(value: Any) -> Optional[Decimal]:
+    if isinstance(value, Mapping):
+        value = value.get("score")
+    return _decimal(value)
+
+
+_PILLAR_CONFIG = (
+    ("bbg", "_metric_bbg", "rank_bbg", True),
+    ("best", "_metric_best", "rank_best", True),
+    ("best_quotes", "_metric_best_quotes", "rank_best_quotes", False),
+    ("responsiveness", "_metric_speed", "rank_resp", True),
+    ("insight", "_metric_insight", "rank_insight", False),
+)
+
+
+def _apply_weighted_ranking(rows: list[dict]) -> tuple[list[dict], dict]:
+    """Apply the approved R4 weighted-rank policy to active counterparties."""
+    active = [row for row in rows if row.get("has_activity")]
+    inactive = [row for row in rows if not row.get("has_activity")]
+    metric_ranks = {
+        pillar: _rank_eq(
+            {row["cp_name"]: row.get(metric_key) for row in active},
+            ascending=ascending,
+        )
+        for pillar, metric_key, _, ascending in _PILLAR_CONFIG
+    }
+
+    insight_rated_count = sum(
+        row.get("_metric_insight") is not None for row in active
+    )
+    insight_complete = bool(active) and insight_rated_count == len(active)
+    core_pillars = ["bbg", "best", "best_quotes", "responsiveness"]
+    available_pillars = core_pillars + (
+        ["insight"] if FO_INSIGHT_ENABLED and insight_complete else []
+    )
+    weight_total = sum(
+        (OFFICIAL_RANKING_WEIGHTS[pillar] for pillar in available_pillars),
+        Decimal("0"),
+    )
+    effective_weights = {
+        pillar: OFFICIAL_RANKING_WEIGHTS[pillar] / weight_total
+        for pillar in available_pillars
+    }
+    worst_active_rank = max(1, len(active))
+
+    for row in active:
+        cp = row["cp_name"]
+        for pillar, _, rank_key, _ in _PILLAR_CONFIG:
+            rank = metric_ranks[pillar].get(cp, "-")
+            row[rank_key] = (
+                rank
+                if pillar != "insight"
+                or (FO_INSIGHT_ENABLED and insight_complete)
+                else "-"
+            )
+        # Compatibility alias for the existing wins terminology.
+        row["rank_wins"] = row["rank_best_quotes"]
+
+        score = Decimal("0")
+        contributions: Dict[str, float] = {}
+        missing_pillars: list[str] = []
+        for pillar in available_pillars:
+            rank = metric_ranks[pillar].get(cp, "-")
+            if not isinstance(rank, int):
+                rank = worst_active_rank
+                missing_pillars.append(pillar)
+            contribution = Decimal(rank) * effective_weights[pillar]
+            score += contribution
+            contributions[pillar] = float(contribution)
+        row["_weighted_score"] = score
+        row["raw_weighted_score"] = float(score)
+        row["weighted_score"] = float(
+            score.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        )
+        row["weighted_contributions"] = contributions
+        row["scoring_missing_pillars"] = missing_pillars
+
+    final_ranks = _rank_eq(
+        {
+            row["cp_name"]: row["_weighted_score"]
+            for row in active
+        },
+        ascending=True,
+    )
+    for row in active:
+        row["rank"] = final_ranks[row["cp_name"]]
+        row["performance_tier"] = performance_tier(row["_weighted_score"])
+    active.sort(
+        key=lambda row: (
+            row["rank"],
+            row["_weighted_score"],
+            row["cp_name"],
+        )
+    )
+
+    for row in inactive:
+        row.update(
+            {
+                "rank": "-",
+                "rank_bbg": "-",
+                "rank_best": "-",
+                "rank_best_quotes": "-",
+                "rank_wins": "-",
+                "rank_resp": "-",
+                "rank_insight": "-",
+                "raw_weighted_score": "-",
+                "weighted_score": "-",
+                "weighted_contributions": {},
+                "scoring_missing_pillars": [],
+                "performance_tier": "Inactive",
+            }
+        )
+
+    for row in rows:
+        for key in list(row):
+            if key.startswith("_metric_") or key == "_weighted_score":
+                del row[key]
+
+    if not active:
+        ranking_status = "not_applicable_no_activity"
+    elif not FO_INSIGHT_ENABLED:
+        ranking_status = "official"
+    elif insight_complete:
+        ranking_status = "official"
+    elif insight_rated_count:
+        ranking_status = "provisional_incomplete_fo_insight"
+    else:
+        ranking_status = "provisional_no_fo_insight"
+
+    return active + inactive, {
+        "ranking_status": ranking_status,
+        "ranking_policy_version": RANKING_POLICY_VERSION,
+        "ranking_method": "weighted_ordinal_pillar_ranks",
+        "best_quote_pillar_basis": BEST_QUOTE_PILLAR_BASIS,
+        "ranking_basis": [
+            "Competitiveness vs Bloomberg rank × 20%",
+            "Competitiveness vs Best rank × 20%",
+            "Best #Quote total-wins rank × 20% (shared wins allowed)",
+            "Responsiveness rank × 30%",
+            "FO Insight rank × 10%",
+        ],
+        "configured_weights": {
+            key: float(value) for key, value in OFFICIAL_RANKING_WEIGHTS.items()
+        },
+        "effective_weights": {
+            key: float(value) for key, value in effective_weights.items()
+        },
+        "missing_metric_policy": "worst_active_rank",
+        "insight_completion": {
+            "enabled": FO_INSIGHT_ENABLED,
+            "rated_active_cps": insight_rated_count,
+            "active_cps": len(active),
+            "complete": insight_complete,
+        },
+    }
 
 
 def calculate_monthly_summary(
@@ -437,7 +587,7 @@ def calculate_monthly_summary(
         avg_bbg = _average(bucket["delta_bbg"])
         avg_best = _average(bucket["delta_best"])
         avg_speed = _average(bucket["response_minutes"])
-        insight = _decimal(insight_scores.get(cp))
+        insight = _insight_score(insight_scores.get(cp))
         quotes = int(bucket["quotes"])
         wins = int(bucket["wins"])
         rows.append(
@@ -461,78 +611,13 @@ def calculate_monthly_summary(
                 "insight_score": _float(insight, 2),
                 "_metric_bbg": avg_bbg,
                 "_metric_best": avg_best,
+                "_metric_best_quotes": Decimal(wins),
                 "_metric_speed": avg_speed,
                 "_metric_insight": insight,
             }
         )
 
-    active = [row for row in rows if row["has_activity"]]
-    inactive = [row for row in rows if not row["has_activity"]]
-    metric_ranks = {
-        "bbg": _rank_eq({r["cp_name"]: r["_metric_bbg"] for r in active}),
-        "best": _rank_eq({r["cp_name"]: r["_metric_best"] for r in active}),
-        "responsiveness": _rank_eq({r["cp_name"]: r["_metric_speed"] for r in active}),
-        "insight": _rank_eq(
-            {r["cp_name"]: r["_metric_insight"] for r in active}, ascending=False
-        ),
-    }
-    insight_rated_count = sum(r["_metric_insight"] is not None for r in active)
-    insight_complete = bool(active) and insight_rated_count == len(active)
-    # Never give an artificial ranking advantage to an unrated CP. The FO
-    # pillar becomes official only when every active CP has a rating.
-    available_pillars = ["bbg", "best", "responsiveness"] + (
-        ["insight"] if FO_INSIGHT_ENABLED and insight_complete else []
-    )
-    weight_total = sum((OFFICIAL_RANKING_WEIGHTS[p] for p in available_pillars), Decimal("0"))
-    effective_weights = {
-        pillar: OFFICIAL_RANKING_WEIGHTS[pillar] / weight_total for pillar in available_pillars
-    }
-
-    for row in active:
-        cp = row["cp_name"]
-        row["rank_bbg"] = metric_ranks["bbg"].get(cp, "-")
-        row["rank_best"] = metric_ranks["best"].get(cp, "-")
-        row["rank_resp"] = metric_ranks["responsiveness"].get(cp, "-")
-        row["rank_insight"] = (
-            metric_ranks["insight"].get(cp, "-")
-            if FO_INSIGHT_ENABLED and insight_complete
-            else "-"
-        )
-        score = Decimal("0")
-        for pillar in available_pillars:
-            rank = metric_ranks[pillar].get(cp, "-")
-            if isinstance(rank, int):
-                score += Decimal(rank) * effective_weights[pillar]
-        row["weighted_score"] = float(
-            score.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        )
-
-    final_ranks = _rank_eq(
-        {r["cp_name"]: _decimal(r["weighted_score"]) for r in active}, ascending=True
-    )
-    for row in active:
-        row["rank"] = final_ranks[row["cp_name"]]
-        score = row["weighted_score"]
-        row["performance_tier"] = performance_tier(score)
-    active.sort(key=lambda row: (row["rank"], row["weighted_score"], row["cp_name"]))
-
-    for row in inactive:
-        row.update(
-            {
-                "rank": "-",
-                "rank_bbg": "-",
-                "rank_best": "-",
-                "rank_resp": "-",
-                "rank_insight": "-",
-                "weighted_score": "-",
-                "performance_tier": "Inactive",
-            }
-        )
-
-    for row in rows:
-        for key in list(row):
-            if key.startswith("_metric_"):
-                del row[key]
+    ranked_rows, scoring = _apply_weighted_ranking(rows)
 
     all_price_observations = [value for cp in CANONICAL_CPS for value in accum[cp]["delta_bbg"]]
     all_response_observations = [
@@ -547,23 +632,10 @@ def calculate_monthly_summary(
         "session_count": len(chosen),
         "selected_session_ids": [session_id for session_id, _ in chosen],
         "sessions": session_rows,
-        "rankings": active + inactive,
+        "rankings": ranked_rows,
         "calculation_version": CALCULATION_VERSION,
-        "ranking_status": (
-            "official"
-            if not FO_INSIGHT_ENABLED or insight_complete
-            else "provisional_incomplete_fo_insight"
-            if insight_rated_count
-            else "provisional_no_fo_insight"
-        ),
-        "insight_completion": {
-            "enabled": FO_INSIGHT_ENABLED,
-            "rated_active_cps": insight_rated_count,
-            "active_cps": len(active),
-            "complete": insight_complete,
-        },
+        **scoring,
         "include_synthetic": include_synthetic,
-        "effective_weights": {key: float(value) for key, value in effective_weights.items()},
         "performance_tier_policy": {
             "tier_1_max": float(TIER_1_MAX_SCORE),
             "tier_2_max": float(TIER_2_MAX_SCORE),
@@ -572,7 +644,7 @@ def calculate_monthly_summary(
         "summary": {
             "total_sessions": len(chosen),
             "total_structures": requested_per_cp,
-            "active_cps_count": len(active),
+            "active_cps_count": sum(row["has_activity"] for row in rows),
             "avg_market_delta_bbg": _float(_average(all_price_observations)),
             "avg_market_speed_mins": _float(_average(all_response_observations), 2),
             "market_delta_sum": _float(

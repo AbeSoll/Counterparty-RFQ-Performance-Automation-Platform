@@ -28,12 +28,15 @@ class TestAnalyticsEngine(unittest.TestCase):
         )
         rows = {row["cp_name"]: row for row in result["cp_summaries"]}
 
-        self.assertEqual(result["cp_summaries"][0]["cp_name"], "TOTSA")
+        self.assertEqual(result["cp_summaries"][0]["cp_name"], "MSCG")
         self.assertEqual(rows["TOTSA"]["win_count"], 6)
         self.assertEqual(rows["SUMI"]["win_count"], 2)
         self.assertAlmostEqual(rows["TOTSA"]["avg_delta_bbg"], -0.0448, places=4)
         self.assertAlmostEqual(rows["TOTSA"]["avg_delta_best"], 0.0263, places=4)
         self.assertEqual(rows["TOTSA"]["responsiveness_str"], "00:16:29")
+        self.assertEqual(result["ranking_status"], "provisional_no_fo_insight")
+        self.assertEqual(result["best_quote_pillar_basis"], "total_wins")
+        self.assertEqual(rows["TOTSA"]["rank_best_quotes"], 1)
 
     def test_tied_best_quotes_are_shared_wins(self):
         payload = deepcopy(self.aug11)
@@ -165,16 +168,142 @@ class TestAnalyticsEngine(unittest.TestCase):
         self.assertEqual(result["summary"]["total_structures"], 8)
         self.assertEqual(result["selected_session_ids"], ["20260811-01"])
 
-    def test_fo_insight_is_dormant_until_business_rubric_exists(self):
+    def test_incomplete_fo_insight_keeps_ranking_provisional(self):
         result = calculate_monthly_summary(
             "2026-08",
             {"20260811-01": self.aug11},
             insight_scores={"TOTSA": 5},
         )
-        self.assertEqual(result["ranking_status"], "official")
+        self.assertEqual(result["ranking_status"], "provisional_incomplete_fo_insight")
         self.assertNotIn("insight", result["effective_weights"])
-        self.assertFalse(result["insight_completion"]["enabled"])
+        self.assertIn("best_quotes", result["effective_weights"])
+        self.assertAlmostEqual(sum(result["effective_weights"].values()), 1.0)
+        self.assertTrue(result["insight_completion"]["enabled"])
         self.assertEqual(result["insight_completion"]["rated_active_cps"], 1)
+
+    @staticmethod
+    def _ranking_impact_payload():
+        session = {
+            "session_id": "20260830-01",
+            "date": "2026-08-30",
+            "rfq_t": "10:00:00",
+            "tenor_band_pairs": [
+                {"tenor": "Jan27", "band": "-5"},
+                {"tenor": "Feb27", "band": "-5"},
+                {"tenor": "Mar27", "band": "-5"},
+            ],
+            "bbg_benchmarks": {
+                "Jan27|-5": {"premium": 1.0},
+                "Feb27|-5": {"premium": 1.0},
+                "Mar27|-5": {"premium": 1.1},
+            },
+        }
+        approved = {
+            "ANZ": {
+                "rfq_a": "10:01:00",
+                "quotes": [
+                    {"tenor": "Jan27", "band": "-5", "premium": 1.0},
+                    {"tenor": "Feb27", "band": "-5", "premium": 1.0},
+                    {"tenor": "Mar27", "band": "-5", "premium": 1.1},
+                ],
+            },
+            "BNP": {
+                "rfq_a": "10:02:00",
+                "quotes": [
+                    {"tenor": "Mar27", "band": "-5", "premium": 1.0},
+                ],
+            },
+        }
+        return session, approved
+
+    def test_best_quote_pillar_uses_total_wins_not_win_rate(self):
+        session, approved = self._ranking_impact_payload()
+        result = calculate_session_summary(
+            session,
+            approved,
+            insight_scores={"ANZ": 5, "BNP": 1},
+        )
+        rows = {row["cp_name"]: row for row in result["cp_summaries"]}
+
+        self.assertEqual(rows["ANZ"]["win_count"], 2)
+        self.assertEqual(rows["ANZ"]["win_rate_pct"], 66.7)
+        self.assertEqual(rows["BNP"]["win_count"], 1)
+        self.assertEqual(rows["BNP"]["win_rate_pct"], 100.0)
+        self.assertEqual(rows["ANZ"]["rank_best_quotes"], 1)
+        self.assertEqual(rows["BNP"]["rank_best_quotes"], 2)
+        self.assertEqual(rows["ANZ"]["rank"], 1)
+        self.assertEqual(rows["BNP"]["rank"], 2)
+
+    def test_daily_and_cumulative_use_same_approved_weights(self):
+        session, approved = self._ranking_impact_payload()
+        insights = {"ANZ": 5, "BNP": 1}
+        daily = calculate_session_summary(
+            session,
+            approved,
+            insight_scores=insights,
+        )
+        cumulative = calculate_monthly_summary(
+            "2026-08",
+            {session["session_id"]: {"session": session, "approved_cps": approved}},
+            insight_scores=insights,
+        )
+        expected_weights = {
+            "bbg": 0.2,
+            "best": 0.2,
+            "best_quotes": 0.2,
+            "responsiveness": 0.3,
+            "insight": 0.1,
+        }
+
+        self.assertEqual(daily["configured_weights"], expected_weights)
+        self.assertEqual(daily["effective_weights"], expected_weights)
+        self.assertEqual(cumulative["effective_weights"], expected_weights)
+        self.assertEqual(daily["ranking_policy_version"], "r4-weighted-ranks-v1")
+        self.assertEqual(cumulative["ranking_policy_version"], "r4-weighted-ranks-v1")
+        self.assertEqual(daily["ranking_status"], "official")
+        self.assertEqual(cumulative["ranking_status"], "official")
+
+        daily_rows = {row["cp_name"]: row for row in daily["cp_summaries"]}
+        cumulative_rows = {
+            row["cp_name"]: row
+            for row in cumulative["rankings"]
+            if row["has_activity"]
+        }
+        for cp in ("ANZ", "BNP"):
+            self.assertEqual(daily_rows[cp]["rank"], cumulative_rows[cp]["rank"])
+            self.assertEqual(
+                daily_rows[cp]["weighted_score"],
+                cumulative_rows[cp]["weighted_score"],
+            )
+
+    def test_missing_metric_uses_worst_rank_instead_of_creating_advantage(self):
+        session = {
+            "date": "2026-08-30",
+            "rfq_t": "10:00:00",
+            "tenor_band_pairs": [{"tenor": "Jan27", "band": "-5"}],
+            "bbg_benchmarks": {"Jan27|-5": {"premium": 1.0}},
+        }
+        approved = {
+            "ANZ": {
+                "quotes": [{"tenor": "Jan27", "band": "-5", "premium": 1.0}],
+            },
+            "BNP": {
+                "rfq_a": "10:02:00",
+                "quotes": [{"tenor": "Jan27", "band": "-5", "premium": 1.0}],
+            },
+        }
+        result = calculate_session_summary(
+            session,
+            approved,
+            insight_scores={"ANZ": 3, "BNP": 3},
+        )
+        rows = {row["cp_name"]: row for row in result["cp_summaries"]}
+
+        self.assertEqual(result["missing_metric_policy"], "worst_active_rank")
+        self.assertEqual(rows["ANZ"]["rank_resp"], "-")
+        self.assertEqual(rows["ANZ"]["scoring_missing_pillars"], ["responsiveness"])
+        self.assertEqual(rows["BNP"]["rank"], 1)
+        self.assertEqual(rows["ANZ"]["rank"], 2)
 
     def test_classification_matches_current_workbook_layout(self):
         self.assertEqual(get_cp_classification("TOTSA"), "ISDA")
