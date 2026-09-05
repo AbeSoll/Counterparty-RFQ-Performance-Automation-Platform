@@ -10,7 +10,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=14">
+  <link rel="stylesheet" href="styles.css?v=20260905_2">
 </head>
 
 <body>
@@ -493,6 +493,24 @@
                 id="countNonIsda">0</span>)</button>
           </div>
 
+          <!-- Category Sort Switcher: All Category vs Group by ISDA -->
+          <div style="display:flex; justify-content:space-between; align-items:center; margin: 12px 0 16px 0; flex-wrap:wrap; gap:12px;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span style="font-size:12px; font-weight:600; color:var(--text-muted);">Category View:</span>
+              <div class="pill-group" id="allCpSortGroup" style="display:inline-flex;">
+                <button class="pill-btn" id="btnSortOverall" data-sort="overall"
+                  title="Sort all counterparties strictly by overall ranking score across all categories"
+                  style="font-size:11.5px; padding:5px 13px;">🏆 All Category</button>
+                <button class="pill-btn active" id="btnSortIsdaFirst" data-sort="isda-first"
+                  title="Group into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
+                  style="font-size:11.5px; padding:5px 13px;">🏛️ Group by ISDA</button>
+              </div>
+            </div>
+            <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
+              <span id="summaryStatusText">🏛️ Auto-sorted: ISDA Banks first, then Non-ISDA Merchants</span>
+            </div>
+          </div>
+
           <!-- 1. Input Counterparties Insight Score Table (Dedicated) -->
           <div class="table-container" id="insightScoreContainer" style="margin-bottom:20px;">
             <div class="table-header table-header--responsive">
@@ -501,11 +519,12 @@
                 <div class="table-header__sub">Enter any finite number (decimals supported). Higher scores rank better.</div>
               </div>
               <div class="insight-save-controls">
-                <label class="insight-rationale-control">Change rationale
+                <label class="insight-rationale-control">
+                  <span class="insight-rationale-label">Change rationale</span>
                   <input id="insightRationaleInput" type="text" maxlength="500" placeholder="Required when changing an inherited score">
                 </label>
                 <span id="insightSaveStatus" class="insight-save-status">No unsaved changes</span>
-                <button type="button" class="btn btn--secondary btn--sm" id="btnSaveInsight" style="padding:4px 12px; font-size:12px; height:28px;">💾 Save Scores</button>
+                <button type="button" class="btn btn-save-insight" id="btnSaveInsight">💾 Save Scores</button>
               </div>
             </div>
             <div class="matrix-table-wrap">
@@ -679,6 +698,24 @@
                 style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
               <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Sum response time / CP-date
                 responses</div>
+            </div>
+          </div>
+
+          <!-- Category Sort Switcher: All Category vs Group by ISDA -->
+          <div style="display:flex; justify-content:space-between; align-items:center; margin: 12px 0 16px 0; flex-wrap:wrap; gap:12px;">
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span style="font-size:12px; font-weight:600; color:var(--text-muted);">Category View:</span>
+              <div class="pill-group" id="monthlySortGroup" style="display:inline-flex;">
+                <button class="pill-btn" id="btnMonthlySortOverall" data-sort="overall"
+                  title="Sort all counterparties by cumulative overall ranking across all categories"
+                  style="font-size:11.5px; padding:5px 13px;">🏆 All Category</button>
+                <button class="pill-btn active" id="btnMonthlySortIsdaFirst" data-sort="isda-first"
+                  title="Group into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
+                  style="font-size:11.5px; padding:5px 13px;">🏛️ Group by ISDA</button>
+              </div>
+            </div>
+            <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
+              <span id="monthlySummaryStatusText">🏛️ Auto-sorted: ISDA Banks first, then Non-ISDA Merchants</span>
             </div>
           </div>
 

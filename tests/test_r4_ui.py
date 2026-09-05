@@ -165,6 +165,23 @@ class TestR4UI(unittest.TestCase):
         self.assertIn("getBackendRank", ranking_js)
         self.assertIn("rank_wins", ranking_js)
 
+    def test_category_view_switchers_present_in_daily_and_cumulative(self):
+        # Daily view Category switcher
+        self.assertIn('id="allCpSortGroup"', self.html)
+        self.assertIn('id="btnSortOverall"', self.html)
+        self.assertIn('id="btnSortIsdaFirst"', self.html)
+        self.assertIn("All Category", self.html)
+        self.assertIn("Group by ISDA", self.html)
+
+        # Cumulative view Category switcher
+        self.assertIn('id="monthlySortGroup"', self.html)
+        self.assertIn('id="btnMonthlySortOverall"', self.html)
+        self.assertIn('id="btnMonthlySortIsdaFirst"', self.html)
+
+        # JS wiring
+        self.assertIn("state.allCpSortMode", self.script)
+        self.assertIn("syncAllSortGroupButtons", self.script)
+
 
 if __name__ == "__main__":
     unittest.main()
