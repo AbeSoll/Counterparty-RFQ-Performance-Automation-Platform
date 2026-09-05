@@ -18,15 +18,20 @@ class TestRankingUI(unittest.TestCase):
 
         self.assertLess(html.index("ranking.js"), html.index("app.js"))
         self.assertIn("rankByMetric(rankings, state.metricSortMode, true)", script)
-        self.assertNotIn("dailyMetricSort", html)
+        self.assertIn('id="dailyMetricSort"', html)
         self.assertNotIn("state.metricSortMode", daily_render)
         self.assertNotIn("state.metricSortMode", matrix_render)
         self.assertNotIn("getSortedMonthlyRankings(rankings)", matrix_render)
-        self.assertIn("let filteredSummaries = [...allSummaries]", script)
+        self.assertIn(
+            "const filteredSummaries = sortByMetric(allSummaries, state.dailyMetricSortMode, false)",
+            script,
+        )
         self.assertIn("getDimensionSortedMonthlyRankings(rankings, dim)", script)
         self.assertIn("rankByDimension(rankings, dim)", script)
         self.assertIn("quoteWeightedAverage(metrics, 'raw_avg_delta_bbg', 'avg_delta_bbg')", script)
         self.assertIn("quoteWeightedAverage(metrics, 'raw_avg_delta_best', 'avg_delta_best')", script)
+        self.assertIn("getWeightedMonthlyRankings(rankings)", script)
+        self.assertIn("sortByMetric(rankings, 'overall', true)", script)
 
     def test_cumulative_and_dimension_rankings_are_independent(self):
         node = shutil.which("node")
@@ -73,6 +78,13 @@ assertEqual(RFQRanking.rankByDimension(monthly, 'rfqs'), {ANZ: 1, CITI: 2, BNP: 
 var grouped = [monthly[0], monthly[2], monthly[1], monthly[3]];
 assertEqual(RFQRanking.rankByMetric(grouped, 'best', true), {BNP: 1, ANZ: 2, CITI: 3, ICBC: null}, 'grouping does not change ranks');
 assertEqual(RFQRanking.rankByDimension(grouped, 'resp'), {CITI: 1, ANZ: 2, BNP: 3, ICBC: null}, 'matrix grouping does not change ranks');
+var tiedWins = [
+  {cp_name: 'ANZ', has_activity: true, best_quote_count: 2},
+  {cp_name: 'BNP', has_activity: true, best_quote_count: 2},
+  {cp_name: 'CITI', has_activity: true, best_quote_count: 1}
+];
+assertEqual(RFQRanking.rankByMetric(tiedWins, 'wins', true), {ANZ: 1, BNP: 1, CITI: 3}, 'equal wins share competition rank');
+assertEqual(RFQRanking.rankByDimension(tiedWins, 'wins'), {ANZ: 1, BNP: 1, CITI: 3}, 'dimension wins match weighted-table ties');
 var precisionRows = [
   {cp_name: 'ANZ', has_activity: true, avg_delta_best: 0.0001, raw_avg_delta_best: 0.000149, avg_delta_bbg: 0.0001, raw_avg_delta_bbg: 0.000149},
   {cp_name: 'BNP', has_activity: true, avg_delta_best: 0.0001, raw_avg_delta_best: 0.000101, avg_delta_bbg: 0.0001, raw_avg_delta_bbg: 0.000101}

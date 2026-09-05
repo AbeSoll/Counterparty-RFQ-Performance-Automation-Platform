@@ -1231,11 +1231,11 @@ tbody tr.stagger-enter {
 }
 
 .isda-group-boundary {
-  border-left: 2px dashed rgba(168, 85, 247, 0.4) !important;
+  border-left: 3.5px solid var(--accent, #38bdf8) !important;
 }
 
 [data-theme="light"] .isda-group-boundary {
-  border-left: 2px dashed rgba(147, 51, 234, 0.45) !important;
+  border-left: 3.5px solid #2563eb !important;
 }
 
 .badge-tier {
@@ -1972,6 +1972,11 @@ tbody tr.stagger-enter {
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xs);
   background: var(--bg-input);
+  color: var(--accent-strong);
+  cursor: pointer;
+  font: inherit;
+}
+
 /* R4 Insight and Weighted Scoring Table Styles */
 .insight-score-table,
 .weighted-scoring-table {
@@ -2036,6 +2041,94 @@ tbody tr.stagger-enter {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 2px rgba(14, 165, 233, 0.25);
+}
+
+.text-center {
+  text-align: center !important;
+}
+
+.table-header--responsive {
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.insight-save-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.insight-rationale-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.insight-rationale-control input {
+  width: 260px;
+  min-height: 30px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xs);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.insight-save-status {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.weight-column {
+  width: 58px;
+  min-width: 58px;
+  text-align: left !important;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.weighted-scoring-table {
+  min-width: 1500px;
+}
+
+.weighted-scoring-table th:first-child,
+.weighted-scoring-table td:first-child,
+#perfSummaryTable th:first-child,
+#perfSummaryTable td:first-child,
+#monthlyPerformanceTable th:first-child,
+#monthlyPerformanceTable td:first-child {
+  text-align: left !important;
+}
+
+.weighted-scoring-table th:nth-child(2),
+.weighted-scoring-table td:nth-child(2) {
+  text-align: center !important;
+}
+
+.weighted-scoring-table th:nth-child(n+3),
+.weighted-scoring-table td:nth-child(n+3),
+#perfSummaryTable th:not(:first-child),
+#perfSummaryTable td:not(:first-child),
+#monthlyPerformanceTable th:not(:first-child),
+#monthlyPerformanceTable td:not(:first-child),
+#matrixTable th,
+#matrixTable td {
+  text-align: center !important;
+}
+
+.insight-score-table .isda-group-boundary {
+  border-left: 3.5px solid var(--accent, #38bdf8) !important;
+}
+
+[data-theme="light"] .insight-score-table .isda-group-boundary {
+  border-left: 3.5px solid #2563eb !important;
 }
 
 .pillar-weight {
@@ -2265,6 +2358,33 @@ tbody tr.stagger-enter {
 }
 
 @media (max-width: 700px) {
+  .table-header--responsive {
+    align-items: flex-start;
+  }
+
+  .table-header--responsive .analysis-sort-control {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .table-header--responsive .analysis-sort-control select {
+    max-width: 72%;
+  }
+
+  .insight-save-controls,
+  .insight-rationale-control {
+    width: 100%;
+    align-items: flex-start;
+  }
+
+  .insight-rationale-control {
+    flex-direction: column;
+  }
+
+  .insight-rationale-control input {
+    width: 100%;
+  }
+
   .insight-rater-field {
     width: 100%;
     align-items: flex-start;

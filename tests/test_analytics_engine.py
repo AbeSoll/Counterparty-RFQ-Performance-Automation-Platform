@@ -264,6 +264,9 @@ class TestAnalyticsEngine(unittest.TestCase):
         self.assertEqual(cumulative["ranking_status"], "official")
 
         daily_rows = {row["cp_name"]: row for row in daily["cp_summaries"]}
+        self.assertEqual(len(daily_rows), 15)
+        self.assertFalse(daily_rows["ICBC"]["has_activity"])
+        self.assertEqual(daily_rows["ICBC"]["rank"], "-")
         cumulative_rows = {
             row["cp_name"]: row
             for row in cumulative["rankings"]
@@ -275,6 +278,20 @@ class TestAnalyticsEngine(unittest.TestCase):
                 daily_rows[cp]["weighted_score"],
                 cumulative_rows[cp]["weighted_score"],
             )
+
+    def test_market_insight_accepts_unrestricted_decimals_and_higher_is_better(self):
+        session, approved = self._ranking_impact_payload()
+        result = calculate_session_summary(
+            session,
+            approved,
+            insight_scores={"ANZ": 123.4567, "BNP": -8.25},
+        )
+        rows = {row["cp_name"]: row for row in result["cp_summaries"]}
+
+        self.assertEqual(rows["ANZ"]["insight_score"], 123.4567)
+        self.assertEqual(rows["BNP"]["insight_score"], -8.25)
+        self.assertEqual(rows["ANZ"]["rank_insight"], 1)
+        self.assertEqual(rows["BNP"]["rank_insight"], 2)
 
     def test_missing_metric_uses_worst_rank_instead_of_creating_advantage(self):
         session = {

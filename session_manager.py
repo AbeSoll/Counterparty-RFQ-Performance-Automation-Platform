@@ -269,8 +269,8 @@ class SessionManager:
                 score = float(raw_score)
             except (TypeError, ValueError) as exc:
                 raise ValueError(f"FO Insight score for {cp} must be numeric") from exc
-            if not math.isfinite(score) or not 0 <= score <= 5:
-                raise ValueError(f"FO Insight score for {cp} must be between 0 and 5")
+            if not math.isfinite(score):
+                raise ValueError(f"Market Insight score for {cp} must be a finite number")
             if isinstance(value, dict):
                 value = dict(value)
                 value["score"] = score

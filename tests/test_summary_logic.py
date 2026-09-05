@@ -33,7 +33,7 @@ class TestSummaryLogic(unittest.TestCase):
         self.assertIn('value="custom"', html)
         self.assertIn("Sum(CP - BBG) / eligible quotes", html)
         self.assertIn("market_delta_observation_count", script)
-        self.assertIn("Insight Score Inputs", html)
+        self.assertIn("Market Insight Score", html)
         self.assertIn('id="monthlyRankingStatus"', html)
 
     def test_bbg_linked_fields_and_tier_styles_are_loaded(self):

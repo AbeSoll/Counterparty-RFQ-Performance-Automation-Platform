@@ -64,7 +64,7 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.04.1"
+DEPLOYMENT_VERSION = "2026.09.05.1"
 API_CONTRACT_VERSION = "3"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -611,6 +611,7 @@ def build_approved_record(
 
 def generate_executive_narrative(session_dict: dict, approved_dict: dict, cp_summaries: list, best_quotes: dict) -> str:
     """Generates formal GCEM executive commentary matching the 6 & 11 Aug format."""
+    cp_summaries = [row for row in cp_summaries if row.get("has_activity", True)]
     if not cp_summaries:
         return "No counterparties have been approved for this session yet."
 
@@ -686,8 +687,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     # Suppress noisy console logging
     def log_message(self, format, *args):
-        if "/api/" in str(args[0]) if args else False:
-            sys.stderr.write(f"  API  {args[0]}\n")
+        try:
+            if args and "/api/" in str(args[0]):
+                sys.stderr.write(f"  API  {args[0]}\n")
+                sys.stderr.flush()
+        except Exception:
+            pass
 
     # ------------------------------------------------------------------ #
     # Routing

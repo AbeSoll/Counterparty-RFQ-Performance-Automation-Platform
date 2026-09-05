@@ -100,8 +100,13 @@ class TestSQLitePersistence(unittest.TestCase):
         self.assertEqual(citi["insight_score"], 4.5)
         self.assertEqual(metrics["ranking_status"], "official")
 
-        with self.assertRaisesRegex(ValueError, "between 0 and 5"):
-            self.manager.save_insight_scores("20260821-01", {"CITI": 6})
+        self.manager.save_insight_scores("20260821-01", {"CITI": 6.125})
+        self.assertEqual(
+            self.manager.load_insight_scores("20260821-01")["CITI"]["score"],
+            6.125,
+        )
+        with self.assertRaisesRegex(ValueError, "finite number"):
+            self.manager.save_insight_scores("20260821-01", {"CITI": float("inf")})
 
         self.assertTrue(self.manager.delete_session("20260821-01"))
         self.assertIsNone(self.manager.load_session("20260821-01"))

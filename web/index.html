@@ -10,7 +10,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=13">
+  <link rel="stylesheet" href="styles.css?v=14">
 </head>
 
 <body>
@@ -485,24 +485,6 @@
         <!-- VIEW 1: SINGLE DATE DRILLDOWN CONTAINER        -->
         <!-- ============================================== -->
         <div id="singleDateViewContainer">
-          <!-- Sort Switcher: ISDA-First vs Overall Rank -->
-          <div
-            style="display:flex; justify-content:space-between; align-items:center; margin: 12px 0 16px 0; flex-wrap:wrap; gap:12px;">
-            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <!-- Dedicated Sorting Switcher -->
-              <div class="pill-group" id="allCpSortGroup" style="display:inline-flex;">
-                <button class="pill-btn active" id="btnSortOverall" data-sort="overall"
-                  title="Sort all counterparties strictly by overall ranking score"
-                  style="font-size:11.5px; padding:5px 13px;">🏆 All CPs (Ranked)</button>
-                <button class="pill-btn" id="btnSortIsdaFirst" data-sort="isda-first"
-                  title="Group into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
-                  style="font-size:11.5px; padding:5px 13px;">🏛️ Group by ISDA</button>
-              </div>
-            </div>
-            <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
-              <span id="summaryStatusText">Auto-sorted by Best Overall Quotes</span>
-            </div>
-          </div>
           <!-- Hidden pill group kept in DOM only for JS count updates -->
           <div id="isdaFilterGroup" style="display:none;">
             <button class="pill-btn active" data-filter="all">All Counterparties (<span id="countAll">0</span>)</button>
@@ -513,10 +495,16 @@
 
           <!-- 1. Input Counterparties Insight Score Table (Dedicated) -->
           <div class="table-container" id="insightScoreContainer" style="margin-bottom:20px;">
-            <div class="table-header" style="display:flex; align-items:center; justify-content:space-between;">
-              <div class="table-header__title">💡 Input Counterparties Insight Score: <span style="font-size:12px; font-weight:normal; opacity:0.8;">(Insight Score Inputs)</span></div>
-              <div style="display:flex; align-items:center; gap:12px;">
-                <span id="insightSaveStatus" style="font-size:12px; color:var(--text-muted); font-family:var(--font-mono);">Auto-saved</span>
+            <div class="table-header table-header--responsive">
+              <div>
+                <div class="table-header__title">💡 Input Counterparties Market Insight Score</div>
+                <div class="table-header__sub">Enter any finite number (decimals supported). Higher scores rank better.</div>
+              </div>
+              <div class="insight-save-controls">
+                <label class="insight-rationale-control">Change rationale
+                  <input id="insightRationaleInput" type="text" maxlength="500" placeholder="Required when changing an inherited score">
+                </label>
+                <span id="insightSaveStatus" class="insight-save-status">No unsaved changes</span>
                 <button type="button" class="btn btn--secondary btn--sm" id="btnSaveInsight" style="padding:4px 12px; font-size:12px; height:28px;">💾 Save Scores</button>
               </div>
             </div>
@@ -552,8 +540,21 @@
 
           <!-- 3. Operational Executive Performance Table (Daily - Clean Raw Metrics) -->
           <div class="table-container" style="margin-bottom:20px;">
-            <div class="table-header">
-              <div class="table-header__title">🏆 Executive Ranking &amp; Performance Summary (Daily - Operational Metrics)</div>
+            <div class="table-header table-header--responsive">
+              <div>
+                <div class="table-header__title">🏆 Executive Ranking &amp; Performance Summary (Daily - Operational Metrics)</div>
+                <div class="table-header__sub">This selection sorts this table only.</div>
+              </div>
+              <label class="analysis-sort-control">Sort by
+                <select id="dailyMetricSort" aria-label="Sort Daily operational metrics table">
+                  <option value="overall" selected>Final weighted rank</option>
+                  <option value="best">Competitiveness vs Best Quote</option>
+                  <option value="wins">Best Quote Won</option>
+                  <option value="bbg">Competitiveness vs Bloomberg Benchmark</option>
+                  <option value="responsiveness">Responsiveness</option>
+                  <option value="coverage">Quote coverage</option>
+                </select>
+              </label>
             </div>
             <div class="matrix-table-wrap">
               <table id="perfSummaryTable" class="perf-summary-table">
@@ -569,9 +570,12 @@
 
           <!-- Full Cross-Matrix Table -->
           <div class="table-container">
-            <div class="table-header">
-              <div class="table-header__title">Structure-by-Structure Price Matrix ($/bbl)</div>
-              <div class="table-header__tag" id="matrixTag">Active RFQ</div>
+            <div class="table-header table-header--responsive">
+              <div>
+                <div class="table-header__title">Structure-by-Structure Price Matrix ($/bbl)</div>
+                <div class="table-header__sub">Counterparties are ordered by average competitiveness vs Best Quote; lowest premium first.</div>
+              </div>
+              <div class="table-header__tag" id="matrixTag">Cheapest first</div>
             </div>
             <div class="matrix-table-wrap">
               <table id="matrixTable">
@@ -678,33 +682,6 @@
             </div>
           </div>
 
-          <!-- Sorting Switcher & Controls for Cumulative View -->
-          <div
-            style="display:flex; justify-content:space-between; align-items:center; margin: 0 0 16px 0; flex-wrap:wrap; gap:12px;">
-            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <div class="pill-group" id="monthlySortGroup" style="display:inline-flex;">
-                <button class="pill-btn active" id="btnMonthlySortOverall" data-sort="overall"
-                  title="Sort all counterparties by cumulative overall ranking"
-                  style="font-size:11.5px; padding:5px 13px;">🏆 All CPs (Ranked)</button>
-                <button class="pill-btn" id="btnMonthlySortIsdaFirst" data-sort="isda-first"
-                  title="Group into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
-                  style="font-size:11.5px; padding:5px 13px;">🏛️ Group by ISDA</button>
-              </div>
-              <label class="analysis-sort-control">Sort by
-                <select id="monthlyMetricSort" aria-label="Sort cumulative analysis by metric">
-                  <option value="best" selected>Competitiveness vs best</option>
-                  <option value="wins">Best quotes won</option>
-                  <option value="bbg">Competitiveness vs BBG</option>
-                  <option value="responsiveness">Responsiveness</option>
-                  <option value="coverage">Quote coverage</option>
-                </select>
-              </label>
-            </div>
-            <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
-              <span id="monthlySummaryStatusText">Auto-sorted by Best Cumulative Rank</span>
-            </div>
-          </div>
-
           <!-- Cumulative Weighted Counterparty Scoring Framework Table (Dedicated) -->
           <div class="table-container" id="monthlyScoringContainer" style="margin-bottom:20px;">
             <div class="table-header" style="display:flex; align-items:center; justify-content:space-between;">
@@ -725,9 +702,20 @@
 
           <!-- Horizontal comparison requested for cumulative/date combinations (Operational Metrics) -->
           <div class="table-container" style="margin-bottom:16px;">
-            <div class="table-header">
-              <div class="table-header__title">🏆 Cumulative Cross-Counterparty Comparison (Operational Metrics)</div>
-              <div class="table-header__tag">Selected Scope Performance</div>
+            <div class="table-header table-header--responsive">
+              <div>
+                <div class="table-header__title">🏆 Cumulative Cross-Counterparty Comparison (Operational Metrics)</div>
+                <div class="table-header__sub">This selection sorts this table only.</div>
+              </div>
+              <label class="analysis-sort-control">Sort by
+                <select id="monthlyMetricSort" aria-label="Sort cumulative operational metrics table">
+                  <option value="best" selected>Competitiveness vs Best Quote</option>
+                  <option value="wins">Best Quote Won</option>
+                  <option value="bbg">Competitiveness vs Bloomberg Benchmark</option>
+                  <option value="responsiveness">Responsiveness</option>
+                  <option value="coverage">Quote coverage</option>
+                </select>
+              </label>
             </div>
             <div id="monthlyRankingStatus" class="ranking-status" aria-live="polite"></div>
             <div id="monthlyHiddenRows" class="hidden-analysis-items" aria-live="polite"></div>
@@ -754,7 +742,7 @@
                   Best</button>
                 <button class="pill-btn" data-dim="resp" style="font-size:11.5px; padding:5px 11px;">⚡
                   Responsiveness</button>
-                <button class="pill-btn" data-dim="wins" style="font-size:11.5px; padding:5px 11px;">🏆 Best Quotes
+                <button class="pill-btn" data-dim="wins" style="font-size:11.5px; padding:5px 11px;">🏆 Best Quote
                   Won</button>
                 <button class="pill-btn" data-dim="rfqs" style="font-size:11.5px; padding:5px 11px;">📋 # of
                   Quotes</button>
@@ -810,9 +798,9 @@
     <script src="band_colors.js?v=1"></script>
     <script src="structure_sorting.js?v=1"></script>
     <script src="session_dropdown.js?v=2"></script>
-    <script src="ranking.js?v=3"></script>
+    <script src="ranking.js?v=4"></script>
     <script src="tenor_presets.js?v=1"></script>
-    <script src="app.js?v=30"></script>
+    <script src="app.js?v=31"></script>
 </body>
 
 </html>

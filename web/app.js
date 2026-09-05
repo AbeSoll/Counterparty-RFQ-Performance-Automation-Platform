@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.04.1';
+const FRONTEND_VERSION = '2026.09.05.1';
 
 const state = {
   session: {
@@ -35,6 +35,7 @@ const state = {
   modifiedFields: new Set(), // tracked edits
   isCreatingSession: false,
   allCpSortMode: 'isda-first',  // 'overall' | 'isda-first'
+  dailyMetricSortMode: 'overall', // Daily operational table only
   metricSortMode: 'best', // best | wins | bbg | responsiveness | coverage
   cumulativeMatrixDimension: 'bbg', // 'bbg' | 'best' | 'resp' | 'wins' | 'rfqs'
   matrixRowMode: 'date',
@@ -44,6 +45,8 @@ const state = {
   lastSummaryData: null,
   lastMonthlyData: null,
   hiddenMonthlyRows: new Set(),
+  insightRatings: {},
+  insightDirtyCPs: new Set(),
 };
 
 function syncAllSortGroupButtons() {
@@ -144,6 +147,7 @@ const insightHead           = $('#insightHead');
 const insightBody           = $('#insightBody');
 const insightSaveStatus     = $('#insightSaveStatus');
 const btnSaveInsight        = $('#btnSaveInsight');
+const insightRationaleInput = $('#insightRationaleInput');
 const dailyScoringContainer = $('#dailyScoringContainer');
 const dailyScoringTable     = $('#dailyScoringTable');
 const dailyScoringHead      = $('#dailyScoringHead');
@@ -439,7 +443,13 @@ async function checkBackendVersion() {
 }
 
 function setActiveSession(session, source) {
+  const sessionChanged = state.session?.session_id && state.session.session_id !== session?.session_id;
   state.session = session;
+  if (sessionChanged) {
+    state.insightRatings = {};
+    state.insightDirtyCPs.clear();
+    if (insightRationaleInput) insightRationaleInput.value = '';
+  }
   if (!Array.isArray(session?.tenor_band_pairs)) {
     console.warn(
       '[RFQ deployment] Session payload is missing tenor_band_pairs.',
@@ -2064,11 +2074,22 @@ function handleLoadApprovedCP(cpName) {
 // ================================================================
 async function loadSummaryMatrix() {
   try {
-    const res = await fetch('/api/summary');
+    const sessionId = state.session.session_id;
+    const detailRequest = sessionId
+      ? fetch(`/api/insight-ratings?session_id=${encodeURIComponent(sessionId)}`)
+      : Promise.resolve(null);
+    const [res, detailRes] = await Promise.all([fetch('/api/summary'), detailRequest]);
     const data = await res.json();
     if (!res.ok || data.error) {
       throw new Error(data.detail || data.error || `Summary API failed (${res.status})`);
     }
+    if (detailRes?.ok) {
+      const detail = await detailRes.json();
+      state.insightRatings = detail.ratings || {};
+    }
+    state.insightDirtyCPs.clear();
+    if (insightRationaleInput) insightRationaleInput.value = '';
+    if (insightSaveStatus) insightSaveStatus.textContent = 'No unsaved changes';
     renderSummaryDashboard(data);
   } catch (e) {
     showToast('Failed to load summary matrix: ' + e.message, 'error');
@@ -2077,13 +2098,13 @@ async function loadSummaryMatrix() {
 
 function metricSortLabel(mode) {
   return {
-    overall: 'Comp vs best',
-    wins: 'Best quotes won',
-    bbg: 'Competitiveness vs BBG',
-    best: 'Competitiveness vs best',
+    overall: 'Final weighted rank',
+    wins: 'Best Quote Won',
+    bbg: 'Competitiveness vs Bloomberg Benchmark',
+    best: 'Competitiveness vs Best Quote',
     responsiveness: 'Responsiveness',
     coverage: 'Quote coverage',
-  }[mode] || 'Comp vs best';
+  }[mode] || 'Final weighted rank';
 }
 
 const { sortByMetric, rankByMetric, sortByDimension, rankByDimension, quoteWeightedAverage } = window.RFQRanking;
@@ -2100,16 +2121,68 @@ function formatMinutesAsTime(value) {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
-let insightSaveDebounceTimer = null;
+function formatActualNumber(value) {
+  if (value === null || value === undefined || value === '') return '-';
+  const raw = String(value).trim();
+  const num = Number(raw);
+  if (!raw || !Number.isFinite(num)) return '-';
+  if (!/[eE]/.test(raw)) {
+    const parts = raw.split('.');
+    if (parts.length <= 1) return raw;
+    if (parts[1].length <= 6) return raw;
+  }
+  const cleaned = Math.round(num * 1000000) / 1000000;
+  return String(cleaned);
+}
+
+const CANONICAL_CPS = ["SCBB/S", "MACQ", "MSCG", "CIMB/I", "JPM", "TOTSA", "CITI", "ANZ", "BNP", "MLIL", "MERC", "SUMI", "ICBC", "NATIXIS", "ENGIE"];
+const NON_ISDA_CPS_SET = new Set(["MERC", "SUMI", "ICBC", "NATIXIS", "ENGIE"]);
+
+function getCanonical15Summaries(rawSummaries, totalStructures = 0) {
+  const summaryMap = new Map((rawSummaries || []).map(c => [c.cp_name, c]));
+  return CANONICAL_CPS.map(cpName => {
+    if (summaryMap.has(cpName)) return summaryMap.get(cpName);
+    const isdaCat = NON_ISDA_CPS_SET.has(cpName) ? 'Non-ISDA' : 'ISDA';
+    return {
+      cp_name: cpName,
+      isda_category: isdaCat,
+      has_activity: false,
+      quote_count: 0,
+      requested_quote_count: totalStructures,
+      coverage_pct: 0,
+      avg_delta_bbg: null,
+      avg_delta_best: null,
+      raw_avg_delta_bbg: null,
+      raw_avg_delta_best: null,
+      win_count: 0,
+      best_quote_count: 0,
+      win_rate_pct: 0,
+      responsiveness_sec: null,
+      responsiveness_str: '-',
+      insight_score: null,
+      rank: '-',
+      rank_bbg: '-',
+      rank_best: '-',
+      rank_best_quotes: '-',
+      rank_wins: '-',
+      rank_resp: '-',
+      rank_insight: '-',
+      weighted_score: '-',
+      raw_weighted_score: '-',
+    };
+  });
+}
 
 function renderInsightScoreTable(data) {
   if (!insightScoreContainer || !insightHead || !insightBody) return;
-  const allSummaries = data.cp_summaries || [];
-  if (allSummaries.length === 0) {
+  const rawSummaries = data.cp_summaries || [];
+  if (rawSummaries.length === 0 && (!data.approved_cps || Object.keys(data.approved_cps).length === 0)) {
     insightScoreContainer.style.display = 'none';
     return;
   }
   insightScoreContainer.style.display = 'block';
+
+  const allSummaries = getCanonical15Summaries(rawSummaries);
 
   // Group by ISDA first to match Image 2
   const isdaList = allSummaries.filter(c => c.isda_category === 'ISDA');
@@ -2119,17 +2192,18 @@ function renderInsightScoreTable(data) {
   // Thead Row 1: Category Group Headers
   let headHtml = '<tr><th style="width:140px; text-align:left; background:var(--bg-card); color:var(--text-secondary); font-size:11px; padding:6px 10px;">Classification</th>';
   if (isdaList.length > 0) {
-    headHtml += `<th colspan="${isdaList.length}" class="group-header-isda">ISDA CP</th>`;
+    headHtml += `<th colspan="${isdaList.length}" class="group-header-isda" style="text-align:center;">ISDA CP</th>`;
   }
   if (nonIsdaList.length > 0) {
-    headHtml += `<th colspan="${nonIsdaList.length}" class="group-header-nonisda">NON-ISDA CP</th>`;
+    headHtml += `<th colspan="${nonIsdaList.length}" class="group-header-nonisda" style="text-align:center;">NON-ISDA CP</th>`;
   }
   headHtml += '</tr>';
 
   // Thead Row 2: CP Names
   headHtml += '<tr><th style="text-align:left; font-size:11px; color:var(--text-muted); padding:6px 10px;">Counterparty</th>';
   orderedList.forEach(cp => {
-    headHtml += `<th style="text-align:center; padding:6px 4px;"><div class="cp-header-name" style="font-size:12px;">${escHtml(cp.cp_name)}</div></th>`;
+    const boundaryClass = cp === nonIsdaList[0] ? ' isda-group-boundary' : '';
+    headHtml += `<th class="${boundaryClass}" style="text-align:center; padding:6px 4px;"><div class="cp-header-name" style="font-size:12px;">${escHtml(cp.cp_name)}</div></th>`;
   });
   headHtml += '</tr>';
   insightHead.innerHTML = headHtml;
@@ -2138,12 +2212,17 @@ function renderInsightScoreTable(data) {
   let bodyHtml = '<tr><td style="font-weight:700; font-size:12px; color:var(--text-primary); padding:6px 10px;">Insight Score</td>';
   orderedList.forEach(cp => {
     const val = (cp.insight_score !== null && cp.insight_score !== undefined) ? cp.insight_score : '';
+    const sourceType = state.insightRatings[cp.cp_name]?.source_type || 'not-set';
+    const boundaryClass = cp === nonIsdaList[0] ? ' isda-group-boundary' : '';
     bodyHtml += `
-      <td style="text-align:center; padding:4px;">
-        <input type="number" step="0.1" min="0" max="10" class="insight-input"
+      <td class="${boundaryClass}" style="text-align:center; padding:4px;">
+        <input type="number" step="any" class="insight-input"
                data-cp="${escHtml(cp.cp_name)}"
-               value="${val}"
-               placeholder="—">
+               data-source-type="${escHtml(sourceType)}"
+               value="${escHtml(String(val))}"
+               placeholder="—"
+               title="Market Insight score for ${escHtml(cp.cp_name)}; higher is better"
+               aria-label="Market Insight score for ${escHtml(cp.cp_name)}; higher is better; source ${escHtml(sourceType)}">
       </td>
     `;
   });
@@ -2153,15 +2232,11 @@ function renderInsightScoreTable(data) {
   // Event handlers
   insightBody.querySelectorAll('.insight-input').forEach(input => {
     input.addEventListener('input', () => {
-      if (insightSaveStatus) insightSaveStatus.textContent = 'Editing...';
-      clearTimeout(insightSaveDebounceTimer);
-      insightSaveDebounceTimer = setTimeout(() => {
-        saveInsightScoresNow();
-      }, 750);
-    });
-    input.addEventListener('change', () => {
-      clearTimeout(insightSaveDebounceTimer);
-      saveInsightScoresNow();
+      state.insightDirtyCPs.add(input.dataset.cp);
+      if (insightSaveStatus) {
+        const count = state.insightDirtyCPs.size;
+        insightSaveStatus.textContent = `${count} unsaved change${count === 1 ? '' : 's'}`;
+      }
     });
   });
 }
@@ -2170,15 +2245,46 @@ async function saveInsightScoresNow() {
   if (!insightBody) return;
   const inputs = insightBody.querySelectorAll('.insight-input');
   const ratings = {};
+  const rationale = insightRationaleInput?.value.trim() || '';
+  let invalidCp = '';
+  let inheritedCpMissingRationale = '';
   inputs.forEach(input => {
     const cp = input.dataset.cp;
+    if (!state.insightDirtyCPs.has(cp)) return;
     const val = input.value.trim();
-    if (val !== '' && !isNaN(Number(val))) {
-      ratings[cp] = parseFloat(val);
+    const numericValue = Number(val);
+    if (val === '' || !Number.isFinite(numericValue)) {
+      invalidCp ||= cp;
+      return;
     }
+    const existing = state.insightRatings[cp] || {};
+    if (existing.source_type === 'inherited' && !rationale) {
+      inheritedCpMissingRationale ||= cp;
+      return;
+    }
+    ratings[cp] = {
+      score: numericValue,
+      rationale: rationale || existing.rationale || '',
+    };
   });
 
+  if (state.insightDirtyCPs.size === 0) {
+    if (insightSaveStatus) insightSaveStatus.textContent = 'No changes to save';
+    return;
+  }
+  if (invalidCp) {
+    if (insightSaveStatus) insightSaveStatus.textContent = `${invalidCp}: enter a finite number`;
+    [...inputs].find(input => input.dataset.cp === invalidCp)?.focus();
+    return;
+  }
+  if (inheritedCpMissingRationale) {
+    if (insightSaveStatus) insightSaveStatus.textContent = `${inheritedCpMissingRationale}: rationale required`;
+    insightRationaleInput?.focus();
+    return;
+  }
+
   if (insightSaveStatus) insightSaveStatus.textContent = 'Saving...';
+  if (btnSaveInsight) btnSaveInsight.disabled = true;
   try {
     const sessionId = (state.lastSummaryData && state.lastSummaryData.session && state.lastSummaryData.session.session_id) || state.currentSessionId || '';
     const res = await fetch('/api/insight-ratings', {
@@ -2194,15 +2300,20 @@ async function saveInsightScoresNow() {
     if (!res.ok || result.error) {
       throw new Error(result.error || `Save failed (${res.status})`);
     }
+    state.insightRatings = result.ratings || state.insightRatings;
+    state.insightDirtyCPs.clear();
+    if (insightRationaleInput) insightRationaleInput.value = '';
     if (insightSaveStatus) insightSaveStatus.textContent = '✓ Saved';
     await loadSummaryMatrix();
   } catch (err) {
     if (insightSaveStatus) insightSaveStatus.textContent = '⚠️ Save failed';
     showToast('Failed to save insight scores: ' + err.message, 'error');
+  } finally {
+    if (btnSaveInsight) btnSaveInsight.disabled = false;
   }
 }
 
-function renderDailyScoringTable(data, filteredSummaries, isGroupedMode, firstNonIsdaIndex) {
+function renderDailyScoringTable(data, filteredSummaries) {
   if (!dailyScoringHead || !dailyScoringBody) return;
   if (!dailyScoringContainer) return;
 
@@ -2212,24 +2323,12 @@ function renderDailyScoringTable(data, filteredSummaries, isGroupedMode, firstNo
   }
   dailyScoringContainer.style.display = 'block';
 
-  // Header Row 1: Category Group Headers matching Image 2
-  let headHtml = '';
-  if (isGroupedMode) {
-    headHtml += '<tr><th colspan="2" style="background:var(--bg-card); border-bottom:none;"></th>';
-    const isdaCount = filteredSummaries.filter(c => c.isda_category === 'ISDA').length;
-    const nonIsdaCount = filteredSummaries.filter(c => c.isda_category !== 'ISDA').length;
-    if (isdaCount > 0) headHtml += `<th colspan="${isdaCount}" class="group-header-isda">ISDA CP</th>`;
-    if (nonIsdaCount > 0) headHtml += `<th colspan="${nonIsdaCount}" class="group-header-nonisda">NON-ISDA CP</th>`;
-    headHtml += '</tr>';
-  }
-
   // Header Row 2: Columns
-  headHtml += '<tr><th class="metric-col-head" style="text-align:left;">PERFORMANCE METRIC</th><th style="width:50px; text-align:center; font-size:11px; color:var(--text-muted);">Wt%</th>';
-  filteredSummaries.forEach((cp, idx) => {
+  let headHtml = '<tr><th class="metric-col-head" style="text-align:left;">PERFORMANCE METRIC</th><th class="weight-column" style="text-align:center;">Wt%</th>';
+  filteredSummaries.forEach(cp => {
     const classification = classificationMeta(cp.isda_category);
-    const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
     headHtml += `
-      <th class="${boundaryClass}" style="text-align:center;">
+      <th style="text-align:center;">
         <div class="cp-header-name">${escHtml(cp.cp_name)}</div>
         <div style="margin-top:3px;"><span class="${classification.className}">${classification.label}</span></div>
       </th>
@@ -2238,32 +2337,33 @@ function renderDailyScoringTable(data, filteredSummaries, isGroupedMode, firstNo
   headHtml += '</tr>';
   dailyScoringHead.innerHTML = headHtml;
 
-  // 5-Pillar Rows (Matching Image 2 exactly)
-  let rBbg = '<tr><td class="metric-title">Comp vs BBG</td><td class="pillar-weight text-center">20%</td>';
-  let rBest = '<tr><td class="metric-title">Comp vs Best</td><td class="pillar-weight text-center">20%</td>';
-  let rBestQuote = '<tr><td class="metric-title">Best #Quote</td><td class="pillar-weight text-center">20%</td>';
-  let rResp = '<tr><td class="metric-title">Responsiv</td><td class="pillar-weight text-center">30%</td>';
-  let rInsight = '<tr><td class="metric-title">Insight</td><td class="pillar-weight text-center">10%</td>';
-  let rTotal = '<tr class="total-row"><td class="metric-title" style="font-weight:800; color:var(--text-primary);">TOTAL</td><td class="pillar-weight text-center" style="color:var(--accent); font-weight:800;">100%</td>';
-  let rRank = '<tr class="rank-row"><td class="metric-title" style="font-weight:900; color:var(--text-primary);">RANK</td><td class="text-center font-mono" style="color:var(--text-muted); font-size:11px;">—</td>';
+  // 5-Pillar Rows (Matching Image 2 exactly with full names)
+  let rBbg = '<tr><td class="metric-title" style="text-align:left;">Comp vs Bloomberg Benchmark</td><td class="pillar-weight weight-column" style="text-align:center;">20%</td>';
+  let rBest = '<tr><td class="metric-title" style="text-align:left;">Comp vs Best Quote</td><td class="pillar-weight weight-column" style="text-align:center;">20%</td>';
+  let rBestQuote = '<tr><td class="metric-title" style="text-align:left;">Best Quote Won</td><td class="pillar-weight weight-column" style="text-align:center;">20%</td>';
+  let rResp = '<tr><td class="metric-title" style="text-align:left;">Responsiveness</td><td class="pillar-weight weight-column" style="text-align:center;">30%</td>';
+  let rInsight = '<tr><td class="metric-title" style="text-align:left;">Market Insight</td><td class="pillar-weight weight-column" style="text-align:center;">10%</td>';
+  let rTotal = '<tr class="total-row"><td class="metric-title" style="text-align:left; font-weight:800; color:var(--text-primary);">TOTAL</td><td class="pillar-weight weight-column" style="text-align:center; color:var(--accent); font-weight:800;">100%</td>';
+  let rRank = '<tr class="rank-row"><td class="metric-title" style="text-align:left; font-weight:900; color:var(--text-primary);">RANK</td><td class="weight-column font-mono" style="text-align:center; color:var(--text-muted); font-size:11px;">-</td>';
 
-  filteredSummaries.forEach((cp, idx) => {
-    const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
-    const rankBbgDisp = (cp.rank_bbg !== '-' && cp.rank_bbg !== undefined && cp.rank_bbg !== null) ? cp.rank_bbg : '—';
-    const rankBestDisp = (cp.rank_best !== '-' && cp.rank_best !== undefined && cp.rank_best !== null) ? cp.rank_best : '—';
-    const rankQuoteDisp = (cp.rank_best_quotes !== '-' && cp.rank_best_quotes !== undefined && cp.rank_best_quotes !== null) ? cp.rank_best_quotes : (cp.rank_best_quote !== '-' && cp.rank_best_quote !== undefined && cp.rank_best_quote !== null) ? cp.rank_best_quote : '—';
-    const rankRespDisp = (cp.rank_resp !== '-' && cp.rank_resp !== undefined && cp.rank_resp !== null) ? cp.rank_resp : '—';
-    const rankInsightDisp = (cp.rank_insight !== '-' && cp.rank_insight !== undefined && cp.rank_insight !== null) ? cp.rank_insight : '—';
-    const totalDisp = (cp.weighted_score !== '-' && cp.weighted_score !== null && cp.weighted_score !== undefined) ? Number(cp.weighted_score).toFixed(2) : '—';
+  filteredSummaries.forEach(cp => {
+    const rankBbgDisp = (cp.rank_bbg !== '-' && cp.rank_bbg !== undefined && cp.rank_bbg !== null) ? cp.rank_bbg : '-';
+    const rankBestDisp = (cp.rank_best !== '-' && cp.rank_best !== undefined && cp.rank_best !== null) ? cp.rank_best : '-';
+    const rankQuoteDisp = (cp.rank_best_quotes !== '-' && cp.rank_best_quotes !== undefined && cp.rank_best_quotes !== null)
+      ? cp.rank_best_quotes
+      : ((cp.rank_wins !== '-' && cp.rank_wins !== undefined && cp.rank_wins !== null) ? cp.rank_wins : '-');
+    const rankRespDisp = (cp.rank_resp !== '-' && cp.rank_resp !== undefined && cp.rank_resp !== null) ? cp.rank_resp : '-';
+    const rankInsightDisp = (cp.rank_insight !== '-' && cp.rank_insight !== undefined && cp.rank_insight !== null) ? cp.rank_insight : '-';
+    const totalDisp = (cp.weighted_score !== '-' && cp.weighted_score !== null && cp.weighted_score !== undefined) ? Number(cp.weighted_score).toFixed(2) : '-';
     const selectedRank = (cp.rank !== '-' && cp.rank !== null && cp.rank !== undefined) ? cp.rank : null;
 
-    rBbg += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankBbgDisp}</td>`;
-    rBest += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankBestDisp}</td>`;
-    rBestQuote += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankQuoteDisp}</td>`;
-    rResp += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankRespDisp}</td>`;
-    rInsight += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankInsightDisp}</td>`;
-    rTotal += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:800; color:var(--accent); font-size:13px;">${totalDisp}</td>`;
-    rRank += `<td class="font-mono text-center ${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}" style="font-weight:900; font-size:14px;">${selectedRank === null ? '—' : `#${selectedRank}`}</td>`;
+    rBbg += `<td class="font-mono text-center" style="text-align:center; font-weight:700;">${rankBbgDisp}</td>`;
+    rBest += `<td class="font-mono text-center" style="text-align:center; font-weight:700;">${rankBestDisp}</td>`;
+    rBestQuote += `<td class="font-mono text-center" style="text-align:center; font-weight:700;">${rankQuoteDisp}</td>`;
+    rResp += `<td class="font-mono text-center" style="text-align:center; font-weight:700;">${rankRespDisp}</td>`;
+    rInsight += `<td class="font-mono text-center" style="text-align:center; font-weight:700;">${rankInsightDisp}</td>`;
+    rTotal += `<td class="font-mono text-center" style="text-align:center; font-weight:800; color:var(--accent); font-size:13px;">${totalDisp}</td>`;
+    rRank += `<td class="font-mono text-center ${selectedRank === 1 ? 'rank-1' : ''}" style="text-align:center; font-weight:900; font-size:14px;">${selectedRank === null ? '-' : `#${selectedRank}`}</td>`;
   });
 
   rBbg += '</tr>';
@@ -2277,15 +2377,16 @@ function renderDailyScoringTable(data, filteredSummaries, isGroupedMode, firstNo
   dailyScoringBody.innerHTML = rBbg + rBest + rBestQuote + rResp + rInsight + rTotal + rRank;
 }
 
-function renderSummaryDashboard(data) {
+function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
   state.lastSummaryData = data;
-  const allSummaries = data.cp_summaries || [];
+  const rawSummaries = data.cp_summaries || [];
   const structures = window.RFQStructureSorting.sortStructuresForDisplay(data.structures || []);
   const totalStructures = structures.length;
+  const allSummaries = getCanonical15Summaries(rawSummaries, totalStructures);
   const currentFilter = state.currentFilter || 'all';
 
-  // Render Dedicated Insight Input Table
-  renderInsightScoreTable(data);
+  // Preserve in-progress Insight edits when only the operational sort changes.
+  if (!operationalOnly) renderInsightScoreTable(data);
 
   // Update filter pill counts (DOM elements are hidden but counts still tracked)
   const isdaCount = allSummaries.filter(c => c.isda_category === 'ISDA').length;
@@ -2294,40 +2395,21 @@ function renderSummaryDashboard(data) {
   if (countIsda) countIsda.textContent = isdaCount;
   if (countNonIsda) countNonIsda.textContent = nonIsdaCount;
 
-  // ISDA/Non-ISDA tab filter is removed from UI — always show all CPs
-  // Only the sort mode (overall rank vs ISDA-first grouping) controls column order
-  const allCpSortGroup = $('#allCpSortGroup');
-  if (allCpSortGroup) {
-    allCpSortGroup.style.display = 'inline-flex';
-    allCpSortGroup.querySelectorAll('.pill-btn').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.sort === (state.allCpSortMode || 'overall'));
-    });
-  }
+  // Each Daily table owns its sorting rule. The weighted table always follows
+  // the backend weighted result; the operational table follows only its local
+  // dropdown; the price matrix is fixed to cheapest-average-first.
+  const weightedSummaries = sortByMetric(allSummaries, 'overall', false);
+  const filteredSummaries = sortByMetric(allSummaries, state.dailyMetricSortMode, false);
+  const isGroupedMode = false;
+  const firstNonIsdaIndex = -1;
 
-  let filteredSummaries = [...allSummaries];
-  if (state.allCpSortMode === 'isda-first') {
-    const isdaList = filteredSummaries.filter(c => c.isda_category === 'ISDA');
-    const nonIsdaList = filteredSummaries.filter(c => c.isda_category !== 'ISDA');
-    filteredSummaries = [...isdaList, ...nonIsdaList];
-  }
-
-  const isGroupedMode = state.allCpSortMode === 'isda-first';
-  const firstNonIsdaIndex = isGroupedMode ? filteredSummaries.findIndex(c => c.isda_category === 'Non-ISDA') : -1;
-
-  if (summaryStatusText) {
-    summaryStatusText.textContent = isGroupedMode
-      ? '🏛️ ISDA Banks first, then Non-ISDA Merchants · Overall rank'
-      : '⚡ Sorted by overall rank';
-  }
-
-  // Render Dedicated 5-Pillar Weighted Counterparty Scoring Table (Daily)
-  renderDailyScoringTable(data, filteredSummaries, isGroupedMode, firstNonIsdaIndex);
+  if (!operationalOnly) renderDailyScoringTable(data, weightedSummaries);
 
   // 1. Render Clean Operational Performance Summary Table (Daily)
   if (perfHead && perfBody) {
     if (filteredSummaries.length === 0) {
-      perfHead.innerHTML = '<tr><th class="metric-col-head">PERFORMANCE METRIC</th><th>Status</th></tr>';
-      perfBody.innerHTML = '<tr><td class="metric-title">No Data</td><td class="empty-hint">No approved counterparties match the selected filter.</td></tr>';
+      perfHead.innerHTML = '<tr><th class="metric-col-head" style="text-align:left;">PERFORMANCE METRIC</th><th style="text-align:center;">Status</th></tr>';
+      perfBody.innerHTML = '<tr><td class="metric-title" style="text-align:left;">No Data</td><td class="empty-hint" style="text-align:center;">No approved counterparties match the selected filter.</td></tr>';
       perfSummaryTable.classList.remove('perf-summary-table--many-cps');
     } else {
       // Toggle compact styling when many CPs are displayed (e.g. All Counterparties) so all columns fit on screen
@@ -2337,8 +2419,10 @@ function renderSummaryDashboard(data) {
         perfSummaryTable.classList.remove('perf-summary-table--many-cps');
       }
 
+      const selectedRankByCp = rankByMetric(allSummaries, state.dailyMetricSortMode, false);
+
       // Header row
-      let headHtml = '<tr><th class="metric-col-head">PERFORMANCE METRIC</th>';
+      let headHtml = '<tr><th class="metric-col-head" style="text-align:left;">PERFORMANCE METRIC</th>';
       filteredSummaries.forEach((cp, idx) => {
         const classification = classificationMeta(cp.isda_category);
         const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
@@ -2353,19 +2437,19 @@ function renderSummaryDashboard(data) {
       perfHead.innerHTML = headHtml;
 
       // Metric Rows (Exact format requested by user)
-      let rBbg = '<tr><td class="metric-title">Comp Against BBG ($/bbl)</td>';
-      let rBest = '<tr><td class="metric-title">Comp Against Best ($/bbl)</td>';
-      let rResp = '<tr><td class="metric-title">Responsiveness (RFQ.A − RFQ.T)</td>';
-      let rWon = '<tr><td class="metric-title">Winning Structures</td>';
-      let rRank = '<tr class="rank-row"><td class="metric-title" style="font-weight:800; color:var(--text-primary);">Rank</td>';
+      let rBbg = '<tr><td class="metric-title" style="text-align:left;">Comp Against BBG ($/bbl)</td>';
+      let rBest = '<tr><td class="metric-title" style="text-align:left;">Comp Against Best ($/bbl)</td>';
+      let rResp = '<tr><td class="metric-title" style="text-align:left;">Responsiveness (RFQ.A − RFQ.T)</td>';
+      let rWon = '<tr><td class="metric-title" style="text-align:left;">Best Quote Won</td>';
+      let rRank = `<tr class="rank-row"><td class="metric-title" style="text-align:left; font-weight:800; color:var(--text-primary);">Rank (${metricSortLabel(state.dailyMetricSortMode)})</td>`;
 
       filteredSummaries.forEach((cp, idx) => {
         const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
-        const selectedRank = cp.rank === '-' || cp.rank === null || cp.rank === undefined ? null : cp.rank;
+        const selectedRank = selectedRankByCp[cp.cp_name];
         const formatDailyDelta = (val) => {
-          if (val === null || val === undefined) return { text: '—', cls: 'delta-pos' };
+          if (val === null || val === undefined) return { text: '-', cls: 'delta-zero' };
           const num = Number(val);
-          if (Math.abs(num) < 0.0001) return { text: '-', cls: 'delta-neg' };
+          if (Math.abs(num) < 0.0001) return { text: '0.00', cls: 'delta-zero' };
           const text = (num >= 0 ? '+' : '') + num.toFixed(2);
           const cls = num <= 0 ? 'delta-neg' : 'delta-pos';
           return { text, cls };
@@ -2377,11 +2461,11 @@ function renderSummaryDashboard(data) {
         if (cp.is_slow) respClass += ' resp-slow';
         else if (cp.responsiveness_sec && cp.responsiveness_sec <= 600) respClass += ' resp-fast';
 
-        rBbg += `<td class="font-mono ${dBBGFmt.cls}${boundaryClass}">${dBBGFmt.text}</td>`;
-        rBest += `<td class="font-mono ${dBestFmt.cls}${boundaryClass}">${dBestFmt.text}</td>`;
-        rResp += `<td class="${respClass}${boundaryClass}">${cp.responsiveness_str || '—'}</td>`;
-        rWon += `<td class="font-mono${boundaryClass}" style="font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.win_count} / ${totalStructures}</td>`;
-        rRank += `<td class="${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}">${selectedRank === null ? '—' : `#${selectedRank}`}</td>`;
+        rBbg += `<td class="font-mono text-center ${dBBGFmt.cls}${boundaryClass}" style="text-align:center;">${dBBGFmt.text}</td>`;
+        rBest += `<td class="font-mono text-center ${dBestFmt.cls}${boundaryClass}" style="text-align:center;">${dBestFmt.text}</td>`;
+        rResp += `<td class="text-center ${respClass}${boundaryClass}" style="text-align:center;">${cp.has_activity ? (cp.responsiveness_str || '-') : '-'}</td>`;
+        rWon += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.has_activity ? `${cp.win_count} / ${totalStructures}` : '-'}</td>`;
+        rRank += `<td class="text-center ${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}" style="text-align:center;">${selectedRank === null || selectedRank === undefined ? '-' : `#${selectedRank}`}</td>`;
       });
 
       rBbg += '</tr>';
@@ -2394,18 +2478,20 @@ function renderSummaryDashboard(data) {
     }
   }
 
+  if (operationalOnly) return;
+
   // 2. Cross-Matrix Table (Columns sorted in exact ranking/grouping order with ISDA/Non-ISDA category labels!)
   const approved = data.approved_cps || {};
   const bestQuotes = data.best_quotes || {};
   const bbg = (data.session && data.session.bbg_benchmarks) || {};
+  const matrixSummaries = sortByMetric(allSummaries, 'best', false);
 
   // Build Matrix Head with CP Name AND Category Label
-  let matrixHeadHtml = `<tr><th>Tenor</th><th>Band</th><th class="matrix-bbg-cell">BBG Benchmark</th>`;
-  filteredSummaries.forEach((cpObj, idx) => {
+  let matrixHeadHtml = `<tr><th style="text-align:center;">Tenor</th><th style="text-align:center;">Band</th><th class="matrix-bbg-cell" style="text-align:center;">BBG Benchmark</th>`;
+  matrixSummaries.forEach(cpObj => {
     const classification = classificationMeta(cpObj.isda_category);
-    const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
     matrixHeadHtml += `
-      <th class="${boundaryClass}" style="text-align:center;">
+      <th style="text-align:center;">
         <div class="cp-header-name">${escHtml(cpObj.cp_name)}</div>
         <div style="margin-top:3px;"><span class="${classification.className}">${classification.label}</span></div>
       </th>
@@ -2419,37 +2505,34 @@ function renderSummaryDashboard(data) {
   structures.forEach(s => {
     const key = s.key;
     const bandClass = window.RFQBandColors.className(s.band);
-    const bbgNum = Number(bbg[key] && bbg[key].premium);
-    const bbgVal = Number.isFinite(bbgNum) ? bbgNum.toFixed(2) : '—';
+    const bbgVal = formatActualNumber(bbg[key] && bbg[key].premium);
     const bestInfo = bestQuotes[key];
 
     let rowHtml = `
       <tr>
-        <td style="font-weight:700;">${escHtml(s.tenor)}</td>
-        <td><span class="band-tag ${bandClass}">${escHtml(s.band)}</span></td>
-        <td class="matrix-bbg-cell font-mono">${bbgVal}</td>
+        <td class="text-center" style="text-align:center; font-weight:700;">${escHtml(s.tenor)}</td>
+        <td class="text-center" style="text-align:center;"><span class="band-tag ${bandClass}">${escHtml(s.band)}</span></td>
+        <td class="matrix-bbg-cell font-mono text-center" style="text-align:center;">${bbgVal}</td>
     `;
 
     const cleanT = (t) => (t || '').replace(/\s*Avg$/i, '').trim().toLowerCase();
 
-    filteredSummaries.forEach((cpObj, idx) => {
+    matrixSummaries.forEach(cpObj => {
       const cp = cpObj.cp_name;
-      const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
       const cpQuotes = (approved[cp] && approved[cp].quotes) || [];
       const match = cpQuotes.find(q => cleanT(q.tenor) === cleanT(s.tenor) && q.band === s.band);
       if (match) {
         const isBest = bestInfo && (Array.isArray(bestInfo.best_cps)
           ? bestInfo.best_cps.includes(cp)
           : bestInfo.best_cp === cp);
-        const cellClass = isBest ? `matrix-best-cell font-mono${boundaryClass}` : `font-mono${boundaryClass}`;
-        const premNum = Number(match.premium);
-        const premTxt = Number.isFinite(premNum) ? premNum.toFixed(2) : '—';
+        const cellClass = isBest ? 'matrix-best-cell font-mono text-center' : 'font-mono text-center';
+        const premTxt = formatActualNumber(match.premium);
         const content = isBest
           ? `<span class="matrix-best-value">${premTxt}</span> <span class="matrix-best-star">★</span>`
           : premTxt;
         rowHtml += `<td class="${cellClass}">${content}</td>`;
       } else {
-        rowHtml += `<td class="text-muted font-mono${boundaryClass}" style="color:var(--text-muted);">—</td>`;
+        rowHtml += '<td class="text-muted font-mono text-center" style="color:var(--text-muted);">-</td>';
       }
     });
 
@@ -2577,7 +2660,11 @@ function initViewModeSwitcher() {
 
   $('#monthlyMetricSort')?.addEventListener('change', (event) => {
     state.metricSortMode = event.target.value || 'best';
-    if (state.lastMonthlyData) renderMonthlyCumulativeDashboard(state.lastMonthlyData);
+    if (state.lastMonthlyData) renderMonthlyHorizontalComparison(state.lastMonthlyData.rankings || []);
+  });
+  $('#dailyMetricSort')?.addEventListener('change', (event) => {
+    state.dailyMetricSortMode = event.target.value || 'overall';
+    if (state.lastSummaryData) renderSummaryDashboard(state.lastSummaryData, { operationalOnly: true });
   });
   const monthPicker = $('#monthlyMonthPicker');
   monthPicker?.addEventListener('change', () => {
@@ -2669,8 +2756,25 @@ function renderMonthlySessionFilters(data) {
 }
 
 function getSortedMonthlyRankings(rankings) {
+  const ordered = sortByMetric(rankings, state.metricSortMode, true);
+  return {
+    ordered,
+    firstNonIsdaIndex: -1,
+    isGrouped: false,
+  };
+}
+
+function getWeightedMonthlyRankings(rankings) {
+  return {
+    ordered: sortByMetric(rankings, 'overall', true),
+    firstNonIsdaIndex: -1,
+    isGrouped: false,
+  };
+}
+
+function getDimensionSortedMonthlyRankings(rankings, dimension) {
   const mode = state.allCpSortMode || 'isda-first';
-  const sortedRankings = sortByMetric(rankings, state.metricSortMode, true);
+  const sortedRankings = sortByDimension(rankings, dimension);
   if (mode === 'isda-first') {
     const isdaList = sortedRankings.filter(r => r.isda_category === 'ISDA');
     const nonIsdaList = sortedRankings.filter(r => r.isda_category !== 'ISDA');
@@ -2680,10 +2784,8 @@ function getSortedMonthlyRankings(rankings) {
       isGrouped: true,
     };
   }
-  // Overall rank
-  const ordered = sortedRankings;
   return {
-    ordered,
+    ordered: sortedRankings,
     firstNonIsdaIndex: -1,
     isGrouped: false,
   };
@@ -2719,7 +2821,7 @@ function renderMonthlyScoringTable(rankings) {
   }
   if (container) container.style.display = 'block';
 
-  const { ordered, isGrouped, firstNonIsdaIndex } = getSortedMonthlyRankings(rankings);
+  const { ordered, isGrouped, firstNonIsdaIndex } = getWeightedMonthlyRankings(rankings);
 
   // Group Header row matching Image 2
   let headHtml = '';
@@ -2733,7 +2835,7 @@ function renderMonthlyScoringTable(rankings) {
   }
 
   // Header Row: Columns
-  headHtml += '<tr><th class="metric-col-head" style="min-width:180px; text-align:left;">CUMULATIVE METRIC</th><th style="width:50px; text-align:center; font-size:11px; color:var(--text-muted);">Wt%</th>';
+  headHtml += '<tr><th class="metric-col-head" style="min-width:180px; text-align:left;">CUMULATIVE METRIC</th><th class="weight-column" style="text-align:center;">Wt%</th>';
   ordered.forEach((r, i) => {
     const classification = classificationMeta(r.isda_category);
     const isBoundary = isGrouped && i === firstNonIsdaIndex;
@@ -2747,33 +2849,35 @@ function renderMonthlyScoringTable(rankings) {
   headHtml += '</tr>';
   head.innerHTML = headHtml;
 
-  // 5-Pillar Rows (Matching Image 2 exactly)
-  let rBbg = '<tr><td class="metric-title">Comp vs BBG</td><td class="pillar-weight text-center">20%</td>';
-  let rBest = '<tr><td class="metric-title">Comp vs Best</td><td class="pillar-weight text-center">20%</td>';
-  let rBestQuote = '<tr><td class="metric-title">Best #Quote</td><td class="pillar-weight text-center">20%</td>';
-  let rResp = '<tr><td class="metric-title">Responsiv</td><td class="pillar-weight text-center">30%</td>';
-  let rInsight = '<tr><td class="metric-title">Insight</td><td class="pillar-weight text-center">10%</td>';
-  let rTotal = '<tr class="total-row"><td class="metric-title" style="font-weight:800; color:var(--text-primary);">TOTAL</td><td class="pillar-weight text-center" style="color:var(--accent); font-weight:800;">100%</td>';
-  let rRank = '<tr class="rank-row"><td class="metric-title" style="font-weight:900; color:var(--text-primary);">RANK</td><td class="text-center font-mono" style="color:var(--text-muted); font-size:11px;">—</td>';
+  // 5-Pillar Rows (Matching exact requested full names)
+  let rBbg = '<tr><td class="metric-title" style="text-align:left;">Comp vs Bloomberg Benchmark</td><td class="pillar-weight weight-column" style="text-align:center;">20%</td>';
+  let rBest = '<tr><td class="metric-title" style="text-align:left;">Comp vs Best Quote</td><td class="pillar-weight weight-column" style="text-align:center;">20%</td>';
+  let rBestQuote = '<tr><td class="metric-title" style="text-align:left;">Best Quote Won</td><td class="pillar-weight weight-column" style="text-align:center;">20%</td>';
+  let rResp = '<tr><td class="metric-title" style="text-align:left;">Responsiveness</td><td class="pillar-weight weight-column" style="text-align:center;">30%</td>';
+  let rInsight = '<tr><td class="metric-title" style="text-align:left;">Market Insight</td><td class="pillar-weight weight-column" style="text-align:center;">10%</td>';
+  let rTotal = '<tr class="total-row"><td class="metric-title" style="text-align:left; font-weight:800; color:var(--text-primary);">TOTAL</td><td class="pillar-weight weight-column" style="text-align:center; color:var(--accent); font-weight:800;">100%</td>';
+  let rRank = '<tr class="rank-row"><td class="metric-title" style="text-align:left; font-weight:900; color:var(--text-primary);">RANK</td><td class="weight-column font-mono" style="text-align:center; color:var(--text-muted); font-size:11px;">-</td>';
 
   ordered.forEach((r, i) => {
     const isBoundary = isGrouped && i === firstNonIsdaIndex;
     const boundaryClass = isBoundary ? ' isda-group-boundary' : '';
-    const rankBbgDisp = (r.rank_bbg !== '-' && r.rank_bbg !== undefined && r.rank_bbg !== null) ? r.rank_bbg : '—';
-    const rankBestDisp = (r.rank_best !== '-' && r.rank_best !== undefined && r.rank_best !== null) ? r.rank_best : '—';
-    const rankQuoteDisp = (r.rank_best_quote !== '-' && r.rank_best_quote !== undefined && r.rank_best_quote !== null) ? r.rank_best_quote : '—';
-    const rankRespDisp = (r.rank_resp !== '-' && r.rank_resp !== undefined && r.rank_resp !== null) ? r.rank_resp : '—';
-    const rankInsightDisp = (r.rank_insight !== '-' && r.rank_insight !== undefined && r.rank_insight !== null) ? r.rank_insight : '—';
-    const totalDisp = (r.weighted_score !== '-' && r.weighted_score !== null && r.weighted_score !== undefined) ? Number(r.weighted_score).toFixed(2) : '—';
+    const rankBbgDisp = (r.rank_bbg !== '-' && r.rank_bbg !== undefined && r.rank_bbg !== null) ? r.rank_bbg : '-';
+    const rankBestDisp = (r.rank_best !== '-' && r.rank_best !== undefined && r.rank_best !== null) ? r.rank_best : '-';
+    const rankQuoteDisp = (r.rank_best_quotes !== '-' && r.rank_best_quotes !== undefined && r.rank_best_quotes !== null)
+      ? r.rank_best_quotes
+      : ((r.rank_wins !== '-' && r.rank_wins !== undefined && r.rank_wins !== null) ? r.rank_wins : '-');
+    const rankRespDisp = (r.rank_resp !== '-' && r.rank_resp !== undefined && r.rank_resp !== null) ? r.rank_resp : '-';
+    const rankInsightDisp = (r.rank_insight !== '-' && r.rank_insight !== undefined && r.rank_insight !== null) ? r.rank_insight : '-';
+    const totalDisp = (r.weighted_score !== '-' && r.weighted_score !== null && r.weighted_score !== undefined) ? Number(r.weighted_score).toFixed(2) : '-';
     const selectedRank = (r.rank !== '-' && r.rank !== null && r.rank !== undefined) ? r.rank : null;
 
-    rBbg += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankBbgDisp}</td>`;
-    rBest += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankBestDisp}</td>`;
-    rBestQuote += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankQuoteDisp}</td>`;
-    rResp += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankRespDisp}</td>`;
-    rInsight += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:700;">${rankInsightDisp}</td>`;
-    rTotal += `<td class="font-mono text-center ${boundaryClass}" style="font-weight:800; color:var(--accent); font-size:13px;">${totalDisp}</td>`;
-    rRank += `<td class="font-mono text-center ${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}" style="font-weight:900; font-size:14px;">${selectedRank === null ? '—' : `#${selectedRank}`}</td>`;
+    rBbg += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:700;">${rankBbgDisp}</td>`;
+    rBest += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:700;">${rankBestDisp}</td>`;
+    rBestQuote += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:700;">${rankQuoteDisp}</td>`;
+    rResp += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:700;">${rankRespDisp}</td>`;
+    rInsight += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:700;">${rankInsightDisp}</td>`;
+    rTotal += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:800; color:var(--accent); font-size:13px;">${totalDisp}</td>`;
+    rRank += `<td class="font-mono text-center ${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}" style="text-align:center; font-weight:900; font-size:14px;">${selectedRank === null ? '-' : `#${selectedRank}`}</td>`;
   });
 
   rBbg += '</tr>';
@@ -2788,7 +2892,6 @@ function renderMonthlyScoringTable(rankings) {
 }
 
 function renderMonthlyHorizontalComparison(rankings) {
-  renderMonthlyScoringTable(rankings);
   const head = $('#monthlyPerformanceHead');
   const body = $('#monthlyPerformanceBody');
   if (!head || !body) return;
@@ -2820,13 +2923,13 @@ function renderMonthlyHorizontalComparison(rankings) {
   }
 
   const signed = value => {
-    if (value === null || value === undefined) return '—';
+    if (value === null || value === undefined) return '-';
     const num = Number(value);
-    if (Math.abs(num) < 0.0001) return '-';
+    if (Math.abs(num) < 0.0001) return '0.00';
     return `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
   };
-  const fixed = (value, places = 1, suffix = '') => value === null || value === undefined ? '—' : `${Number(value).toFixed(places)}${suffix}`;
-  const wins = value => value === null || value === undefined ? '—' : Number(value).toFixed(Number(value) % 1 ? 1 : 0);
+  const fixed = (value, places = 1, suffix = '') => value === null || value === undefined ? '-' : `${Number(value).toFixed(places)}${suffix}`;
+  const wins = value => value === null || value === undefined ? '-' : Number(value).toFixed(Number(value) % 1 ? 1 : 0);
   const valueClass = (rowId, row) => {
     if (rowId === 'delta-bbg' || rowId === 'delta-best') {
       const value = rowId === 'delta-bbg' ? row.avg_delta_bbg : row.avg_delta_best;
@@ -2842,12 +2945,12 @@ function renderMonthlyHorizontalComparison(rankings) {
   const metrics = [
     ['delta-bbg', 'Comp Against BBG ($/bbl)', r => signed(r.avg_delta_bbg)],
     ['delta-best', 'Comp Against Best ($/bbl)', r => signed(r.avg_delta_best)],
-    ['responsiveness', 'Avg Responsiveness', r => formatMinutesAsTime(r.avg_speed_minutes)],
-    ['wins', 'Winning Structures', r => `${wins(r.best_quote_count)} / ${r.total_quotes || 0}`],
-    ['win-rate', 'Win Rate', r => fixed(r.win_rate_pct, 1, '%')],
-    ['coverage', 'Quote Coverage', r => fixed(r.coverage_pct, 1, '%')],
-    ['dates', 'RFQ Dates Participated', r => `${r.sessions_participated || 0}`],
-    ['rank', `Rank (${metricSortLabel(state.metricSortMode)})`, r => selectedRankByCp[r.cp_name] ? `#${selectedRankByCp[r.cp_name]}` : '—'],
+    ['responsiveness', 'Avg Responsiveness', r => r.has_activity ? formatMinutesAsTime(r.avg_speed_minutes) : '-'],
+    ['wins', 'Best Quote Won', r => r.has_activity ? `${wins(r.best_quote_count)} / ${r.total_quotes || 0}` : '-'],
+    ['win-rate', 'Win Rate', r => r.has_activity ? fixed(r.win_rate_pct, 1, '%') : '-'],
+    ['coverage', 'Quote Coverage', r => r.has_activity ? fixed(r.coverage_pct, 1, '%') : '-'],
+    ['dates', 'RFQ Dates Participated', r => r.has_activity ? `${r.sessions_participated || 0}` : '-'],
+    ['rank', `Rank (${metricSortLabel(state.metricSortMode)})`, r => selectedRankByCp[r.cp_name] ? `#${selectedRankByCp[r.cp_name]}` : '-'],
   ];
   body.innerHTML = metrics.filter(([rowId]) => !state.hiddenMonthlyRows.has(rowId)).map(([rowId, label, getValue], rowIndex) => `
     <tr>
@@ -2869,7 +2972,7 @@ function metricRowLabel(rowId) {
     'delta-bbg': 'Comp Against BBG',
     'delta-best': 'Comp Against Best',
     responsiveness: 'Avg Responsiveness',
-    wins: 'Winning Structures',
+    wins: 'Best Quote Won',
     'win-rate': 'Win Rate',
     coverage: 'Quote Coverage',
     dates: 'RFQ Dates Participated',

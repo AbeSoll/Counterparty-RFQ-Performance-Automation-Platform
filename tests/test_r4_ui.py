@@ -34,7 +34,8 @@ class TestR4UI(unittest.TestCase):
             'id="insightBody"',
             'id="btnSaveInsight"',
             'id="insightSaveStatus"',
-            '💡 Input Counterparties Insight Score',
+            '💡 Input Counterparties Market Insight Score',
+            'id="insightRationaleInput"',
             '⚖️ Weighted Counterparty Scoring Framework (Daily)',
             'Executive Ranking',
         ):
@@ -48,6 +49,8 @@ class TestR4UI(unittest.TestCase):
             "renderInsightScoreTable",
             "renderDailyScoringTable",
             "renderMonthlyScoringTable",
+            "state.insightDirtyCPs",
+            "source_type === 'inherited'",
         ):
             self.assertIn(marker, self.script)
 
@@ -79,17 +82,42 @@ class TestR4UI(unittest.TestCase):
             "rank_resp",
             "rank_insight",
             "weighted_score",
-            "Comp vs BBG",
+            "Comp vs Bloomberg Benchmark",
             "Comp vs Best",
-            "Best #Quote",
-            "Responsiv",
-            "Insight",
+            "Best Quote Won",
+            "Responsiveness",
+            "Market Insight",
             "TOTAL",
             "RANK",
         ):
             self.assertIn(marker, self.script)
 
         self.assertIn('id="monthlyRankingStatus"', self.html)
+
+    def test_table_sort_controls_are_scoped_and_premium_precision_is_preserved(self):
+        daily_scoring = self.html.index('id="dailyScoringContainer"')
+        daily_sort = self.html.index('id="dailyMetricSort"')
+        daily_operational = self.html.index('id="perfSummaryTable"')
+        monthly_scoring = self.html.index('id="monthlyScoringContainer"')
+        monthly_sort = self.html.index('id="monthlyMetricSort"')
+        monthly_operational = self.html.index('id="monthlyPerformanceTable"')
+
+        self.assertLess(daily_scoring, daily_sort)
+        self.assertLess(daily_sort, daily_operational)
+        self.assertLess(monthly_scoring, monthly_sort)
+        self.assertLess(monthly_sort, monthly_operational)
+        self.assertIn("getWeightedMonthlyRankings(rankings)", self.script)
+        self.assertIn("sortByMetric(allSummaries, 'overall', false)", self.script)
+        self.assertIn("sortByMetric(allSummaries, 'best', false)", self.script)
+        self.assertIn("formatActualNumber(match.premium)", self.script)
+        self.assertIn("formatActualNumber(bbg[key] && bbg[key].premium)", self.script)
+
+    def test_insight_input_is_unbounded_and_group_divider_is_rendered(self):
+        self.assertIn('type="number" step="any" class="insight-input"', self.script)
+        self.assertNotIn('min="0" max=', self.script)
+        self.assertIn("Higher scores rank better", self.html)
+        self.assertIn("cp === nonIsdaList[0] ? ' isda-group-boundary'", self.script)
+        self.assertIn(".insight-score-table .isda-group-boundary", self.styles)
 
     def test_mobile_layout_preserves_labels_and_touch_targets(self):
         # Test CSS rules for dedicated weighted scoring tables and insight inputs
@@ -101,6 +129,41 @@ class TestR4UI(unittest.TestCase):
         self.assertIn(".pillar-weight", self.styles)
         self.assertIn(".total-row", self.styles)
         self.assertIn(".rank-row", self.styles)
+        self.assertIn(".weight-column", self.styles)
+        self.assertIn("#matrixTable th", self.styles)
+
+    def test_correction_algorithm_seven_items(self):
+        # 1. 15 Canonical CPs always guaranteed & ISDA/Non-ISDA centered with palang divider
+        self.assertIn("getCanonical15Summaries", self.script)
+        self.assertIn("group-header-isda\" style=\"text-align:center;\"", self.script)
+        self.assertIn("group-header-nonisda\" style=\"text-align:center;\"", self.script)
+        self.assertIn("border-left: 3.5px solid", self.styles)
+
+        # 2. Exact full pillar names and automatic WT% sort
+        for pillar_name in ("Best Quote Won", "Responsiveness", "Market Insight"):
+            self.assertIn(pillar_name, self.script)
+        self.assertIn("sortByMetric(allSummaries, 'overall', false)", self.script)
+
+        # 3. Dedicated Daily Sort dropdown and centered cells
+        self.assertIn('id="dailyMetricSort"', self.html)
+        self.assertIn("#perfSummaryTable th:first-child", self.styles)
+
+        # 4. Matrix table: cheapest first, centered headers/cells, unrounded decimals
+        self.assertIn("sortByMetric(allSummaries, 'best', false)", self.script)
+        self.assertIn('<th style="text-align:center;">Tenor</th>', self.script)
+        self.assertIn("parts[1].length <= 6", self.script)
+
+        # 5. Cumulative 1st table: locked to overall WT% rank and displays best quotes
+        self.assertIn("sortByMetric(rankings, 'overall', true)", self.script)
+        self.assertIn("rankQuoteDisp", self.script)
+
+        # 6. Cumulative 2nd table: isolated sort dropdown
+        self.assertIn('id="monthlyMetricSort"', self.html)
+
+        # 7. Ranking ties matching WT table
+        ranking_js = (WEB / "ranking.js").read_text(encoding="utf-8")
+        self.assertIn("getBackendRank", ranking_js)
+        self.assertIn("rank_wins", ranking_js)
 
 
 if __name__ == "__main__":

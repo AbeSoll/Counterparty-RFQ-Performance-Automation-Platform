@@ -9,7 +9,7 @@
   function metricValue(row, mode, monthly) {
     if (mode === 'wins') return Number(monthly ? row.best_quote_count : row.win_count) || 0;
     if (mode === 'bbg') {
-      return monthly && !isMissing(row.raw_avg_delta_bbg)
+      return !isMissing(row.raw_avg_delta_bbg)
         ? row.raw_avg_delta_bbg
         : row.avg_delta_bbg;
     }
@@ -17,7 +17,7 @@
       return !isMissing(row.raw_weighted_score) ? row.raw_weighted_score : row.weighted_score;
     }
     if (mode === 'best') {
-      return monthly && !isMissing(row.raw_avg_delta_best)
+      return !isMissing(row.raw_avg_delta_best)
         ? row.raw_avg_delta_best
         : row.avg_delta_best;
     }
@@ -61,24 +61,47 @@
   }
 
   function rankByMetric(rows, mode, monthly) {
-    var sorted = sortByMetric(rows, mode, monthly);
+    var selectedMode = mode || 'overall';
+    var sorted = sortByMetric(rows, selectedMode, monthly);
     var ranks = {};
-    if ((mode || 'overall') === 'overall') {
+    var backendRankKey = {
+      overall: 'rank',
+      bbg: 'rank_bbg',
+      best: 'rank_best',
+      wins: 'rank_best_quotes',
+      responsiveness: 'rank_resp'
+    }[selectedMode];
+    var getBackendRank = function(row) {
+      if (!backendRankKey) return null;
+      if (!isMissing(row[backendRankKey])) return Number(row[backendRankKey]);
+      if (selectedMode === 'wins' && !isMissing(row.rank_wins)) return Number(row.rank_wins);
+      return null;
+    };
+    if (backendRankKey && sorted.some(function (row) { return getBackendRank(row) !== null; })) {
       sorted.forEach(function (row) {
-        ranks[row.cp_name] = isInactive(row, Boolean(monthly)) || isMissing(row.rank)
+        var rankVal = getBackendRank(row);
+        ranks[row.cp_name] = isInactive(row, Boolean(monthly)) || rankVal === null
           ? null
-          : Number(row.rank);
+          : rankVal;
       });
       return ranks;
     }
-    var nextRank = 1;
-    sorted.forEach(function (row) {
-      if (isInactive(row, Boolean(monthly))) {
+
+    var previousValue = null;
+    var previousRank = null;
+    sorted.forEach(function (row, index) {
+      var value = metricValue(row, selectedMode, Boolean(monthly));
+      if (isInactive(row, Boolean(monthly)) || isMissing(value)) {
         ranks[row.cp_name] = null;
         return;
       }
-      ranks[row.cp_name] = nextRank;
-      nextRank += 1;
+      var numericValue = Number(value);
+      var rank = previousRank !== null && numericValue === previousValue
+        ? previousRank
+        : index + 1;
+      ranks[row.cp_name] = rank;
+      previousValue = numericValue;
+      previousRank = rank;
     });
     return ranks;
   }
@@ -123,16 +146,25 @@
   }
 
   function rankByDimension(rows, dimension) {
+    var mode = dimensionMetricMode(dimension);
+    if (mode !== 'rfqs') return rankByMetric(rows, mode, true);
+
     var sorted = sortByDimension(rows, dimension);
     var ranks = {};
-    var nextRank = 1;
-    sorted.forEach(function (row) {
+    var previousValue = null;
+    var previousRank = null;
+    sorted.forEach(function (row, index) {
       if (isInactive(row, true)) {
         ranks[row.cp_name] = null;
         return;
       }
-      ranks[row.cp_name] = nextRank;
-      nextRank += 1;
+      var value = Number(row.total_quotes || 0);
+      var rank = previousRank !== null && value === previousValue
+        ? previousRank
+        : index + 1;
+      ranks[row.cp_name] = rank;
+      previousValue = value;
+      previousRank = rank;
     });
     return ranks;
   }

@@ -212,7 +212,11 @@ def calculate_session_summary(
     insight_scores = insight_scores or {}
     summaries = []
     total_structures = len(structures)
-    for cp_name, cp_data in approved.items():
+    # Daily comparison screens always retain the canonical 15-CP layout.
+    # Counterparties without an eligible response remain visible as inactive
+    # rows/columns with placeholder metrics and do not enter the ranking pool.
+    for cp_name in CANONICAL_CPS:
+        cp_data = approved.get(cp_name, {})
         deltas_bbg: list[Decimal] = []
         deltas_best: list[Decimal] = []
         win_count = 0
@@ -280,7 +284,7 @@ def calculate_session_summary(
                 "responsiveness_sec": latency,
                 "responsiveness_str": format_seconds(latency),
                 "is_slow": latency is not None and latency > SLOW_RESPONSE_SECONDS,
-                "insight_score": _float(insight, 2),
+                "insight_score": float(insight) if insight is not None else None,
                 "_metric_bbg": avg_delta_bbg,
                 "_metric_best": avg_delta_best,
                 "_metric_best_quotes": Decimal(win_count),
@@ -608,7 +612,7 @@ def calculate_monthly_summary(
                 "win_rate_pct": round((wins / quotes) * 100, 1) if quotes else 0.0,
                 "synthetic_excluded_count": int(bucket["synthetic_excluded"]),
                 "synthetic_quote_count": int(bucket["synthetic_available"]),
-                "insight_score": _float(insight, 2),
+                "insight_score": float(insight) if insight is not None else None,
                 "_metric_bbg": avg_bbg,
                 "_metric_best": avg_best,
                 "_metric_best_quotes": Decimal(wins),
