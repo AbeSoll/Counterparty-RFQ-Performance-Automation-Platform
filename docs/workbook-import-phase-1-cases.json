@@ -1,0 +1,131 @@
+{
+  "contract_version": "rfq-import-v1",
+  "status": "design_fixtures_not_implemented_importer_tests",
+  "fixture_origin": "synthetic; not actual counterparty quotes",
+  "variant_format": "Apply RFC 6902 patches to a deep copy of base_snapshot. State and expected sections describe later integration tests.",
+  "base_snapshot": {
+    "date": "2026-09-06",
+    "context": {
+      "commodity": "Brent (CO1)",
+      "instrument": "APO_PUT_SPREAD",
+      "currency": "USD",
+      "premium_unit": "USD/bbl",
+      "timezone": "Asia/Kuala_Lumpur"
+    },
+    "sent_at": {"value": "2026-09-06T10:00:00+08:00", "status": "supplied"},
+    "structures": [
+      {"tenor": "Jan27", "band": "-5", "delivery_start": "2027-01-01", "delivery_end": "2027-01-31"},
+      {"tenor": "Feb27", "band": "-10", "delivery_start": "2027-02-01", "delivery_end": "2027-02-28"}
+    ],
+    "responses": [
+      {
+        "cp": "ANZ",
+        "arrival_at": {"value": "2026-09-06T10:02:00+08:00", "status": "supplied"},
+        "quotes": [
+          {"tenor": "Jan27", "band": "-5", "premium": "2.45", "premium_initial": null, "premium_final": null, "atm_strike": "75", "lower_strike": "70", "swap_ref": "75", "quote_type": "Indicative", "is_synthetic": false},
+          {"tenor": "Feb27", "band": "-10", "premium": "3.5", "premium_initial": null, "premium_final": null, "atm_strike": "76", "lower_strike": "66", "swap_ref": "76", "quote_type": "Indicative", "is_synthetic": false}
+        ]
+      },
+      {
+        "cp": "BNP",
+        "arrival_at": {"value": "2026-09-06T10:03:00+08:00", "status": "supplied"},
+        "quotes": [
+          {"tenor": "Jan27", "band": "-5", "premium": "2.5", "premium_initial": null, "premium_final": null, "atm_strike": "75", "lower_strike": "70", "swap_ref": "75", "quote_type": "Indicative", "is_synthetic": false},
+          {"tenor": "Feb27", "band": "-10", "premium": "3.4", "premium_initial": null, "premium_final": null, "atm_strike": "76", "lower_strike": "66", "swap_ref": "76", "quote_type": "Indicative", "is_synthetic": false}
+        ]
+      }
+    ],
+    "benchmarks": [
+      {"tenor": "Jan27", "band": "-5", "premium": "2.6", "atm_strike": "75", "lower_strike": "70", "swap_ref": "75", "valuation_at": "2026-09-06T09:59:00+08:00", "bop_id": null},
+      {"tenor": "Feb27", "band": "-10", "premium": "3.6", "atm_strike": "76", "lower_strike": "66", "swap_ref": "76", "valuation_at": "2026-09-06T09:59:00+08:00", "bop_id": null}
+    ],
+    "insights": []
+  },
+  "source_example": {
+    "original_filename": "synthetic-rfq.xlsx",
+    "sheet_name": "6_Sep_26_RFQ1",
+    "candidate_id": "sheet1:rfq1",
+    "field_provenance": {
+      "/responses/0/quotes/0/premium": {
+        "sheet": "6_Sep_26_RFQ1",
+        "range": "N17",
+        "raw_value": "2.4500",
+        "normalized_value": "2.45",
+        "kind": "supplied",
+        "formula": null,
+        "correction": null
+      }
+    }
+  },
+  "cases": [
+    {
+      "id": "A02",
+      "name": "equivalent_decimal",
+      "patch": [{"op": "replace", "path": "/responses/0/quotes/0/premium", "value": "2.4500"}],
+      "state": {"target_session_id": "20260906-01", "active_revision_id": "rev-1", "row_version": 1},
+      "expected": {"normalized_content_equal": true, "action": "no_change", "new_revision_count": 0}
+    },
+    {
+      "id": "A03",
+      "name": "same_label_distinct_exercise",
+      "patch": [{"op": "replace", "path": "/sent_at/value", "value": "2026-09-06T14:00:00+08:00"}],
+      "state": {"source_label": "RFQ1", "existing_session_ids": ["20260906-01"], "confirmed_distinct": false},
+      "expected": {"identity_decision_required": true, "automatic_write_count": 0, "after_distinct_confirmation_id": "20260906-02"}
+    },
+    {
+      "id": "A04",
+      "name": "partial_snapshot_removal",
+      "patch": [{"op": "remove", "path": "/responses/1/quotes/1"}],
+      "expected": {"removed_quote": "BNP|Feb27|-10", "acknowledgement_required": true, "after_commit_quote_count": 3, "old_revision_quote_count": 4}
+    },
+    {
+      "id": "A05",
+      "name": "missing_arrival",
+      "patch": [{"op": "replace", "path": "/responses/0/arrival_at", "value": {"value": null, "status": "missing"}}],
+      "expected": {"ANZ_response_seconds": null, "cumulative_response_observation_count": 1, "quote_count": 4, "finding": "MISSING_TIMESTAMP"}
+    },
+    {
+      "id": "A09",
+      "name": "manual_insight_edit_after_preview",
+      "patch": [],
+      "state": {"preview_revision_id": "rev-1", "preview_row_version": 1, "current_revision_id": "rev-2", "current_row_version": 2, "later_action": "manual_insight_update"},
+      "expected": {"commit_http_status": 409, "active_revision_id": "rev-2", "new_revision_count": 0}
+    },
+    {
+      "id": "A10",
+      "name": "dependent_batch_rollback",
+      "patch": [],
+      "state": {"batch_A_prior_revision": "rev-1", "batch_A_new_revision": "rev-2", "batch_B_new_revision": "rev-3", "current_row_version": 3},
+      "expected": {"rollback_A_http_status": 409, "active_revision_id": "rev-3", "preserved_revision_count": 3}
+    },
+    {
+      "id": "A11",
+      "name": "clean_batch_rollback",
+      "patch": [],
+      "state": {"prior_revision_id": "rev-1", "new_revision_id": "rev-2", "current_revision_id": "rev-2", "current_row_version": 2, "dependent_revisions": []},
+      "expected": {"active_revision_id": "rev-1", "row_version": 3, "preserved_revision_count": 2, "batch_status": "rolled_back"}
+    },
+    {
+      "id": "A16",
+      "name": "confirmed_midnight_rollover",
+      "patch": [
+        {"op": "replace", "path": "/sent_at/value", "value": "2026-09-06T23:59:00+08:00"},
+        {"op": "replace", "path": "/responses/0/arrival_at", "value": {"value": "2026-09-07T00:01:00+08:00", "status": "confirmed_rollover"}}
+      ],
+      "expected": {"ANZ_response_seconds": 120, "rollover_acknowledgement_stored": true}
+    },
+    {
+      "id": "A24",
+      "name": "historical_match_is_not_current_noop",
+      "patch": [],
+      "state": {"incoming_equals": "rev-1", "active_revision_id": "rev-2", "active_ANZ_Jan27_premium": "2.7"},
+      "expected": {"action_options": ["skip", "revision"], "automatic_reversion": false}
+    },
+    {
+      "id": "A26",
+      "name": "sub_tie_tolerance_content_change",
+      "patch": [{"op": "replace", "path": "/responses/0/quotes/0/premium", "value": "2.45001"}],
+      "expected": {"normalized_content_equal": false, "action_options": ["skip", "revision"]}
+    }
+  ]
+}

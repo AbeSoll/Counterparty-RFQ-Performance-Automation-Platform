@@ -1,6 +1,6 @@
 # RFQ Workbook Upload and Import Framework
 
-Status: Planning revised; implementation has not started.
+Status: Phase 1 design completed for review; Phase 2 implementation has not started.
 Updated: 6 September 2026.
 
 ## Objective
@@ -248,7 +248,7 @@ Checkpoint: confirm cutover readiness with evidence before retiring the old path
 
 | Phase | Status | Evidence / decisions |
 |---|---|---|
-| 1. Contracts and migration design | Not started | Next implementation step when requested |
+| 1. Contracts and migration design | Complete - checkpoint review | [Design](../../../docs/workbook-import-phase-1-design.md), [10 synthetic cases](../../../docs/workbook-import-phase-1-cases.json); 26 acceptance scenarios; 91 existing unittest tests passed in a temporary copy. Proposed defaults D1-D5 are explicit, not yet business-approved. |
 | 2. Upload and staging | Not started | Depends on Phase 1 |
 | 3. Preview and conflicts | Not started | Depends on Phase 2 |
 | 4. Atomic revision import | Not started | Depends on Phase 3 |
@@ -258,4 +258,4 @@ Checkpoint: confirm cutover readiness with evidence before retiring the old path
 
 At each checkpoint report: what changed, acceptance-test evidence, migration/data impact, remaining limitations, and the next phase. Update this table without marking unverified work complete.
 
-Next action: Phase 1 only after the user requests it. This planning revision does not authorize implementation.
+Next action: review the Phase 1 design and proposed defaults D1-D5, then proceed to Phase 2 only on the user's instruction. No operational schema, API, or workbook changes were made in Phase 1.
