@@ -52,7 +52,12 @@
     decisionReaders = []; exclusions = [];
     byId('previewPanel').hidden = false;
     byId('previewSummary').textContent = `${preview.candidates.length} RFQ candidate(s) across ${preview.sheets.length} worksheet(s). Preview expires ${new Date(preview.expires_at).toLocaleString()}.`;
-    const sheets = byId('sheetResults'); sheets.replaceChildren(table(['Worksheet', 'Classification', 'Explanation'], preview.sheets.map(sheet => [sheet.sheet_name, labels[sheet.type] || sheet.type, [...sheet.evidence, ...sheet.findings.map(f => f.message)].join(' ')])));
+    const sheets = byId('sheetResults'); sheets.replaceChildren(table(['Worksheet', 'Classification', 'Layout Adapter', 'Explanation'], preview.sheets.map(sheet => [
+      sheet.sheet_name,
+      labels[sheet.type] || sheet.type,
+      sheet.adapter_id ? `${sheet.adapter_id} (v${sheet.adapter_version || '1.0'})` : 'None',
+      [...sheet.evidence, ...sheet.findings.map(f => f.message)].join(' ')
+    ])));
     preview.sheets.filter(s => s.type === 'unknown').forEach(sheet => {
       const input = checkbox(sheets, `Exclude unsupported worksheet: ${sheet.sheet_name}`, preview.excluded_sheets.includes(sheet.sheet_name));
       exclusions.push(() => input.checked ? sheet.sheet_name : null);
@@ -63,8 +68,17 @@
       const details = element('details');
       details.open = preview.candidates.length === 1;
       const payload = candidate.snapshot;
-      details.append(element('summary', `${candidate.sheet_name} · ${payload.date || 'Date unresolved'} · ${labels[candidate.status] || candidate.status} · ${candidate.findings.length} finding(s)`));
-      details.append(element('p', `${payload.structures.length} structure(s), ${payload.responses.length} responding CP(s). Sent time: ${payload.sent_at.value || 'Missing'}.`));
+      const rfqLabel = candidate.source_rfq_label || (candidate.candidate_id && candidate.candidate_id.includes(':rfq') ? candidate.candidate_id.split(':').pop().toUpperCase() : '');
+      const summaryParts = [
+        candidate.sheet_name,
+        rfqLabel,
+        payload.date || 'Date unresolved',
+        labels[candidate.status] || candidate.status,
+        `${candidate.findings.length} finding(s)`
+      ].filter(Boolean);
+      details.append(element('summary', summaryParts.join(' · ')));
+      const adapterMeta = candidate.layout_adapter_id ? `Adapter: ${candidate.layout_adapter_id} (v${candidate.layout_adapter_version || '1.0'}) · ` : '';
+      details.append(element('p', `${adapterMeta}${payload.structures.length} structure(s), ${payload.responses.length} responding CP(s). Sent time: ${payload.sent_at.value || 'Missing'}.`));
       details.append(table(['Tenor', 'Band', 'Benchmark premium', 'Benchmark time'], payload.benchmarks.map(b => [b.tenor, b.band, b.premium, b.valuation_at])));
       const quotes = payload.responses.flatMap(cp => cp.quotes.map(q => [cp.cp, q.tenor, q.band, q.premium, q.swap_ref, cp.arrival_at.value, q.is_synthetic ? 'Synthetic' : 'Supplied']));
       details.append(table(['CP', 'Tenor', 'Band', 'Premium', 'Swap reference', 'Arrival', 'Origin'], quotes));
@@ -186,7 +200,7 @@
     const panel = element('details'); panel.append(element('summary', 'Correct extracted values (with a reason)')); root.append(panel);
     panel.append(element('p', 'Use the source cell shown in the evidence, for example N17 for premium or Q17 for sent time. Use @rfq_date with YYYY-MM-DD to resolve an ambiguous date. Each saved correction resets candidate decisions and acknowledgements.'));
     const sheet = control(panel, 'Worksheet', 'select');
-    preview.candidates.forEach(c => option(sheet, c.sheet_name, c.sheet_name));
+    Array.from(new Set(preview.candidates.map(c => c.sheet_name))).forEach(name => option(sheet, name, name));
     const cell = control(panel, 'Cell or @rfq_date'); cell.placeholder = 'N17';
     const value = control(panel, 'Corrected literal value');
     const clear = checkbox(panel, 'Clear this value (missing)');

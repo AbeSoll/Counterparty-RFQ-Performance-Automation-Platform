@@ -1,6 +1,6 @@
 # RFQ Workbook Upload and Import Framework
 
-Status: Phases 2, 3, 4, and 5 complete; Phase 6 awaits instruction.
+Status: Phases 2, 3, 4, 5, and 6 complete; Phase 7 awaits instruction.
 Updated: 6 September 2026.
 
 ## Objective
@@ -253,9 +253,9 @@ Checkpoint: confirm cutover readiness with evidence before retiring the old path
 | 3. Preview and conflicts | Complete | [Phase 3 delivery and verification](../../../docs/workbook-import-phase-3.md); 120 unittest tests passed; browser correction, acknowledgement, confirmation and existing-RFQ diff verified. All decisions remain staged. |
 | 4. Atomic revision import | Complete | [Phase 4 delivery and verification](../../../docs/workbook-import-phase-4.md); 131 unittest tests passed; schema-7 immutable revision migration, concurrency guards on legacy mutations, atomic staged commit with idempotency, and frozen revision batch export verified. |
 | 5. History and rollback | Complete | [Phase 5 delivery and verification](../../../docs/workbook-import-phase-5.md); 164 unit tests passed (including 9 Phase 5 acceptance tests); revision timeline inspection, compensating atomic rollback, non-cascading conflict guards, idempotency replay, and stale report tagging verified. |
-| 6. Additional layouts | Not started | Depends on Phase 5 |
+| 6. Additional layouts | Complete | [Phase 6 delivery and verification](../../../docs/workbook-import-phase-6.md); 174 platform tests passed (including 10 Phase 6 classification & layout tests); modular versioned adapters (Standard, Flexible, Multi-RFQ, Reference), separator normalization, 2-digit year disclosure, numeric date ambiguity detection, disjoint multi-RFQ extraction, overlap rejection (`RFQ_BOUNDARY_UNKNOWN`), and zero-candidate reference sheet handling verified. |
 | 7. Export separation and cutover | Not started | Depends on Phase 6 |
 
 At each checkpoint report: what changed, acceptance-test evidence, migration/data impact, remaining limitations, and the next phase. Update this table without marking unverified work complete.
 
-Next action: Phase 6 classification and additional supported layouts, after the user's instruction. Support versioned layout adapters, multi-RFQ worksheet extraction, and summary worksheet classification.
+Next action: Phase 7 export separation and cutover, after the user's instruction. Separate immutable source storage, versioned export template, and generated output destinations; route legacy import into preview workflow and retire legacy bypass after parity checks.

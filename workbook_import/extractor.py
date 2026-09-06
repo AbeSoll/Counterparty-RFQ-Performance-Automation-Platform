@@ -193,26 +193,77 @@ class SheetReader:
 
     def date_value(self, value, ref=None):
         if not value: return None
+        val_str = str(value).strip()
+        val_clean = re.sub(r"(?i)[ _-]?(?:rfq\d+|am|pm|\(\d+\))$", "", val_str).strip()
+        from .classification import MONTH_NAMES
+
         try:
-            if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-                return date.fromisoformat(value).isoformat()
-            if ref and re.fullmatch(r"\d+(?:\.0+)?", value):
-                serial = int(Decimal(value))
+            # 1. ISO format (YYYY-MM-DD) or realistic separators (YYYY/MM/DD, YYYY.MM.DD, YYYY_MM_DD)
+            m_iso = re.fullmatch(r"(\d{4})[ _./-](\d{1,2})[ _./-](\d{1,2})", val_clean)
+            if m_iso:
+                y, m, d = int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3))
+                return date(y, m, d).isoformat()
+
+            # 2. Excel serial number (e.g. 46269)
+            if ref and re.fullmatch(r"\d+(?:\.0+)?", val_str):
+                serial = int(Decimal(val_str))
                 if serial == 60 and not self.date1904: raise ValueError()
                 base = date(1904, 1, 1) if self.date1904 else date(1899, 12, 31)
                 return (base + timedelta(days=serial - (1 if not self.date1904 and serial > 60 else 0))).isoformat()
-            match = re.fullmatch(r"(\d{1,2})[ _-]([A-Za-z]+)[ _-](\d{2}|\d{4})(?:_RFQ\d+|_(?:AM|PM)|_\d+)?", value)
-            if match:
-                day, month, year = match.groups()
-                months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
-                yr = int(year) + (2000 if len(year) == 2 else 0)
-                result = date(yr, months.index(month[:3].lower()) + 1, int(day)).isoformat()
-                if len(year) == 2:
-                    self.issue("TWO_DIGIT_YEAR", f"Confirm the full RFQ date: {result}.", ref, "review", result)
-                return result
+
+            # 3. Day - MonthText - Year (e.g. 06-Sep-2026, 6_Sep_26, 4 August 2026, 4.August.2026)
+            m_dmy = re.fullmatch(r"(\d{1,2})[ _./-]([A-Za-z]+)[ _./-](\d{2}|\d{4})", val_clean)
+            if m_dmy:
+                d_str, m_str, y_str = m_dmy.groups()
+                m_lower = m_str.lower()
+                if m_lower in MONTH_NAMES:
+                    m_num = MONTH_NAMES[m_lower]
+                    yr = int(y_str) + (2000 if len(y_str) == 2 else 0)
+                    result = date(yr, m_num, int(d_str)).isoformat()
+                    if len(y_str) == 2:
+                        self.issue("TWO_DIGIT_YEAR", f"Confirm the full RFQ date: {result}.", ref, "review", result)
+                    return result
+
+            # 4. MonthText - Day - Year (e.g. Sep-06-2026, August 4 2026)
+            m_mdy = re.fullmatch(r"([A-Za-z]+)[ _./-](\d{1,2})(?:,?[ _./-](\d{2}|\d{4}))?", val_clean)
+            if m_mdy:
+                m_str, d_str, y_str = m_mdy.groups()
+                m_lower = m_str.lower()
+                if m_lower in MONTH_NAMES and y_str:
+                    m_num = MONTH_NAMES[m_lower]
+                    yr = int(y_str) + (2000 if len(y_str) == 2 else 0)
+                    result = date(yr, m_num, int(d_str)).isoformat()
+                    if len(y_str) == 2:
+                        self.issue("TWO_DIGIT_YEAR", f"Confirm the full RFQ date: {result}.", ref, "review", result)
+                    return result
+
+            # 5. Pure numeric dates (DD/MM/YYYY, MM/DD/YYYY, DD.MM.YYYY, etc.)
+            m_num = re.fullmatch(r"(\d{1,2})[ _./-](\d{1,2})[ _./-](\d{2}|\d{4})", val_clean)
+            if m_num:
+                p1_str, p2_str, y_str = m_num.groups()
+                p1, p2 = int(p1_str), int(p2_str)
+                yr = int(y_str) + (2000 if len(y_str) == 2 else 0)
+                if p1 > 12 and p2 <= 12:
+                    result = date(yr, p2, p1).isoformat()
+                    if len(y_str) == 2:
+                        self.issue("TWO_DIGIT_YEAR", f"Confirm the full RFQ date: {result}.", ref, "review", result)
+                    return result
+                elif p1 <= 12 and p2 > 12:
+                    result = date(yr, p1, p2).isoformat()
+                    if len(y_str) == 2:
+                        self.issue("TWO_DIGIT_YEAR", f"Confirm the full RFQ date: {result}.", ref, "review", result)
+                    return result
+                elif p1 == p2 and p1 <= 12:
+                    result = date(yr, p1, p2).isoformat()
+                    if len(y_str) == 2:
+                        self.issue("TWO_DIGIT_YEAR", f"Confirm the full RFQ date: {result}.", ref, "review", result)
+                    return result
+                elif p1 <= 12 and p2 <= 12 and p1 != p2:
+                    self.issue("AMBIGUOUS_DATE", f"Numeric date '{val_str}' has ambiguous day/month order (both <= 12). Confirm explicit date with @rfq_date correction.", ref)
+                    return None
         except (ValueError, OverflowError):
             pass
-        self.issue("AMBIGUOUS_DATE", "Confirm a valid ISO RFQ date; this date cannot be resolved by the known-layout adapter.", ref)
+        self.issue("AMBIGUOUS_DATE", f"Confirm a valid ISO RFQ date; '{val_str}' cannot be resolved by the layout adapter.", ref)
         return None
 
     def timestamp(self, ref, rfq_date, sent=None):
@@ -275,32 +326,22 @@ def extract_workbook(path, limits=Limits(), corrections=None):
             grid[ref] = {"value": correction["value"], "formula": None, "type": "inlineStr",
                          "original_cell": original, "correction": correction}
         reader = SheetReader(name, grid, package.date1904, date_override)
-        known = all(str(grid.get(ref, {}).get("value") or "").strip().lower() == text.lower() for ref, text in HEADERS.items())
-        summary = bool(re.search(r"summary|checklist|template|^random$|^order$|^ytd$", name, re.I)
-                       or re.fullmatch(r"(?:[A-Za-z]{3,9}[ _-]\d{2,4}|Q[1-4][ _-]\d{4})", name, re.I))
-        item = {"sheet_name": name, "sheet_id": sheet.get("sheetId"), "type": "unknown", "evidence": [], "findings": []}
-        if summary or not known:
-            item["type"] = "reference" if summary else "unknown"
-            item["findings"] = [finding("SUMMARY_SHEET" if summary else "UNKNOWN_LAYOUT",
-                "Reference/template sheet; no RFQ observations extracted." if summary else "This sheet does not match the supported GCEM headers.",
-                severity="info" if summary else "blocked", sheet=name)]
-            sheets.append(item)
-            continue
-        item.update(type="daily_rfq", evidence=["Known GCEM row-16 input headers match."])
-        candidate = extract_known_sheet(reader, f"sheet{index}:rfq1")
-        candidate["source_sheet_id"] = sheet.get("sheetId")
-        candidates.append(candidate)
-        item["candidate_id"] = candidate["candidate_id"]
-        sheets.append(item)
+        from .classification import classify_and_extract_sheet
+        sheet_item, extracted_candidates = classify_and_extract_sheet(reader, index, sheet)
+        sheets.append(sheet_item)
+        candidates.extend(extracted_candidates)
     return {"contract_version": CONTRACT_VERSION, "adapter_version": ADAPTER_VERSION,
             "date_system": "1904" if package.date1904 else "1900", "sheets": sheets,
             "candidates": candidates, "can_commit": False}
 
 
-def extract_known_sheet(r, candidate_id):
-    # Known template uses 15-CP blocks. Discover actual tenor rows rather than inventing a fixed tenor grid.
+def extract_known_sheet(r, candidate_id, header_row=16, max_row=None, rfq_index=1):
+    # Dynamic header row support. Discover actual tenor rows under the specified header row.
+    min_row = header_row + 1
     starts = sorted(int(ref[1:]) for ref, cell in r.grid.items()
-                    if re.fullmatch(r"E\d+", ref) and int(ref[1:]) >= 17 and cell.get("value") not in (None, ""))
+                    if re.fullmatch(r"E\d+", ref) and int(ref[1:]) >= min_row and cell.get("value") not in (None, ""))
+    if max_row is not None:
+        starts = [row for row in starts if row <= max_row]
     starts = [row for row in starts if r.grid.get(f"L{row}", {}).get("value")]
     if any(b - a < len(CANONICAL_CPS) for a, b in zip(starts, starts[1:])):
         r.issue("RFQ_BOUNDARY_UNKNOWN", "Overlapping structure blocks cannot be safely separated.")
@@ -313,18 +354,20 @@ def extract_known_sheet(r, candidate_id):
     if r.confirmed_date:
         r.issue("DATE_CORRECTED", "RFQ date was explicitly corrected; original worksheet evidence is retained.", severity="info", normalized=r.confirmed_date)
     if name_date and dates and name_date not in dates:
-        r.issue("DATE_CONFLICT", "The worksheet date and cell date disagree.", normalized=rfq_date)
+        r.issue("DATE_CONFLICT", f"The worksheet date ({name_date}) and cell date ({rfq_date}) disagree.", normalized=rfq_date, severity="review")
     if not rfq_date:
         r.issue("AMBIGUOUS_DATE", "No unambiguous RFQ date is available.")
     sent_values = []
     for ref, cell in r.grid.items():
-        if re.fullmatch(r"Q\d+", ref) and int(ref[1:]) >= 17 and cell.get("value") not in (None, "", "NA"):
-            value = r.timestamp(ref, rfq_date)
-            if value["value"]: sent_values.append(value["value"])
+        if re.fullmatch(r"Q\d+", ref):
+            r_num = int(ref[1:])
+            if r_num >= min_row and (max_row is None or r_num <= max_row) and cell.get("value") not in (None, "", "NA"):
+                value = r.timestamp(ref, rfq_date)
+                if value["value"]: sent_values.append(value["value"])
     if len(set(sent_values)) > 1:
         r.issue("RFQ_BOUNDARY_UNKNOWN", "Conflicting sent timestamps may indicate multiple exercises in one worksheet.")
-    sent = r.timestamp(f"Q{starts[0] if starts else 17}", rfq_date)
-    r.bind("/sent_at", f"Q{starts[0] if starts else 17}")
+    sent = r.timestamp(f"Q{starts[0] if starts else min_row}", rfq_date)
+    r.bind("/sent_at", f"Q{starts[0] if starts else min_row}")
     r.bind("/date", *(f"C{row}" for row in starts))
     r.issue("ASSUMED_CONTEXT", "Confirm known-template context: Brent CO1, APO put spread, USD/bbl, Indicative, Asia/Kuala_Lumpur.", severity="review")
     # Recognize explicit labelled context without guessing meaning from arbitrary notes.
@@ -386,6 +429,8 @@ def extract_known_sheet(r, candidate_id):
             r.bind(f"/benchmarks/{len(benchmarks)-1}/{field}", f"{column}{row}")
         for offset, expected_cp in enumerate(CANONICAL_CPS):
             n = row + offset
+            if max_row is not None and n > max_row:
+                continue
             cp_ref = f"L{n}"
             cp = canonical_cp_name(r.read(cp_ref))
             if cp != expected_cp:
@@ -422,8 +467,13 @@ def extract_known_sheet(r, candidate_id):
     for index, issue in enumerate(r.findings):
         issue.update(id=f"{candidate_id}:finding{index+1}", candidate_id=candidate_id)
         issue["fields"] = [path for path, sources in r.field_sources.items() if any(s["range"] == issue["range"] for s in sources)]
+    
+    # Derive source RFQ label
+    rfq_name_match = re.search(r"RFQ\d+", r.name, re.I)
+    source_rfq_label = rfq_name_match.group(0).upper() if rfq_name_match and rfq_index == 1 else f"RFQ{rfq_index}"
+
     return {"candidate_id": candidate_id, "sheet_name": r.name,
-            "source_rfq_label": (re.search(r"RFQ\d+", r.name, re.I).group(0).upper() if re.search(r"RFQ\d+", r.name, re.I) else None),
+            "source_rfq_label": source_rfq_label,
             "status": "blocked" if any(f["severity"] == "blocked" for f in r.findings) else "review",
             "snapshot": {"date": rfq_date, "context": {"commodity": "Brent (CO1)", "instrument": "APO_PUT_SPREAD", "currency": "USD", "premium_unit": "USD/bbl", "timezone": "Asia/Kuala_Lumpur"},
                          "sent_at": sent, "structures": structures, "responses": list(responses.values()), "benchmarks": benchmarks, "insights": []},
