@@ -3809,6 +3809,11 @@ async function handleIngestMasterExcel() {
       showToast('Ingest error: ' + data.error, 'error');
       return;
     }
+    if (data.status === 'review_required' && data.review_url) {
+      showToast('Master workbook staged. Directing to review workflow...', 'info');
+      window.location.href = data.review_url;
+      return;
+    }
 
     await loadSessionList();
     await loadSessionData();
@@ -3998,70 +4003,6 @@ async function handleSyncMasterExcel() {
   }
 }
 
-async function handleIngestMasterExcel() {
-  const btn1 = $('#btnIngestExcel');
-  const btn2 = $('#btnIngestExcelQuick');
-  if (btn1) btn1.textContent = '📥 Ingesting...';
-  if (btn2) btn2.textContent = '📥 Ingesting...';
-
-  try {
-    const res = await rfqFetch('/api/ingest-master-excel', { method: 'POST' });
-    const data = await res.json();
-    if (data.error) {
-      showToast('Ingest error: ' + data.error, 'error');
-      return;
-    }
-
-    await loadSessionList();
-    await loadSessionData();
-    closeSessionModalFn();
-
-    const sheetNames = (data.sheets || []).map(s => s.sheet_name).join(', ');
-    const ingestSummary = [
-      `${data.created_count || 0} created`,
-      `${data.updated_count || 0} updated`,
-      `${data.restored_count || 0} restored`,
-    ].join(' · ');
-    showToast(`Excel processed ${data.processed_count || 0} sheet(s): ${ingestSummary}. ${sheetNames}`, 'success');
-  } catch (err) {
-    showToast('Failed to ingest from Master Excel: ' + err.message, 'error');
-  } finally {
-    if (btn1) btn1.textContent = '📥 Ingest from Excel';
-    if (btn2) btn2.textContent = '📥 Ingest';
-  }
-}
-
-function showToast(message, type = 'success') {
-  const container = $('#toastContainer');
-  const toast = document.createElement('div');
-  toast.className = `toast ${type}`;
-  toast.textContent = message;
-  container.appendChild(toast);
-  setTimeout(() => toast.remove(), 3200);
-}
-
-function initTheme() {
-  const saved = localStorage.getItem('rfq_theme') || 'dark';
-  applyTheme(saved);
-}
-
-function applyTheme(theme) {
-  document.documentElement.setAttribute('data-theme', theme);
-  localStorage.setItem('rfq_theme', theme);
-  const btn = $('#themeToggleBtn');
-  const txt = $('#themeToggleText');
-  if (theme === 'light') {
-    if (btn) {
-      btn.title = 'Switch to Night Mode';
-      btn.innerHTML = '🌙 <span id="themeToggleText">Night Mode</span>';
-    }
-  } else {
-    if (btn) {
-      btn.title = 'Switch to Day Mode';
-      btn.innerHTML = '☀️ <span id="themeToggleText">Day Mode</span>';
-    }
-  }
-}
 
 function toggleTheme() {
   const curr = document.documentElement.getAttribute('data-theme') || 'dark';

@@ -24,12 +24,41 @@ from typing import Any, Dict, List, Optional
 from analytics_engine import calculate_monthly_summary
 
 
+def find_export_template() -> Path:
+    env_path = os.environ.get("RFQ_EXPORT_TEMPLATE")
+    if env_path:
+        p = Path(env_path)
+        if p.exists():
+            return p
+    target = Path(__file__).resolve().parent / "templates" / "export_template_v1.xlsx"
+    if target.exists():
+        return target
+    return Path(__file__).resolve().parent / "templates" / "FY2027 PCHP CP P&R Analysis.xlsx"
+
+
 def find_template_workbook() -> Path:
+    env_path = os.environ.get("RFQ_MASTER_WORKBOOK_PATH")
+    if env_path:
+        p = Path(env_path)
+        if p.exists():
+            return p
     target = Path(__file__).resolve().parent / "templates" / "FY2027 PCHP CP P&R Analysis.xlsx"
     return target
 
 
+def get_export_dir() -> Path:
+    env_path = os.environ.get("RFQ_EXPORT_DIR")
+    if env_path:
+        p = Path(env_path)
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    d = Path(__file__).resolve().parent / "exports"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 TEMPLATE_WORKBOOK = find_template_workbook()
+EXPORT_TEMPLATE = find_export_template()
 
 
 def rfq_sheet_name(session_data: dict) -> str:
@@ -131,10 +160,20 @@ class RFQExcelWriter:
     Populates RFQ pricing session data directly into the master Excel workbook.
     """
 
-    def __init__(self, template_path: Optional[Path] = None):
-        self.template_path = Path(template_path or find_template_workbook())
+    def __init__(self, template_path: Optional[Path] = None, *, use_clean_template: bool = True):
+        if template_path is not None:
+            self.template_path = Path(template_path)
+        elif use_clean_template:
+            self.template_path = Path(find_export_template())
+        else:
+            self.template_path = Path(find_template_workbook())
+
         if not self.template_path.exists():
-            raise FileNotFoundError(f"Template workbook not found at: {self.template_path}")
+            fallback = find_template_workbook()
+            if fallback.exists():
+                self.template_path = fallback
+            else:
+                raise FileNotFoundError(f"Template workbook not found at: {self.template_path}")
 
     def export_session(
         self,
@@ -155,8 +194,7 @@ class RFQExcelWriter:
         timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
 
         if output_path is None:
-            output_dir = self.template_path.parent / "exports"
-            output_dir.mkdir(exist_ok=True)
+            output_dir = get_export_dir()
             output_path = output_dir / f"FY2027_PCHP_CP_PR_{sheet_name}_{timestamp_str}.xlsx"
 
         return self._export_sessions_to_package([(session_data, approved_cps)], output_path)
@@ -169,6 +207,7 @@ class RFQExcelWriter:
         *,
         include_synthetic: bool = True,
         insight_scores: Optional[Dict[str, Any]] = None,
+        prune_unrelated: bool = True,
     ) -> Path:
         """
         Create a consolidated monthly master workbook bundling all dated sessions of that month.
@@ -177,8 +216,7 @@ class RFQExcelWriter:
         clean_month = month_str.replace("-", "_")
 
         if output_path is None:
-            output_dir = self.template_path.parent / "exports"
-            output_dir.mkdir(exist_ok=True)
+            output_dir = get_export_dir()
             output_path = output_dir / f"FY2027_PCHP_CP_PR_Master_{clean_month}_{timestamp_str}.xlsx"
 
         sessions_list = [
@@ -191,6 +229,7 @@ class RFQExcelWriter:
             live_summary_month=month_str,
             include_synthetic=include_synthetic,
             insight_scores=insight_scores,
+            prune_unrelated=prune_unrelated,
         )
 
     def sync_to_master(
@@ -203,7 +242,7 @@ class RFQExcelWriter:
         Direct Live Auto-Sync: Updates the single canonical master Excel workbook in-place.
         Returns a dict: {"success": bool, "path": str, "locked": bool, "message": str}
         """
-        target_path = Path(master_path or self.template_path)
+        target_path = Path(master_path or find_template_workbook())
         if not target_path.exists():
             return {
                 "success": False,
@@ -237,6 +276,7 @@ class RFQExcelWriter:
             self._export_sessions_to_package(
                 sessions_to_export=[(session_data, approved_cps)],
                 output_path=tmp_target,
+                prune_unrelated=False,
             )
             # Atomically replace target
             shutil.move(str(tmp_target), str(target_path))
@@ -280,7 +320,7 @@ class RFQExcelWriter:
         insight_scores: Optional[Dict[str, Any]] = None,
     ) -> dict:
         """Atomically sync a complete month so Live_Summary stays cumulative."""
-        target_path = Path(master_path or self.template_path)
+        target_path = Path(master_path or find_template_workbook())
         if not target_path.exists():
             return {
                 "success": False,
@@ -306,6 +346,7 @@ class RFQExcelWriter:
                 sessions_dict,
                 tmp_target,
                 insight_scores=insight_scores,
+                prune_unrelated=False,
             )
             shutil.move(str(tmp_target), str(target_path))
             return {
@@ -343,6 +384,7 @@ class RFQExcelWriter:
         live_summary_month: Optional[str] = None,
         include_synthetic: bool = True,
         insight_scores: Optional[Dict[str, Any]] = None,
+        prune_unrelated: bool = True,
     ) -> Path:
         with zipfile.ZipFile(self.template_path, "r") as zin:
             shared_strings = self._read_shared_strings(zin)
@@ -469,17 +511,42 @@ class RFQExcelWriter:
 
             # Identify protected sheets that must remain 100% untouched and byte-for-byte identical to the template
             protected_sheet_files = set()
-            for s_name, rel_target in sheet_map.items():
+            protected_sheet_names = {
+                "FO_Checklist",
+                "TemplateFOComm",
+                "TemplateByDay",
+                "Live_Summary",
+                "Live Summary",
+                "Random",
+                "Order",
+            }
+            for s_name, rel_target in list(sheet_map.items()):
                 clean_name = re.sub(r"[_\s]+", "", s_name).lower()
-                if "livesummary" in clean_name or s_name in (
-                    "Live_Summary",
-                    "Live Summary",
-                    "FO_Checklist",
-                    "TemplateFOComm",
-                    "TemplateByDay",
-                    "Order",
-                ):
+                if "livesummary" in clean_name or s_name in protected_sheet_names:
                     protected_sheet_files.add(f"xl/{rel_target}")
+
+            # Prune any unrelated historical business sheets from the template if requested
+            exported_dated_sheets = {rfq_sheet_name(s[0]) for s in sessions_to_export}
+            exported_monthly_sheets = set(sessions_by_month.keys())
+            pruned_sheet_files = set()
+            if prune_unrelated:
+                for s_name in list(sheet_map.keys()):
+                    clean_s = re.sub(r"[_\s]+", "", s_name).lower()
+                    is_protected = (
+                        s_name in protected_sheet_names
+                        or "livesummary" in clean_s
+                        or clean_s in ("fochecklist", "templatefocomm", "templatebyday", "random", "order")
+                    )
+                    if is_protected or s_name in exported_dated_sheets or s_name in exported_monthly_sheets:
+                        continue
+                    # This sheet is an unrelated business sheet from the template; prune it
+                    target_rel = sheet_map.pop(s_name)
+                    target_file = f"xl/{target_rel}"
+                    pruned_sheet_files.add(target_file)
+                    updated_existing_sheets.pop(target_file, None)
+                    wb_xml = re.sub(rf'<sheet [^>]*name="{re.escape(s_name)}"[^>]*/>', '', wb_xml)
+                    wb_rels_xml = re.sub(rf'<Relationship [^>]*Target="{re.escape(target_rel)}"[^>]*/>', '', wb_rels_xml)
+                    content_types_xml = re.sub(rf'<Override PartName="/xl/{re.escape(target_rel)}"[^>]*/>', '', content_types_xml)
 
             # Formula caches in the source workbook contain historical #REF!
             # values only in populated sheets. Clean only sheets that were actively updated or newly added.
@@ -519,12 +586,37 @@ class RFQExcelWriter:
             # Build updated sharedStrings.xml
             ss_updated_xml = self._build_shared_strings_xml(shared_strings)
 
+            # Build Dublin Core metadata with revision provenance
+            now_iso = datetime.now().strftime("%Y-%m-%dT%H:%M:%SZ")
+            session_ids = [s[0].get("session_id", "unknown") for s in sessions_to_export]
+            template_ver = "export_template_v1" if "export_template_v1" in str(self.template_path) else "custom_template"
+            keywords_str = f"policy=frozen_revisions; template_version={template_ver}; session_count={len(sessions_to_export)}; sessions={','.join(session_ids)}"
+            desc_str = f"Exported from database revisions at {now_iso}. Sessions: {', '.join(session_ids)}"
+            core_props_xml = (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+                '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" '
+                'xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" '
+                'xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+                '<dc:title>GCEM Crude Oil Brent APO Put Spread RFQ Report</dc:title>'
+                '<dc:subject>PETRONAS GCEM RFQ Pricing Analysis</dc:subject>'
+                '<dc:creator>Counterparty RFQ Performance Automation Platform</dc:creator>'
+                f'<cp:keywords>{keywords_str}</cp:keywords>'
+                f'<dc:description>{desc_str}</dc:description>'
+                '<cp:lastModifiedBy>Counterparty RFQ Performance Automation Platform</cp:lastModifiedBy>'
+                f'<dcterms:modified xsi:type="dcterms:W3CDTF">{now_iso}</dcterms:modified>'
+                '</cp:coreProperties>'
+            )
+
             # Write clean ZIP package
             with zipfile.ZipFile(output_path, "w", zipfile.ZIP_DEFLATED) as zout:
+                core_written = False
                 for item in zin.infolist():
-                    # Skip old calcChain completely
-                    if item.filename == "xl/calcChain.xml":
+                    # Skip old calcChain and pruned sheets
+                    if item.filename == "xl/calcChain.xml" or item.filename in pruned_sheet_files:
                         continue
+                    elif item.filename == "docProps/core.xml":
+                        zout.writestr(item, core_props_xml.encode("utf-8"))
+                        core_written = True
                     elif item.filename == "[Content_Types].xml":
                         zout.writestr(item, content_types_updated.encode("utf-8"))
                     elif item.filename == "xl/workbook.xml":
@@ -541,6 +633,9 @@ class RFQExcelWriter:
                 # Write any new worksheets
                 for fname, xml_str in new_sheets_to_add.items():
                     zout.writestr(fname, xml_str.encode("utf-8"))
+
+                if not core_written:
+                    zout.writestr("docProps/core.xml", core_props_xml.encode("utf-8"))
 
         return output_path
 
