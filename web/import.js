@@ -90,6 +90,7 @@
       const updated = await request(`/api/import-previews/${preview.preview_id}`);
       await renderPreview(updated);
       renderBatchResults(batch);
+      await refreshBatches();
       byId('importStatus').textContent = `Import committed. ${batch.counts.create} created, ${batch.counts.revision} revised, ${batch.counts.no_change} unchanged, ${batch.counts.skip} skipped.`;
     }); commit.dataset.unavailable = String(!preview.can_commit || preview.state === 'committed'); commit.disabled = commit.dataset.unavailable === 'true';
     if (preview.state === 'committed') {
@@ -283,8 +284,164 @@
     await refresh(); await extract(source.source_id);
   }));
   byId('refreshSources').addEventListener('click', () => perform(refresh));
+
+  async function refreshBatches() {
+    const data = await request('/api/import-batches');
+    const list = byId('batchHistoryList');
+    if (!list) return;
+    list.replaceChildren();
+    if (!data.batches || !data.batches.length) {
+      list.append(element('p', 'No import batches recorded yet.'));
+      return;
+    }
+    data.batches.forEach(batch => {
+      const entry = element('div', undefined, 'batch-entry');
+      const header = element('div', undefined, 'batch-entry-header');
+      const title = element('h3', `Batch ${batch.batch_id.slice(0, 8)}…`);
+      title.title = `Full Batch ID: ${batch.batch_id}`;
+      header.append(title);
+      const isRolledBack = batch.database_status === 'rolled_back';
+      const badge = element('span', isRolledBack ? 'Rolled Back' : 'Committed', `batch-badge ${isRolledBack ? 'badge-rolledback' : 'badge-committed'}`);
+      header.append(badge);
+      entry.append(header);
+
+      const meta = element('div', undefined, 'batch-entry-meta');
+      const createdStr = batch.created_at ? new Date(batch.created_at).toLocaleString() : 'Unknown date';
+      meta.append(element('p', `Source: ${batch.original_filename || 'Unknown source'} · Created: ${createdStr}`));
+      if (batch.counts) {
+        meta.append(element('p', `Counts: ${batch.counts.create || 0} created · ${batch.counts.revision || 0} revised · ${batch.counts.no_change || 0} unchanged · ${batch.counts.skip || 0} skipped`));
+      }
+      if (isRolledBack && batch.rollback_metadata) {
+        const rb = batch.rollback_metadata;
+        const rbDate = rb.rolled_back_at ? new Date(rb.rolled_back_at).toLocaleString() : 'Unknown';
+        meta.append(element('p', `Rolled back: ${rbDate} — Reason: ${rb.reason || 'No reason specified'}`, 'review-error'));
+      }
+      entry.append(meta);
+
+      const actions = element('div', undefined, 'batch-actions');
+      const btn = element('button', isRolledBack ? 'View Rollback Details' : 'Inspect & Rollback', 'btn btn-secondary');
+      btn.type = 'button';
+      btn.addEventListener('click', () => perform(() => openRollbackPreview(batch.batch_id)));
+      actions.append(btn);
+      entry.append(actions);
+      list.append(entry);
+    });
+  }
+
+  async function openRollbackPreview(batchId) {
+    const preview = await request(`/api/import-batches/${batchId}/rollback-preview`);
+    const modal = byId('rollbackModal');
+    const body = byId('rollbackModalBody');
+    body.replaceChildren();
+
+    const titleEl = byId('rollbackModalTitle');
+    titleEl.textContent = `Batch Rollback: ${batchId.slice(0, 8)}…`;
+
+    const summary = element('p', `Batch Status: ${(preview.batch_status || 'unknown').toUpperCase()} · Target Batch: ${batchId}`);
+    body.append(summary);
+
+    if (preview.batch_status === 'rolled_back') {
+      const banner = element('div', undefined, 'rollback-banner rollback-banner-warning');
+      banner.textContent = 'This batch has already been rolled back. Below is the historical compensating record.';
+      body.append(banner);
+    } else if (preview.can_rollback) {
+      const banner = element('div', undefined, 'rollback-banner rollback-banner-success');
+      banner.textContent = 'Safe to roll back. No downstream edits, newer batch revisions, or active dependent Insight sessions exist for this batch.';
+      body.append(banner);
+    } else {
+      const banner = element('div', undefined, 'rollback-banner rollback-banner-danger');
+      banner.append(element('strong', 'Rollback is BLOCKED by dependency safeguards.'));
+      banner.append(element('p', 'Cascading rollbacks are not permitted. The following conflict(s) must be resolved first:'));
+      const list = element('ul', undefined, 'rollback-conflicts-list');
+      (preview.conflicts || []).forEach(c => {
+        const li = element('li');
+        li.textContent = `Session ${c.session_id}: ${c.reason} (${c.type.replace(/_/g, ' ')})`;
+        list.append(li);
+      });
+      banner.append(list);
+      body.append(banner);
+    }
+
+    if (preview.affected_sessions && preview.affected_sessions.length) {
+      body.append(element('h4', 'Compensating Session Actions'));
+      const rows = preview.affected_sessions.map(s => [
+        s.session_id,
+        s.action === 'tombstone' ? 'Tombstone (mark deleted)' : 'Revert to prior revision',
+        s.target_revision_id ? s.target_revision_id.slice(0, 8) + '…' : 'None',
+        s.active_revision_id ? s.active_revision_id.slice(0, 8) + '…' : 'None'
+      ]);
+      body.append(table(['Session ID', 'Compensating Action', 'Target Revision', 'Active Revision'], rows));
+    }
+
+    if (preview.affected_reports && preview.affected_reports.length) {
+      const reportNotice = element('div', undefined, 'rollback-banner rollback-banner-warning');
+      reportNotice.append(element('strong', 'Impacted Excel Report Manifests:'));
+      const rptList = element('ul', undefined, 'rollback-conflicts-list');
+      preview.affected_reports.forEach(r => {
+        const li = element('li');
+        li.textContent = `${r.report_id} (${r.month}): status will update to stale_due_to_rollback. Physical file on disk is preserved.`;
+        rptList.append(li);
+      });
+      reportNotice.append(rptList);
+      body.append(reportNotice);
+    }
+
+    const footer = element('div', undefined, 'rollback-modal-actions');
+    const closeBtn = element('button', 'Close', 'btn btn-secondary');
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', () => modal.classList.remove('visible'));
+    footer.append(closeBtn);
+
+    if (preview.can_rollback && preview.batch_status !== 'rolled_back') {
+      const reasonBox = element('div', undefined, 'rollback-reason-box');
+      reasonBox.append(element('label', 'Rollback reason (required, minimum 5 characters):'));
+      const reasonInput = element('textarea');
+      reasonInput.id = 'rollbackReasonInput';
+      reasonInput.placeholder = 'e.g. Corrected source workbook required due to incorrect benchmark strike inputs...';
+      reasonBox.append(reasonInput);
+      body.append(reasonBox);
+
+      const confirmBtn = element('button', 'Confirm Atomic Rollback', 'btn btn-danger');
+      confirmBtn.type = 'button';
+      confirmBtn.addEventListener('click', async () => {
+        const reason = reasonInput.value.trim();
+        if (!reason || reason.length < 5) {
+          alert('Please enter an operator reason of at least 5 characters.');
+          return;
+        }
+        if (!confirm(`Are you sure you want to roll back batch ${batchId}? This will atomically revert modified RFQs and tombstone created RFQs.`)) {
+          return;
+        }
+        await perform(async () => {
+          const idempotencyKey = `rollback-${batchId}-${Date.now()}`;
+          const res = await request(`/api/import-batches/${batchId}/rollback`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey },
+            body: JSON.stringify({ rollback_token: preview.rollback_token, reason })
+          });
+          modal.classList.remove('visible');
+          byId('importStatus').textContent = `Batch rolled back. ${res.tombstoned_count} session(s) tombstoned, ${res.reverted_count} session(s) reverted to prior revisions.`;
+          await refreshBatches();
+        });
+      });
+      footer.append(confirmBtn);
+    }
+
+    body.append(footer);
+    modal.classList.add('visible');
+  }
+
+  byId('refreshBatches')?.addEventListener('click', () => perform(refreshBatches));
+  byId('closeRollbackModal')?.addEventListener('click', () => {
+    byId('rollbackModal')?.classList.remove('visible');
+  });
+  byId('rollbackModal')?.addEventListener('click', (e) => {
+    if (e.target === byId('rollbackModal')) byId('rollbackModal').classList.remove('visible');
+  });
+
   perform(async () => {
     await refresh();
+    await refreshBatches();
     const previewId = new URLSearchParams(location.search).get('preview');
     if (previewId) await renderPreview(await request(`/api/import-previews/${encodeURIComponent(previewId)}`));
   });

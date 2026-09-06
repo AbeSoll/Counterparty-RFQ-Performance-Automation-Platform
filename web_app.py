@@ -750,8 +750,20 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 row=db.execute('SELECT * FROM report_manifests WHERE report_id=?',(path.rsplit('/',1)[-1],)).fetchone()
                 return self._json_response(dict(row) if row else {'error':'Report not found'},200 if row else 404)
 
-        if path == "/api/workbook-sources" or path.startswith("/api/import-previews/") or path.startswith('/api/import-batches/'):
+        if path in ("/api/import-batches", "/api/workbook-sources") or path.startswith("/api/import-previews/") or path.startswith('/api/import-batches/'):
             return self._handle_workbook_staging(path, "GET")
+
+        m_revs = re.fullmatch(r'/api/sessions/([^/]+)/revisions', path)
+        if m_revs:
+            sid = m_revs.group(1)
+            rev_data = session_manager.repository.list_revisions(sid)
+            return self._json_response(rev_data if rev_data else {"error": "Session not found"}, 200 if rev_data else 404)
+
+        m_rev = re.fullmatch(r'/api/sessions/([^/]+)/revisions/([^/]+)', path)
+        if m_rev:
+            sid, rid = m_rev.group(1), m_rev.group(2)
+            rev_item = session_manager.repository.get_revision(sid, rid)
+            return self._json_response(rev_item if rev_item else {"error": "Revision not found"}, 200 if rev_item else 404)
 
         if path == "/":
             self.path = "/index.html"
@@ -798,7 +810,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
 
-        if path in ("/api/workbook-sources", "/api/workbook-sources/register-current", "/api/import-previews", '/api/import-batches') or re.fullmatch(r"/api/import-previews/[a-f0-9]{32}/decisions", path) or re.fullmatch(r'/api/import-batches/[a-f0-9]{32}/export',path):
+        if path in ("/api/workbook-sources", "/api/workbook-sources/register-current", "/api/import-previews", '/api/import-batches') or re.fullmatch(r"/api/import-previews/[a-f0-9\-]+/decisions", path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/export',path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/rollback-preview',path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/rollback',path):
             return self._handle_workbook_staging(path, "POST")
 
         if path == "/api/sessions/load":
@@ -872,9 +884,15 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 raise ImportFailure("ORIGIN_REJECTED", "Use the workbook upload page on this server.", 403)
             service = get_workbook_import_service()
             if method == "GET":
+                if path == "/api/import-batches":
+                    from workbook_import.rollback import list_batches
+                    return self._json_response(list_batches(service))
+                if path.endswith('/rollback-preview') and path.startswith('/api/import-batches/'):
+                    from workbook_import.rollback import preview_rollback
+                    return self._json_response(preview_rollback(service, path.split('/')[3]))
                 if path.startswith('/api/import-batches/'):
-                    from workbook_import.commit import get_batch
-                    return self._json_response(get_batch(service,path.rsplit('/',1)[-1]))
+                    from workbook_import.rollback import get_batch_detail
+                    return self._json_response(get_batch_detail(service,path.rsplit('/',1)[-1]))
                 if path == "/api/workbook-sources":
                     return self._json_response({"sources": service.store.list_sources(), "max_upload_bytes": service.store.limits.upload_bytes})
                 preview_id = path.removeprefix("/api/import-previews/")
@@ -886,6 +904,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 result = service.upload(stream, filename)
                 return self._json_response(result, 200 if result["duplicate"] else 201)
             body = json_body(self)
+            if path.endswith('/rollback-preview') and path.startswith('/api/import-batches/'):
+                from workbook_import.rollback import preview_rollback
+                return self._json_response(preview_rollback(service, path.split('/')[3]))
+            if path.endswith('/rollback') and path.startswith('/api/import-batches/'):
+                from workbook_import.rollback import execute_rollback
+                return self._json_response(execute_rollback(service, path.split('/')[3], body.get('rollback_token'), body.get('reason'), self.headers.get('Idempotency-Key')))
             if path.endswith('/export') and path.startswith('/api/import-batches/'):
                 from workbook_import.commit import export_batch
                 return self._json_response(export_batch(service,path.split('/')[3]))

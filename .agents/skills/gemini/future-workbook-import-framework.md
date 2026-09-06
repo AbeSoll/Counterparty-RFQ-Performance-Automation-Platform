@@ -1,6 +1,6 @@
 # RFQ Workbook Upload and Import Framework
 
-Status: Phases 2 and 3 complete; Phase 4 awaits instruction.
+Status: Phases 2, 3, 4, and 5 complete; Phase 6 awaits instruction.
 Updated: 6 September 2026.
 
 ## Objective
@@ -252,10 +252,10 @@ Checkpoint: confirm cutover readiness with evidence before retiring the old path
 | 2. Upload and staging | Complete | [Phase 2 delivery and verification](../../../docs/workbook-import-phase-2.md); 109 unittest tests passed; browser snapshot and synthetic upload verified. |
 | 3. Preview and conflicts | Complete | [Phase 3 delivery and verification](../../../docs/workbook-import-phase-3.md); 120 unittest tests passed; browser correction, acknowledgement, confirmation and existing-RFQ diff verified. All decisions remain staged. |
 | 4. Atomic revision import | Complete | [Phase 4 delivery and verification](../../../docs/workbook-import-phase-4.md); 131 unittest tests passed; schema-7 immutable revision migration, concurrency guards on legacy mutations, atomic staged commit with idempotency, and frozen revision batch export verified. |
-| 5. History and rollback | Not started | Depends on Phase 4 |
+| 5. History and rollback | Complete | [Phase 5 delivery and verification](../../../docs/workbook-import-phase-5.md); 164 unit tests passed (including 9 Phase 5 acceptance tests); revision timeline inspection, compensating atomic rollback, non-cascading conflict guards, idempotency replay, and stale report tagging verified. |
 | 6. Additional layouts | Not started | Depends on Phase 5 |
 | 7. Export separation and cutover | Not started | Depends on Phase 6 |
 
 At each checkpoint report: what changed, acceptance-test evidence, migration/data impact, remaining limitations, and the next phase. Update this table without marking unverified work complete.
 
-Next action: Phase 5 history and rollback, after the user's instruction. Provide operator interfaces to browse revision histories, audit trail inspection, and roll back or restore previous revisions safely.
+Next action: Phase 6 classification and additional supported layouts, after the user's instruction. Support versioned layout adapters, multi-RFQ worksheet extraction, and summary worksheet classification.

@@ -47,6 +47,9 @@
         <button id="btnIngestExcelQuick" class="btn btn-xs btn-primary"
           style="border-color:rgba(16,185,129,0.4); color:#10b981;"
           title="Scan & Ingest historical sheets from Master Excel">📥 Ingest</button>
+        <button id="btnSessionHistory" class="btn btn-xs btn-secondary"
+          style="border-color:rgba(56,189,248,0.4); color:#38bdf8;"
+          title="View RFQ Revision History & Snapshots">📜 History</button>
       </div>
       <button id="sessionConfigBtn" class="btn btn-sm btn-secondary">
         ⚙️ <span id="sessionSummaryPill">Aug 18 · 4 Tenors (8 Quotes)</span>
@@ -825,6 +828,33 @@
           <button id="confirmModalCancelBtn" class="btn btn-secondary">Cancel</button>
           <button id="confirmModalActionBtn" class="btn btn-danger"
             style="background:var(--red); color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:600; cursor:pointer;">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- RFQ Revision History & Snapshots Modal -->
+    <div class="modal-backdrop" id="sessionHistoryModal" role="dialog" aria-modal="true"
+      aria-labelledby="sessionHistoryTitle" style="z-index: 1500;">
+      <div class="modal-card" style="max-width: 820px;">
+        <div class="modal-header">
+          <div class="modal-title" id="sessionHistoryTitle" style="display:flex; align-items:center; gap:8px;">
+            <span>📜</span>
+            <span>RFQ Revision History &amp; Point-in-Time Snapshots</span>
+          </div>
+          <button class="modal-close" id="closeSessionHistoryModal">✕</button>
+        </div>
+        <div class="modal-body" id="sessionHistoryBody" style="padding: 20px 24px;">
+          <div id="sessionHistorySummary" style="font-size: 13.5px; color: var(--text-secondary); margin-bottom: 12px;"></div>
+          <div id="sessionHistoryTimeline" style="display: flex; flex-direction: column; gap: 12px;"></div>
+          <div id="snapshotInspectionSection" style="display: none; margin-top: 16px; padding: 16px; border: 1px solid var(--border-subtle); border-radius: 8px; background: rgba(15, 23, 42, 0.6);">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+              <h4 id="snapshotInspectionTitle" style="margin:0; font-size:14px; color:#38bdf8; display:flex; align-items:center; gap:6px;">
+                <span>🔍</span> <span id="snapshotInspectionLabel">Snapshot Inspection</span>
+              </h4>
+              <button id="closeSnapshotInspectionBtn" class="btn btn-xs btn-secondary" type="button">✕ Close Snapshot</button>
+            </div>
+            <div id="snapshotInspectionDetails"></div>
+          </div>
         </div>
       </div>
     </div>

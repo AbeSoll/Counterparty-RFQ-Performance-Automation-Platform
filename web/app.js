@@ -224,6 +224,7 @@ async function init() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (sessionModal?.classList.contains('visible')) closeSessionModalFn();
+    if ($('#sessionHistoryModal')?.classList.contains('visible')) closeSessionHistoryModalFn();
     if ($('#confirmModal')?.classList.contains('visible')) $('#confirmModalClose')?.click();
   });
 
@@ -372,6 +373,15 @@ async function init() {
   // Topbar Session Selector Listeners
   sessionSelect?.addEventListener('change', handleSwitchSession);
   btnNewSession?.addEventListener('click', handleNewSessionClick);
+  $('#btnSessionHistory')?.addEventListener('click', handleOpenSessionHistory);
+  $('#closeSessionHistoryModal')?.addEventListener('click', closeSessionHistoryModalFn);
+  $('#sessionHistoryModal')?.addEventListener('click', (e) => {
+    if (e.target === $('#sessionHistoryModal')) closeSessionHistoryModalFn();
+  });
+  $('#closeSnapshotInspectionBtn')?.addEventListener('click', () => {
+    const sec = $('#snapshotInspectionSection');
+    if (sec) sec.style.display = 'none';
+  });
 
   // Filter pills
   isdaFilterGroup?.addEventListener('click', (e) => {
@@ -639,6 +649,209 @@ function openSessionModal() {
 function closeSessionModalFn() {
   sessionModal.classList.remove('visible');
   state.isCreatingSession = false;
+}
+
+function closeSessionHistoryModalFn() {
+  const modal = $('#sessionHistoryModal');
+  if (modal) modal.classList.remove('visible');
+  const sec = $('#snapshotInspectionSection');
+  if (sec) sec.style.display = 'none';
+}
+
+async function handleOpenSessionHistory() {
+  const sid = state.session?.session_id;
+  if (!sid) {
+    showToast('No active RFQ session selected', 'warning');
+    return;
+  }
+
+  const modal = $('#sessionHistoryModal');
+  const summaryEl = $('#sessionHistorySummary');
+  const timelineEl = $('#sessionHistoryTimeline');
+  const snapshotSec = $('#snapshotInspectionSection');
+
+  if (!modal || !timelineEl) return;
+
+  if (snapshotSec) snapshotSec.style.display = 'none';
+  if (summaryEl) summaryEl.textContent = `Loading revision history for ${sid}…`;
+  timelineEl.innerHTML = '<div style="padding: 20px; text-align: center; color: var(--text-muted);">Fetching revisions…</div>';
+  modal.classList.add('visible');
+
+  try {
+    const res = await rfqFetch(`/api/sessions/${encodeURIComponent(sid)}/revisions`);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.error || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    if (summaryEl) {
+      summaryEl.textContent = `Session: ${data.session_id} · Total Revisions: ${data.total_revisions} · Active: ${data.active_revision_id ? data.active_revision_id.slice(0, 8) + '…' : 'None'} (Row Version: ${data.row_version ?? 1})`;
+    }
+
+    timelineEl.innerHTML = '';
+    if (!data.revisions || !data.revisions.length) {
+      timelineEl.innerHTML = '<div style="padding: 16px; color: var(--text-muted);">No revisions recorded for this session.</div>';
+      return;
+    }
+
+    data.revisions.forEach((rev, idx) => {
+      const isActive = rev.revision_id === data.active_revision_id;
+      const card = document.createElement('div');
+      card.className = `rev-timeline-item ${isActive ? 'active' : ''}`;
+
+      const originClass = `rev-origin-${rev.origin || 'baseline'}`;
+      const createdStr = rev.created_at ? new Date(rev.created_at).toLocaleString() : 'Unknown date';
+      const shortId = rev.revision_id ? rev.revision_id.slice(0, 8) : 'unknown';
+
+      card.innerHTML = `
+        <div class="rev-timeline-header">
+          <div class="rev-timeline-title">
+            <span style="font-size:15px; font-weight:700;">Revision #${rev.revision_number || (idx + 1)}</span>
+            <code style="font-size:12px; color:var(--text-muted); padding:2px 6px; background:rgba(255,255,255,0.05); border-radius:4px;" title="${rev.revision_id}">${shortId}…</code>
+            <span class="rev-badge-origin ${originClass}">${rev.origin || 'baseline'}</span>
+            ${isActive ? '<span class="rev-badge-active">Active Now</span>' : ''}
+          </div>
+          <div style="font-size:12px; color:var(--text-muted);">${createdStr}</div>
+        </div>
+        <div class="rev-timeline-meta">
+          <strong>Reason:</strong> ${escHtml(rev.reason || 'No description recorded')}
+          ${rev.batch_id ? `<br><strong>Import Batch:</strong> <code style="font-size:11px; color:#38bdf8;">${rev.batch_id}</code>` : ''}
+          ${rev.candidate_id ? ` · <strong>Candidate:</strong> <code>${rev.candidate_id}</code>` : ''}
+        </div>
+        <div class="rev-timeline-actions">
+          <button class="btn btn-xs btn-secondary btn-inspect-rev" data-sid="${escHtml(data.session_id)}" data-rid="${escHtml(rev.revision_id)}">
+            🔍 Inspect Frozen Snapshot
+          </button>
+        </div>
+      `;
+
+      const inspectBtn = card.querySelector('.btn-inspect-rev');
+      inspectBtn?.addEventListener('click', () => {
+        inspectSessionSnapshot(data.session_id, rev.revision_id);
+      });
+
+      timelineEl.appendChild(card);
+    });
+  } catch (err) {
+    if (summaryEl) summaryEl.textContent = `Failed to load revision history: ${err.message}`;
+    timelineEl.innerHTML = `<div style="padding: 16px; color: var(--red);">Error: ${escHtml(err.message)}</div>`;
+  }
+}
+
+async function inspectSessionSnapshot(sessionId, revisionId) {
+  const snapshotSec = $('#snapshotInspectionSection');
+  const labelEl = $('#snapshotInspectionLabel');
+  const detailsEl = $('#snapshotInspectionDetails');
+
+  if (!snapshotSec || !detailsEl) return;
+
+  snapshotSec.style.display = 'block';
+  if (labelEl) labelEl.textContent = `Revision ${revisionId.slice(0, 8)}… Snapshot Details`;
+  detailsEl.innerHTML = '<div style="padding: 12px; text-align: center; color: var(--text-muted);">Loading snapshot details…</div>';
+  snapshotSec.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+  try {
+    const res = await rfqFetch(`/api/sessions/${encodeURIComponent(sessionId)}/revisions/${encodeURIComponent(revisionId)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const payload = data.payload || {};
+
+    const sentAt = payload.rfq_t || payload.sent_at?.value || 'N/A';
+    const commodity = payload.commodity || 'Brent (CO1)';
+    const tenors = Array.isArray(payload.tenors) ? payload.tenors.join(', ') : 'N/A';
+    const bbgQuotes = payload.bbg_benchmarks || {};
+    const bbgCount = Object.keys(bbgQuotes).length;
+    const approvedCPs = payload.approved_cps || {};
+    const cpCount = Object.keys(approvedCPs).length;
+    const insights = Array.isArray(payload.insights) ? payload.insights : [];
+
+    let bbgRowsHtml = '';
+    Object.entries(bbgQuotes).forEach(([key, b]) => {
+      bbgRowsHtml += `<tr>
+        <td>${escHtml(b.tenor || key.split('|')[0])}</td>
+        <td>${escHtml(b.band || key.split('|')[1] || '')}</td>
+        <td>${b.premium != null ? Number(b.premium).toFixed(2) : '—'}</td>
+        <td>${b.atm_strike != null ? Number(b.atm_strike).toFixed(2) : '—'}</td>
+        <td>${b.lower_strike != null ? Number(b.lower_strike).toFixed(2) : '—'}</td>
+        <td>${b.swap_ref != null ? Number(b.swap_ref).toFixed(2) : '—'}</td>
+      </tr>`;
+    });
+
+    let cpRowsHtml = '';
+    Object.entries(approvedCPs).forEach(([cpName, cp]) => {
+      const qCount = Array.isArray(cp.quotes) ? cp.quotes.length : 0;
+      cpRowsHtml += `<tr>
+        <td><strong>${escHtml(cpName)}</strong></td>
+        <td>${escHtml(cp.rfq_a || '—')}</td>
+        <td>${qCount} quote(s)</td>
+        <td>${cp.status || 'approved'}</td>
+      </tr>`;
+    });
+
+    let insightsHtml = '';
+    if (insights.length) {
+      insightsHtml = `
+        <h5 style="margin:12px 0 6px; font-size:13px; color:#e2e8f0;">Market Insight Scores (${insights.length})</h5>
+        <div style="display:flex; flex-wrap:wrap; gap:8px;">
+          ${insights.map(i => `<span style="padding:3px 8px; background:rgba(56,189,248,0.1); border:1px solid #38bdf8; border-radius:4px; font-size:12px;"><strong>${escHtml(i.cp)}:</strong> ${i.score} (${escHtml(i.source_session_id || i.source_kind || 'session')})</span>`).join('')}
+        </div>
+      `;
+    }
+
+    detailsEl.innerHTML = `
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-bottom:12px;">
+        <div style="background:rgba(255,255,255,0.03); padding:8px 12px; border-radius:6px;">
+          <div style="font-size:11px; color:var(--text-muted);">Commodity & Sent Time</div>
+          <div style="font-weight:600;">${escHtml(commodity)} @ ${escHtml(sentAt)}</div>
+        </div>
+        <div style="background:rgba(255,255,255,0.03); padding:8px 12px; border-radius:6px;">
+          <div style="font-size:11px; color:var(--text-muted);">Configured Tenors</div>
+          <div style="font-weight:600;">${escHtml(tenors)}</div>
+        </div>
+        <div style="background:rgba(255,255,255,0.03); padding:8px 12px; border-radius:6px;">
+          <div style="font-size:11px; color:var(--text-muted);">BBG Benchmarks</div>
+          <div style="font-weight:600;">${bbgCount} benchmark quote(s)</div>
+        </div>
+        <div style="background:rgba(255,255,255,0.03); padding:8px 12px; border-radius:6px;">
+          <div style="font-size:11px; color:var(--text-muted);">Responding CPs</div>
+          <div style="font-weight:600;">${cpCount} approved CP(s)</div>
+        </div>
+      </div>
+
+      ${bbgRowsHtml ? `
+        <details style="margin:10px 0;">
+          <summary style="cursor:pointer; font-weight:600; color:#38bdf8;">Bloomberg Benchmark Rates (${bbgCount})</summary>
+          <div class="table-wrap" style="max-height:200px; overflow-y:auto; margin-top:6px;">
+            <table class="table" style="font-size:12px;">
+              <thead><tr><th>Tenor</th><th>Band</th><th>Premium</th><th>ATM Strike</th><th>Lower Strike</th><th>Swap Ref</th></tr></thead>
+              <tbody>${bbgRowsHtml}</tbody>
+            </table>
+          </div>
+        </details>
+      ` : ''}
+
+      ${cpRowsHtml ? `
+        <details style="margin:10px 0;">
+          <summary style="cursor:pointer; font-weight:600; color:#38bdf8;">Approved CP Responses (${cpCount})</summary>
+          <div class="table-wrap" style="max-height:200px; overflow-y:auto; margin-top:6px;">
+            <table class="table" style="font-size:12px;">
+              <thead><tr><th>Counterparty</th><th>RFQ Arrival Time (RFQ.A)</th><th>Quotes</th><th>Status</th></tr></thead>
+              <tbody>${cpRowsHtml}</tbody>
+            </table>
+          </div>
+        </details>
+      ` : ''}
+
+      ${insightsHtml}
+
+      <details style="margin-top:12px;">
+        <summary style="cursor:pointer; font-size:12px; color:var(--text-muted);">View Raw Snapshot JSON</summary>
+        <div class="snapshot-box">${escHtml(JSON.stringify(payload, null, 2))}</div>
+      </details>
+    `;
+  } catch (err) {
+    detailsEl.innerHTML = `<div style="padding:12px; color:var(--red);">Failed to load snapshot details: ${escHtml(err.message)}</div>`;
+  }
 }
 
 function updateSessionStructureCalculation() {

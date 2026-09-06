@@ -294,3 +294,58 @@ class RevisionRepositoryMixin:
                 row=db.execute('SELECT * FROM rfq_sessions WHERE session_id=? AND deleted_at IS NULL',(sid,)).fetchone()
                 result.extend({**r,'score':float(r['score'])} for r in (revision_payload(db,row) or {}).get('insight_ratings',{}).values())
             return result
+
+    def list_revisions(self, session_id):
+        with self._connection() as db:
+            db.execute('BEGIN')
+            session = db.execute('SELECT * FROM rfq_sessions WHERE session_id=?', (session_id,)).fetchone()
+            if not session: return None
+            active_id = session['active_revision_id']
+            rows = db.execute('SELECT * FROM rfq_revisions WHERE session_id=? ORDER BY revision_number ASC', (session_id,)).fetchall()
+            return {
+                'session_id': session_id,
+                'active_revision_id': active_id,
+                'row_version': session['row_version'],
+                'deleted_at': session['deleted_at'],
+                'revisions': [
+                    {
+                        'revision_id': r['revision_id'],
+                        'revision_number': r['revision_number'],
+                        'predecessor_id': r['predecessor_id'],
+                        'content_hash': r['content_hash'],
+                        'fingerprint_version': r['fingerprint_version'],
+                        'origin': r['origin'],
+                        'source_id': r['source_id'],
+                        'candidate_id': r['candidate_id'],
+                        'batch_id': r['batch_id'],
+                        'actor_kind': r['actor_kind'],
+                        'actor_id': r['actor_id'],
+                        'created_at': r['created_at'],
+                        'reason': r['reason'],
+                        'is_active': (r['revision_id'] == active_id)
+                    }
+                    for r in rows
+                ]
+            }
+
+    def get_revision(self, session_id, revision_id):
+        with self._connection() as db:
+            db.execute('BEGIN')
+            rev = db.execute('SELECT * FROM rfq_revisions WHERE session_id=? AND revision_id=?', (session_id, revision_id)).fetchone()
+            if not rev: return None
+            payload = json.loads(rev['snapshot_json'])
+            session = db.execute('SELECT * FROM rfq_sessions WHERE session_id=?', (session_id,)).fetchone()
+            payload.update(
+                revision_id=rev['revision_id'],
+                revision_number=rev['revision_number'],
+                predecessor_id=rev['predecessor_id'],
+                origin=rev['origin'],
+                reason=rev['reason'],
+                created_at=rev['created_at'],
+                source_id=rev['source_id'],
+                candidate_id=rev['candidate_id'],
+                batch_id=rev['batch_id'],
+                is_active=bool(session and session['active_revision_id'] == rev['revision_id']),
+                row_version=session['row_version'] if session else None
+            )
+            return payload

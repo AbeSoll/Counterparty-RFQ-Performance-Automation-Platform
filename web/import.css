@@ -47,3 +47,22 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .batch-export-section h4 { margin: 0 0 0.5rem; font-size: 0.95rem; color: #e2e8f0; }
 .batch-output-row { padding: 6px 0; font-size: 13px; color: #cbd5e1; }
 .batch-output-row code { display: block; font-size: 11px; color: #94a3b8; margin-top: 2px; }
+
+/* Batch History & Rollback UI */
+.batch-entry { padding: 16px 0; border-top: 1px solid var(--border-color, #454952); }
+.batch-entry-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 6px; }
+.batch-entry-header h3 { margin: 0; font-size: 15px; color: #f1f5f9; }
+.badge-committed { background: #065f46; color: #6ee7b7; border: 1px solid #059669; }
+.badge-rolledback { background: #7f1d1d; color: #fca5a5; border: 1px solid #dc2626; }
+.badge-conflict { background: #78350f; color: #fde68a; border: 1px solid #d97706; }
+.batch-entry-meta { font-size: 13px; color: #94a3b8; line-height: 1.5; margin: 4px 0 8px; }
+.rollback-banner { padding: 12px 14px; border-radius: 6px; margin: 12px 0; font-size: 13.5px; line-height: 1.5; }
+.rollback-banner-danger { background: rgba(220, 38, 38, 0.15); border: 1px solid #ef4444; color: #fca5a5; }
+.rollback-banner-success { background: rgba(16, 185, 129, 0.15); border: 1px solid #10b981; color: #6ee7b7; }
+.rollback-banner-warning { background: rgba(217, 119, 6, 0.15); border: 1px solid #f59e0b; color: #fcd34d; }
+.rollback-conflicts-list { margin: 8px 0 0 16px; padding: 0; color: #fca5a5; }
+.rollback-conflicts-list li { margin: 4px 0; font-size: 13px; }
+.rollback-reason-box { margin: 14px 0; display: flex; flex-direction: column; gap: 6px; }
+.rollback-reason-box textarea { width: 100%; min-height: 60px; padding: 8px; background: #0f172a; border: 1px solid #475569; border-radius: 6px; color: #f8fafc; font-family: inherit; font-size: 13px; resize: vertical; }
+.rollback-modal-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 16px; }
+
