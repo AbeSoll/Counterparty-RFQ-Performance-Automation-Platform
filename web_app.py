@@ -56,6 +56,9 @@ from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly
 from excel_reader import RFQExcelReader, WorkbookValidationError
 from session_manager import SessionManager
 from bbg_extractor import BloombergBOPExtractor
+from workbook_import.service import WorkbookImportService
+from workbook_import.models import ImportFailure, Limits
+from workbook_import.http import upload_part, json_body
 
 # ---------------------------------------------------------------------------
 # Config & In-Memory State
@@ -64,11 +67,22 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.05.1"
+DEPLOYMENT_VERSION = "2026.09.06.1"
 API_CONTRACT_VERSION = "3"
 factory = CPParserFactory()
 session_manager = SessionManager()
 state_lock = RLock()
+# Lazy construction: importing the HTTP module does not migrate the staging schema.
+workbook_import_service = None
+
+
+def get_workbook_import_service():
+    global workbook_import_service
+    if workbook_import_service is None:
+        workbook_import_service = WorkbookImportService(
+            session_manager.db_path, session_manager.db_path.parent / "workbook_sources", Limits.from_environment()
+        )
+    return workbook_import_service
 
 
 class ApprovalValidationError(ValueError):
@@ -702,6 +716,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
 
+        if path == "/api/workbook-sources" or path.startswith("/api/import-previews/"):
+            return self._handle_workbook_staging(path, "GET")
+
         if path == "/":
             self.path = "/index.html"
             return super().do_GET()
@@ -746,6 +763,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     @synchronized
     def do_POST(self):
         path = urlparse(self.path).path
+
+        if path in ("/api/workbook-sources", "/api/workbook-sources/register-current", "/api/import-previews") or re.fullmatch(r"/api/import-previews/[a-f0-9]{32}/decisions", path):
+            return self._handle_workbook_staging(path, "POST")
 
         if path == "/api/sessions/load":
             return self._handle_load_session()
@@ -809,6 +829,49 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     # ------------------------------------------------------------------ #
     # API Handlers
     # ------------------------------------------------------------------ #
+
+    def _handle_workbook_staging(self, path, method):
+        request_id = secrets.token_hex(8)
+        try:
+            origin = self.headers.get("Origin")
+            if origin and origin not in (f"http://{self.headers.get('Host')}", f"https://{self.headers.get('Host')}", ALLOWED_ORIGIN):
+                raise ImportFailure("ORIGIN_REJECTED", "Use the workbook upload page on this server.", 403)
+            service = get_workbook_import_service()
+            if method == "GET":
+                if path == "/api/workbook-sources":
+                    return self._json_response({"sources": service.store.list_sources(), "max_upload_bytes": service.store.limits.upload_bytes})
+                preview_id = path.removeprefix("/api/import-previews/")
+                if not re.fullmatch(r"[a-f0-9]{32}", preview_id):
+                    raise ImportFailure("PREVIEW_NOT_FOUND", "The preview was not found.", 404)
+                return self._json_response(service.get_preview(preview_id))
+            if path == "/api/workbook-sources":
+                stream, filename = upload_part(self, service.store.limits.upload_bytes)
+                result = service.upload(stream, filename)
+                return self._json_response(result, 200 if result["duplicate"] else 201)
+            body = json_body(self)
+            if path.endswith("/decisions"):
+                return self._json_response(service.save_decisions(path.split("/")[3], body))
+            if path.endswith("/register-current"):
+                if body:
+                    raise ImportFailure("INVALID_REQUEST", "Current-workbook registration does not accept a client path.", 400)
+                result = service.register_current(Path(__file__).resolve().parent / "templates" / "FY2027 PCHP CP P&R Analysis.xlsx")
+                return self._json_response(result, 200 if result["duplicate"] else 201)
+            source_id = body.get("source_id")
+            if not isinstance(source_id, str) or not re.fullmatch(r"[a-f0-9]{32}", source_id):
+                raise ImportFailure("INVALID_REQUEST", "A valid source_id is required.", 400)
+            adapter = body.get("adapter_id")
+            if adapter is not None and not isinstance(adapter, str):
+                raise ImportFailure("INVALID_REQUEST", "adapter_id must be text.", 400)
+            return self._json_response(service.create_preview(source_id, adapter), 201)
+        except ImportFailure as exc:
+            self.close_connection = True
+            return self._json_response({"error": exc.message, "code": exc.code, "message": exc.message,
+                                        "findings": [], "request_id": request_id}, exc.status)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+            return self._json_response({"code": "STAGING_FAILED", "message": "Workbook staging failed. No RFQ data was imported.",
+                                        "findings": [], "request_id": request_id}, 500)
 
     def _handle_version(self):
         """GET /api/version - report the loaded backend deployment version."""

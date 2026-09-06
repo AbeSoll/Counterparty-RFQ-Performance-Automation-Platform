@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workbook upload · RFQ Platform</title>
+  <link rel="stylesheet" href="styles.css?v=20260905_2">
+  <link rel="stylesheet" href="import.css?v=2">
+</head>
+<body>
+  <main class="import-page">
+    <a class="back-link" href="/">← Back to RFQ dashboard</a>
+    <header class="import-heading">
+      <p class="eyebrow">WORKBOOK SOURCES</p>
+      <h1>Upload and inspect a workbook</h1>
+      <p>Keep a source copy and inspect its RFQ data before importing. Your active RFQs stay unchanged.</p>
+    </header>
+    <section class="import-panel" aria-labelledby="uploadTitle">
+      <h2 id="uploadTitle">Choose your source</h2>
+      <p>The current GCEM workbook layout is supported. Other worksheets are listed with an explanation.</p>
+      <form id="uploadForm">
+        <label for="workbookFile">Excel workbook (.xlsx, up to <span id="uploadLimit">25 MiB</span>)</label>
+        <input id="workbookFile" name="file" type="file" accept=".xlsx" required>
+        <div class="import-actions">
+          <button id="uploadButton" class="btn btn-primary" type="submit">Upload and extract</button>
+          <button id="registerCurrent" class="btn btn-secondary" type="button">Snapshot current master workbook</button>
+        </div>
+      </form>
+      <p class="import-note">The source copy is preserved. This step does not update the master workbook or import quotes.</p>
+      <p id="importStatus" role="status" aria-live="polite"></p>
+      <p id="importError" role="alert" hidden></p>
+    </section>
+    <section id="previewPanel" class="import-panel" aria-labelledby="previewTitle" hidden>
+      <h2 id="previewTitle" tabindex="-1">Extraction results</h2>
+      <p id="previewSummary"></p>
+      <p class="import-note">Review extraction → correct values → resolve conflicts → confirm staged decisions. Saving corrections resets decisions so the updated data can be reviewed.</p>
+      <div id="sheetResults"></div>
+      <div id="correctionResults"></div>
+      <div id="candidateResults"></div>
+      <div id="confirmationResults"></div>
+    </section>
+    <section class="import-panel" aria-labelledby="sourcesTitle">
+      <div class="import-actions"><h2 id="sourcesTitle">Stored sources</h2><button id="refreshSources" type="button" class="btn btn-secondary">Refresh</button></div>
+      <p>Identical file contents reuse the same source, even when the filename changes. Showing the latest 100 sources.</p>
+      <div id="sourceList"></div>
+    </section>
+  </main>
+  <script src="import.js?v=2"></script>
+</body>
+</html>

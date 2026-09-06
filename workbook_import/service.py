@@ -1,0 +1,110 @@
+"""Phase 2 upload and extraction orchestration. Deliberately has no commit method."""
+import json
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from .extractor import extract_workbook
+from .models import ADAPTER_VERSION, ImportFailure, Limits
+from .storage import SourceStore, encode, now
+from .review import evaluate_review, load_catalogue, token, validate_corrections, validate_decisions
+
+
+class WorkbookImportService:
+    def __init__(self, db_path, source_root, limits=Limits()):
+        self.store = SourceStore(db_path, source_root, limits)
+        self.store.recover()
+
+    def upload(self, stream, filename):
+        return self.store.ingest(stream, filename)
+
+    def register_current(self, path):
+        if not path.exists():
+            raise ImportFailure("SOURCE_NOT_FOUND", "The configured master workbook does not exist.", 404)
+        with path.open("rb") as stream:
+            return self.upload(stream, path.name)
+
+    def create_preview(self, source_id, adapter_id=None):
+        if adapter_id not in (None, ADAPTER_VERSION):
+            raise ImportFailure("UNKNOWN_ADAPTER", "Only the GCEM known-layout adapter is available.")
+        path = self.store.ready_path(source_id)
+        try:
+            extraction = extract_workbook(path, self.store.limits)
+        except ImportFailure as exc:
+            with self.store.connection() as db:
+                self.store.audit(db, "workbook_extraction_failed", source_id, {"code": exc.code})
+            raise
+        # Verify again after extraction so changed evidence cannot become a preview.
+        self.store.ready_path(source_id)
+        created = now()
+        preview = {"preview_id": uuid.uuid4().hex, "source_id": source_id, "version": 1,
+                   "state": "review", "created_at": created,
+                   "expires_at": (datetime.fromisoformat(created) + timedelta(hours=24)).isoformat(),
+                   **extraction}
+        preview["corrections"] = []
+        evaluate_review(preview, load_catalogue(self.store.db_path.resolve()))
+        with self.store.connection() as db:
+            db.execute("INSERT INTO import_previews(preview_id,source_id,version,adapter_version,contract_version,state,payload_json,created_at,expires_at,updated_at) VALUES(?,?,1,?,?,'review',?,?,?,?)",
+                       (preview["preview_id"], source_id, preview["adapter_version"], preview["contract_version"], encode(preview), created, preview["expires_at"], created))
+            self.store.audit(db, "workbook_preview_created", preview["preview_id"],
+                             {"source_id": source_id, "candidate_count": len(preview["candidates"])}, "import_preview")
+        return preview
+
+    def get_preview(self, preview_id):
+        with self.store.connection() as db:
+            row = db.execute("SELECT * FROM import_previews WHERE preview_id=?", (preview_id,)).fetchone()
+            if not row:
+                raise ImportFailure("PREVIEW_NOT_FOUND", "The extraction preview was not found.", 404)
+            expired = datetime.fromisoformat(row["expires_at"]) <= datetime.now(timezone.utc)
+            if expired:
+                if row["state"] != "expired":
+                    db.execute("UPDATE import_previews SET state='expired' WHERE preview_id=?", (preview_id,))
+                    self.store.audit(db, "workbook_preview_expired", preview_id, {}, "import_preview")
+            else:
+                preview = json.loads(row["payload_json"])
+                if "catalogue_token" not in preview:
+                    raise ImportFailure("REVIEW_VERSION_UNSUPPORTED", "This older preview needs re-extraction. Inspect its stored source again.", 409)
+                return preview
+        raise ImportFailure("PREVIEW_EXPIRED", "This preview expired. Extract the stored source again.", 410)
+
+    def save_decisions(self, preview_id, body):
+        preview = self.get_preview(preview_id)
+        expected = body.get("expected_version")
+        if type(expected) is not int or expected != preview["version"]:
+            raise ImportFailure("PREVIEW_CONFLICT", "This preview changed. Reload it before saving.", 409)
+        if preview["state"] == "committed":
+            raise ImportFailure("PREVIEW_COMMITTED", "This preview has already been committed.", 409)
+        refresh = body.get("refresh_matches", False)
+        if not isinstance(refresh, bool):
+            raise ImportFailure("INVALID_REQUEST", "refresh_matches must be a boolean.", 400)
+        catalogue = load_catalogue(self.store.db_path.resolve())
+        self.store.ready_path(preview["source_id"])
+        if not refresh and preview["catalogue_token"] != token([(e["session_id"], e["target_token"]) for e in catalogue]):
+            raise ImportFailure("TARGETS_CHANGED", "Existing RFQs changed. Refresh matches and review decisions again.", 409)
+        corrections = validate_corrections(body.get("corrections", preview.get("corrections", [])), preview)
+        changed = corrections != preview.get("corrections", [])
+        if changed:
+            path = self.store.ready_path(preview["source_id"])
+            preview.update(extract_workbook(path, self.store.limits, corrections))
+            self.store.ready_path(preview["source_id"])
+        decisions = [] if changed or refresh else validate_decisions(body.get("decisions", preview.get("decisions", [])), preview)
+        excluded = body.get("excluded_sheets", preview.get("excluded_sheets", []))
+        unknown = {s["sheet_name"] for s in preview["sheets"] if s["type"] == "unknown"}
+        if not isinstance(excluded, list) or any(not isinstance(s, str) or s not in unknown for s in excluded):
+            raise ImportFailure("INVALID_REQUEST", "Only unsupported worksheets can be explicitly excluded.", 400)
+        evaluate_review(preview, catalogue, decisions, sorted(set(excluded)))
+        updated = now()
+        preview.update(corrections=corrections, version=expected + 1, updated_at=updated,
+                       state="ready" if preview["ready_for_import"] else "review")
+        with self.store.connection() as db:
+            db.execute("BEGIN IMMEDIATE")
+            current_catalogue = load_catalogue(self.store.db_path.resolve())
+            if token([(e["session_id"], e["target_token"]) for e in current_catalogue]) != preview["catalogue_token"]:
+                raise ImportFailure("TARGETS_CHANGED", "Existing RFQs changed while saving. Refresh matches and review again.", 409)
+            result = db.execute("UPDATE import_previews SET version=?,state=?,payload_json=?,decisions_json=?,dependency_versions_json=?,updated_at=? WHERE preview_id=? AND version=? AND state IN ('review','ready') AND expires_at>?",
+                                (preview["version"], preview["state"], encode(preview), encode(decisions), encode(preview["dependency_versions"]), updated, preview_id, expected, updated))
+            if result.rowcount != 1:
+                raise ImportFailure("PREVIEW_CONFLICT", "This preview changed or expired. Reload it before saving.", 409)
+            self.store.audit(db, "workbook_review_saved", preview_id,
+                             {"version": preview["version"], "corrections": corrections, "decisions": decisions,
+                              "excluded_sheets": excluded, "matches_refreshed": refresh}, "import_preview")
+        return preview

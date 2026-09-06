@@ -1,6 +1,6 @@
 # RFQ Workbook Upload and Import Framework
 
-Status: Phase 1 design completed for review; Phase 2 implementation has not started.
+Status: Phases 2 and 3 complete; Phase 4 awaits instruction.
 Updated: 6 September 2026.
 
 ## Objective
@@ -145,7 +145,7 @@ Scope:
 - Show worksheet classification evidence, candidate RFQs, coverage, missing data, and source cell/range details.
 - Show added, changed, and removed values side by side; distinguish blank, zero, missing, and synthetic values.
 - Support correction, exclusion, explicit identity resolution, Skip, and Create Revision decisions.
-- Bind decisions to a versioned preview and observed active revision IDs.
+- Bind decisions to a versioned preview and observed active revision IDs. Until Phase 4 introduces revision persistence, bind to complete legacy-record tokens; replace/augment those tokens at atomic commit, as documented in the Phase 3 delivery.
 
 Acceptance:
 
@@ -249,8 +249,8 @@ Checkpoint: confirm cutover readiness with evidence before retiring the old path
 | Phase | Status | Evidence / decisions |
 |---|---|---|
 | 1. Contracts and migration design | Complete - checkpoint review | [Design](../../../docs/workbook-import-phase-1-design.md), [10 synthetic cases](../../../docs/workbook-import-phase-1-cases.json); 26 acceptance scenarios; 91 existing unittest tests passed in a temporary copy. Proposed defaults D1-D5 are explicit, not yet business-approved. |
-| 2. Upload and staging | Not started | Depends on Phase 1 |
-| 3. Preview and conflicts | Not started | Depends on Phase 2 |
+| 2. Upload and staging | Complete | [Phase 2 delivery and verification](../../../docs/workbook-import-phase-2.md); 109 unittest tests passed; browser snapshot and synthetic upload verified. |
+| 3. Preview and conflicts | Complete | [Phase 3 delivery and verification](../../../docs/workbook-import-phase-3.md); 120 unittest tests passed; browser correction, acknowledgement, confirmation and existing-RFQ diff verified. All decisions remain staged. |
 | 4. Atomic revision import | Not started | Depends on Phase 3 |
 | 5. History and rollback | Not started | Depends on Phase 4 |
 | 6. Additional layouts | Not started | Depends on Phase 5 |
@@ -258,4 +258,4 @@ Checkpoint: confirm cutover readiness with evidence before retiring the old path
 
 At each checkpoint report: what changed, acceptance-test evidence, migration/data impact, remaining limitations, and the next phase. Update this table without marking unverified work complete.
 
-Next action: review the Phase 1 design and proposed defaults D1-D5, then proceed to Phase 2 only on the user's instruction. No operational schema, API, or workbook changes were made in Phase 1.
+Next action: Phase 4 revision persistence and atomic import, after the user's instruction. Commit remains unavailable. Migrate and verify against database copies, bind previews to persisted active revision IDs, and close legacy mutation bypasses before enabling import.
