@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from session_manager import SessionManager
-from database import SQLiteSessionRepository
+from database import SQLiteSessionRepository, LegacySQLiteSessionRepository
 
 
 class TestSQLitePersistence(unittest.TestCase):
@@ -59,7 +59,7 @@ class TestSQLitePersistence(unittest.TestCase):
                 connection.execute("SELECT COUNT(*) FROM rfq_sessions").fetchone()[0], 1
             )
             self.assertEqual(
-                connection.execute("SELECT COUNT(*) FROM bbg_benchmarks").fetchone()[0], 1
+                connection.execute("SELECT COUNT(*) FROM revision_benchmarks").fetchone()[0], 1
             )
             benchmark_columns = {
                 row[1] for row in connection.execute("PRAGMA table_info(bbg_benchmarks)")
@@ -70,13 +70,13 @@ class TestSQLitePersistence(unittest.TestCase):
             ).fetchone()[0]
             self.assertNotIn("dealer", session_json.lower())
             self.assertEqual(
-                connection.execute("SELECT COUNT(*) FROM cp_responses").fetchone()[0], 1
+                connection.execute("SELECT COUNT(*) FROM revision_responses").fetchone()[0], 1
             )
             self.assertEqual(
-                connection.execute("SELECT COUNT(*) FROM cp_quotes").fetchone()[0], 1
+                connection.execute("SELECT COUNT(*) FROM revision_quotes").fetchone()[0], 1
             )
             event = connection.execute(
-                "SELECT event_type,payload_json FROM audit_events"
+                "SELECT event_type,payload_json FROM audit_events WHERE event_type='session_saved'"
             ).fetchone()
         finally:
             connection.close()
@@ -148,19 +148,21 @@ class TestSQLitePersistence(unittest.TestCase):
             connection.close()
 
         self.assertEqual(rows, [("20260821-01", 1), ("20260821-02", 2)])
-        self.assertEqual(version, "6")
+        self.assertEqual(version, "7")
         self.assertIn("idx_rfq_sessions_date_sequence", indexes)
         self.assertNotIn("idx_rfq_sessions_one_active_date", indexes)
 
     def test_v5_insight_rows_migrate_with_manual_provenance(self):
-        self.manager.save_session(self.session, self.approved)
-        self.manager.save_insight_scores(
+        legacy_path=self.temp_dir/'v5.db'
+        legacy=LegacySQLiteSessionRepository(legacy_path)
+        legacy.save(self.session,self.approved)
+        legacy.save_insight_scores(
             "20260821-01",
             {"CITI": {"score": 4.0, "rationale": "Legacy rating"}},
             rated_by="legacy-user",
         )
 
-        connection = sqlite3.connect(self.manager.db_path)
+        connection = sqlite3.connect(legacy_path)
         try:
             connection.executescript(
                 """
@@ -188,7 +190,7 @@ class TestSQLitePersistence(unittest.TestCase):
         finally:
             connection.close()
 
-        repository = SQLiteSessionRepository(self.manager.db_path)
+        repository = SQLiteSessionRepository(legacy_path)
         rating = repository.load_insight_scores("20260821-01")["CITI"]
         self.assertEqual(rating["score"], 4.0)
         self.assertEqual(rating["rationale"], "Legacy rating")
@@ -197,8 +199,8 @@ class TestSQLitePersistence(unittest.TestCase):
         self.assertIsNone(rating["inherited_at"])
 
         # Re-initialising an already migrated database must be idempotent.
-        SQLiteSessionRepository(self.manager.db_path)
-        connection = sqlite3.connect(self.manager.db_path)
+        SQLiteSessionRepository(legacy_path)
+        connection = sqlite3.connect(legacy_path)
         try:
             version = connection.execute(
                 "SELECT value FROM schema_metadata WHERE key='schema_version'"
@@ -209,7 +211,7 @@ class TestSQLitePersistence(unittest.TestCase):
             }
         finally:
             connection.close()
-        self.assertEqual(version, "6")
+        self.assertEqual(version, "7")
         self.assertTrue(
             {"source_type", "source_session_id", "inherited_at"}.issubset(columns)
         )
@@ -223,8 +225,8 @@ class TestSQLitePersistence(unittest.TestCase):
             connection.execute(
                 """
                 CREATE TRIGGER reject_inherited_insight
-                BEFORE INSERT ON fo_insight_ratings
-                WHEN NEW.source_type='inherited'
+                BEFORE INSERT ON revision_insights
+                WHEN NEW.source_kind='inherited'
                 BEGIN
                     SELECT RAISE(ABORT, 'test inheritance failure');
                 END

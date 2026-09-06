@@ -36,7 +36,7 @@ class SessionManager:
             db_path = DEFAULT_DB_PATH if storage_dir is None else self.storage_dir / "rfq_platform.db"
         self.repository = SQLiteSessionRepository(Path(db_path))
         self.write_json_backup = write_json_backup
-        self._migrate_json_sessions()
+        # Schema 7 starts exclusively from SQLite. JSON recovery must be reviewed explicitly.
 
     @property
     def db_path(self) -> Path:
@@ -90,6 +90,7 @@ class SessionManager:
         *,
         event_type: str = "session_saved",
         inherit_insights: bool = False,
+        expected: Optional[dict] = None,
     ) -> Path:
         session = self._without_dealer_fields(session_dict)
         date_str = str(session.get("date") or datetime.now().strftime("%Y-%m-%d"))
@@ -110,6 +111,7 @@ class SessionManager:
             clean_cps,
             event_type=event_type,
             inherit_insights=inherit_insights,
+            expected=expected,
         )
 
         if self.write_json_backup:
@@ -153,8 +155,8 @@ class SessionManager:
             source_sheet_name,
         )
 
-    def delete_session(self, session_id: str) -> bool:
-        return self.repository.delete(str(session_id))
+    def delete_session(self, session_id: str, *, expected=None) -> bool:
+        return self.repository.delete(str(session_id), expected=expected)
 
     def get_monthly_sessions(self, month_str: str) -> Dict[str, dict]:
         return self.repository.list_month(month_str)
@@ -222,7 +224,11 @@ class SessionManager:
         sessions = self.repository.list_range(range_from, range_to)
         selected = list(selected_session_ids or [])
         insight_ids = selected or list(sessions)
-        insights = self.repository.load_month_insight_scores(insight_ids)
+        totals = {}
+        for sid in dict.fromkeys(insight_ids):
+            for cp, rating in sessions.get(sid, {}).get('insight_ratings', {}).items():
+                totals.setdefault(cp, []).append(float(rating['score']))
+        insights = {cp:sum(scores)/len(scores) for cp,scores in totals.items()}
         result = calculate_monthly_summary(
             anchor_month,
             sessions,
@@ -251,10 +257,13 @@ class SessionManager:
                 ),
             )
         ]
+        selection = {sid:p['active_revision_id'] for sid,p in sessions.items() if sid in insight_ids}
+        result['revision_selection'] = selection
+        result['report_id'] = self.repository.record_report(selection, {'scope':scope,'date_from':range_from,'date_to':range_to,'include_synthetic':include_synthetic}, result)
         return result
 
     def save_insight_scores(
-        self, session_id: str, ratings: Dict[str, Any], *, rated_by: str = ""
+        self, session_id: str, ratings: Dict[str, Any], *, rated_by: str = "", expected=None
     ) -> None:
         if not self.load_session(session_id):
             raise ValueError(f"Session {session_id} not found")
@@ -286,7 +295,7 @@ class SessionManager:
                     f"Rationale is required when overriding inherited FO Insight score for {cp}"
                 )
             canonical[cp] = value
-        self.repository.save_insight_scores(session_id, canonical, rated_by=rated_by)
+        self.repository.save_insight_scores(session_id, canonical, rated_by=rated_by, expected=expected)
 
     def load_insight_scores(self, session_id: str) -> Dict[str, dict]:
         if not self.load_session(session_id):
@@ -299,7 +308,7 @@ class SessionManager:
         return self.repository.load_insight_scores_for_sessions(session_ids)
 
     def reset_insight_scores_to_inherited(
-        self, session_id: str, cp_codes: Iterable[str]
+        self, session_id: str, cp_codes: Iterable[str], *, expected=None
     ) -> None:
         if not self.load_session(session_id):
             raise ValueError(f"Session {session_id} not found")
@@ -310,7 +319,7 @@ class SessionManager:
                 raise ValueError(f"Unsupported counterparty: {raw_cp}")
             if cp not in canonical:
                 canonical.append(cp)
-        self.repository.reset_insight_scores_to_inherited(session_id, canonical)
+        self.repository.reset_insight_scores_to_inherited(session_id, canonical, expected=expected)
 
     def get_month_insight_scores(self, session_ids: Iterable[str]) -> Dict[str, float]:
         return self.repository.load_month_insight_scores(session_ids)

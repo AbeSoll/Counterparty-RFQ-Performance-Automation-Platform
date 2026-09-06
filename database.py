@@ -13,10 +13,10 @@ from typing import Any, Dict, Iterable, Optional
 from business_rules import CANONICAL_CPS, CP_CLASSIFICATION
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
-class SQLiteSessionRepository:
+class LegacySQLiteSessionRepository:
     def __init__(self, db_path: Path):
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -270,7 +270,7 @@ class SQLiteSessionRepository:
             )
             connection.execute(
                 "INSERT OR REPLACE INTO schema_metadata(key, value) VALUES('schema_version', ?)",
-                (str(SCHEMA_VERSION),),
+                ('6',),
             )
             connection.executemany(
                 """
@@ -890,3 +890,10 @@ class SQLiteSessionRepository:
             cp_code: sum(scores) / len(scores)
             for cp_code, scores in totals.items()
         }
+
+from revision_store import RevisionRepositoryMixin
+
+
+class SQLiteSessionRepository(RevisionRepositoryMixin, LegacySQLiteSessionRepository):
+    pass
+

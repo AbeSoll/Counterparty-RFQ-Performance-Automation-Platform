@@ -12,88 +12,25 @@ from session_manager import SessionManager
 
 
 class TestExcelReader(unittest.TestCase):
-    def test_same_date_rfq_sheets_ingest_as_separate_sessions(self):
-        workbook_path = self.temp_dir / "same-date.xlsx"
-        sessions = {
-            "20991230-01": {
-                "session": {"session_id": "20991230-01", "date": "2099-12-30", "exercise_sequence": 1},
-                "approved_cps": {},
-            },
-            "20991230-02": {
-                "session": {"session_id": "20991230-02", "date": "2099-12-30", "exercise_sequence": 2},
-                "approved_cps": {},
-            },
-        }
-        RFQExcelWriter().export_monthly_master("2099-12", sessions, workbook_path)
-        manager = SessionManager(storage_dir=self.temp_dir / "same-date-sessions", write_json_backup=False)
-
-        imported = RFQExcelReader(workbook_path, manager).ingest_all_dated_sheets()
-
-        expected_ids = {"20991230-01", "20991230-02"}
-        self.assertEqual(
-            {row["session_id"] for row in imported if row["date"] == "2099-12-30"},
-            expected_ids,
-        )
-        self.assertEqual(
-            {row["session_id"] for row in manager.list_sessions() if row["date"] == "2099-12-30"},
-            expected_ids,
-        )
-
+    def test_direct_ingest_is_retired_without_creating_sessions(self):
+        manager = SessionManager(storage_dir=self.temp_dir / 'same-date-sessions', write_json_backup=False)
+        with self.assertRaisesRegex(WorkbookValidationError, 'staged import'):
+            RFQExcelReader(self.temp_dir / 'unknown.xlsx', manager).ingest_all_dated_sheets()
+        self.assertEqual(manager.list_sessions(), [])
     def setUp(self):
         self.temp_dir = Path(tempfile.mkdtemp())
 
     def tearDown(self):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
-    def test_repeated_ingest_updates_in_place_and_restores_soft_deleted_rows(self):
-        workbook_path = self.temp_dir / "exercises.xlsx"
-        sessions = {
-            "20991229-01": {
-                "session": {
-                    "session_id": "20991229-01",
-                    "date": "2099-12-29",
-                    "exercise_sequence": 1,
-                    "rfq_t": "10:00:00",
-                    "bbg_benchmarks": {
-                        "Jan27|-5": {"premium": 2.5, "dealer": "AE"}
-                    },
-                },
-                "approved_cps": {},
-            },
-        }
-        RFQExcelWriter().export_monthly_master("2099-12", sessions, workbook_path)
-
-        manager = SessionManager(
-            storage_dir=self.temp_dir / "sessions",
-            write_json_backup=False,
-        )
-        reader = RFQExcelReader(workbook_path, manager)
-        first_import = reader.ingest_all_dated_sheets()
-        imported_ids = {row["session_id"] for row in first_import}
-        first_count = len(manager.list_sessions())
-
-        self.assertIn("20991229-01", imported_ids)
-        self.assertTrue(all(row["action"] == "created" for row in first_import))
-
-        second_import = reader.ingest_all_dated_sheets()
-        self.assertEqual(len(manager.list_sessions()), first_count)
-        self.assertEqual(
-            {row["session_id"] for row in second_import},
-            imported_ids,
-        )
-        self.assertTrue(all(row["action"] == "updated" for row in second_import))
-
-        first = manager.load_session("20991229-01")
-        self.assertEqual(first["session"]["source_sheet_name"], "29_Dec_99_RFQ1")
-        self.assertNotIn("dealer_by_structure", first["session"])
-        self.assertNotIn("dealer", first["session"]["bbg_benchmarks"]["Jan27|-5"])
-
-        self.assertTrue(manager.delete_session("20991229-01"))
-        restored = reader.ingest_all_dated_sheets()
-        restored_row = next(row for row in restored if row["session_id"] == "20991229-01")
-        self.assertEqual(restored_row["action"], "restored")
-        self.assertEqual(len(manager.list_sessions()), first_count)
-
+    def test_retired_ingest_cannot_restore_deleted_rfqs(self):
+        manager = SessionManager(storage_dir=self.temp_dir / 'sessions', write_json_backup=False)
+        manager.save_session({'session_id':'20991229-01','date':'2099-12-29','exercise_sequence':1}, {})
+        manager.delete_session('20991229-01')
+        for _ in range(2):
+            with self.assertRaises(WorkbookValidationError):
+                RFQExcelReader(self.temp_dir / 'old.xlsx', manager).ingest_all_dated_sheets()
+        self.assertIsNone(manager.load_session('20991229-01'))
     def test_prevalidation_accepts_ooxml_zip_package(self):
         workbook_path = self.temp_dir / "valid.xlsx"
         with zipfile.ZipFile(workbook_path, "w") as workbook_zip:
@@ -115,7 +52,7 @@ class TestExcelReader(unittest.TestCase):
         reader = RFQExcelReader(workbook_path)
         with self.assertLogs("excel_reader", level="ERROR") as captured:
             with self.assertRaisesRegex(WorkbookValidationError, PROTECTED_WORKBOOK_ERROR):
-                reader.ingest_all_dated_sheets()
+                reader._validate_ooxml_workbook()
 
         log_output = "\n".join(captured.output)
         self.assertIn(str(workbook_path.resolve()), log_output)

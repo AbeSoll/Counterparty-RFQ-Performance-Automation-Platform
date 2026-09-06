@@ -46,7 +46,7 @@
     catch (error) { byId('importError').textContent = error.message; byId('importError').hidden = false; byId('importStatus').textContent = 'No RFQ records were imported.'; }
     finally { setBusy(false); }
   }
-  function renderPreview(preview) {
+  async function renderPreview(preview) {
     currentPreview = preview;
     history.replaceState(null, '', `?preview=${encodeURIComponent(preview.preview_id)}`);
     decisionReaders = []; exclusions = [];
@@ -83,9 +83,81 @@
     confirmation.append(element('p', preview.ready_for_import ? 'Review complete. Decisions are saved in staging.' : 'Review is incomplete. Save your choices to check outstanding findings.'));
     actionButton(confirmation, 'Compare and save review', () => saveReview({decisions: decisionReaders.map(read => read()).filter(Boolean), excluded_sheets: exclusions.map(read => read()).filter(Boolean)}));
     actionButton(confirmation, 'Refresh matches and clear decisions', () => saveReview({refresh_matches: true}));
-    actionButton(confirmation, 'Reload saved preview', async () => renderPreview(await request(`/api/import-previews/${currentPreview.preview_id}`)));
-    const commit = actionButton(confirmation, 'Import available in Phase 4', () => {}); commit.dataset.unavailable = 'true'; commit.disabled = true;
+    actionButton(confirmation, 'Reload saved preview', async () => await renderPreview(await request(`/api/import-previews/${currentPreview.preview_id}`)));
+    const commit = actionButton(confirmation, 'Import confirmed RFQs', async () => {
+      const key = `preview-${preview.preview_id}-v${preview.version}`;
+      const batch = await request('/api/import-batches', {method:'POST',headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify({preview_id:preview.preview_id,expected_version:preview.version})});
+      const updated = await request(`/api/import-previews/${preview.preview_id}`);
+      await renderPreview(updated);
+      renderBatchResults(batch);
+      byId('importStatus').textContent = `Import committed. ${batch.counts.create} created, ${batch.counts.revision} revised, ${batch.counts.no_change} unchanged, ${batch.counts.skip} skipped.`;
+    }); commit.dataset.unavailable = String(!preview.can_commit || preview.state === 'committed'); commit.disabled = commit.dataset.unavailable === 'true';
+    if (preview.state === 'committed') {
+      confirmation.append(element('p', `Committed batch: ${preview.batch_id}. Re-extract the stored source to start another review.`));
+      if (preview.batch_id) {
+        try {
+          const batch = await request(`/api/import-batches/${preview.batch_id}`);
+          renderBatchResults(batch);
+        } catch (_) {}
+      }
+    } else {
+      byId('batchResults').replaceChildren();
+    }
     byId('previewTitle').focus();
+  }
+  function renderBatchResults(batch) {
+    const root = byId('batchResults');
+    root.replaceChildren();
+    const panel = element('div', undefined, 'batch-panel');
+    const header = element('div', undefined, 'batch-header');
+    header.append(element('h3', 'Import Batch Results'));
+    const statusBadge = element('span', batch.replayed ? 'Replayed' : 'Committed', 'batch-badge badge-success');
+    header.append(statusBadge);
+    panel.append(header);
+
+    const meta = element('div', undefined, 'batch-meta');
+    meta.append(element('p', `Batch ID: ${batch.batch_id}`));
+    meta.append(element('p', `Counts: ${batch.counts.create} created · ${batch.counts.revision} revised · ${batch.counts.no_change} unchanged · ${batch.counts.skip} skipped`));
+    meta.append(element('p', `Database: ${batch.database_status} · Output status: ${batch.output_status}`));
+    panel.append(meta);
+
+    if (batch.items && batch.items.length) {
+      const rows = batch.items.map(item => [
+        item.session_id || 'None',
+        item.action.replace('_', ' '),
+        item.prior_revision_id ? item.prior_revision_id.slice(0, 8) + '…' : 'None',
+        item.new_revision_id ? item.new_revision_id.slice(0, 8) + '…' : 'None',
+        item.before_row_version != null ? `v${item.before_row_version} → v${item.after_row_version}` : 'New (v1)',
+        item.reason || 'None'
+      ]);
+      panel.append(element('h4', 'Committed RFQ Items'));
+      panel.append(table(['Session ID', 'Action', 'Prior Revision', 'New Revision', 'Row Version', 'Reason'], rows));
+    }
+
+    const exportSection = element('div', undefined, 'batch-export-section');
+    if (batch.outputs && batch.outputs.length) {
+      exportSection.append(element('h4', 'Generated Excel Reports'));
+      batch.outputs.forEach(o => {
+        const row = element('div', undefined, 'batch-output-row');
+        row.append(element('p', `${o.month}: ${o.path}`));
+        if (o.sha256) row.append(element('code', `SHA-256: ${o.sha256}`));
+        exportSection.append(row);
+      });
+    }
+    if (batch.output_error) {
+      exportSection.append(element('p', `Excel output failed: ${batch.output_error}`, 'review-error'));
+    }
+
+    actionButton(exportSection, batch.output_status === 'succeeded' ? 'Regenerate Excel output' : 'Generate Excel output from frozen revisions', async () => {
+      const result = await post(`/api/import-batches/${batch.batch_id}/export`, {});
+      renderBatchResults(result);
+      byId('importStatus').textContent = result.output_status === 'failed'
+        ? `Excel output failed: ${result.output_error}`
+        : `Excel output generated: ${(result.outputs || []).map(o => o.path).join(' · ')}`;
+    });
+
+    panel.append(exportSection);
+    root.append(panel);
   }
   function actionButton(parent, text, work) {
     const button = element('button', text, 'btn btn-secondary'); button.type = 'button';
@@ -105,8 +177,8 @@
   }
   async function saveReview(changes) {
     const preview = await post(`/api/import-previews/${currentPreview.preview_id}/decisions`, {expected_version: currentPreview.version, ...changes});
-    renderPreview(preview);
-    byId('importStatus').textContent = preview.ready_for_import ? 'Review complete and saved. Import will be enabled in Phase 4.' : 'Review saved. Resolve the displayed findings before confirmation.';
+    await renderPreview(preview);
+    byId('importStatus').textContent = preview.ready_for_import ? 'Review complete and saved. Check the summary, then import the confirmed RFQs.' : 'Review saved. Resolve the displayed findings before confirmation.';
   }
   function renderCorrections(preview) {
     const root = byId('correctionResults'); root.replaceChildren();
@@ -162,13 +234,13 @@
     });
     target.addEventListener('change', () => {removals.checked = false; acknowledgementInputs.forEach(input => {input.checked = false;});});
     candidate.review_errors.forEach(message => panel.append(element('p', message, 'review-error')));
-    decisionReaders.push(() => action.value ? {candidate_id: candidate.candidate_id, action: action.value, target_session_id: target.value || null, expected_target_token: candidate.target_options.find(t => t.session_id === target.value)?.target_token || null, reason: reason.value.trim(), distinct_exercise: distinct.checked, acknowledge_removals: removals.checked, acknowledged_findings: acknowledgements.flatMap(read => read())} : null);
+    decisionReaders.push(() => action.value ? {candidate_id: candidate.candidate_id, action: action.value, target_session_id: target.value || null, expected_target_token: candidate.target_options.find(t => t.session_id === target.value)?.target_token || null, expected_revision_id:candidate.target_options.find(t => t.session_id === target.value)?.active_revision_id || null, expected_row_version:candidate.target_options.find(t => t.session_id === target.value)?.row_version ?? null, reason: reason.value.trim(), distinct_exercise: distinct.checked, acknowledge_removals: removals.checked, acknowledged_findings: acknowledgements.flatMap(read => read())} : null);
     parent.append(panel);
   }
   async function extract(sourceId) {
     byId('importStatus').textContent = 'Reading the stored source and preparing extraction results…';
     const preview = await post('/api/import-previews', { source_id: sourceId });
-    renderPreview(preview);
+    await renderPreview(preview);
     byId('importStatus').textContent = 'Extraction saved for review. Active RFQs and the master workbook are unchanged.';
   }
   async function refresh() {
@@ -214,6 +286,6 @@
   perform(async () => {
     await refresh();
     const previewId = new URLSearchParams(location.search).get('preview');
-    if (previewId) renderPreview(await request(`/api/import-previews/${encodeURIComponent(previewId)}`));
+    if (previewId) await renderPreview(await request(`/api/import-previews/${encodeURIComponent(previewId)}`));
   });
 })();

@@ -9,7 +9,26 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.06.1';
+const FRONTEND_VERSION = '2026.09.06.2';
+let revisionTokens = null;
+let parseRevisionTokens = null;
+const revisionMutations = new Set(['/api/session','/api/bbg-benchmark','/api/approve','/api/reset-session','/api/remove-cp','/api/update-cp-time','/api/sessions/delete','/api/insight-ratings','/api/insight-ratings/reset']);
+async function rfqFetch(url, options = {}) {
+  const path = String(url).split('?')[0];
+  if (options.method === 'POST' && revisionMutations.has(path)) {
+    const body = options.body ? JSON.parse(options.body) : {};
+    const binding = path === '/api/approve' ? parseRevisionTokens : revisionTokens;
+    options = {...options, headers: {...options.headers, 'Content-Type': 'application/json'}, body: JSON.stringify({...binding, ...body})};
+  }
+  const response = await window.fetch(url, options);
+  if (response.ok && (path === '/api/session' || path === '/api/sessions/load' || path === '/api/sessions/new' || revisionMutations.has(path) || path === '/api/parse' || path === '/api/ingest-master-excel')) {
+    const data = await response.clone().json();
+    if (path === '/api/parse') parseRevisionTokens = data.revision_tokens;
+    else if (data.revision_tokens) revisionTokens = data.revision_tokens;
+    if (data.review_url) window.location.assign(data.review_url);
+  }
+  return response;
+}
 
 const state = {
   session: {
@@ -419,7 +438,7 @@ function showDeploymentWarning(message) {
 
 async function checkBackendVersion() {
   try {
-    const res = await fetch('/api/version', { cache: 'no-store' });
+    const res = await rfqFetch('/api/version', { cache: 'no-store' });
     if (!res.ok) {
       throw new Error(`version endpoint returned ${res.status}`);
     }
@@ -463,7 +482,7 @@ function setActiveSession(session, source) {
 // ================================================================
 async function loadSessionList() {
   try {
-    const res = await fetch('/api/sessions');
+    const res = await rfqFetch('/api/sessions');
     const data = await res.json();
     if (data.sessions && sessionSelect) {
       sessionSelect.innerHTML = '';
@@ -514,7 +533,7 @@ async function handleSwitchSession() {
   if (!sessionId) return;
   showToast(`Loading RFQ date ${sessionId}...`, 'info');
   try {
-    const res = await fetch('/api/sessions/load', {
+    const res = await rfqFetch('/api/sessions/load', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ session_id: sessionId })
@@ -565,7 +584,7 @@ async function handleNewSessionClick() {
 // ================================================================
 async function loadSupportedCPs() {
   try {
-    const res = await fetch('/api/supported-cps');
+    const res = await rfqFetch('/api/supported-cps');
     const data = await res.json();
     cpSelect.innerHTML = '<option value="">— Select Counterparty —</option>';
     for (const cp of data.cps) {
@@ -581,7 +600,7 @@ async function loadSupportedCPs() {
 
 async function loadSessionData() {
   try {
-    const res = await fetch('/api/session');
+    const res = await rfqFetch('/api/session');
     const data = await res.json();
     if (data.session) {
       setActiveSession(data.session, 'initial session load');
@@ -863,7 +882,7 @@ async function handleSaveSessionConfig() {
 
   try {
     const endpoint = state.isCreatingSession ? '/api/sessions/new' : '/api/session';
-    const res = await fetch(endpoint, {
+    const res = await rfqFetch(endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -908,7 +927,7 @@ async function handleResetSession() {
   if (!confirmed) return;
 
   try {
-    const res = await fetch('/api/reset-session', { method: 'POST' });
+    const res = await rfqFetch('/api/reset-session', { method: 'POST' });
     const data = await res.json();
     state.approvedCPs = {};
     state.session.bbg_benchmarks = {};
@@ -934,7 +953,7 @@ async function handleDeleteSession() {
   if (!confirmed) return;
 
   try {
-    const res = await fetch('/api/sessions/delete', {
+    const res = await rfqFetch('/api/sessions/delete', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ session_id: currentId }),
@@ -1171,7 +1190,7 @@ async function handleSaveBbgBenchmarks() {
   }
 
   try {
-    const res = await fetch('/api/bbg-benchmark', {
+    const res = await rfqFetch('/api/bbg-benchmark', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ benchmarks }),
@@ -1193,7 +1212,7 @@ async function checkBbgApiStatus() {
   const badge = $('#bbgApiStatusBadge');
   if (!badge) return;
   try {
-    const res = await fetch('/api/bbg-status');
+    const res = await rfqFetch('/api/bbg-status');
     const data = await res.json();
     if (data.connected) {
       badge.style.color = '#34d399';
@@ -1230,7 +1249,7 @@ async function handleFetchBop() {
 
   if (fetchBtn) fetchBtn.classList.add('loading');
   try {
-    const res = await fetch('/api/bbg-bop-extract', {
+    const res = await rfqFetch('/api/bbg-bop-extract', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1343,7 +1362,7 @@ async function handleParse() {
   parseBtn.disabled = true;
 
   try {
-    const res = await fetch('/api/parse', {
+    const res = await rfqFetch('/api/parse', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -1803,7 +1822,7 @@ async function handleApprove() {
   approveBtn.classList.add('loading');
   approveBtn.disabled = true;
   try {
-    const res = await fetch('/api/approve', {
+    const res = await rfqFetch('/api/approve', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -1948,7 +1967,7 @@ async function handleUpdateCPTime(cpName, rawTime, inputEl) {
   if (!cpName) return false;
   const formattedTime = formatTimeString(rawTime);
   try {
-    const res = await fetch('/api/update-cp-time', {
+    const res = await rfqFetch('/api/update-cp-time', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2007,7 +2026,7 @@ async function handleRemoveCP(cpName) {
   if (!confirmed) return;
 
   try {
-    const res = await fetch('/api/remove-cp', {
+    const res = await rfqFetch('/api/remove-cp', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ cp_name: cpName }),
@@ -2076,9 +2095,9 @@ async function loadSummaryMatrix() {
   try {
     const sessionId = state.session.session_id;
     const detailRequest = sessionId
-      ? fetch(`/api/insight-ratings?session_id=${encodeURIComponent(sessionId)}`)
+      ? rfqFetch(`/api/insight-ratings?session_id=${encodeURIComponent(sessionId)}`)
       : Promise.resolve(null);
-    const [res, detailRes] = await Promise.all([fetch('/api/summary'), detailRequest]);
+    const [res, detailRes] = await Promise.all([rfqFetch('/api/summary'), detailRequest]);
     const data = await res.json();
     if (!res.ok || data.error) {
       throw new Error(data.detail || data.error || `Summary API failed (${res.status})`);
@@ -2314,7 +2333,7 @@ async function saveInsightScoresNow() {
   if (btnSaveInsight) btnSaveInsight.disabled = true;
   try {
     const sessionId = (state.lastSummaryData && state.lastSummaryData.session && state.lastSummaryData.session.session_id) || state.currentSessionId || '';
-    const res = await fetch('/api/insight-ratings', {
+    const res = await rfqFetch('/api/insight-ratings', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -2795,7 +2814,7 @@ async function loadMonthlyCumulativeSummary() {
     params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
   }
   try {
-    const res = await fetch(`/api/monthly-summary?${params.toString()}`);
+    const res = await rfqFetch(`/api/monthly-summary?${params.toString()}`);
     const data = await res.json();
     if (!res.ok || data.error) {
       throw new Error(data.error || `Monthly summary failed (${res.status})`);
@@ -3548,7 +3567,7 @@ async function handleSyncMasterExcel() {
   if (text) text.textContent = 'Excel: Syncing...';
 
   try {
-    const res = await fetch('/api/sync-master-excel', { method: 'POST' });
+    const res = await rfqFetch('/api/sync-master-excel', { method: 'POST' });
     const data = await res.json();
     updateMasterSyncBadge(data);
     if (data.success) {
@@ -3571,7 +3590,7 @@ async function handleIngestMasterExcel() {
   if (btn2) btn2.textContent = '📥 Ingesting...';
 
   try {
-    const res = await fetch('/api/ingest-master-excel', { method: 'POST' });
+    const res = await rfqFetch('/api/ingest-master-excel', { method: 'POST' });
     const data = await res.json();
     if (data.error) {
       showToast('Ingest error: ' + data.error, 'error');
@@ -3750,7 +3769,7 @@ async function handleSyncMasterExcel() {
   if (text) text.textContent = 'Excel: Syncing...';
 
   try {
-    const res = await fetch('/api/sync-master-excel', { method: 'POST' });
+    const res = await rfqFetch('/api/sync-master-excel', { method: 'POST' });
     const data = await res.json();
     updateMasterSyncBadge(data);
     if (data.success) {
@@ -3773,7 +3792,7 @@ async function handleIngestMasterExcel() {
   if (btn2) btn2.textContent = '📥 Ingesting...';
 
   try {
-    const res = await fetch('/api/ingest-master-excel', { method: 'POST' });
+    const res = await rfqFetch('/api/ingest-master-excel', { method: 'POST' });
     const data = await res.json();
     if (data.error) {
       showToast('Ingest error: ' + data.error, 'error');

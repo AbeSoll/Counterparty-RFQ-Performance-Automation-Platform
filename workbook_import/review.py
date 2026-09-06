@@ -65,6 +65,16 @@ def load_catalogue(db_path):
         if not {"session_id", "session_json", "deleted_at", "exercise_sequence", "saved_at"}.issubset(columns):
             return []
         result = []
+        if 'active_revision_id' in columns:
+            for row in db.execute('SELECT * FROM rfq_sessions ORDER BY exercise_date,exercise_sequence,session_id'):
+                revision = db.execute('SELECT snapshot_json FROM rfq_revisions WHERE revision_id=?', (row['active_revision_id'],)).fetchone()
+                # Deleted candidates remain visible as identity collisions without an active snapshot.
+                snapshot = json.loads(revision[0])['business'] if revision else {'date':row['exercise_date'],'insights':[]}
+                result.append({'session_id':row['session_id'],'date':row['exercise_date'],'exercise_sequence':row['exercise_sequence'],
+                               'deleted':row['deleted_at'] is not None,'snapshot':snapshot,
+                               'active_revision_id':row['active_revision_id'],'row_version':row['row_version'],
+                               'target_token':token([row['active_revision_id'],row['row_version'],row['deleted_at']])})
+            return result
         for row in db.execute("SELECT * FROM rfq_sessions ORDER BY exercise_date,exercise_sequence,session_id"):
             responses = {r["cp_code"]: json.loads(r["response_json"]) for r in db.execute("SELECT cp_code,response_json FROM cp_responses WHERE session_id=?", (row["session_id"],))} if "cp_responses" in tables else {}
             raw_ratings = [dict(r) for r in db.execute("SELECT * FROM fo_insight_ratings WHERE session_id=? ORDER BY cp_code", (row["session_id"],))] if "fo_insight_ratings" in tables else []
@@ -91,7 +101,7 @@ def inherited_insights(catalogue, day):
         for rating in entry["snapshot"]["insights"]:
             cp = rating["cp"]
             if cp in scores: continue
-            scores[cp] = {**rating, "source_kind": "inherited", "source_session_id": entry["session_id"], "source_revision_id": None}
+            scores[cp] = {**rating, "source_kind": "inherited", "source_session_id": entry["session_id"], "source_revision_id": entry.get('active_revision_id')}
             dependencies[entry["session_id"]] = entry["target_token"]
     return list(scores.values()), dependencies
 
@@ -108,6 +118,8 @@ def evaluate_review(preview, catalogue, decisions=None, excluded_sheets=None):
         day = candidate["snapshot"]["date"]
         options = [entry for entry in catalogue if entry["date"] == day]
         candidate["target_options"] = [{k: entry[k] for k in ("session_id", "date", "exercise_sequence", "deleted", "target_token")} for entry in options]
+        for option, entry in zip(candidate['target_options'],options):
+            option.update(active_revision_id=entry.get('active_revision_id'),row_version=entry.get('row_version'))
         decision = decision_map.get(cid)
         candidate["decision"] = decision
         candidate["effective_action"] = decision["action"] if decision else "undecided"
@@ -147,6 +159,8 @@ def evaluate_review(preview, catalogue, decisions=None, excluded_sheets=None):
                 dependencies[target["session_id"]] = target["target_token"]
                 if target["target_token"] != decision.get("expected_target_token"):
                     candidate["review_errors"].append("The target RFQ changed. Refresh matches and review again.")
+                if 'active_revision_id' in target and (target['active_revision_id'] != decision.get('expected_revision_id') or target['row_version'] != decision.get('expected_row_version')):
+                    candidate['review_errors'].append('The target revision or row version changed. Refresh matches and review again.')
                 if target["date"] != day:
                     candidate["review_errors"].append("An existing RFQ cannot be moved to another date.")
                 if target["snapshot"]["context"] != snapshot["context"]:
@@ -254,5 +268,9 @@ def validate_decisions(decisions, preview):
         for name in ("distinct_exercise", "acknowledge_removals"):
             if name in item and not isinstance(item[name], bool):
                 raise ImportFailure("INVALID_DECISION", f"{name} must be a boolean.", 400)
-        result.append({k: item[k] for k in ("candidate_id", "action", "target_session_id", "expected_target_token", "reason", "acknowledged_findings", "distinct_exercise", "acknowledge_removals") if k in item})
+        if 'expected_row_version' in item and item['expected_row_version'] is not None and type(item['expected_row_version']) is not int:
+            raise ImportFailure('INVALID_DECISION','expected_row_version must be an integer.',400)
+        if 'expected_revision_id' in item and item['expected_revision_id'] is not None and not isinstance(item['expected_revision_id'],str):
+            raise ImportFailure('INVALID_DECISION','expected_revision_id must be text.',400)
+        result.append({k: item[k] for k in ("candidate_id", "action", "target_session_id", "expected_target_token", "expected_revision_id", "expected_row_version", "reason", "acknowledged_findings", "distinct_exercise", "acknowledge_removals") if k in item})
     return result

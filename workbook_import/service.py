@@ -39,6 +39,7 @@ class WorkbookImportService:
         preview = {"preview_id": uuid.uuid4().hex, "source_id": source_id, "version": 1,
                    "state": "review", "created_at": created,
                    "expires_at": (datetime.fromisoformat(created) + timedelta(hours=24)).isoformat(),
+                   "can_commit": False,
                    **extraction}
         preview["corrections"] = []
         evaluate_review(preview, load_catalogue(self.store.db_path.resolve()))
@@ -92,6 +93,9 @@ class WorkbookImportService:
         if not isinstance(excluded, list) or any(not isinstance(s, str) or s not in unknown for s in excluded):
             raise ImportFailure("INVALID_REQUEST", "Only unsupported worksheets can be explicitly excluded.", 400)
         evaluate_review(preview, catalogue, decisions, sorted(set(excluded)))
+        preview['can_commit'] = preview['ready_for_import'] and all('active_revision_id' in e for e in catalogue)
+        with self.store.connection() as schema_db:
+            if not schema_db.execute("SELECT 1 FROM sqlite_master WHERE name='rfq_revisions'").fetchone(): preview['can_commit']=False
         updated = now()
         preview.update(corrections=corrections, version=expected + 1, updated_at=updated,
                        state="ready" if preview["ready_for_import"] else "review")

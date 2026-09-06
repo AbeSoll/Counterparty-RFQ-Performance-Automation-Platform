@@ -225,8 +225,8 @@ class TestSessionManager(unittest.TestCase):
         )
 
         migrated = SessionManager(storage_dir=self.temp_dir)
-        self.assertIsNotNone(migrated.load_session("20260822-01"))
-        self.assertEqual(migrated.load_insight_scores("20260822-01"), {})
+        self.assertIsNone(migrated.load_session("20260822-01"))
+        self.assertTrue(migration_file.exists())
 
     def test_inherited_insight_override_requires_rationale_and_can_reset(self):
         self._save_empty_session("20260821-01", "2026-08-21", 1)

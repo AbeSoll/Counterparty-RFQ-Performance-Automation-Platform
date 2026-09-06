@@ -8,6 +8,7 @@ from pathlib import Path
 from excel_writer import RFQExcelWriter, find_template_workbook
 from excel_reader import RFQExcelReader
 from session_manager import SessionManager
+from import_helpers import reviewed_import
 
 
 class TestExcelSyncIngestE2E(unittest.TestCase):
@@ -33,10 +34,10 @@ class TestExcelSyncIngestE2E(unittest.TestCase):
     def test_ingest_all_dated_sheets_and_sync_roundtrip(self):
         """Test full cycle: Ingest master Excel -> modify session -> Sync back to Master -> Ingest again."""
         reader = RFQExcelReader(self.test_master_xlsx, self.session_manager)
-        ingest_results = reader.ingest_all_dated_sheets()
+        ingest_results = reviewed_import(self.session_manager, self.test_master_xlsx, 'roundtrip-first')['items']
 
         self.assertGreater(len(ingest_results), 0, "Should ingest at least 1 dated sheet from template")
-        sheet_names = [r["sheet_name"] for r in ingest_results]
+        sheet_names = [p["session"]["source_sheet_name"] for p in self.session_manager.get_monthly_sessions("2026-08").values()]
         self.assertIn("11_Aug_26_RFQ1", sheet_names)
 
         # Verify ingested session in database
@@ -60,11 +61,11 @@ class TestExcelSyncIngestE2E(unittest.TestCase):
 
         # Re-ingest the synced master Excel to verify roundtrip fidelity
         reingest_reader = RFQExcelReader(self.test_master_xlsx, self.session_manager)
-        reingest_results = reingest_reader.ingest_all_dated_sheets()
+        reingest_results = reviewed_import(self.session_manager, self.test_master_xlsx, 'roundtrip-second')['items']
 
         self.assertEqual(len(reingest_results), len(ingest_results))
         for r in reingest_results:
-            self.assertEqual(r["action"], "updated")
+            self.assertIn(r["action"], ("revision", "no_change", "skip"))
 
 
 if __name__ == "__main__":

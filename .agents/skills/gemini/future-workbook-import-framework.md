@@ -251,11 +251,11 @@ Checkpoint: confirm cutover readiness with evidence before retiring the old path
 | 1. Contracts and migration design | Complete - checkpoint review | [Design](../../../docs/workbook-import-phase-1-design.md), [10 synthetic cases](../../../docs/workbook-import-phase-1-cases.json); 26 acceptance scenarios; 91 existing unittest tests passed in a temporary copy. Proposed defaults D1-D5 are explicit, not yet business-approved. |
 | 2. Upload and staging | Complete | [Phase 2 delivery and verification](../../../docs/workbook-import-phase-2.md); 109 unittest tests passed; browser snapshot and synthetic upload verified. |
 | 3. Preview and conflicts | Complete | [Phase 3 delivery and verification](../../../docs/workbook-import-phase-3.md); 120 unittest tests passed; browser correction, acknowledgement, confirmation and existing-RFQ diff verified. All decisions remain staged. |
-| 4. Atomic revision import | Not started | Depends on Phase 3 |
+| 4. Atomic revision import | Complete | [Phase 4 delivery and verification](../../../docs/workbook-import-phase-4.md); 131 unittest tests passed; schema-7 immutable revision migration, concurrency guards on legacy mutations, atomic staged commit with idempotency, and frozen revision batch export verified. |
 | 5. History and rollback | Not started | Depends on Phase 4 |
 | 6. Additional layouts | Not started | Depends on Phase 5 |
 | 7. Export separation and cutover | Not started | Depends on Phase 6 |
 
 At each checkpoint report: what changed, acceptance-test evidence, migration/data impact, remaining limitations, and the next phase. Update this table without marking unverified work complete.
 
-Next action: Phase 4 revision persistence and atomic import, after the user's instruction. Commit remains unavailable. Migrate and verify against database copies, bind previews to persisted active revision IDs, and close legacy mutation bypasses before enabling import.
+Next action: Phase 5 history and rollback, after the user's instruction. Provide operator interfaces to browse revision histories, audit trail inspection, and roll back or restore previous revisions safely.

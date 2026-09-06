@@ -1,0 +1,132 @@
+"""One-transaction staged import. Output generation is a separate operation."""
+import json
+import re
+import uuid
+from copy import deepcopy
+from datetime import datetime, timezone
+
+from revision_store import imported_payload
+from .models import ImportFailure
+from .review import evaluate_review, load_catalogue, token
+from .storage import encode, now
+
+
+def commit_preview(service, preview_id, expected_version, idempotency_key):
+    if not isinstance(idempotency_key,str) or not re.fullmatch(r'[A-Za-z0-9_-]{8,128}', idempotency_key):
+        raise ImportFailure('INVALID_REQUEST','Send an Idempotency-Key of 8–128 letters, digits, underscores or hyphens.',400)
+    if not isinstance(preview_id,str) or not re.fullmatch(r'[a-f0-9]{32}',preview_id) or type(expected_version) is not int:
+        raise ImportFailure('INVALID_REQUEST','A valid preview ID and integer expected_version are required.',400)
+    request_hash=token([preview_id,expected_version])
+    # Import dynamically to avoid database/reviewer bootstrap cycles.
+    from database import SQLiteSessionRepository
+    with service.store.connection() as db:
+        version = db.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()
+        if not version or version[0]!='7': raise ImportFailure('REVISION_SCHEMA_REQUIRED','Start the updated application to migrate RFQ revisions.',409)
+        previous=db.execute('SELECT * FROM import_batches WHERE idempotency_key=? OR preview_id=?',(idempotency_key,preview_id)).fetchone()
+        if previous:
+            if previous['request_hash']!=request_hash: raise ImportFailure('IDEMPOTENCY_CONFLICT','The key or preview already identifies a different commit request.',409)
+            return {**json.loads(previous['result_json']),'replayed':True}
+    preview=service.get_preview(preview_id)
+    service.store.ready_path(preview['source_id'])
+    repository=SQLiteSessionRepository(service.store.db_path)
+    try:
+        with service.store.connection() as db:
+            db.execute('BEGIN IMMEDIATE')
+            previous=db.execute('SELECT * FROM import_batches WHERE idempotency_key=? OR preview_id=?',(idempotency_key,preview_id)).fetchone()
+            if previous:
+                if previous['request_hash']!=request_hash: raise ImportFailure('IDEMPOTENCY_CONFLICT','The key or preview identifies a different request.',409)
+                return {**json.loads(previous['result_json']),'replayed':True}
+            row=db.execute('SELECT * FROM import_previews WHERE preview_id=?',(preview_id,)).fetchone()
+            if row['version']!=expected_version or row['state']!='ready': raise ImportFailure('PREVIEW_CONFLICT','Save a complete current review before importing.',409)
+            if datetime.fromisoformat(row['expires_at'])<=datetime.now(timezone.utc): raise ImportFailure('PREVIEW_EXPIRED','The preview expired; extract again.',410)
+            preview=json.loads(row['payload_json'])
+            catalogue=load_catalogue(service.store.db_path.resolve())
+            if preview['catalogue_token']!=token([(e['session_id'],e['target_token']) for e in catalogue]): raise ImportFailure('TARGETS_CHANGED','RFQs changed after review. Refresh matches before importing.',409)
+            evaluate_review(preview,catalogue,preview['decisions'],preview['excluded_sheets'])
+            if not preview['ready_for_import']: raise ImportFailure('REVIEW_REQUIRED','The saved decisions do not pass current review validation.',422)
+            batch_id=uuid.uuid4().hex
+            db.execute("INSERT INTO import_batches VALUES(?,?,?,?,?,'committed','{}',?)",(batch_id,preview_id,preview['source_id'],idempotency_key,request_hash,now()))
+            items=[]
+            for candidate in preview['candidates']:
+                decision=candidate['decision']; action=candidate['effective_action']
+                sid=decision.get('target_session_id') if action in ('revision','no_change') else None
+                target=db.execute('SELECT * FROM rfq_sessions WHERE session_id=?',(sid,)).fetchone() if sid else None
+                before=target['row_version'] if target else None
+                prior=target['active_revision_id'] if target else None
+                rid=prior
+                if action=='create':
+                    day=candidate['proposed_snapshot']['date']
+                    sequence=db.execute('SELECT coalesce(max(exercise_sequence),0)+1 FROM rfq_sessions WHERE exercise_date=?',(day,)).fetchone()[0]
+                    sid=day.replace('-','')+f'-{sequence:02d}'
+                    repository._new_identity(db,{'session_id':sid,'date':day,'exercise_sequence':sequence,'commodity':candidate['proposed_snapshot']['context']['commodity']})
+                elif target:
+                    sequence=target['exercise_sequence']
+                if action in ('create','revision'):
+                    payload=imported_payload(deepcopy(candidate['proposed_snapshot']),sid,sequence,preview['source_id'],candidate['sheet_name'])
+                    payload['source_evidence']={'source_id':preview['source_id'],'candidate_id':candidate['candidate_id'],'provenance':candidate['provenance'],'corrections':preview['corrections'],'acknowledged_findings':decision.get('acknowledged_findings',[])}
+                    rid=repository._append_revision(db,sid,payload,origin='import',reason=decision.get('reason') or 'Reviewed new workbook RFQ',source_id=preview['source_id'],candidate_id=candidate['candidate_id'],batch_id=batch_id)
+                after=db.execute('SELECT row_version FROM rfq_sessions WHERE session_id=?',(sid,)).fetchone()[0] if sid else None
+                item={'candidate_id':candidate['candidate_id'],'action':action,'session_id':sid,'prior_revision_id':prior,'new_revision_id':rid,'before_row_version':before,'after_row_version':after,'reason':decision.get('reason')}
+                db.execute('INSERT INTO import_batch_items VALUES(?,?,?,?,?,?,?,?,?)',(batch_id,*item.values()))
+                items.append(item)
+            result={'batch_id':batch_id,'preview_id':preview_id,'database_status':'committed','output_status':'not_requested','counts':preview['decision_counts'],'items':items,'replayed':False}
+            db.execute('UPDATE import_batches SET result_json=? WHERE batch_id=?',(encode(result),batch_id))
+            preview.update(state='committed',can_commit=False,batch_id=batch_id)
+            db.execute("UPDATE import_previews SET state='committed',payload_json=?,updated_at=? WHERE preview_id=?",(encode(preview),now(),preview_id))
+            service.store.audit(db,'workbook_batch_committed',batch_id,result,'import_batch')
+            return result
+    except Exception as exc:
+        with service.store.connection() as db:
+            service.store.audit(db,'workbook_batch_failed',preview_id,{'code':getattr(exc,'code','COMMIT_FAILED')},'import_preview')
+        raise
+
+
+def get_batch(service, batch_id):
+    with service.store.connection() as db:
+        row=db.execute('SELECT result_json FROM import_batches WHERE batch_id=?',(batch_id,)).fetchone()
+        if not row: raise ImportFailure('BATCH_NOT_FOUND','Import batch not found.',404)
+        return json.loads(row[0])
+
+
+def export_batch(service, batch_id):
+    """Regenerate outputs only from this batch's frozen revisions, including on retry."""
+    from database import SQLiteSessionRepository
+    from analytics_engine import calculate_monthly_summary
+    from excel_writer import export_monthly_to_excel
+    from .storage import file_hash
+    result=get_batch(service,batch_id)
+    groups={}; selection={}
+    with service.store.connection() as db:
+        for item in result['items']:
+            rid=item['new_revision_id']; sid=item['session_id']
+            if not rid: continue
+            payload=json.loads(db.execute('SELECT snapshot_json FROM rfq_revisions WHERE revision_id=? AND session_id=?',(rid,sid)).fetchone()[0])
+            selection[sid]=rid
+            groups.setdefault(payload['session']['date'][:7],{})[sid]=payload
+    repository=SQLiteSessionRepository(service.store.db_path)
+    root=service.store.db_path.parent/'generated_reports'/batch_id
+    outputs=[]
+    try:
+        root.mkdir(parents=True,exist_ok=True)
+        for month,sessions in groups.items():
+            scores={}
+            for payload in sessions.values():
+                for cp,r in payload['insight_ratings'].items(): scores.setdefault(cp,[]).append(float(r['score']))
+            scores={cp:sum(values)/len(values) for cp,values in scores.items()}
+            metrics=calculate_monthly_summary(month,sessions,insight_scores=scores)
+            chosen={sid:selection[sid] for sid in sessions}
+            report_id=repository.record_report(chosen,{'month':month,'batch_id':batch_id,'include_synthetic':True},metrics)
+            output=root/(month+'.xlsx')
+            export_monthly_to_excel(month,sessions,output_path=output,insight_scores=scores)
+            checksum=file_hash(output)
+            with service.store.connection() as db:
+                db.execute("UPDATE report_manifests SET output_status='succeeded',output_path=?,output_hash=? WHERE report_id=?",(str(output),checksum,report_id))
+            outputs.append({'report_id':report_id,'month':month,'sha256':checksum,'path':str(output)})
+        result.update(output_status='succeeded' if groups else 'not_applicable',outputs=outputs)
+        result.pop('output_error',None)
+    except Exception as exc:
+        result.update(output_status='failed',output_error=str(exc),outputs=outputs)
+    with service.store.connection() as db:
+        db.execute('UPDATE import_batches SET result_json=? WHERE batch_id=?',(encode(result),batch_id))
+        service.store.audit(db,'workbook_batch_output',batch_id,{'status':result['output_status']},'import_batch')
+    return result

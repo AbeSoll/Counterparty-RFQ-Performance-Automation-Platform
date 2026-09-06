@@ -34,3 +34,16 @@
 #candidateResults fieldset { min-width: 0; margin-top: 1rem; padding: 1rem; border: 1px solid #64748b; border-radius: 8px; }
 #confirmationResults .btn { margin: .4rem .6rem .4rem 0; }
 button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid #77d5ff; outline-offset: 3px; }
+
+/* Batch Commit and Export Results */
+.batch-panel { margin-top: 1.5rem; padding: 1.25rem; border: 1px solid #38bdf8; border-radius: 8px; background: rgba(14, 165, 233, 0.05); }
+.batch-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 0.75rem; }
+.batch-header h3 { margin: 0; color: #38bdf8; font-size: 1.1rem; }
+.batch-badge { display: inline-block; padding: 3px 10px; font-size: 12px; font-weight: 600; border-radius: 9999px; text-transform: uppercase; letter-spacing: 0.05em; }
+.badge-success { background: #065f46; color: #6ee7b7; border: 1px solid #059669; }
+.batch-meta { margin: 0.75rem 0 1rem; font-size: 13px; line-height: 1.6; color: #cbd5e1; }
+.batch-meta p { margin: 4px 0; }
+.batch-export-section { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid rgba(100, 116, 139, 0.4); }
+.batch-export-section h4 { margin: 0 0 0.5rem; font-size: 0.95rem; color: #e2e8f0; }
+.batch-output-row { padding: 6px 0; font-size: 13px; color: #cbd5e1; }
+.batch-output-row code { display: block; font-size: 11px; color: #94a3b8; margin-top: 2px; }

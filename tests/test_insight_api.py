@@ -74,6 +74,11 @@ class TestInsightAPI(unittest.TestCase):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def request(self, method, path, payload=None):
+        if method=='POST' and path in web_app.REVISION_MUTATIONS:
+            payload=dict(payload or {})
+            sid=payload.get('session_id') or web_app.current_session.session_id
+            stored=self.manager.load_session(sid)
+            payload.update(session_id=sid,expected_revision_id=(stored or {}).get('active_revision_id'),expected_row_version=(stored or {}).get('row_version',0))
         connection = http.client.HTTPConnection(
             "127.0.0.1",
             self.server.server_address[1],

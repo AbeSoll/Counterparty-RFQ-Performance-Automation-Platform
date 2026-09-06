@@ -7,6 +7,7 @@ import zipfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 import sys
+import json
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -18,7 +19,14 @@ from session_manager import SessionManager
 class TestMonthlyExcelExport(unittest.TestCase):
 
     def setUp(self):
-        self.sm = SessionManager()
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.sm = SessionManager(storage_dir=Path(self.temp.name),write_json_backup=False)
+        for path in (Path(__file__).resolve().parent.parent/'data'/'sessions').glob('*.json'):
+            payload=json.loads(path.read_text(encoding='utf-8'))
+            session=payload.get('session',{})
+            if session.get('date') in ('2026-08-06','2026-08-11') and not self.sm.get_session_by_date(session['date']):
+                self.sm.save_session(session,payload.get('approved_cps',{}))
 
     def test_export_monthly_master(self):
         aug_sessions = self.sm.get_monthly_sessions("2026-08")

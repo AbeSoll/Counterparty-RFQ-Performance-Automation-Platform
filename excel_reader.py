@@ -177,6 +177,7 @@ class RFQExcelReader:
         Scan the master workbook for dated sheets (e.g., '6_Aug_26', '11_Aug_26')
         and save them to data/sessions/ storage.
         """
+        raise WorkbookValidationError('Direct workbook ingestion is retired. Upload, review and commit through the staged import workflow.')
         if not self.workbook_path.exists():
             return []
 

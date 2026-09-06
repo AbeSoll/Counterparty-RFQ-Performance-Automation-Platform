@@ -44,7 +44,7 @@ class TestR4UI(unittest.TestCase):
     def test_insight_workflow_uses_phase_three_api_contract(self):
         for marker in (
             "/api/insight-ratings",
-            "fetch('/api/insight-ratings',",
+            "rfqFetch('/api/insight-ratings',",
             "saveInsightScoresNow",
             "renderInsightScoreTable",
             "renderDailyScoringTable",

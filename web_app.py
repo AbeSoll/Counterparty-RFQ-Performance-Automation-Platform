@@ -59,6 +59,7 @@ from bbg_extractor import BloombergBOPExtractor
 from workbook_import.service import WorkbookImportService
 from workbook_import.models import ImportFailure, Limits
 from workbook_import.http import upload_part, json_body
+from revision_store import mutation_expected
 
 # ---------------------------------------------------------------------------
 # Config & In-Memory State
@@ -67,8 +68,8 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.06.1"
-API_CONTRACT_VERSION = "3"
+DEPLOYMENT_VERSION = "2026.09.06.2"
+API_CONTRACT_VERSION = "4"
 factory = CPParserFactory()
 session_manager = SessionManager()
 state_lock = RLock()
@@ -248,9 +249,37 @@ def synchronized(method):
     """Serialize access to the active in-process session state."""
     @wraps(method)
     def wrapper(*args, **kwargs):
+        global current_session, approved_cps
         with state_lock:
-            return method(*args, **kwargs)
+            handler=args[0]
+            binding=mutation_expected.set(None)
+            try:
+                handler._cached_body=None
+                path=urlparse(handler.path).path
+                if method.__name__=='do_POST' and path in REVISION_MUTATIONS:
+                    body=handler._read_body(); handler._cached_body=body
+                    sid=body.get('session_id')
+                    if not sid or (path not in ('/api/sessions/delete','/api/insight-ratings','/api/insight-ratings/reset') and sid!=current_session.session_id):
+                        raise ImportFailure('RFQ_CONFLICT','The selected RFQ changed. Reload before saving.',409)
+                    existing=session_manager.load_session(sid)
+                    if body.get('expected_revision_id') != (existing or {}).get('active_revision_id') or type(body.get('expected_row_version')) is not int or body['expected_row_version'] != (existing or {}).get('row_version',0):
+                        raise ImportFailure('RFQ_CONFLICT','The RFQ revision changed. Reload before saving.',409)
+                    mutation_expected.set(body)
+                stored=session_manager.load_session(current_session.session_id)
+                if stored:
+                    current_session=SessionConfig.from_dict(stored['session']); approved_cps=stored['approved_cps']
+                return method(*args, **kwargs)
+            except ImportFailure as exc:
+                stored=session_manager.load_session(current_session.session_id)
+                if stored:
+                    current_session=SessionConfig.from_dict(stored['session']); approved_cps=stored['approved_cps']
+                return handler._json_response({'error':exc.message,'code':exc.code,'message':exc.message},exc.status)
+            finally:
+                mutation_expected.reset(binding)
     return wrapper
+
+
+REVISION_MUTATIONS = {'/api/session','/api/bbg-benchmark','/api/approve','/api/reset-session','/api/remove-cp','/api/update-cp-time','/api/sessions/delete','/api/insight-ratings','/api/insight-ratings/reset'}
 
 
 def format_seconds_to_hms(seconds: int) -> str:
@@ -716,7 +745,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
 
-        if path == "/api/workbook-sources" or path.startswith("/api/import-previews/"):
+        if re.fullmatch(r'/api/reports/[a-f0-9]{32}',path):
+            with session_manager.repository._connection() as db:
+                row=db.execute('SELECT * FROM report_manifests WHERE report_id=?',(path.rsplit('/',1)[-1],)).fetchone()
+                return self._json_response(dict(row) if row else {'error':'Report not found'},200 if row else 404)
+
+        if path == "/api/workbook-sources" or path.startswith("/api/import-previews/") or path.startswith('/api/import-batches/'):
             return self._handle_workbook_staging(path, "GET")
 
         if path == "/":
@@ -764,7 +798,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def do_POST(self):
         path = urlparse(self.path).path
 
-        if path in ("/api/workbook-sources", "/api/workbook-sources/register-current", "/api/import-previews") or re.fullmatch(r"/api/import-previews/[a-f0-9]{32}/decisions", path):
+        if path in ("/api/workbook-sources", "/api/workbook-sources/register-current", "/api/import-previews", '/api/import-batches') or re.fullmatch(r"/api/import-previews/[a-f0-9]{32}/decisions", path) or re.fullmatch(r'/api/import-batches/[a-f0-9]{32}/export',path):
             return self._handle_workbook_staging(path, "POST")
 
         if path == "/api/sessions/load":
@@ -838,6 +872,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 raise ImportFailure("ORIGIN_REJECTED", "Use the workbook upload page on this server.", 403)
             service = get_workbook_import_service()
             if method == "GET":
+                if path.startswith('/api/import-batches/'):
+                    from workbook_import.commit import get_batch
+                    return self._json_response(get_batch(service,path.rsplit('/',1)[-1]))
                 if path == "/api/workbook-sources":
                     return self._json_response({"sources": service.store.list_sources(), "max_upload_bytes": service.store.limits.upload_bytes})
                 preview_id = path.removeprefix("/api/import-previews/")
@@ -849,6 +886,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 result = service.upload(stream, filename)
                 return self._json_response(result, 200 if result["duplicate"] else 201)
             body = json_body(self)
+            if path.endswith('/export') and path.startswith('/api/import-batches/'):
+                from workbook_import.commit import export_batch
+                return self._json_response(export_batch(service,path.split('/')[3]))
+            if path == '/api/import-batches':
+                from workbook_import.commit import commit_preview
+                result=commit_preview(service,body.get('preview_id'),body.get('expected_version'),self.headers.get('Idempotency-Key'))
+                return self._json_response(result,200 if result['replayed'] else 201)
             if path.endswith("/decisions"):
                 return self._json_response(service.save_decisions(path.split("/")[3], body))
             if path.endswith("/register-current"):
@@ -1091,6 +1135,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_ingest_master_excel(self):
         """POST /api/ingest-master-excel — scan master Excel and ingest all dated sheets into session storage."""
+        service=get_workbook_import_service()
+        source=service.register_current(Path(__file__).resolve().parent/'templates'/'FY2027 PCHP CP P&R Analysis.xlsx')
+        preview=service.create_preview(source['source_id'])
+        return self._json_response({'status':'review_required','preview_id':preview['preview_id'],'review_url':'/import.html?preview='+preview['preview_id'],'processed_count':0})
         global current_session, approved_cps
         try:
             reader = RFQExcelReader()
@@ -1466,17 +1514,16 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             query = parse_qs(urlparse(self.path).query)
             include_synthetic = query.get("include_synthetic", ["true"])[0].lower() != "false"
             stored = session_manager.load_session(current_session.session_id)
-            insight_scores = (
-                session_manager.load_insight_scores(current_session.session_id)
-                if stored
-                else {}
-            )
+            insight_scores = (stored or {}).get('insight_ratings',{})
             result = calculate_session_summary(
-                current_session.to_dict(),
-                approved_cps,
+                stored['session'] if stored else current_session.to_dict(),
+                stored['approved_cps'] if stored else approved_cps,
                 include_synthetic=include_synthetic,
                 insight_scores=insight_scores,
             )
+            if stored:
+                result['revision_selection']={current_session.session_id:stored['active_revision_id']}
+                result['report_id']=session_manager.repository.record_report(result['revision_selection'],{'scope':'daily','include_synthetic':include_synthetic},result)
             return self._json_response(result)
         except Exception as exc:
             import traceback
@@ -1755,6 +1802,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     # ------------------------------------------------------------------ #
 
     def _read_body(self) -> dict:
+        if getattr(self,'_cached_body',None) is not None: return self._cached_body
         length = int(self.headers.get("Content-Length", 0))
         raw = self.rfile.read(length)
         try:
@@ -1763,6 +1811,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return {}
 
     def _json_response(self, data: dict, status: int = 200):
+        if isinstance(data,dict) and status<400 and not urlparse(self.path).path.startswith(('/api/workbook-','/api/import-')):
+            stored=session_manager.load_session(current_session.session_id)
+            data={**data,'revision_tokens':{'session_id':current_session.session_id,'expected_revision_id':(stored or {}).get('active_revision_id'),'expected_row_version':(stored or {}).get('row_version',0)}}
         body = json.dumps(data, indent=2, default=str).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
