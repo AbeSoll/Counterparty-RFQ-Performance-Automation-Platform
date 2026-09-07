@@ -103,3 +103,26 @@ def test_cp_disposition_and_panel_engagement():
     assert q['panel_participating'] == 2  # 1 direct quote (ANZ) + 1 explicit decline (JPM)
     assert q['official_response_rate'] == round(2 / 14, 3)
 
+
+def test_delta_best_metrics():
+    p = fixture()
+    # Add BNP with higher premium (2.55 vs ANZ's 2.50)
+    p['approved_cps']['BNP'] = dict(
+        rfq_a='00:04:00',
+        quotes=[dict(tenor='Jan27', band='-5', premium=2.55, atm_strike=80, lower_strike=75)]
+    )
+    res = comparison(p, 'Jan27', '-5')
+    assert res['best_premium'] == 2.5
+    assert res['best_cps'] == ['ANZ']
+    anz = next(r for r in res['rows'] if r['cp'] == 'ANZ')
+    bnp = next(r for r in res['rows'] if r['cp'] == 'BNP')
+    assert anz['delta_best'] == 0.0 and anz['is_best'] is True
+    assert bnp['delta_best'] == 0.05 and bnp['is_best'] is False
+
+    # Check history calculation with delta_best
+    hist = history({'s1': p}, 'Jan27', '-5')
+    h_anz = next(r for r in hist['rows'] if r['cp'] == 'ANZ')
+    h_bnp = next(r for r in hist['rows'] if r['cp'] == 'BNP')
+    assert h_anz['delta_best'] == 0.0 and h_anz['best_wins'] == 1
+    assert h_bnp['delta_best'] == 0.05 and h_bnp['best_wins'] == 0
+

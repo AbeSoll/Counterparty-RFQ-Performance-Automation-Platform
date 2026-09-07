@@ -1,6 +1,6 @@
 /* Presentation only: financial aggregates are supplied by /api/dashboard. */
 (function () {
-  let charts = [], sequence = 0, mounted = false, lastData = null, lastView = 'daily', activeHighlightedCp = null, initialParamsApplied = false;
+  let charts = [], sequence = 0, mounted = false, lastData = null, lastView = 'daily', activeMetric = 'bbg', activeHighlightedCp = null, initialParamsApplied = false;
   const esc = v => String(v ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num = (v, digits=3) => v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(digits);
   const signed = v => v == null ? '—' : `${v > 0 ? '+' : ''}${num(v)}`;
@@ -51,6 +51,7 @@
       return {
         tab: p.get('tab'),
         view: p.get('view') || p.get('scope'),
+        metric: p.get('metric') || 'bbg',
         tenor: p.get('tenor') || p.get('tenor_scope'),
         band: p.get('band') || p.get('width') || p.get('bands'),
         from: p.get('from'),
@@ -68,6 +69,7 @@
       const url = new URL(window.location.href);
       url.searchParams.set('tab', 'analytics');
       url.searchParams.set('view', view);
+      url.searchParams.set('metric', activeMetric);
       const tenor = el('tdTenor')?.value;
       const band = el('tdBand')?.value;
       if (tenor) url.searchParams.set('tenor', tenor);
@@ -274,6 +276,13 @@
             <label for="tdBand" class="pbi-slicer-label" id="tdBandLabel">ATM Spread Width</label>
             <select id="tdBand" class="pbi-select"></select>
           </div>
+          <div class="pbi-slicer-field">
+            <label class="pbi-slicer-label">Benchmark Metric</label>
+            <div class="pbi-metric-slicer" id="tdMetricSlicer">
+              <button type="button" class="pbi-metric-btn is-active" data-metric="bbg" id="tdMetricBbg" title="Compare against Bloomberg benchmark (Savings = negative)">Δ vs BBG</button>
+              <button type="button" class="pbi-metric-btn" data-metric="best" id="tdMetricBest" title="Compare against winning quote in session (0.000 = Winner)">Δ vs Best</button>
+            </div>
+          </div>
           <div class="pbi-slicer-field td-period" hidden>
             <label for="tdFrom" class="pbi-slicer-label">From</label>
             <input type="date" id="tdFrom" class="pbi-input">
@@ -328,6 +337,31 @@
     if (urlParams.view && ['daily','history'].includes(urlParams.view)) {
       el('tdScope').value = urlParams.view;
     }
+    if (urlParams.metric && ['bbg','best'].includes(urlParams.metric)) {
+      activeMetric = urlParams.metric;
+    }
+    updateMetricUI();
+
+    el('tdMetricBbg')?.addEventListener('click', () => {
+      if (activeMetric === 'bbg') return;
+      activeMetric = 'bbg';
+      updateMetricUI();
+      if (lastData) {
+        if (lastView === 'history') historical(lastData);
+        else daily(lastData);
+      }
+    });
+
+    el('tdMetricBest')?.addEventListener('click', () => {
+      if (activeMetric === 'best') return;
+      activeMetric = 'best';
+      updateMetricUI();
+      if (lastData) {
+        if (lastView === 'history') historical(lastData);
+        else daily(lastData);
+      }
+    });
+
     ['tdScope','tdTenor','tdBand','tdFrom','tdTo'].forEach(id=>el(id).addEventListener('change',()=>window.TreasuryDashboard.render()));
     el('tdRefresh').addEventListener('click',()=>window.TreasuryDashboard.render());
     el('tdExport').addEventListener('click', exportVisibleCsv);
@@ -345,6 +379,11 @@
     el('tdMethodModal').addEventListener('click', (e) => {
       if (e.target === el('tdMethodModal')) el('tdMethodModal').style.display = 'none';
     });
+  }
+
+  function updateMetricUI() {
+    el('tdMetricBbg')?.classList.toggle('is-active', activeMetric === 'bbg');
+    el('tdMetricBest')?.classList.toggle('is-active', activeMetric === 'best');
   }
 
   function selectOptions(id, values, preferVal) {
@@ -507,15 +546,16 @@
     return chartInstance;
   }
 
-  function barOptions() {
+  function barOptions(metric = activeMetric) {
     const light=document.documentElement.getAttribute('data-theme')==='light';
     const color=light?'#475569':'#94a3b8';
     const gridColor=light?'#e2e8f0':'#1e293b';
+    const axisTitle = metric === 'best' ? 'Spread to Best (USD/bbl)' : 'Δ vs BBG (USD/bbl)';
     return {
       indexAxis:'y',
       plugins:{legend:{display:false}},
       scales:{
-        x:{ticks:{color, font: { size: 11 }}, grid: { color: gridColor }, title:{display:true,text:'Δ vs BBG (USD/bbl)',color, font: { size: 11, weight: '600' }}},
+        x:{ticks:{color, font: { size: 11 }}, grid: { color: gridColor }, title:{display:true,text:axisTitle,color, font: { size: 11, weight: '600' }}},
         y:{ticks:{color, font: { size: 11, weight: '600' }}, grid:{display:false}}
       }
     };
@@ -527,13 +567,27 @@
     const q=data.quality || {};
     const responseRateText = q.official_response_rate != null ? `${Math.round(q.official_response_rate*100)}% (${q.panel_participating}/${q.panel_invited})` : `${direct.length} / ${data.rows.length}`;
 
+    const isBestMetric = activeMetric === 'best';
+    const metricTitle = isBestMetric ? 'Best Execution Leaderboard (Spread to Best)' : 'Best Execution Leaderboard (Δ vs BBG)';
+    const metricSub = isBestMetric ? 'USD/bbl above lowest market quote · 0.000 = Session Winner (green = winning quote)' : 'USD/bbl vs Bloomberg benchmark · Lower is cheaper (green = savings)';
+    const metricColHeader = isBestMetric ? 'Δ vs Best' : 'Δ vs BBG';
+
+    const kpi2Title = isBestMetric ? 'Winning Quote Premium' : 'Difference vs BBG';
+    const kpi2Val = isBestMetric
+      ? (best ? `${num(best.premium)} USD/bbl` : 'Unavailable')
+      : (best ? `${signed(best.delta)} USD/bbl` : 'Unavailable');
+    const kpi2Sub = isBestMetric
+      ? (best ? `Winner: ${best.cp} (USD 0.000/bbl)` : 'Lowest quote in session')
+      : 'CP premium − benchmark; indicative';
+    const kpi2Theme = isBestMetric ? 'emerald' : 'cyan';
+
     el('tdResults').innerHTML=`
       ${printHeaderHtml(window.TreasuryDashboard.session, data, `RFQ Comparison · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
       
       <!-- Power BI Uniform KPI Scorecards Row -->
       <div class="pbi-kpi-row">
         ${card('Lowest Matched Premium', best?`${num(best.premium)} USD/bbl`:'Unavailable', best?`${best.cp} (Best execution)`:'Matching strikes required', 'emerald')}
-        ${card('Difference vs BBG', best?`${signed(best.delta)} USD/bbl`:'Unavailable', 'CP premium − benchmark; indicative', 'cyan')}
+        ${card(kpi2Title, kpi2Val, kpi2Sub, kpi2Theme)}
         ${card('Panel Response Rate', responseRateText, q.explicit_declines ? `${q.explicit_declines} explicit pass recorded` : 'Direct quotes / invited panel', 'indigo')}
         ${card('Matched Quote Dispersion', spread==null?'Unavailable':`${num(spread)} USD/bbl`, `${matched.length} quotes with BBG strikes`, 'amber')}
       </div>
@@ -541,8 +595,8 @@
       <!-- Power BI 2-Column Cockpit Layout: Left Stacked Visuals, Right Execution Matrix Table -->
       <div class="pbi-cockpit-layout">
         <div class="pbi-cockpit-charts">
-          ${panel('Best Execution Leaderboard (Δ vs BBG)', 'tdPrices', 'USD/bbl vs Bloomberg benchmark · Lower is cheaper (green = savings)')}
-          ${panel('Response Duration vs Price Delta', 'tdLatency', 'Minutes from RFQ blast vs Δ vs BBG · Fast & aggressive execution')}
+          ${panel(metricTitle, 'tdPrices', metricSub)}
+          ${panel('Response Duration vs Price Delta', 'tdLatency', `Minutes from RFQ blast vs ${metricColHeader} · Fast & aggressive execution`)}
         </div>
 
         <!-- Power BI Quote Matrix Table Visual (Right-Hand Execution Matrix) -->
@@ -564,7 +618,7 @@
                   <th>Upper / Lower Strike</th>
                   <th>Swap Ref</th>
                   <th>Net Premium</th>
-                  <th>Δ vs BBG</th>
+                  <th>${metricColHeader}</th>
                   <th>Response</th>
                   <th>Arrival</th>
                   <th>Participation &amp; Status</th>
@@ -573,7 +627,20 @@
               <tbody>
                 ${data.rows.map(r=>{
                   const isNonQuoted = ['Unavailable', 'Declined', 'Uninvited'].includes(r.source);
-                  const deltaClass = r.delta != null ? (r.delta < 0 ? 'pbi-delta--better' : r.delta > 0 ? 'pbi-delta--worse' : 'pbi-delta--even') : '';
+                  let metricPill = '—';
+                  if (isBestMetric) {
+                    if (r.delta_best != null) {
+                      const isWin = r.delta_best <= 0.0001;
+                      const isTight = r.delta_best <= 0.02;
+                      const cls = isWin ? 'pbi-delta--best-win' : (isTight ? 'pbi-delta--tight' : 'pbi-delta--worse');
+                      metricPill = `<span class="pbi-pill ${cls}">${isWin ? '0.000 (Best)' : `+${num(r.delta_best)}`}</span>`;
+                    }
+                  } else {
+                    if (r.delta != null) {
+                      const deltaClass = r.delta < 0 ? 'pbi-delta--better' : r.delta > 0 ? 'pbi-delta--worse' : 'pbi-delta--even';
+                      metricPill = `<span class="pbi-pill ${deltaClass}">${signed(r.delta)}</span>`;
+                    }
+                  }
                   const dispSelect = isNonQuoted ? `
                     <select class="td-disposition-select pbi-disp-select" data-cp="${esc(r.cp)}" title="Set participation disposition">
                       <option value="" ${!r.disposition ? 'selected' : ''}>No response</option>
@@ -586,7 +653,7 @@
                     <td>${num(r.upper)} / ${num(r.lower)}</td>
                     <td>${num(r.swap)}</td>
                     <td class="pbi-val-cell"><strong>${num(r.premium)}</strong></td>
-                    <td><span class="pbi-pill ${deltaClass}">${signed(r.delta)}</span></td>
+                    <td>${metricPill}</td>
                     <td>${minutes(r.seconds)}</td>
                     <td>${esc(r.arrival)}</td>
                     <td><span class="pbi-status-tag pbi-status--${(r.source||'').toLowerCase()}">${esc(r.status)}</span>${dispSelect}</td>
@@ -601,15 +668,24 @@
       ${signoffHtml()}
     `;
 
-    chart('tdPrices','bar',matched.map(r=>r.cp),[{label:'Δ vs BBG (USD/bbl)',data:matched.map(r=>r.delta),backgroundColor:matched.map(r=>r.delta<0?'#10b981':'#64748b'),borderRadius:3}],barOptions());
-    const points=matched.filter(r=>r.seconds!=null).map(r=>({x:r.seconds/60,y:r.delta,cp:r.cp}));
-    chart('tdLatency','scatter',[],[{label:'Response minutes / Δ USD/bbl',data:points,backgroundColor:'#0284c7',pointRadius:5,pointHoverRadius:7}],{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.cp}: ${num(c.raw.x,1)} min · ${signed(c.raw.y)} USD/bbl`}}},scales:{x:{title:{display:true,text:'Response duration (minutes)', font:{size:11, weight:'600'}},beginAtZero:true},y:{title:{display:true,text:'Δ vs BBG (USD/bbl)', font:{size:11, weight:'600'}}}}});
+    const barData = isBestMetric
+      ? matched.map(r => r.delta_best)
+      : matched.map(r => r.delta);
+    const barColors = isBestMetric
+      ? matched.map(r => (r.delta_best != null && r.delta_best <= 0.0001) ? '#10b981' : (r.delta_best <= 0.02 ? '#0284c7' : '#64748b'))
+      : matched.map(r => r.delta < 0 ? '#10b981' : '#64748b');
+
+    chart('tdPrices','bar',matched.map(r=>r.cp),[{label:isBestMetric?'Spread to Best (USD/bbl)':'Δ vs BBG (USD/bbl)',data:barData,backgroundColor:barColors,borderRadius:3}],barOptions(activeMetric));
+    const points=matched.filter(r=>r.seconds!=null).map(r=>({x:r.seconds/60,y:isBestMetric ? (r.delta_best ?? 0) : r.delta,cp:r.cp}));
+    chart('tdLatency','scatter',[],[{label:`Response minutes / ${metricColHeader}`,data:points,backgroundColor:'#0284c7',pointRadius:5,pointHoverRadius:7}],{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.cp}: ${num(c.raw.x,1)} min · ${isBestMetric ? '+'+num(c.raw.y) : signed(c.raw.y)} USD/bbl`}}},scales:{x:{title:{display:true,text:'Response duration (minutes)', font:{size:11, weight:'600'}},beginAtZero:true},y:{title:{display:true,text:`${metricColHeader} (USD/bbl)`, font:{size:11, weight:'600'}}}}});
     if(!matched.length) el('tdPrices').parentElement.insertAdjacentHTML('beforeend','<p class="td-empty">No quotes with matching benchmark strikes.</p>');
     if(!points.length) el('tdLatency').parentElement.insertAdjacentHTML('beforeend','<p class="td-empty">No comparable quotes with valid response times.</p>');
     bindTableEvents();
+    syncUrlParams('daily', window.TreasuryDashboard.session);
   }
 
   function historical(data) {
+    const isBestMetric = activeMetric === 'best';
     const matched=data.rows.filter(r=>r.delta!=null), observations=data.observations.filter(r=>r.comparable);
     const urlParams = readUrlParams();
     let activeCps = new Set(urlParams.cps && urlParams.cps.length ? urlParams.cps : matched.map(r=>r.cp));
@@ -622,6 +698,21 @@
       cpColorMap[r.cp] = CP_PALETTE[i % CP_PALETTE.length];
     });
 
+    const metricTitle = isBestMetric ? 'Mean Spread to Best Quote (USD/bbl)' : 'Mean Difference vs BBG (USD/bbl)';
+    const metricSub = isBestMetric ? 'Distance from session winning quote · 0.000 = Best execution' : 'Each RFQ has equal weight · Sample count indicated';
+    const metricColHeader = isBestMetric ? 'Mean Δ vs Best' : 'Mean Δ vs BBG';
+    const obsColHeader = isBestMetric ? 'Δ vs Best (USD/bbl)' : 'Δ vs BBG (USD/bbl)';
+    const trendTitle = isBestMetric ? 'Spread to Best Quote Trend by RFQ' : 'Pricing Difference Trend by RFQ';
+    const trendSub = isBestMetric ? 'Dashed line is Winning Quote (0.00) · Multi-line indicator filter on right' : 'Dashed line is BBG (0.00) · Multi-line indicator filter on right';
+    const baselineLabel = isBestMetric ? 'Winning quote baseline (0.00)' : 'Bloomberg reference (0.00)';
+
+    const sortedRows = isBestMetric
+      ? [...data.rows].sort((a,b) => (a.delta_best ?? 999) - (b.delta_best ?? 999))
+      : data.rows;
+    const sortedMatched = isBestMetric
+      ? [...matched].sort((a,b) => (a.delta_best ?? 999) - (b.delta_best ?? 999))
+      : matched;
+
     el('tdResults').innerHTML=`
       ${printHeaderHtml(window.TreasuryDashboard.session, data, `Historical Performance · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
       
@@ -632,17 +723,17 @@
         ${card('Equal RFQ Weighting', '1.0 / RFQ', 'Tenors kept unblended', 'amber')}
       </div>
 
-      <!-- Block 1: Mean Difference vs BBG Bar Chart (Left) + Breakdown Table (Right) -->
+      <!-- Block 1: Bar Chart (Left) + Breakdown Table (Right) -->
       <div class="pbi-history-pair pbi-history-pair--overall">
         <article class="pbi-card pbi-visual-card">
           <div class="pbi-visual-header">
             <div>
-              <h3 class="pbi-visual-title">Mean Difference vs BBG (USD/bbl)</h3>
-              <span class="pbi-visual-sub">Each RFQ has equal weight · Sample count indicated</span>
+              <h3 class="pbi-visual-title">${metricTitle}</h3>
+              <span class="pbi-visual-sub">${metricSub}</span>
             </div>
           </div>
           <div class="pbi-chart-container" style="height: 270px;">
-            <canvas id="tdPrices" role="img" aria-label="Mean Difference vs BBG"></canvas>
+            <canvas id="tdPrices" role="img" aria-label="${metricTitle}"></canvas>
           </div>
         </article>
 
@@ -659,7 +750,7 @@
                 <tr>
                   <th>Counterparty</th>
                   <th>Class</th>
-                  <th>Mean Δ vs BBG</th>
+                  <th>${metricColHeader}</th>
                   <th>Matched RFQs</th>
                   <th>Direct Responses</th>
                   <th>Median</th>
@@ -667,15 +758,31 @@
                 </tr>
               </thead>
               <tbody>
-                ${data.rows.map(r=>`<tr data-cp="${esc(r.cp)}">
-                  <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
-                  <td>${isdaBadge(r.cp)}</td>
-                  <td><span class="pbi-pill ${r.delta < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.delta)}</span></td>
-                  <td>${r.samples} / ${data.rfqs}</td>
-                  <td>${r.responses}</td>
-                  <td>${minutes(r.median_seconds)}</td>
-                  <td>${minutes(r.p90_seconds)}</td>
-                </tr>`).join('')}
+                ${sortedRows.map(r=>{
+                  let pill = '—';
+                  if (isBestMetric) {
+                    if (r.delta_best != null) {
+                      const isWin = r.delta_best <= 0.0001;
+                      const isTight = r.delta_best <= 0.02;
+                      const cls = isWin ? 'pbi-delta--best-win' : (isTight ? 'pbi-delta--tight' : 'pbi-delta--worse');
+                      pill = `<span class="pbi-pill ${cls}">${isWin ? '0.000 (Best)' : `+${num(r.delta_best)}`}</span>`;
+                    }
+                  } else {
+                    if (r.delta != null) {
+                      const cls = r.delta < 0 ? 'pbi-delta--better' : 'pbi-delta--worse';
+                      pill = `<span class="pbi-pill ${cls}">${signed(r.delta)}</span>`;
+                    }
+                  }
+                  return `<tr data-cp="${esc(r.cp)}">
+                    <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
+                    <td>${isdaBadge(r.cp)}</td>
+                    <td>${pill}</td>
+                    <td>${r.samples} / ${data.rfqs}</td>
+                    <td>${r.responses}</td>
+                    <td>${minutes(r.median_seconds)}</td>
+                    <td>${minutes(r.p90_seconds)}</td>
+                  </tr>`;
+                }).join('')}
               </tbody>
             </table>
           </div>
@@ -687,13 +794,13 @@
         <article class="pbi-card pbi-visual-card pbi-trend-card">
           <div class="pbi-visual-header">
             <div>
-              <h3 class="pbi-visual-title">Pricing Difference Trend by RFQ</h3>
-              <span class="pbi-visual-sub">Dashed line is BBG · Multi-line indicator filter on right</span>
+              <h3 class="pbi-visual-title">${trendTitle}</h3>
+              <span class="pbi-visual-sub">${trendSub}</span>
             </div>
           </div>
           <div class="pbi-trend-container">
             <div class="pbi-chart-container pbi-chart-container--trend">
-              <canvas id="tdTrend" role="img" aria-label="Pricing Difference Trend by RFQ"></canvas>
+              <canvas id="tdTrend" role="img" aria-label="${trendTitle}"></canvas>
             </div>
             <div class="pbi-trend-filter-rail">
               <div class="pbi-rail-header">
@@ -726,7 +833,14 @@
       ${signoffHtml()}
     `;
 
-    chart('tdPrices','bar',matched.map(r=>`${r.cp} (n=${r.samples})`),[{label:'Mean Δ (USD/bbl)',data:matched.map(r=>r.delta),backgroundColor:matched.map(r=>r.delta<0?'#10b981':'#64748b'),borderRadius:3}],barOptions());
+    const barData = isBestMetric
+      ? sortedMatched.map(r => r.delta_best)
+      : sortedMatched.map(r => r.delta);
+    const barColors = isBestMetric
+      ? sortedMatched.map(r => (r.delta_best != null && r.delta_best <= 0.0001) ? '#10b981' : (r.delta_best <= 0.02 ? '#0284c7' : '#64748b'))
+      : sortedMatched.map(r => r.delta < 0 ? '#10b981' : '#64748b');
+
+    chart('tdPrices','bar',sortedMatched.map(r=>`${r.cp} (n=${r.samples})`),[{label:metricColHeader,data:barData,backgroundColor:barColors,borderRadius:3}],barOptions(activeMetric));
 
     function updateCatBtnState() {
       const allBtn = el('tdCatBtnAll');
@@ -795,7 +909,10 @@
           label: cp,
           data: labels.map(sid => {
             const row = observations.find(r => r.cp === cp && r.session_id === sid);
-            return row ? Number(row.raw_delta ?? row.delta) : null;
+            if (!row) return null;
+            return isBestMetric
+              ? (row.raw_delta_best != null ? Number(row.raw_delta_best) : Number(row.delta_best))
+              : Number(row.raw_delta ?? row.delta);
           }),
           borderColor: col,
           backgroundColor: col,
@@ -805,7 +922,7 @@
         };
       });
       datasets.push({
-        label: 'Bloomberg reference',
+        label: baselineLabel,
         data: labels.map(() => 0),
         borderColor: '#64748b',
         borderDash: [5, 4],
@@ -822,15 +939,33 @@
       const obsContainer = el('tdObservations');
       if (obsContainer) {
         obsContainer.innerHTML = `<table class="pbi-table pbi-table--dense">
-          <thead><tr><th>RFQ</th><th>Date</th><th>Counterparty</th><th>Class</th><th>Δ vs BBG (USD/bbl)</th></tr></thead>
+          <thead><tr><th>RFQ</th><th>Date</th><th>Counterparty</th><th>Class</th><th>${obsColHeader}</th></tr></thead>
           <tbody>
-            ${selected.map(r => `<tr data-cp="${esc(r.cp)}">
-              <td>${esc(r.session_id)}</td>
-              <td>${esc(r.date)}</td>
-              <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
-              <td>${isdaBadge(r.cp, true)}</td>
-              <td><span class="pbi-pill ${Number(r.raw_delta ?? r.delta) < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.raw_delta ?? r.delta)}</span></td>
-            </tr>`).join('')}
+            ${selected.map(r => {
+              let pill = '—';
+              if (isBestMetric) {
+                const val = r.raw_delta_best != null ? Number(r.raw_delta_best) : r.delta_best;
+                if (val != null) {
+                  const isWin = val <= 0.0001;
+                  const isTight = val <= 0.02;
+                  const cls = isWin ? 'pbi-delta--best-win' : (isTight ? 'pbi-delta--tight' : 'pbi-delta--worse');
+                  pill = `<span class="pbi-pill ${cls}">${isWin ? '0.000 (Best)' : `+${num(val)}`}</span>`;
+                }
+              } else {
+                const val = r.raw_delta ?? r.delta;
+                if (val != null) {
+                  const cls = Number(val) < 0 ? 'pbi-delta--better' : 'pbi-delta--worse';
+                  pill = `<span class="pbi-pill ${cls}">${signed(val)}</span>`;
+                }
+              }
+              return `<tr data-cp="${esc(r.cp)}">
+                <td>${esc(r.session_id)}</td>
+                <td>${esc(r.date)}</td>
+                <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
+                <td>${isdaBadge(r.cp, true)}</td>
+                <td>${pill}</td>
+              </tr>`;
+            }).join('')}
           </tbody>
         </table>${selected.length ? '' : '<p class="td-empty" style="position:static;padding:12px;">No observations for selected counterparties.</p>'}`;
       }
@@ -873,6 +1008,10 @@
         configureScopeControls(session, initialView, validTenor, !initialParamsApplied ? urlParams.band : null);
         el('tdFrom').value = (!initialParamsApplied && urlParams.from) ? urlParams.from : ((session.date || new Date().toISOString().slice(0,7)).slice(0,7)+'-01');
         el('tdTo').value = (!initialParamsApplied && urlParams.to) ? urlParams.to : (session.date || new Date().toISOString().slice(0,10));
+        if (!initialParamsApplied && urlParams.metric && ['bbg', 'best'].includes(urlParams.metric)) {
+          activeMetric = urlParams.metric;
+        }
+        updateMetricUI();
         initialParamsApplied = true;
       }
 

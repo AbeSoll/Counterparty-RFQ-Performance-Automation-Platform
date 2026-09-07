@@ -91,10 +91,36 @@ def comparison(payload, tenor, band):
             comparable=bool(same), source=source, status=status, disposition=disp,
             seconds=response_seconds(session.get('rfq_t'),obj.get('rfq_a'),session.get('date')) if direct else None,
             arrival=obj.get('rfq_a')))
+
+    comparable_rows = [r for r in rows if r['comparable'] and r['premium'] is not None]
+    if comparable_rows:
+        best_prem_dec = min(_decimal(r['premium']) for r in comparable_rows)
+        best_premium = _float(best_prem_dec)
+        best_cps = [r['cp'] for r in comparable_rows if abs(_decimal(r['premium']) - best_prem_dec) <= Decimal('0.0001')]
+    else:
+        best_prem_dec = None
+        best_premium = None
+        best_cps = []
+
+    for r in rows:
+        if r['comparable'] and r['premium'] is not None and best_prem_dec is not None:
+            d_best = _decimal(r['premium']) - best_prem_dec
+            r['delta_best'] = _float(d_best)
+            r['raw_delta_best'] = str(d_best)
+            r['is_best'] = r['cp'] in best_cps
+        else:
+            r['delta_best'] = None
+            r['raw_delta_best'] = None
+            r['is_best'] = False
+        r['delta_bbg'] = r['delta']
+        r['raw_delta_bbg'] = r['raw_delta']
+
     rows.sort(key=lambda r: (not r['comparable'], float(r['premium']) if r['premium'] is not None else float('inf'),r['cp']))
     return dict(
         rows=rows,
         benchmark=benchmark,
+        best_premium=best_premium,
+        best_cps=best_cps,
         requested=requested,
         session_id=session.get('session_id'),
         date=session.get('date'),
@@ -121,7 +147,18 @@ def history(sessions, tenor, band):
         matched = [r for r in group if r['comparable']]
         times = sorted(r['seconds'] for r in group if r['seconds'] is not None)
         deltas = [_decimal(r['raw_delta']) for r in matched]
-        rows.append(dict(cp=cp, delta=_float(sum(deltas)/Decimal(len(deltas))) if deltas else None,
+        deltas_best = [_decimal(r['raw_delta_best']) for r in matched if r.get('raw_delta_best') is not None]
+        mean_delta = _float(sum(deltas)/Decimal(len(deltas))) if deltas else None
+        mean_delta_best = _float(sum(deltas_best)/Decimal(len(deltas_best))) if deltas_best else None
+        best_wins = sum(1 for r in matched if r.get('is_best'))
+        rows.append(dict(cp=cp,
+            delta=mean_delta,
+            delta_bbg=mean_delta,
+            raw_delta=str(mean_delta) if mean_delta is not None else None,
+            raw_delta_bbg=str(mean_delta) if mean_delta is not None else None,
+            delta_best=mean_delta_best,
+            raw_delta_best=str(mean_delta_best) if mean_delta_best is not None else None,
+            best_wins=best_wins,
             samples=len(matched), responses=sum(r['source']=='Quoted' for r in group),
             median_seconds=median(times) if times else None,
             p90_seconds=times[max(0, (9*len(times)+9)//10-1)] if times else None))

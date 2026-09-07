@@ -3742,6 +3742,47 @@ th.group-header-nonisda,
   outline-offset: 1px;
 }
 
+/* Metric Slicer Segmented Button Group */
+.pbi-metric-slicer {
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-input, rgba(15, 23, 42, 0.6));
+  border: 1px solid var(--border-strong, #334155);
+  border-radius: 4px;
+  padding: 2px;
+  gap: 2px;
+  height: 30px;
+  box-sizing: border-box;
+}
+
+.pbi-metric-btn {
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted, #94a3b8);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+
+.pbi-metric-btn:hover {
+  color: var(--text-primary, #f8fafc);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.pbi-metric-btn.is-active {
+  background: var(--accent, #0284c7);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.2);
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
 .pbi-slicer-right {
   display: flex;
   align-items: center;
@@ -4023,6 +4064,26 @@ th.group-header-nonisda,
 .pbi-delta--even {
   background: rgba(148, 163, 184, 0.15);
   color: var(--text-muted);
+}
+
+.pbi-delta--best-win {
+  background: rgba(16, 185, 129, 0.2);
+  color: #10b981;
+  border: 1px solid rgba(16, 185, 129, 0.45);
+  font-weight: 700;
+}
+
+.pbi-delta--tight {
+  background: rgba(2, 132, 199, 0.16);
+  color: #0284c7;
+  border: 1px solid rgba(2, 132, 199, 0.35);
+}
+
+[data-theme="dark"] .pbi-delta--tight,
+.dark-theme .pbi-delta--tight {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.35);
 }
 
 .pbi-pill--success {
@@ -4545,6 +4606,39 @@ table.td-table-dimmed tbody tr:not(.td-row-highlight) { opacity: 0.38; }
 [data-theme="light"] .td-row-highlight th:first-child {
   color: #0369a1 !important;
   font-weight: 700 !important;
+}
+
+[data-theme="light"] .pbi-metric-slicer {
+  background: #f1f5f9;
+  border-color: #cbd5e1;
+}
+
+[data-theme="light"] .pbi-metric-btn {
+  color: #64748b;
+}
+
+[data-theme="light"] .pbi-metric-btn:hover {
+  color: #0f172a;
+  background: rgba(0, 0, 0, 0.04);
+}
+
+[data-theme="light"] .pbi-metric-btn.is-active {
+  background: #0284c7;
+  color: #ffffff;
+  border-color: transparent;
+  box-shadow: 0 1px 2px rgba(2, 132, 199, 0.3);
+}
+
+[data-theme="light"] .pbi-delta--best-win {
+  background: rgba(16, 185, 129, 0.15);
+  color: #059669;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+[data-theme="light"] .pbi-delta--tight {
+  background: rgba(2, 132, 199, 0.12);
+  color: #0284c7;
+  border-color: rgba(2, 132, 199, 0.3);
 }
 
 /* 9. Executive PDF Snapshot / Print Mode */
