@@ -667,6 +667,22 @@ async function init() {
       } else if (targetId === 'analyticsTab') {
         renderAnalyticsDashboard();
       }
+
+      // Sync URL tab state
+      try {
+        const url = new URL(window.location.href);
+        const tabShort = targetId.replace('Tab', '');
+        url.searchParams.set('tab', tabShort);
+        if (tabShort !== 'analytics') {
+          url.searchParams.delete('view');
+          url.searchParams.delete('tenor');
+          url.searchParams.delete('band');
+          url.searchParams.delete('from');
+          url.searchParams.delete('to');
+          url.searchParams.delete('cps');
+        }
+        window.history.replaceState({ tab: tabShort }, '', url.pathname + url.search);
+      } catch (e) {}
     });
   });
 
@@ -940,7 +956,52 @@ async function init() {
   // 7. Load Initial Session & CPs from Backend
   await loadSupportedCPs();
   await loadSessionList();
+
+  // URL Deep-Linking: Check if a specific RFQ session was requested via URL
+  const initParams = new URLSearchParams(window.location.search);
+  const reqSession = initParams.get('rfq') || initParams.get('session');
+  if (reqSession && sessionSelect) {
+    const hasOpt = Array.from(sessionSelect.options).some(o => o.value === reqSession);
+    if (hasOpt) {
+      sessionSelect.value = reqSession;
+      window.RFQSessionDropdown?.updateButtonLabel?.(reqSession);
+    }
+  }
+
   await loadSessionData();
+
+  // URL Deep-Linking: Check if a specific tab was requested via URL (e.g. ?tab=analytics)
+  const reqTab = initParams.get('tab');
+  if (reqTab) {
+    const tabMap = {
+      'analytics': 'analyticsTab',
+      'analyticstab': 'analyticsTab',
+      'summary': 'summaryTab',
+      'summarytab': 'summaryTab',
+      'bbg': 'bbgTab',
+      'bbgtab': 'bbgTab',
+      'parser': 'parserTab',
+      'parsertab': 'parserTab'
+    };
+    const targetTabId = tabMap[reqTab.toLowerCase()];
+    if (targetTabId && targetTabId !== 'parserTab') {
+      const tabBtn = $(`.nav-tab[data-tab="${targetTabId}"]`);
+      if (tabBtn) tabBtn.click();
+    }
+  }
+
+  // Handle browser Back / Forward (popstate)
+  window.addEventListener('popstate', () => {
+    const popParams = new URLSearchParams(window.location.search);
+    const popTab = popParams.get('tab') || 'parser';
+    const targetTabId = popTab.endsWith('Tab') ? popTab : `${popTab}Tab`;
+    const tabBtn = $(`.nav-tab[data-tab="${targetTabId}"]`);
+    if (tabBtn && !tabBtn.classList.contains('active')) {
+      tabBtn.click();
+    } else if (targetTabId === 'analyticsTab' && window.TreasuryDashboard) {
+      window.TreasuryDashboard.render();
+    }
+  });
 }
 
 function showDeploymentWarning(message) {
