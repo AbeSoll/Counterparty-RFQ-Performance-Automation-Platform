@@ -14,6 +14,37 @@
     '#ef4444', '#84cc16', '#3b82f6', '#d946ef', '#64748b'
   ];
 
+  const CP_ISDA_MAP = {
+    'ANZ': 'ISDA',
+    'BNP': 'ISDA', 'BNPP': 'ISDA',
+    'CITI': 'ISDA', 'CITIBANK': 'ISDA',
+    'CIMB': 'ISDA', 'CIMB/I': 'ISDA', 'CIMBI': 'ISDA',
+    'JPM': 'ISDA', 'JP MORGAN': 'ISDA', 'JPMORGAN': 'ISDA',
+    'MACQ': 'ISDA', 'MACQUARIE': 'ISDA',
+    'MLIL': 'ISDA', 'BOFA': 'ISDA', 'BAML': 'ISDA', 'MERRILL': 'ISDA',
+    'MSCG': 'ISDA', 'MS': 'ISDA', 'MORGAN STANLEY': 'ISDA', 'PTLCL': 'ISDA',
+    'SCB': 'ISDA', 'SCBB': 'ISDA', 'SCBB/S': 'ISDA', 'SCBBS': 'ISDA', 'SCB/S': 'ISDA', 'STANDARD CHARTERED': 'ISDA',
+    'TOTSA': 'ISDA', 'TOTAL': 'ISDA', 'TOTALENERGIES': 'ISDA',
+    'NATIXIS': 'Non-ISDA',
+    'ENGIE': 'Non-ISDA',
+    'SUMI': 'Non-ISDA', 'SUMITOMO': 'Non-ISDA',
+    'MERC': 'Non-ISDA', 'MERCURIA': 'Non-ISDA',
+    'ICBC': 'Non-ISDA'
+  };
+
+  function getCpClassification(cp) {
+    const norm = String(cp || '').trim().toUpperCase();
+    return CP_ISDA_MAP[norm] || 'ISDA';
+  }
+
+  function isdaBadge(cp, mini = false) {
+    const cat = getCpClassification(cp);
+    const isIsda = cat === 'ISDA';
+    const cls = isIsda ? 'pbi-isda--yes' : 'pbi-isda--no';
+    const label = isIsda ? 'ISDA' : 'Non-ISDA';
+    return `<span class="pbi-isda-badge ${cls} ${mini ? 'pbi-isda-badge--mini' : ''}" title="${esc(cp)} classification: ${label}">${label}</span>`;
+  }
+
   function readUrlParams() {
     try {
       const p = new URLSearchParams(window.location.search);
@@ -551,7 +582,7 @@
                     </select>
                   ` : '';
                   return `<tr data-cp="${esc(r.cp)}">
-                    <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
+                    <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span> ${isdaBadge(r.cp, true)}</th>
                     <td>${num(r.upper)} / ${num(r.lower)}</td>
                     <td>${num(r.swap)}</td>
                     <td class="pbi-val-cell"><strong>${num(r.premium)}</strong></td>
@@ -583,6 +614,9 @@
     const urlParams = readUrlParams();
     let activeCps = new Set(urlParams.cps && urlParams.cps.length ? urlParams.cps : matched.map(r=>r.cp));
 
+    const isdaMatched = matched.filter(r => getCpClassification(r.cp) === 'ISDA');
+    const nonIsdaMatched = matched.filter(r => getCpClassification(r.cp) === 'Non-ISDA');
+
     const cpColorMap = {};
     matched.forEach((r, i) => {
       cpColorMap[r.cp] = CP_PALETTE[i % CP_PALETTE.length];
@@ -598,8 +632,8 @@
         ${card('Equal RFQ Weighting', '1.0 / RFQ', 'Tenors kept unblended', 'amber')}
       </div>
 
-      <!-- Power BI Historical Visuals: Bar Chart on Left, Multi-Trend Chart with Right Indicator Filter Rail on Right -->
-      <div class="pbi-grid-historical-visuals">
+      <!-- Block 1: Mean Difference vs BBG Bar Chart (Left) + Breakdown Table (Right) -->
+      <div class="pbi-history-pair pbi-history-pair--overall">
         <article class="pbi-card pbi-visual-card">
           <div class="pbi-visual-header">
             <div>
@@ -607,53 +641,35 @@
               <span class="pbi-visual-sub">Each RFQ has equal weight · Sample count indicated</span>
             </div>
           </div>
-          <div class="pbi-chart-container" style="height: 250px;">
+          <div class="pbi-chart-container" style="height: 270px;">
             <canvas id="tdPrices" role="img" aria-label="Mean Difference vs BBG"></canvas>
           </div>
         </article>
 
-        <article class="pbi-card pbi-visual-card pbi-trend-card">
-          <div class="pbi-visual-header">
-            <div>
-              <h3 class="pbi-visual-title">Pricing Difference Trend by RFQ</h3>
-              <span class="pbi-visual-sub">Dashed line is BBG · Toggle line indicators on right</span>
-            </div>
-            <div class="pbi-visual-actions">
-              <span class="pbi-badge" id="tdTrendActiveBadge">${activeCps.size} / ${matched.length} Active</span>
-            </div>
-          </div>
-          <div class="pbi-trend-container">
-            <div class="pbi-chart-container pbi-chart-container--trend">
-              <canvas id="tdTrend" role="img" aria-label="Pricing Difference Trend by RFQ"></canvas>
-            </div>
-            <div class="pbi-trend-filter-rail">
-              <div class="pbi-rail-header">
-                <span class="pbi-rail-title">Counterparties</span>
-                <button type="button" id="tdTrendToggleAll" class="pbi-rail-toggle-btn" title="Toggle all counterparties">Toggle All</button>
-              </div>
-              <div class="pbi-rail-list" id="tdTrendRailList"></div>
-            </div>
-          </div>
-        </article>
-      </div>
-
-      <!-- Side-by-Side Historical Tables (Image 4) -->
-      <div class="pbi-history-tables-grid">
         <article class="pbi-card pbi-matrix-card">
           <div class="pbi-visual-header">
             <div>
               <h3 class="pbi-visual-title">Historical Counterparty Performance Breakdown</h3>
-              <span class="pbi-visual-sub">P90 calculated via nearest-rank method across in-scope RFQ sessions</span>
+              <span class="pbi-visual-sub">P90 via nearest-rank · Canonical ISDA / Non-ISDA classification</span>
             </div>
           </div>
-          <div class="pbi-table-wrap">
+          <div class="pbi-table-wrap" style="max-height: 270px;">
             <table class="pbi-table">
               <thead>
-                <tr><th>Counterparty</th><th>Mean Δ vs BBG</th><th>Matched RFQs</th><th>Direct Responses</th><th>Median</th><th>P90</th></tr>
+                <tr>
+                  <th>Counterparty</th>
+                  <th>Class</th>
+                  <th>Mean Δ vs BBG</th>
+                  <th>Matched RFQs</th>
+                  <th>Direct Responses</th>
+                  <th>Median</th>
+                  <th>P90</th>
+                </tr>
               </thead>
               <tbody>
                 ${data.rows.map(r=>`<tr data-cp="${esc(r.cp)}">
                   <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
+                  <td>${isdaBadge(r.cp)}</td>
                   <td><span class="pbi-pill ${r.delta < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.delta)}</span></td>
                   <td>${r.samples} / ${data.rfqs}</td>
                   <td>${r.responses}</td>
@@ -664,15 +680,46 @@
             </table>
           </div>
         </article>
+      </div>
+
+      <!-- Block 2: Pricing Difference Trend by RFQ Multi-Line Chart (Left) + Observation Points Table (Right) -->
+      <div class="pbi-history-pair pbi-history-pair--trend">
+        <article class="pbi-card pbi-visual-card pbi-trend-card">
+          <div class="pbi-visual-header">
+            <div>
+              <h3 class="pbi-visual-title">Pricing Difference Trend by RFQ</h3>
+              <span class="pbi-visual-sub">Dashed line is BBG · Multi-line indicator filter on right</span>
+            </div>
+          </div>
+          <div class="pbi-trend-container">
+            <div class="pbi-chart-container pbi-chart-container--trend">
+              <canvas id="tdTrend" role="img" aria-label="Pricing Difference Trend by RFQ"></canvas>
+            </div>
+            <div class="pbi-trend-filter-rail">
+              <div class="pbi-rail-header">
+                <div class="pbi-rail-header-top">
+                  <span class="pbi-rail-title">Counterparties</span>
+                  <span class="pbi-badge" id="tdTrendActiveBadge">${activeCps.size} / ${matched.length} Active</span>
+                </div>
+                <div class="pbi-rail-category-bar">
+                  <button type="button" class="pbi-rail-cat-btn" data-cat="all" id="tdCatBtnAll" title="Show all counterparties">All (${matched.length})</button>
+                  <button type="button" class="pbi-rail-cat-btn" data-cat="isda" id="tdCatBtnIsda" title="Filter ISDA counterparties only">ISDA (${isdaMatched.length})</button>
+                  <button type="button" class="pbi-rail-cat-btn" data-cat="non-isda" id="tdCatBtnNonIsda" title="Filter Non-ISDA counterparties only">Non-ISDA (${nonIsdaMatched.length})</button>
+                </div>
+              </div>
+              <div class="pbi-rail-list" id="tdTrendRailList"></div>
+            </div>
+          </div>
+        </article>
 
         <article class="pbi-card pbi-matrix-card">
           <div class="pbi-visual-header">
             <div>
               <h3 class="pbi-visual-title">Trend Observation Points</h3>
-              <span class="pbi-visual-sub">Observation data points for active counterparties</span>
+              <span class="pbi-visual-sub">Observation points for active counterparties</span>
             </div>
           </div>
-          <div id="tdObservations" class="pbi-table-wrap"></div>
+          <div id="tdObservations" class="pbi-table-wrap" style="max-height: 290px;"></div>
         </article>
       </div>
 
@@ -681,15 +728,31 @@
 
     chart('tdPrices','bar',matched.map(r=>`${r.cp} (n=${r.samples})`),[{label:'Mean Δ (USD/bbl)',data:matched.map(r=>r.delta),backgroundColor:matched.map(r=>r.delta<0?'#10b981':'#64748b'),borderRadius:3}],barOptions());
 
+    function updateCatBtnState() {
+      const allBtn = el('tdCatBtnAll');
+      const isdaBtn = el('tdCatBtnIsda');
+      const nonIsdaBtn = el('tdCatBtnNonIsda');
+      if (!allBtn || !isdaBtn || !nonIsdaBtn) return;
+
+      const isAll = activeCps.size === matched.length;
+      const isIsdaOnly = isdaMatched.length > 0 && activeCps.size === isdaMatched.length && isdaMatched.every(r => activeCps.has(r.cp));
+      const isNonIsdaOnly = nonIsdaMatched.length > 0 && activeCps.size === nonIsdaMatched.length && nonIsdaMatched.every(r => activeCps.has(r.cp));
+
+      allBtn.classList.toggle('is-active', isAll);
+      isdaBtn.classList.toggle('is-active', isIsdaOnly);
+      nonIsdaBtn.classList.toggle('is-active', isNonIsdaOnly);
+    }
+
     function renderRail() {
       const railList = el('tdTrendRailList');
       if (!railList) return;
       railList.innerHTML = matched.map(r => {
         const isActive = activeCps.has(r.cp);
         const col = cpColorMap[r.cp] || '#64748b';
-        return `<button type="button" class="pbi-rail-item ${isActive ? 'is-active' : 'is-muted'}" data-cp="${esc(r.cp)}" title="Click to show/hide ${esc(r.cp)}">
+        return `<button type="button" class="pbi-rail-item ${isActive ? 'is-active' : 'is-muted'}" data-cp="${esc(r.cp)}" title="Toggle ${esc(r.cp)} (${getCpClassification(r.cp)})">
           <span class="pbi-rail-dot" style="background-color: ${col};"></span>
           <span class="pbi-rail-name">${esc(r.cp)}</span>
+          ${isdaBadge(r.cp, true)}
           <span class="pbi-rail-n">n=${r.samples}</span>
           <span class="pbi-rail-check">${isActive ? '●' : '○'}</span>
         </button>`;
@@ -711,6 +774,7 @@
 
       const badge = el('tdTrendActiveBadge');
       if (badge) badge.textContent = `${activeCps.size} / ${matched.length} Active`;
+      updateCatBtnState();
     }
 
     function updateTrend() {
@@ -758,12 +822,13 @@
       const obsContainer = el('tdObservations');
       if (obsContainer) {
         obsContainer.innerHTML = `<table class="pbi-table pbi-table--dense">
-          <thead><tr><th>RFQ</th><th>Date</th><th>Counterparty</th><th>Δ vs BBG (USD/bbl)</th></tr></thead>
+          <thead><tr><th>RFQ</th><th>Date</th><th>Counterparty</th><th>Class</th><th>Δ vs BBG (USD/bbl)</th></tr></thead>
           <tbody>
             ${selected.map(r => `<tr data-cp="${esc(r.cp)}">
               <td>${esc(r.session_id)}</td>
               <td>${esc(r.date)}</td>
               <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
+              <td>${isdaBadge(r.cp, true)}</td>
               <td><span class="pbi-pill ${Number(r.raw_delta ?? r.delta) < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.raw_delta ?? r.delta)}</span></td>
             </tr>`).join('')}
           </tbody>
@@ -774,12 +839,18 @@
       syncUrlParams('history', window.TreasuryDashboard.session, activeCps, matched.length);
     }
 
-    el('tdTrendToggleAll').addEventListener('click', () => {
-      if (activeCps.size === matched.length) {
-        activeCps.clear();
-      } else {
-        activeCps = new Set(matched.map(r => r.cp));
-      }
+    el('tdCatBtnAll')?.addEventListener('click', () => {
+      activeCps = new Set(matched.map(r => r.cp));
+      updateTrend();
+    });
+
+    el('tdCatBtnIsda')?.addEventListener('click', () => {
+      activeCps = new Set(isdaMatched.map(r => r.cp));
+      updateTrend();
+    });
+
+    el('tdCatBtnNonIsda')?.addEventListener('click', () => {
+      activeCps = new Set(nonIsdaMatched.map(r => r.cp));
       updateTrend();
     });
 

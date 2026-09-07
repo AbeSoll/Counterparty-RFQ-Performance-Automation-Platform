@@ -4124,15 +4124,106 @@ th.group-header-nonisda,
   }
 }
 
-/* 6. Historical Multi-Trend Visual & Right Filter Rail (Image 3) */
-.pbi-grid-historical-visuals {
+/* 6. Power BI ISDA Classification Badges */
+.pbi-isda-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 1.5px 5.5px;
+  border-radius: 3px;
+  line-height: 1.2;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.pbi-isda-badge--mini {
+  font-size: 8.5px;
+  padding: 1px 4px;
+  letter-spacing: 0.02em;
+}
+
+.pbi-isda--yes {
+  background: rgba(2, 132, 199, 0.12);
+  border: 1px solid rgba(2, 132, 199, 0.35);
+  color: #0284c7;
+}
+
+[data-theme="dark"] .pbi-isda--yes,
+.dark-theme .pbi-isda--yes {
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.38);
+  color: #38bdf8;
+}
+
+.pbi-isda--no {
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: #d97706;
+}
+
+[data-theme="dark"] .pbi-isda--no,
+.dark-theme .pbi-isda--no {
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.38);
+  color: #fbbf24;
+}
+
+/* 7. Historical Semantic Pairs Layout */
+.pbi-history-pair {
   display: grid;
-  grid-template-columns: 0.95fr 1.35fr;
   gap: 12px;
   align-items: stretch;
   margin-bottom: 12px;
 }
 
+.pbi-history-pair--overall {
+  grid-template-columns: 0.95fr 1.25fr;
+}
+
+.pbi-history-pair--overall .pbi-visual-card,
+.pbi-history-pair--overall .pbi-matrix-card {
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pbi-history-pair--overall .pbi-table-wrap {
+  flex: 1;
+  max-height: 270px;
+  overflow-y: auto;
+  position: relative;
+}
+
+.pbi-history-pair--trend {
+  grid-template-columns: 1.35fr 0.85fr;
+}
+
+.pbi-history-pair--trend .pbi-trend-card,
+.pbi-history-pair--trend .pbi-matrix-card {
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pbi-history-pair--trend .pbi-table-wrap {
+  flex: 1;
+  max-height: 290px;
+  overflow-y: auto;
+  position: relative;
+}
+
+.pbi-history-pair .pbi-table thead th,
+.pbi-history-pair .pbi-table tbody th,
+.pbi-history-pair .pbi-table tbody td {
+  padding: 4.5px 7px;
+  font-size: 11px;
+}
+
+/* Historical Multi-Trend Visual & Filter Rail */
 .pbi-trend-card {
   margin-bottom: 0;
   display: flex;
@@ -4141,15 +4232,15 @@ th.group-header-nonisda,
 
 .pbi-trend-container {
   display: grid;
-  grid-template-columns: 1fr 185px;
+  grid-template-columns: 1fr 220px;
   gap: 8px;
   align-items: stretch;
-  height: 250px;
+  height: 270px;
 }
 
 .pbi-chart-container--trend {
   height: 100% !important;
-  min-height: 240px;
+  min-height: 250px;
 }
 
 .pbi-trend-filter-rail {
@@ -4159,16 +4250,22 @@ th.group-header-nonisda,
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
   overflow: hidden;
-  height: 250px;
+  height: 270px;
 }
 
 .pbi-rail-header {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
+  flex-direction: column;
+  gap: 5px;
   padding: 6px 8px;
   background: var(--bg-card);
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.pbi-rail-header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
 }
 
 .pbi-rail-title {
@@ -4179,21 +4276,39 @@ th.group-header-nonisda,
   letter-spacing: 0.04em;
 }
 
-.pbi-rail-toggle-btn {
-  background: none;
-  border: 1px solid var(--border-strong);
-  border-radius: 3px;
-  padding: 1px 6px;
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--accent);
-  cursor: pointer;
-  transition: all 0.12s ease;
+.pbi-rail-category-bar {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  width: 100%;
 }
 
-.pbi-rail-toggle-btn:hover {
-  background: rgba(2, 132, 199, 0.1);
+.pbi-rail-cat-btn {
+  flex: 1;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 3px;
+  padding: 2.5px 2px;
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--text-muted);
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.12s ease;
+  white-space: nowrap;
+}
+
+.pbi-rail-cat-btn:hover {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.pbi-rail-cat-btn.is-active {
+  background: var(--accent);
   border-color: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(2, 132, 199, 0.25);
 }
 
 .pbi-rail-list {
@@ -4208,8 +4323,8 @@ th.group-header-nonisda,
 .pbi-rail-item {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3.5px 6px;
+  gap: 5px;
+  padding: 3px 5px;
   border-radius: 3px;
   border: 1px solid transparent;
   background: transparent;
@@ -4234,31 +4349,32 @@ th.group-header-nonisda,
 }
 
 .pbi-rail-dot {
-  width: 8px;
-  height: 8px;
+  width: 7.5px;
+  height: 7.5px;
   border-radius: 50%;
   flex-shrink: 0;
 }
 
 .pbi-rail-name {
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   color: var(--text-primary);
-  flex: 1;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  max-width: 60px;
 }
 
 .pbi-rail-n {
-  font-size: 9.5px;
+  font-size: 9px;
   color: var(--text-muted);
   flex-shrink: 0;
+  margin-left: auto;
   font-family: var(--font-mono);
 }
 
 .pbi-rail-check {
-  font-size: 10px;
+  font-size: 9px;
   color: var(--accent);
   flex-shrink: 0;
 }
@@ -4268,7 +4384,8 @@ th.group-header-nonisda,
 }
 
 @media (max-width: 1200px) {
-  .pbi-grid-historical-visuals {
+  .pbi-history-pair--overall,
+  .pbi-history-pair--trend {
     grid-template-columns: 1fr;
   }
 }
@@ -4279,42 +4396,7 @@ th.group-header-nonisda,
     height: auto;
   }
   .pbi-trend-filter-rail {
-    height: 140px;
-  }
-}
-
-/* 7. Side-by-Side Historical Tables (Image 4) */
-.pbi-history-tables-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  align-items: stretch;
-  margin-bottom: 12px;
-}
-
-.pbi-history-tables-grid .pbi-matrix-card {
-  margin-bottom: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.pbi-history-tables-grid .pbi-table-wrap {
-  flex: 1;
-  max-height: 380px;
-  overflow-y: auto;
-  position: relative;
-}
-
-.pbi-history-tables-grid .pbi-table thead th,
-.pbi-history-tables-grid .pbi-table tbody th,
-.pbi-history-tables-grid .pbi-table tbody td {
-  padding: 4.5px 7px;
-  font-size: 11px;
-}
-
-@media (max-width: 1100px) {
-  .pbi-history-tables-grid {
-    grid-template-columns: 1fr;
+    height: 150px;
   }
 }
 
