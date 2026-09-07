@@ -317,29 +317,24 @@
   }
 
   function selectOptions(id, values, preferVal) {
-    const node=el(id), previous = preferVal && values.includes(preferVal) ? preferVal : node.value;
-    const label = v => id==='tdBand'
-      ? (v==='both' ? 'Both widths · side-by-side' : `USD${Math.abs(Number(v))}/bbl wide`)
-      : id==='tdTenor' && v==='monthly' ? 'Monthly package'
-      : id==='tdTenor' && v==='quarterly' ? 'Quarterly package'
-      : id==='tdTenor' && v==='all' ? 'All requested · separate sections' : v;
-    node.innerHTML=values.map(v=>`<option value="${esc(v)}">${esc(label(v))}</option>`).join('');
-    if(values.includes(previous)) node.value=previous;
+    const node = el(id);
+    if (!node) return;
+    const previous = preferVal && values.includes(preferVal) ? preferVal : (values.includes(node.value) ? node.value : (values[0] || ''));
+    const label = v => id === 'tdBand'
+      ? (v === 'both' ? 'Both widths · side-by-side' : `USD${Math.abs(Number(v))}/bbl wide`)
+      : v;
+    node.innerHTML = values.map(v => `<option value="${esc(v)}">${esc(label(v))}</option>`).join('');
+    if (values.includes(previous)) node.value = previous;
+    else if (values.length) node.value = values[0];
   }
 
   function configureScopeControls(session, view, preferTenor, preferBand) {
-    const bands=session.bands || ['-5','-10'];
-    if(view==='history') {
-      el('tdTenorLabel').textContent='Historical Scope';
-      el('tdBandLabel').textContent='Spread Width';
-      selectOptions('tdTenor',['monthly','quarterly',...(session.tenors || [])], preferTenor);
-      selectOptions('tdBand',bands, preferBand);
-    } else {
-      el('tdTenorLabel').textContent='Tenor Scope';
-      el('tdBandLabel').textContent='Spread Width';
-      selectOptions('tdTenor',session.tenors || [], preferTenor);
-      selectOptions('tdBand',bands, preferBand);
-    }
+    const bands = session.bands || ['-5','-10'];
+    const tenors = session.tenors || [];
+    el('tdTenorLabel').textContent = view === 'history' ? 'Historical Scope' : 'Tenor Scope';
+    el('tdBandLabel').textContent = 'Spread Width';
+    selectOptions('tdTenor', tenors, preferTenor);
+    selectOptions('tdBand', bands, preferBand);
   }
 
   function card(title, value, sub, accent = 'blue') {
@@ -792,217 +787,6 @@
     bindTableEvents();
   }
 
-  function historicalCombined(data) {
-    const matched=data.rows.filter(r=>r.delta!=null), observations=data.observations || [], quality=data.quality || {}, best=matched[0];
-    const urlParams = readUrlParams();
-    let activeCps = new Set(urlParams.cps && urlParams.cps.length ? urlParams.cps : matched.map(r=>r.cp));
-
-    const cpColorMap = {};
-    matched.forEach((r, i) => {
-      cpColorMap[r.cp] = CP_PALETTE[i % CP_PALETTE.length];
-    });
-
-    el('tdResults').innerHTML=`
-      ${printHeaderHtml(window.TreasuryDashboard.session, data, `Combined Historical Performance · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
-      
-      <div class="pbi-kpi-row">
-        ${card('RFQs in Scope', data.rfqs, 'Selected date range', 'cyan')}
-        ${card('Matched RFQs', quality.rfqs_with_matched_data ?? 0, 'Comparable structures', 'blue')}
-        ${card('Best Cumulative Δ', best?signed(best.delta)+' USD/bbl':'Unavailable', best?`${best.cp} (Best)`:'Comparable data required', 'emerald')}
-        ${card('Matched Observations', quality.matched_observations ?? 0, `${quality.requested_observations ?? 0} requested obs`, 'indigo')}
-      </div>
-
-      <!-- Power BI Historical Visuals: Bar Chart on Left, Multi-Trend Chart with Right Indicator Filter Rail on Right -->
-      <div class="pbi-grid-historical-visuals">
-        <article class="pbi-card pbi-visual-card">
-          <div class="pbi-visual-header">
-            <div>
-              <h3 class="pbi-visual-title">Cumulative Average Δ vs BBG (USD/bbl)</h3>
-              <span class="pbi-visual-sub">Equal RFQ weight after within-RFQ structure average</span>
-            </div>
-          </div>
-          <div class="pbi-chart-container" style="height: 250px;">
-            <canvas id="tdPrices" role="img" aria-label="Cumulative Average Δ vs BBG"></canvas>
-          </div>
-        </article>
-
-        <article class="pbi-card pbi-visual-card pbi-trend-card">
-          <div class="pbi-visual-header">
-            <div>
-              <h3 class="pbi-visual-title">Cumulative Δ Trend by RFQ</h3>
-              <span class="pbi-visual-sub">Dashed line is BBG · Toggle line indicators on right</span>
-            </div>
-            <div class="pbi-visual-actions">
-              <span class="pbi-badge" id="tdTrendActiveBadge">${activeCps.size} / ${matched.length} Active</span>
-            </div>
-          </div>
-          <div class="pbi-trend-container">
-            <div class="pbi-chart-container pbi-chart-container--trend">
-              <canvas id="tdTrend" role="img" aria-label="Cumulative Δ Trend by RFQ"></canvas>
-            </div>
-            <div class="pbi-trend-filter-rail">
-              <div class="pbi-rail-header">
-                <span class="pbi-rail-title">Counterparties</span>
-                <button type="button" id="tdTrendToggleAll" class="pbi-rail-toggle-btn" title="Toggle all counterparties">Toggle All</button>
-              </div>
-              <div class="pbi-rail-list" id="tdTrendRailList"></div>
-            </div>
-          </div>
-        </article>
-      </div>
-
-      <!-- Side-by-Side Historical Tables (Image 4) -->
-      <div class="pbi-history-tables-grid">
-        <article class="pbi-card pbi-matrix-card">
-          <div class="pbi-visual-header">
-            <div>
-              <h3 class="pbi-visual-title">Combined Counterparty Performance</h3>
-              <span class="pbi-visual-sub">Structure coverage and response denominators visible</span>
-            </div>
-          </div>
-          <div class="pbi-table-wrap">
-            <table class="pbi-table">
-              <thead>
-                <tr><th>Counterparty</th><th>Cumulative Avg Δ</th><th>Matched RFQs</th><th>Structure Coverage</th><th>Responses</th><th>Median</th><th>P90</th></tr>
-              </thead>
-              <tbody>
-                ${data.rows.map(r=>`<tr data-cp="${esc(r.cp)}">
-                  <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
-                  <td><span class="pbi-pill ${r.delta < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.delta)}</span></td>
-                  <td>${r.samples} / ${data.rfqs}</td>
-                  <td>${r.matched_observations} / ${r.requested_observations}${r.coverage == null ? '' : ` (${Math.round(r.coverage*100)}%)`}</td>
-                  <td>${r.rfqs_with_response}</td>
-                  <td>${minutes(r.median_seconds)}</td>
-                  <td>${minutes(r.p90_seconds)}</td>
-                </tr>`).join('')}
-              </tbody>
-            </table>
-          </div>
-        </article>
-
-        <article class="pbi-card pbi-matrix-card">
-          <div class="pbi-visual-header">
-            <div>
-              <h3 class="pbi-visual-title">RFQ-Level Observations</h3>
-              <span class="pbi-visual-sub">Observations for active trend counterparties</span>
-            </div>
-          </div>
-          <div id="tdObservations" class="pbi-table-wrap"></div>
-        </article>
-      </div>
-
-      ${signoffHtml()}
-    `;
-
-    chart('tdPrices','bar',matched.map(r=>`${r.cp} (n=${r.samples})`),[{label:'Cumulative average Δ (USD/bbl)',data:matched.map(r=>r.delta),backgroundColor:matched.map(r=>r.delta<0?'#10b981':'#64748b'),borderRadius:3}],barOptions());
-
-    function renderRail() {
-      const railList = el('tdTrendRailList');
-      if (!railList) return;
-      railList.innerHTML = matched.map(r => {
-        const isActive = activeCps.has(r.cp);
-        const col = cpColorMap[r.cp] || '#64748b';
-        return `<button type="button" class="pbi-rail-item ${isActive ? 'is-active' : 'is-muted'}" data-cp="${esc(r.cp)}" title="Click to show/hide ${esc(r.cp)}">
-          <span class="pbi-rail-dot" style="background-color: ${col};"></span>
-          <span class="pbi-rail-name">${esc(r.cp)}</span>
-          <span class="pbi-rail-n">n=${r.samples}</span>
-          <span class="pbi-rail-check">${isActive ? '●' : '○'}</span>
-        </button>`;
-      }).join('');
-
-      railList.querySelectorAll('.pbi-rail-item').forEach(btn => {
-        const cp = btn.dataset.cp;
-        btn.addEventListener('click', () => {
-          if (activeCps.has(cp)) {
-            activeCps.delete(cp);
-          } else {
-            activeCps.add(cp);
-          }
-          updateTrend();
-        });
-        btn.addEventListener('mouseenter', () => highlightCp(cp));
-        btn.addEventListener('mouseleave', () => clearHighlight());
-      });
-
-      const badge = el('tdTrendActiveBadge');
-      if (badge) badge.textContent = `${activeCps.size} / ${matched.length} Active`;
-    }
-
-    function updateTrend() {
-      renderRail();
-      const existingTrendChart = charts.find(c => c.canvas?.id === 'tdTrend');
-      if (existingTrendChart) {
-        charts = charts.filter(c => c !== existingTrendChart);
-        existingTrendChart.destroy();
-      }
-
-      const activeList = Array.from(activeCps);
-      const selected = observations.filter(r => activeList.includes(r.cp)).sort((a,b)=>String(a.date).localeCompare(String(b.date)) || String(a.session_id).localeCompare(String(b.session_id)));
-      const labels = [...new Set(observations.map(r => r.session_id))];
-      
-      const datasets = activeList.map(cp => {
-        const col = cpColorMap[cp] || '#64748b';
-        return {
-          label: cp,
-          data: labels.map(sid => {
-            const row = observations.find(r => r.cp === cp && r.session_id === sid);
-            return row ? Number(row.raw_delta ?? row.delta) : null;
-          }),
-          borderColor: col,
-          backgroundColor: col,
-          pointRadius: 4,
-          tension: 0.1,
-          spanGaps: false
-        };
-      });
-      datasets.push({
-        label: 'Bloomberg reference',
-        data: labels.map(() => 0),
-        borderColor: '#64748b',
-        borderDash: [5, 4],
-        pointRadius: 0,
-        borderWidth: 1.5
-      });
-
-      chart('tdTrend', 'line', labels, datasets, {
-        plugins: {
-          legend: { display: false }
-        }
-      });
-
-      const obsContainer = el('tdObservations');
-      if (obsContainer) {
-        obsContainer.innerHTML = `<table class="pbi-table pbi-table--dense">
-          <thead><tr><th>RFQ</th><th>Date</th><th>Counterparty</th><th>RFQ Avg Δ vs BBG</th><th>Coverage</th></tr></thead>
-          <tbody>
-            ${selected.map(r => `<tr data-cp="${esc(r.cp)}">
-              <td>${esc(r.session_id)}</td>
-              <td>${esc(r.date)}</td>
-              <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
-              <td><span class="pbi-pill ${Number(r.raw_delta ?? r.delta) < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.raw_delta ?? r.delta)}</span></td>
-              <td>${r.matched_count} / ${r.requested_count}</td>
-            </tr>`).join('')}
-          </tbody>
-        </table>${selected.length ? '' : '<p class="td-empty" style="position:static;padding:12px;">No observations for selected counterparties.</p>'}`;
-      }
-
-      bindTableEvents();
-      syncUrlParams('history', window.TreasuryDashboard.session, activeCps, matched.length);
-    }
-
-    el('tdTrendToggleAll').addEventListener('click', () => {
-      if (activeCps.size === matched.length) {
-        activeCps.clear();
-      } else {
-        activeCps = new Set(matched.map(r => r.cp));
-      }
-      updateTrend();
-    });
-
-    updateTrend();
-    bindTableEvents();
-  }
-
   window.TreasuryDashboard={
     async render(session) {
       mount();
@@ -1014,8 +798,9 @@
         this.sessionId=session.session_id;
         const initialView = (!initialParamsApplied && urlParams.view && ['daily','history'].includes(urlParams.view)) ? urlParams.view : el('tdScope').value;
         if (!initialParamsApplied && urlParams.view && ['daily','history'].includes(urlParams.view)) el('tdScope').value = urlParams.view;
-        configureScopeControls(session, initialView, !initialParamsApplied ? urlParams.tenor : null, !initialParamsApplied ? urlParams.band : null);
-        el('tdFrom').value = (!initialParamsApplied && urlParams.from) ? urlParams.from : ((session.date || new Date().toISOString().slice(0,10)).slice(0,7)+'-01');
+        const validTenor = (!initialParamsApplied && urlParams.tenor && (session.tenors || []).includes(urlParams.tenor)) ? urlParams.tenor : ((session.tenors || [])[0] || null);
+        configureScopeControls(session, initialView, validTenor, !initialParamsApplied ? urlParams.band : null);
+        el('tdFrom').value = (!initialParamsApplied && urlParams.from) ? urlParams.from : ((session.date || new Date().toISOString().slice(0,7)).slice(0,7)+'-01');
         el('tdTo').value = (!initialParamsApplied && urlParams.to) ? urlParams.to : (session.date || new Date().toISOString().slice(0,10));
         initialParamsApplied = true;
       }
@@ -1040,7 +825,7 @@
         if(token!==sequence) return;
         if(!res.ok || data.error) throw Error(data.error || 'Analytics request failed');
         if(history) {
-          ['monthly','quarterly'].includes(el('tdTenor').value) ? historicalCombined(data) : historical(data);
+          historical(data);
         } else {
           daily(data);
         }
