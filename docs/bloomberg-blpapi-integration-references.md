@@ -2,6 +2,8 @@
 
 Researched: 7 September 2026. Scope: public reference implementations and a review of this project's existing connector. No live Bloomberg connection or valuation parity test was performed.
 
+Implementation update, 8 September 2026: the adapter, diagnostics, review/save workflow and provenance support described below are now implemented. See [the setup and operating guide](bloomberg-integration-setup.md). Live Terminal field mapping and valuation parity remain unverified; the research findings below describe the original starting point.
+
 ## Recommended direction
 
 Use the official Python BLPAPI package through a small adapter owned by this project. Strengthen the existing `BloombergBOPExtractor` rather than introduce a second backend stack. Start with the application and Bloomberg Terminal on the same Windows PC; Bloomberg's Desktop API architecture uses local Terminal connectivity. A shared server deployment needs a separate assessment of the applicable Bloomberg access arrangement. [Bloomberg developer guide](https://data.bloomberglp.com/professional/sites/4/blpapi-developers-guide-2.54.pdf)

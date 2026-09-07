@@ -49,6 +49,10 @@ python web_app.py
 
 Open `http://localhost:8080`. The application does not modify workbooks without explicit user action. Master Excel sync is fully automated upon benchmark save or counterparty quote approvals.
 
+### Bloomberg Desktop API
+
+The Bloomberg tab supports **fetch → preview → review → save**, with explicit paste input as a separate workflow. Install the optional SDK on the Terminal PC, validate the local BOP field map, and run the read-only diagnostic CLI before using live benchmarks. Follow the [Bloomberg setup and operating guide](docs/bloomberg-integration-setup.md). The example field map remains unverified until compared with your Terminal valuations.
+
 ## Deployment Procedure
 
 The frontend and backend must be deployed and restarted together. The dashboard checks `/api/version` at startup and shows a warning banner when the browser and loaded server are not from the same deployment.

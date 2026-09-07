@@ -2,7 +2,17 @@
 (function () {
   let charts = [], sequence = 0, mounted = false, lastData = null, lastView = 'daily', activeMetric = 'bbg', activeHighlightedCp = null, initialParamsApplied = false;
   const esc = v => String(v ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const num = (v, digits=3) => v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(digits);
+  const num = (v, digits=3) => {
+    if (v == null || !Number.isFinite(Number(v))) return '—';
+    const fixed = Number(v).toFixed(digits);
+    // Trim trailing zeros but keep at least 2 decimal places
+    const minDp = Math.min(digits, 2);
+    const parts = fixed.split('.');
+    if (!parts[1]) return fixed;
+    let dec = parts[1].replace(/0+$/, '');
+    while (dec.length < minDp) dec += '0';
+    return parts[0] + '.' + dec;
+  };
   const signed = v => v == null ? '—' : `${v > 0 ? '+' : ''}${num(v)}`;
   const minutes = v => v == null ? '—' : `${num(v/60,1)} min`;
   const el = id => document.getElementById(id);
@@ -581,14 +591,16 @@
     const metricSub = isBestMetric ? 'USD/bbl above lowest market quote · 0.000 = Session Winner (green = winning quote)' : 'USD/bbl vs Bloomberg benchmark · Lower is cheaper (green = savings)';
     const metricColHeader = isBestMetric ? 'Δ vs Best' : 'Δ vs BBG';
 
-    const kpi2Title = isBestMetric ? 'Winning Quote Premium' : 'Difference vs BBG';
+    const worst = matched.length > 1 ? matched[matched.length - 1] : null;
+    const spreadToWorst = (worst && best) ? (Number(worst.premium) - Number(best.premium)) : null;
+    const kpi2Title = isBestMetric ? 'Best-to-Worst Spread' : 'Difference vs BBG';
     const kpi2Val = isBestMetric
-      ? (best ? `${num(best.premium)} USD/bbl` : 'Unavailable')
+      ? (spreadToWorst != null ? `${num(spreadToWorst)} USD/bbl` : 'Unavailable')
       : (best ? `${signed(best.delta)} USD/bbl` : 'Unavailable');
     const kpi2Sub = isBestMetric
-      ? (best ? `Winner: ${best.cp} (USD 0.000/bbl)` : 'Lowest quote in session')
+      ? (worst && best ? `${best.cp} → ${worst.cp} · Winner gap` : 'Need ≥2 quotes')
       : 'CP premium − benchmark; indicative';
-    const kpi2Theme = isBestMetric ? 'emerald' : 'cyan';
+    const kpi2Theme = isBestMetric ? 'cyan' : 'cyan';
 
     el('tdResults').innerHTML=`
       ${printHeaderHtml(window.TreasuryDashboard.session, data, `RFQ Comparison · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
