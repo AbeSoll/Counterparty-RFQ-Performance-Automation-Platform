@@ -16,7 +16,11 @@ import os
 import sys
 
 # Force UTF-8 output so emoji/special chars don't crash on Windows console
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+if sys.platform == "win32" and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 

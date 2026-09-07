@@ -157,9 +157,460 @@ const approvalAcknowledgeWrap = $('#approvalAcknowledgeWrap');
 const approvalAcknowledge = $('#approvalAcknowledge');
 const historyList = $('#historyList');
 
-// Topbar Session Selector
+// Topbar Session Selector Elements
 const sessionSelect = $('#sessionSelect');
 const btnNewSession = $('#btnNewSession');
+const sessionPicker = $('#sessionPicker');
+const sessionPickerTrigger = $('#sessionPickerTrigger');
+const sessionPickerSearch = $('#sessionPickerSearch');
+const sessionPickerOptions = $('#sessionPickerOptions');
+const sessionPickerValue = $('#sessionPickerValue');
+const sessionPickerHint = $('#sessionPickerHint');
+
+const sessionViewCalBtn = $('#sessionViewCalBtn');
+const sessionViewTreeBtn = $('#sessionViewTreeBtn');
+const sessionJumpActiveBtn = $('#sessionJumpActiveBtn');
+const sessionPickerCalendarView = $('#sessionPickerCalendarView');
+const sessionPickerTreeView = $('#sessionPickerTreeView');
+const sessionCalPrevMonth = $('#sessionCalPrevMonth');
+const sessionCalTitle = $('#sessionCalTitle');
+const sessionCalNextMonth = $('#sessionCalNextMonth');
+const sessionCalYears = $('#sessionCalYears');
+const sessionCalGrid = $('#sessionCalGrid');
+const sessionCalTrancheDrawer = $('#sessionCalTrancheDrawer');
+
+let sessionPickerData = [];
+let sessionPickerViewMode = 'calendar'; // 'calendar' or 'tree'
+let sessionCalYear = 2026;
+let sessionCalMonth = 7; // August (0-indexed: 0=Jan, 7=Aug)
+let sessionTreeCollapsed = {}; // key -> boolean
+let sessionSelectedCalDate = null; // 'YYYY-MM-DD'
+
+const CAL_MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const CAL_WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+function syncSessionPickerToActive() {
+  const activeId = sessionSelect ? sessionSelect.value : '';
+  const active = sessionPickerData.find(s => s.session_id === activeId);
+  if (active) {
+    if (sessionPickerValue) {
+      sessionPickerValue.textContent = `${rfqDropdownLabel(active)}${active.approved_count > 0 ? ` (${active.approved_count} CPs)` : ' (Empty)'}`;
+    }
+    if (active.date && active.date.length >= 7) {
+      const parts = active.date.split('-');
+      const y = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10) - 1;
+      if (!isNaN(y) && !isNaN(m)) {
+        sessionCalYear = y;
+        sessionCalMonth = m;
+      }
+    }
+    const yr = String(active.date || '').slice(0, 4);
+    const mo = String(active.date || '').slice(0, 7);
+    if (yr) sessionTreeCollapsed[yr] = false;
+    if (mo) sessionTreeCollapsed[mo] = false;
+  }
+}
+
+function selectSessionFromPicker(sessionId) {
+  if (!sessionId) return;
+  if (sessionSelect) {
+    sessionSelect.value = sessionId;
+    sessionSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  const active = sessionPickerData.find(s => s.session_id === sessionId);
+  if (sessionPickerValue && active) {
+    sessionPickerValue.textContent = `${rfqDropdownLabel(active)}${active.approved_count > 0 ? ` (${active.approved_count} CPs)` : ' (Empty)'}`;
+  }
+  closeSessionPicker();
+}
+
+function switchSessionPickerView(mode) {
+  sessionPickerViewMode = mode;
+  if (sessionViewCalBtn) sessionViewCalBtn.classList.toggle('is-active', mode === 'calendar');
+  if (sessionViewTreeBtn) sessionViewTreeBtn.classList.toggle('is-active', mode === 'tree');
+  if (sessionPickerCalendarView) sessionPickerCalendarView.style.display = mode === 'calendar' ? 'flex' : 'none';
+  if (sessionPickerTreeView) sessionPickerTreeView.style.display = mode === 'tree' ? 'block' : 'none';
+  renderSessionPicker(sessionPickerSearch ? sessionPickerSearch.value : '');
+}
+
+function renderSessionCalendar() {
+  if (!sessionCalGrid) return;
+  if (sessionCalTitle) {
+    sessionCalTitle.textContent = `${CAL_MONTH_NAMES[sessionCalMonth]} ${sessionCalYear}`;
+  }
+
+  // Render Year Quick Pills
+  if (sessionCalYears) {
+    const yearsSet = new Set();
+    sessionPickerData.forEach(s => {
+      const y = parseInt(String(s.date || '').slice(0, 4), 10);
+      if (!isNaN(y)) yearsSet.add(y);
+    });
+    yearsSet.add(sessionCalYear);
+    const years = Array.from(yearsSet).sort((a, b) => b - a);
+    sessionCalYears.innerHTML = '';
+    years.forEach(yr => {
+      const pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = `session-picker__cal-year-pill${yr === sessionCalYear ? ' is-active' : ''}`;
+      pill.textContent = yr;
+      pill.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sessionCalYear = yr;
+        if (sessionCalTrancheDrawer) sessionCalTrancheDrawer.style.display = 'none';
+        renderSessionCalendar();
+      });
+      sessionCalYears.appendChild(pill);
+    });
+  }
+
+  // Clear Grid
+  sessionCalGrid.innerHTML = '';
+
+  // Weekday Headers
+  CAL_WEEKDAYS.forEach((day, idx) => {
+    const head = document.createElement('div');
+    head.className = `cal-head-day${idx >= 5 ? ' is-weekend' : ''}`;
+    head.textContent = day;
+    sessionCalGrid.appendChild(head);
+  });
+
+  const daysInMonth = new Date(sessionCalYear, sessionCalMonth + 1, 0).getDate();
+  const startDay = new Date(sessionCalYear, sessionCalMonth, 1).getDay();
+  // Monday is 0, Sunday is 6
+  const startOffset = (startDay + 6) % 7;
+
+  // Empty cells for offset
+  for (let i = 0; i < startOffset; i++) {
+    const emptyCell = document.createElement('div');
+    emptyCell.className = 'cal-cell cal-cell--empty';
+    sessionCalGrid.appendChild(emptyCell);
+  }
+
+  // Map sessions for current month
+  const curMonthPrefix = `${sessionCalYear}-${String(sessionCalMonth + 1).padStart(2, '0')}`;
+  const dayMap = {};
+  sessionPickerData.forEach(s => {
+    if (s.date && s.date.startsWith(curMonthPrefix)) {
+      const parts = s.date.split('-');
+      const d = parseInt(parts[2], 10);
+      if (!dayMap[d]) dayMap[d] = [];
+      dayMap[d].push(s);
+    }
+  });
+
+  const activeSessionId = sessionSelect ? sessionSelect.value : '';
+
+  for (let day = 1; day <= daysInMonth; day++) {
+    const dow = (startOffset + day - 1) % 7;
+    const isWeekend = dow >= 5;
+    const sessions = dayMap[day] || [];
+    const dateStr = `${curMonthPrefix}-${String(day).padStart(2, '0')}`;
+
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = 'cal-cell';
+    if (isWeekend) cell.classList.add('cal-cell--weekend');
+
+    const topWrap = document.createElement('div');
+    topWrap.className = 'cal-cell__top';
+    const dayNum = document.createElement('span');
+    dayNum.className = 'cal-cell__day-num';
+    dayNum.textContent = day;
+    topWrap.appendChild(dayNum);
+
+    const btmWrap = document.createElement('div');
+    btmWrap.className = 'cal-cell__bottom';
+
+    if (sessions.length > 0) {
+      cell.classList.add('cal-cell--has-rfq');
+      if (sessions.length > 1) {
+        cell.classList.add('cal-cell--multi');
+        const badge = document.createElement('span');
+        badge.className = 'cal-cell__multi-badge';
+        badge.textContent = `×${sessions.length}`;
+        badge.title = `${sessions.length} RFQ Sessions on this date`;
+        topWrap.appendChild(badge);
+      }
+
+      if (sessions.some(s => s.session_id === activeSessionId)) {
+        cell.classList.add('cal-cell--active-session');
+      }
+
+      const dotsWrap = document.createElement('div');
+      dotsWrap.className = 'cal-cell__dots';
+      sessions.forEach(s => {
+        const dot = document.createElement('span');
+        const dotType = s.approved_count >= 13 ? 'cal-dot--green' : s.approved_count > 0 ? 'cal-dot--amber' : 'cal-dot--slate';
+        dot.className = `cal-dot ${dotType}`;
+        dot.title = `${rfqDropdownLabel(s)}: ${s.approved_count > 0 ? `${s.approved_count} CPs` : 'Draft'}`;
+        dotsWrap.appendChild(dot);
+      });
+      btmWrap.appendChild(dotsWrap);
+
+      const cpText = document.createElement('span');
+      cpText.className = 'cal-cell__cp-text';
+      if (sessions.length === 1) {
+        cpText.textContent = sessions[0].approved_count > 0 ? `${sessions[0].approved_count} CPs` : 'Draft';
+      } else {
+        cpText.textContent = `${sessions.length} RFQs`;
+      }
+      btmWrap.appendChild(cpText);
+
+      cell.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (sessions.length === 1) {
+          selectSessionFromPicker(sessions[0].session_id);
+        } else {
+          openTrancheDrawer(dateStr, sessions);
+        }
+      });
+    }
+
+    cell.appendChild(topWrap);
+    cell.appendChild(btmWrap);
+    sessionCalGrid.appendChild(cell);
+  }
+}
+
+function openTrancheDrawer(dateStr, sessions) {
+  if (!sessionCalTrancheDrawer) return;
+  sessionSelectedCalDate = dateStr;
+  const activeSessionId = sessionSelect ? sessionSelect.value : '';
+  const formattedDate = formatDateDDMMYYYY(dateStr);
+
+  sessionCalTrancheDrawer.innerHTML = `
+    <div class="session-picker__tranche-head">
+      <span>📅 ${formattedDate} · ${sessions.length} RFQ Sessions (Tranches)</span>
+      <span style="font-size:10px; color:var(--text-muted);">Select tranche to load</span>
+    </div>
+    <div class="session-picker__tranche-list"></div>
+  `;
+
+  const listEl = sessionCalTrancheDrawer.querySelector('.session-picker__tranche-list');
+  sessions.forEach(s => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = `session-picker__tranche-item${s.session_id === activeSessionId ? ' is-selected' : ''}`;
+    const dotType = s.approved_count >= 13 ? 'cal-dot--green' : s.approved_count > 0 ? 'cal-dot--amber' : 'cal-dot--slate';
+    const badge = s.approved_count > 0 ? `${s.approved_count} CPs Approved` : 'Empty / Draft';
+    item.innerHTML = `
+      <span class="session-picker__tranche-label">
+        <span class="cal-dot ${dotType}"></span>
+        ${escHtml(rfqDropdownLabel(s))}
+      </span>
+      <span class="session-picker__tranche-meta">${badge}</span>
+    `;
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectSessionFromPicker(s.session_id);
+    });
+    listEl.appendChild(item);
+  });
+
+  sessionCalTrancheDrawer.style.display = 'flex';
+}
+
+function renderSessionTree(filter = '') {
+  if (!sessionPickerOptions) return;
+  const query = String(filter).trim().toLowerCase();
+  const visible = sessionPickerData.filter(s =>
+    `${rfqDropdownLabel(s)} ${s.session_id} ${s.date || ''} ${s.approved_count || 0} cps`.toLowerCase().includes(query)
+  );
+
+  const years = {};
+  visible.forEach(s => {
+    const year = String(s.date || '').slice(0, 4) || 'Other';
+    const month = String(s.date || '').slice(0, 7) || 'Other RFQ dates';
+    if (!years[year]) years[year] = {};
+    if (!years[year][month]) years[year][month] = [];
+    years[year][month].push(s);
+  });
+
+  sessionPickerOptions.innerHTML = '';
+  if (!visible.length) {
+    sessionPickerOptions.innerHTML = '<div class="session-picker__empty">No matching RFQ sessions</div>';
+    return;
+  }
+
+  const activeSessionId = sessionSelect ? sessionSelect.value : '';
+
+  Object.keys(years).sort((a, b) => b.localeCompare(a)).forEach(year => {
+    const yearGroup = document.createElement('div');
+    yearGroup.className = 'session-picker__year-group';
+    const isYearCollapsed = query ? false : (sessionTreeCollapsed[year] === true);
+    if (isYearCollapsed) yearGroup.classList.add('is-collapsed');
+
+    let yearCount = 0;
+    Object.values(years[year]).forEach(arr => { yearCount += arr.length; });
+
+    const yearToggle = document.createElement('button');
+    yearToggle.type = 'button';
+    yearToggle.className = 'session-picker__year-toggle';
+    yearToggle.innerHTML = `<span><span class="chevron">▼</span> ${escHtml(year)}</span><span class="session-picker__option-meta">${yearCount} session${yearCount === 1 ? '' : 's'}</span>`;
+    yearToggle.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sessionTreeCollapsed[year] = !sessionTreeCollapsed[year];
+      yearGroup.classList.toggle('is-collapsed', sessionTreeCollapsed[year]);
+    });
+    yearGroup.appendChild(yearToggle);
+
+    const yearBody = document.createElement('div');
+    yearBody.className = 'session-picker__year-body';
+
+    Object.keys(years[year]).sort((a, b) => b.localeCompare(a)).forEach(month => {
+      const monthGroup = document.createElement('div');
+      monthGroup.className = 'session-picker__month-group';
+      const isMonthCollapsed = query ? false : (sessionTreeCollapsed[month] === true);
+      if (isMonthCollapsed) monthGroup.classList.add('is-collapsed');
+
+      const monthLabel = month.length === 7 ? new Date(`${month}-01T00:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }) : month;
+      const monthSessions = years[year][month];
+
+      const monthToggle = document.createElement('button');
+      monthToggle.type = 'button';
+      monthToggle.className = 'session-picker__month-toggle';
+      monthToggle.innerHTML = `<span><span class="chevron">▼</span> ${escHtml(monthLabel)}</span><span class="session-picker__option-meta">${monthSessions.length}</span>`;
+      monthToggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        sessionTreeCollapsed[month] = !sessionTreeCollapsed[month];
+        monthGroup.classList.toggle('is-collapsed', sessionTreeCollapsed[month]);
+      });
+      monthGroup.appendChild(monthToggle);
+
+      const monthBody = document.createElement('div');
+      monthBody.className = 'session-picker__month-body';
+
+      monthSessions.forEach(s => {
+        const option = document.createElement('button');
+        option.type = 'button';
+        option.className = 'session-picker__option';
+        option.setAttribute('role', 'option');
+        const isSelected = s.session_id === activeSessionId;
+        option.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+
+        const dotType = s.approved_count >= 13 ? 'cal-dot--green' : s.approved_count > 0 ? 'cal-dot--amber' : 'cal-dot--slate';
+        const badge = s.approved_count > 0 ? `${s.approved_count} CPs` : 'Empty';
+
+        option.innerHTML = `
+          <span style="display:flex; align-items:center; gap:7px;">
+            <span class="cal-dot ${dotType}"></span>
+            ${escHtml(rfqDropdownLabel(s))}
+          </span>
+          <span class="session-picker__option-meta">${badge}</span>
+        `;
+        option.addEventListener('click', (e) => {
+          e.stopPropagation();
+          selectSessionFromPicker(s.session_id);
+        });
+        monthBody.appendChild(option);
+      });
+
+      monthGroup.appendChild(monthBody);
+      yearBody.appendChild(monthGroup);
+    });
+
+    yearGroup.appendChild(yearBody);
+    sessionPickerOptions.appendChild(yearGroup);
+  });
+}
+
+function renderSessionPicker(filter = '') {
+  const query = String(filter).trim().toLowerCase();
+  const visible = sessionPickerData.filter(s =>
+    `${rfqDropdownLabel(s)} ${s.session_id} ${s.date || ''} ${s.approved_count || 0} cps ${s.approved_count > 0 ? '' : 'empty draft'}`.toLowerCase().includes(query)
+  );
+
+  if (sessionPickerHint) {
+    if (query) {
+      sessionPickerHint.textContent = `${visible.length} session${visible.length === 1 ? '' : 's'} matching "${filter}"`;
+    } else {
+      sessionPickerHint.textContent = `${sessionPickerData.length} total sessions · ${sessionPickerViewMode === 'calendar' ? 'Trading calendar view' : 'Hierarchical tree view'}`;
+    }
+  }
+
+  if (query) {
+    // When actively searching, force show the tree list with matches
+    if (sessionPickerCalendarView) sessionPickerCalendarView.style.display = 'none';
+    if (sessionPickerTreeView) sessionPickerTreeView.style.display = 'block';
+    renderSessionTree(query);
+  } else {
+    // Render chosen mode
+    if (sessionPickerViewMode === 'calendar') {
+      if (sessionPickerCalendarView) sessionPickerCalendarView.style.display = 'flex';
+      if (sessionPickerTreeView) sessionPickerTreeView.style.display = 'none';
+      renderSessionCalendar();
+    } else {
+      if (sessionPickerCalendarView) sessionPickerCalendarView.style.display = 'none';
+      if (sessionPickerTreeView) sessionPickerTreeView.style.display = 'block';
+      renderSessionTree();
+    }
+  }
+}
+
+function closeSessionPicker() {
+  sessionPicker?.classList.remove('is-open');
+  sessionPickerTrigger?.setAttribute('aria-expanded', 'false');
+  if (sessionCalTrancheDrawer) sessionCalTrancheDrawer.style.display = 'none';
+}
+
+sessionPickerTrigger?.addEventListener('click', () => {
+  const open = sessionPicker.classList.toggle('is-open');
+  sessionPickerTrigger.setAttribute('aria-expanded', String(open));
+  if (open) {
+    syncSessionPickerToActive();
+    renderSessionPicker(sessionPickerSearch ? sessionPickerSearch.value : '');
+    sessionPickerSearch?.focus();
+  }
+});
+
+sessionPickerSearch?.addEventListener('input', () => {
+  renderSessionPicker(sessionPickerSearch.value);
+});
+
+sessionViewCalBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  switchSessionPickerView('calendar');
+});
+
+sessionViewTreeBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  switchSessionPickerView('tree');
+});
+
+sessionJumpActiveBtn?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  syncSessionPickerToActive();
+  if (sessionCalTrancheDrawer) sessionCalTrancheDrawer.style.display = 'none';
+  renderSessionPicker('');
+});
+
+sessionCalPrevMonth?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sessionCalMonth--;
+  if (sessionCalMonth < 0) {
+    sessionCalMonth = 11;
+    sessionCalYear--;
+  }
+  if (sessionCalTrancheDrawer) sessionCalTrancheDrawer.style.display = 'none';
+  renderSessionCalendar();
+});
+
+sessionCalNextMonth?.addEventListener('click', (e) => {
+  e.stopPropagation();
+  sessionCalMonth++;
+  if (sessionCalMonth > 11) {
+    sessionCalMonth = 0;
+    sessionCalYear++;
+  }
+  if (sessionCalTrancheDrawer) sessionCalTrancheDrawer.style.display = 'none';
+  renderSessionCalendar();
+});
+
+document.addEventListener('click', e => {
+  if (sessionPicker && !sessionPicker.contains(e.target)) closeSessionPicker();
+});
 
 // BBG Tab
 const bbgTableBody = $('#bbgTableBody');
@@ -553,6 +1004,9 @@ async function loadSessionList() {
         });
         sessionSelect.appendChild(groupEl);
       }
+      sessionPickerData = displaySessions;
+      syncSessionPickerToActive();
+      renderSessionPicker();
     }
   } catch (err) {
     console.error('Failed to load session list:', err);
@@ -584,6 +1038,8 @@ async function handleSwitchSession() {
       updateSessionPill();
       renderTenorTags();
       renderBbgTable();
+      syncSessionPickerToActive();
+      renderSessionPicker();
     }
     state.approvedCPs = {};
     if (data.approved_cps) {
@@ -1293,6 +1749,7 @@ function syncLinkedBbgFields(tenor, sourceField, rawValue, sourceBand, sourceInp
     const rowAtmInput = row.querySelector('[data-field="atm_strike"]');
     const rowLwrInput = row.querySelector('[data-field="lower_strike"]');
     const rowSwapInput = row.querySelector('[data-field="swap_ref"]');
+    const [atmInput, lwrInput, swapInput] = [rowAtmInput, rowLwrInput, rowSwapInput];
 
     if (derived.action === 'clear') {
       if (rowAtmInput) rowAtmInput.value = '';

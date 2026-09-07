@@ -10,7 +10,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20260905_2">
+  <link rel="stylesheet" href="styles.css?v=20260907_5">
 </head>
 
 <body>
@@ -41,7 +41,60 @@
     <div class="header__status">
       <div class="session-selector-wrap">
         <label for="sessionSelect" class="session-label">📅 RFQ Session:</label>
-        <select id="sessionSelect" class="session-select"></select>
+        <div class="session-picker" id="sessionPicker">
+          <button type="button" class="session-picker__trigger" id="sessionPickerTrigger"
+            aria-haspopup="listbox" aria-expanded="false" aria-controls="sessionPickerMenu">
+            <span id="sessionPickerValue">Select RFQ session</span>
+            <span class="session-picker__chevron" aria-hidden="true">
+              <svg class="session-picker__chevron-svg" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3.5 6L8 10.5L12.5 6"></path>
+              </svg>
+            </span>
+          </button>
+          <div class="session-picker__menu" id="sessionPickerMenu" role="listbox" tabindex="-1">
+            <div class="session-picker__search-wrap">
+              <span class="session-picker__search-icon"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"></circle><path d="M21 21l-4.35-4.35"></path></svg></span>
+              <input id="sessionPickerSearch" type="search" placeholder="Search date…" aria-label="Search RFQ date">
+            </div>
+
+            <!-- Popover Toolbar -->
+            <div class="session-picker__toolbar">
+              <div class="session-picker__view-tabs">
+                <button type="button" class="session-picker__tab is-active" id="sessionViewCalBtn" title="Trading Calendar Matrix">📅 Calendar</button>
+                <button type="button" class="session-picker__tab" id="sessionViewTreeBtn" title="Hierarchical Year & Month Tree">📑 Tree List</button>
+              </div>
+              <button type="button" class="session-picker__jump-btn" id="sessionJumpActiveBtn" title="Jump to current active session">Active</button>
+            </div>
+
+            <div class="session-picker__hint" id="sessionPickerHint"></div>
+
+            <!-- Calendar View Container -->
+            <div class="session-picker__calendar-view" id="sessionPickerCalendarView">
+              <div class="session-picker__cal-nav">
+                <button type="button" class="session-picker__cal-nav-btn" id="sessionCalPrevMonth" title="Previous Month">‹</button>
+                <span class="session-picker__cal-title" id="sessionCalTitle">August 2026</span>
+                <button type="button" class="session-picker__cal-nav-btn" id="sessionCalNextMonth" title="Next Month">›</button>
+              </div>
+              <div class="session-picker__cal-years" id="sessionCalYears"></div>
+              <div class="session-picker__cal-grid" id="sessionCalGrid"></div>
+              <div class="session-picker__tranche-drawer" id="sessionCalTrancheDrawer" style="display:none;"></div>
+            </div>
+
+            <!-- Hierarchical Tree / Options View Container -->
+            <div class="session-picker__tree-view" id="sessionPickerTreeView" style="display:none;">
+              <div id="sessionPickerOptions"></div>
+            </div>
+
+            <!-- Institutional Semantic Legend -->
+            <div class="session-picker__legend">
+              <span class="legend-item" title="13 to 15 Counterparty quotes approved"><span class="legend-dot legend-dot--green"></span> Traded (13-15 CPs)</span>
+              <span class="legend-item" title="1 to 12 quotes in progress"><span class="legend-dot legend-dot--amber"></span> Partial (1-12 CPs)</span>
+              <span class="legend-item" title="0 quotes, draft/empty session"><span class="legend-dot legend-dot--slate"></span> Draft (0 CPs)</span>
+              <span class="legend-item" title="Date contains multiple RFQ tranches"><span class="legend-badge">×2</span> Multi-RFQ</span>
+            </div>
+          </div>
+        </div>
+        <select id="sessionSelect" class="session-select" aria-hidden="true" tabindex="-1"></select>
         <button id="btnNewSession" class="btn btn-xs btn-primary" title="Create the next RFQ session for a date">+ New
           RFQ</button>
         <button id="btnIngestExcelQuick" class="btn btn-xs btn-primary"
@@ -903,7 +956,7 @@
     <script src="ranking.js?v=4"></script>
     <script src="tenor_presets.js?v=1"></script>
     <script src="date_format.js?v=1"></script>
-    <script src="app.js?v=33"></script>
+    <script src="app.js?v=34"></script>
 </body>
 
 </html>
