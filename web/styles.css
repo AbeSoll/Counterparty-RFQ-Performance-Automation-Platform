@@ -4147,12 +4147,24 @@ th.group-header-nonisda,
   margin-bottom: 0;
   display: flex;
   flex-direction: column;
+}
+
+.pbi-cockpit-charts .pbi-visual-card:first-child {
+  flex: none;
+}
+
+.pbi-cockpit-charts .pbi-visual-card:first-child .pbi-chart-container {
+  height: 420px;
+  min-height: 420px;
+}
+
+.pbi-cockpit-charts .pbi-visual-card:last-child {
   flex: 1;
 }
 
 .pbi-cockpit-charts .pbi-chart-container {
-  height: 190px;
-  min-height: 190px;
+  height: 220px;
+  min-height: 220px;
 }
 
 .pbi-cockpit-table {
@@ -4164,7 +4176,7 @@ th.group-header-nonisda,
 
 .pbi-cockpit-table .pbi-table-wrap {
   flex: 1;
-  max-height: 425px;
+  max-height: 650px;
   overflow-y: auto;
   position: relative;
 }
@@ -4241,8 +4253,9 @@ th.group-header-nonisda,
   margin-bottom: 12px;
 }
 
-.pbi-history-pair--overall {
-  grid-template-columns: 0.95fr 1.25fr;
+.pbi-history-pair--overall,
+.pbi-history-pair--trend {
+  grid-template-columns: 1.25fr 0.95fr;
 }
 
 .pbi-history-pair--overall .pbi-visual-card,
@@ -4254,13 +4267,9 @@ th.group-header-nonisda,
 
 .pbi-history-pair--overall .pbi-table-wrap {
   flex: 1;
-  max-height: 270px;
+  max-height: 390px;
   overflow-y: auto;
   position: relative;
-}
-
-.pbi-history-pair--trend {
-  grid-template-columns: 1.35fr 0.85fr;
 }
 
 .pbi-history-pair--trend .pbi-trend-card,

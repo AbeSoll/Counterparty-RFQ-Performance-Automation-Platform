@@ -556,7 +556,7 @@
       plugins:{legend:{display:false}},
       scales:{
         x:{ticks:{color, font: { size: 11 }}, grid: { color: gridColor }, title:{display:true,text:axisTitle,color, font: { size: 11, weight: '600' }}},
-        y:{ticks:{color, font: { size: 11, weight: '600' }}, grid:{display:false}}
+        y:{ticks:{color, font: { size: 11, weight: '600' }, autoSkip: false}, grid:{display:false}}
       }
     };
   }
@@ -732,7 +732,7 @@
               <span class="pbi-visual-sub">${metricSub}</span>
             </div>
           </div>
-          <div class="pbi-chart-container" style="height: 270px;">
+          <div class="pbi-chart-container" style="height: 390px;">
             <canvas id="tdPrices" role="img" aria-label="${metricTitle}"></canvas>
           </div>
         </article>
@@ -744,7 +744,7 @@
               <span class="pbi-visual-sub">P90 via nearest-rank · Canonical ISDA / Non-ISDA classification</span>
             </div>
           </div>
-          <div class="pbi-table-wrap" style="max-height: 270px;">
+          <div class="pbi-table-wrap" style="max-height: 390px;">
             <table class="pbi-table">
               <thead>
                 <tr>
