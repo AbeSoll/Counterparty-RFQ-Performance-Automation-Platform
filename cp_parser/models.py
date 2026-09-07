@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
-from business_rules import normalize_tenor_band_pairs, session_tenor_band_pairs
+from rfq_platform.domain.rules import normalize_tenor_band_pairs, session_tenor_band_pairs
 
 EXPECTED_TENORS = ["Jan27", "Feb27", "Mar27", "Q127"]
 EXPECTED_BANDS  = ["-5", "-10"]

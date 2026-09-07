@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from analytics_engine import calculate_monthly_summary
-from business_rules import CANONICAL_CPS, canonical_cp_name
+from rfq_platform.domain.rules import CANONICAL_CPS, canonical_cp_name
 from database import SQLiteSessionRepository
 
 

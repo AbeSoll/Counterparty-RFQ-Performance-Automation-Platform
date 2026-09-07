@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
 
-from business_rules import CANONICAL_CPS, CP_CLASSIFICATION
+from rfq_platform.domain.rules import CANONICAL_CPS, CP_CLASSIFICATION
 
 
 SCHEMA_VERSION = 7

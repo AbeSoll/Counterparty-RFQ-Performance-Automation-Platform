@@ -5,7 +5,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 
-from business_rules import canonical_cp_name
+from rfq_platform.domain.rules import canonical_cp_name
 from cp_parser.normalizers import normalize_tenor
 from .models import ImportFailure
 

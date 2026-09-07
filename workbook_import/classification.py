@@ -6,7 +6,7 @@ from abc import ABC, abstractmethod
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
-from business_rules import CANONICAL_CPS, canonical_cp_name
+from rfq_platform.domain.rules import CANONICAL_CPS, canonical_cp_name
 from cp_parser.normalizers import normalize_tenor
 from .models import ADAPTER_VERSION, CONTRACT_VERSION, finding
 

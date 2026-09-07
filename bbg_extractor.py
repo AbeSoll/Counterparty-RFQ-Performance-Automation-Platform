@@ -9,7 +9,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from bbg_client import BloombergClient, blpapi, json_value, load_bloomberg_config
-from bbg_time import normalize_valuation_timestamp, resolve_timezone
+from rfq_platform.domain.time import normalize_valuation_timestamp, resolve_timezone
 
 BLPAPI_AVAILABLE = blpapi is not None
 PRICE_FIELDS = ("premium", "atm_strike", "lower_strike", "swap_ref")

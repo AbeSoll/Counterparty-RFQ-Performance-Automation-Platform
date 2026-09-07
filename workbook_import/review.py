@@ -8,7 +8,7 @@ import sqlite3
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
 
-from business_rules import canonical_cp_name, session_tenor_band_pairs
+from rfq_platform.domain.rules import canonical_cp_name, session_tenor_band_pairs
 from .fingerprint import content_hash, field_diff
 from .models import ImportFailure
 

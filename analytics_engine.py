@@ -6,7 +6,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Iterable, Mapping, Optional
 
-from business_rules import (
+from rfq_platform.domain.rules import (
     BEST_QUOTE_PILLAR_BASIS,
     CALCULATION_VERSION,
     CANONICAL_CPS,
@@ -21,7 +21,7 @@ from business_rules import (
     canonical_cp_name,
     get_cp_classification,
 )
-from business_rules import session_tenor_band_pairs
+from rfq_platform.domain.rules import session_tenor_band_pairs
 
 
 def _decimal(value: Any) -> Optional[Decimal]:

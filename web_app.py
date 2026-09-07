@@ -51,13 +51,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from cp_parser import CPParserFactory
 from cp_parser.models import SessionConfig, ParseContext
 from analytics_engine import calculate_session_summary
-from business_rules import get_cp_classification, normalize_tenor_band_pairs, session_tenor_band_pairs
+from rfq_platform.domain.rules import get_cp_classification, normalize_tenor_band_pairs, session_tenor_band_pairs
 from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly_to_excel
 from excel_reader import RFQExcelReader, WorkbookValidationError
 from session_manager import SessionManager
 from bbg_extractor import BloombergBOPExtractor
-from bbg_review import reviewed_benchmarks
-from bbg_time import CLOCK, normalize_valuation_timestamp
+from rfq_platform.domain.benchmark import reviewed_benchmarks
+from rfq_platform.application import BenchmarkRequestError, BenchmarkWorkflow, ParseDraftStore
 from workbook_import.service import WorkbookImportService
 from workbook_import.models import ImportFailure, Limits
 from workbook_import.http import upload_part, json_body
@@ -100,62 +100,6 @@ class ApprovalContextError(ValueError):
     """Raised when an approval no longer belongs to the active RFQ parse draft."""
 
 
-class ParseDraftStore:
-    """Thread-safe, bounded, short-lived storage for local parse/approve hand-offs."""
-
-    def __init__(self, ttl_seconds: int = 900, *, max_entries: int = 256, clock=None):
-        self.ttl_seconds = max(1, int(ttl_seconds))
-        self.max_entries = max(1, int(max_entries))
-        self._clock = clock or time.monotonic
-        self._drafts: dict[str, dict] = {}
-        self._lock = RLock()
-
-    def _prune_locked(self, now: float) -> None:
-        expired = [
-            parse_id
-            for parse_id, draft in self._drafts.items()
-            if float(draft["expires_at_monotonic"]) <= now
-        ]
-        for parse_id in expired:
-            self._drafts.pop(parse_id, None)
-
-        if len(self._drafts) > self.max_entries:
-            oldest = sorted(
-                self._drafts,
-                key=lambda parse_id: float(self._drafts[parse_id]["created_at_monotonic"]),
-            )
-            for parse_id in oldest[: len(self._drafts) - self.max_entries]:
-                self._drafts.pop(parse_id, None)
-
-    def put(self, draft: dict) -> str:
-        now = float(self._clock())
-        parse_id = secrets.token_urlsafe(24)
-        stored = copy.deepcopy(draft)
-        stored["parse_id"] = parse_id
-        stored["created_at_monotonic"] = now
-        stored["expires_at_monotonic"] = now + self.ttl_seconds
-        with self._lock:
-            self._prune_locked(now)
-            self._drafts[parse_id] = stored
-            self._prune_locked(now)
-        return parse_id
-
-    def get(self, parse_id: str) -> dict | None:
-        now = float(self._clock())
-        with self._lock:
-            self._prune_locked(now)
-            draft = self._drafts.get(str(parse_id or ""))
-            return copy.deepcopy(draft) if draft is not None else None
-
-    def discard(self, parse_id: str) -> None:
-        with self._lock:
-            self._drafts.pop(str(parse_id or ""), None)
-
-    def clear(self) -> None:
-        with self._lock:
-            self._drafts.clear()
-
-
 def _parse_draft_ttl() -> int:
     try:
         return max(60, int(os.environ.get("RFQ_PARSE_DRAFT_TTL_SECONDS", "900")))
@@ -166,6 +110,22 @@ def _parse_draft_ttl() -> int:
 parse_drafts = ParseDraftStore(_parse_draft_ttl())
 bbg_previews = ParseDraftStore(900, max_entries=64)
 bbg_request_slot = BoundedSemaphore(1)
+benchmark_workflow = None
+
+
+def get_benchmark_workflow() -> BenchmarkWorkflow:
+    """Build the Bloomberg use case from the current process adapters."""
+    global benchmark_workflow
+    if (
+        benchmark_workflow is None
+        or getattr(benchmark_workflow, "_preview_store", None) is not bbg_previews
+    ):
+        benchmark_workflow = BenchmarkWorkflow(
+            provider_factory=lambda: BloombergBOPExtractor(),
+            preview_store=bbg_previews,
+            request_slot=bbg_request_slot,
+        )
+    return benchmark_workflow
 
 # Excel ingestion is deliberately explicit via /api/ingest-master-excel.
 # Importing this module must never mutate session data or the master workbook.
@@ -1292,13 +1252,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_bbg_status(self):
         """GET /api/bbg-status — check Bloomberg blpapi connection status."""
-        if not bbg_request_slot.acquire(blocking=False):
-            return self._json_response({'available': True, 'connected': False,
-                'busy': True, 'reason': 'A Bloomberg request is already running. Retry shortly.'}, 503)
-        try:
-            return self._json_response(BloombergBOPExtractor().check_connection())
-        finally:
-            bbg_request_slot.release()
+        result = get_benchmark_workflow().check_connection()
+        return self._json_response(result, 503 if result.get("busy") else 200)
 
     def _bbg_context(self, body):
         """Caller holds state_lock; never let late market data attach to a new RFQ."""
@@ -1321,67 +1276,29 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if not isinstance(body, dict):
             return self._json_response({'success': False, 'error': 'A JSON object is required.'}, 400)
         mode = body.get('mode')
-        if mode not in ('api', 'paste'):
-            return self._json_response({'success': False, 'error': "Select mode 'api' or 'paste'."}, 400)
         raw_input = str(body.get("raw_input") or body.get("bop_input") or "").strip()
         bop_map = body.get("bop_map") or {}
-        if not isinstance(bop_map, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in bop_map.items()):
-            return self._json_response({'success': False, 'error': 'bop_map must map structure keys to security identifiers.'}, 400)
         with state_lock:
             context, session = self._bbg_context(body)
             tenors, bands = list(session.tenors), list(session.bands)
             expected_keys = [f"{p['tenor']}|{p['band']}" for p in session.tenor_band_pairs]
-        if set(bop_map) - set(expected_keys):
-            return self._json_response({'success': False, 'error': 'BOP map includes structures outside the selected RFQ.'}, 422)
-        extractor = BloombergBOPExtractor()
-        if mode == 'paste':
-            if not raw_input:
-                return self._json_response({'success': False, 'error': 'Paste BOP IDs or an OVML table first.'}, 400)
-            res = extractor.parse_raw_bop_input(raw_input, active_tenors=tenors,
-                                              active_bands=bands, expected_keys=expected_keys)
-        else:
-            # Raw identifier assignment is a separate preview step: do not silently
-            # replace the structure mapping currently visible in the table.
-            if not bop_map or not any(value.strip() for value in bop_map.values()):
-                return self._json_response({'success': False, 'error': 'Enter BOP securities in the table, or parse and apply pasted IDs first.'}, 400)
-            if not bbg_request_slot.acquire(blocking=False):
-                return self._json_response({'success': False, 'code': 'BBG_BUSY',
-                    'error': 'A Bloomberg request is already running. Retry shortly.'}, 503)
-            try:
-                res = extractor.extract_from_api(bop_map, active_tenors=tenors,
-                                                 active_bands=bands, expected_keys=expected_keys)
-            except Exception as exc:
-                res = {'success': False, 'complete': False, 'benchmarks': {},
-                       'source': 'BLPAPI', 'error': f'Bloomberg retrieval failed: {exc}',
-                       'errors': [str(exc)], 'warnings': []}
-            finally:
-                bbg_request_slot.release()
+        try:
+            res = get_benchmark_workflow().fetch(
+                mode=mode,
+                raw_input=raw_input,
+                bop_map=bop_map,
+                active_tenors=tenors,
+                active_bands=bands,
+                expected_keys=expected_keys,
+                rfq_date=session.date,
+            )
+        except BenchmarkRequestError as exc:
+            return self._json_response(
+                {'success': False, 'error': str(exc), 'code': exc.code}, exc.status
+            )
         with state_lock:
             self._bbg_context(context)
-            for row in res.get('benchmarks', {}).values():
-                if row.get('source') == 'TABLE_PASTE':
-                    try:
-                        stamp = row.get('timestamp', '')
-                        row['valuation_at'] = normalize_valuation_timestamp(stamp, 'Asia/Kuala_Lumpur',
-                            session.date if re.fullmatch(CLOCK, stamp) else None)
-                        row.setdefault('provenance', {}).update(
-                            valuation_timezone='Asia/Kuala_Lumpur', normalized_valuation_at=row['valuation_at'],
-                            valuation_date_context='Selected RFQ date for clock-only manual paste')
-                    except ValueError as exc:
-                        row.setdefault('validation_errors', []).append(str(exc))
-                        row['validation_status'] = 'incomplete'
-                        res['complete'] = False
-                if row.get('valuation_at') and row['valuation_at'][:10] != session.date:
-                    row.setdefault('validation_errors', []).append(
-                        f'Valuation date in MYT does not match the selected RFQ date ({session.date}).')
-                    row['validation_status'] = 'incomplete'
-                    res['complete'] = False
-            if res.get('benchmarks'):
-                res['preview_id'] = bbg_previews.put({'context': context, 'benchmarks': res['benchmarks'],
-                                                    'source': res.get('source'), 'complete': res.get('complete', False)})
-                res['preview_expires_in_seconds'] = bbg_previews.ttl_seconds
-            res.update(context)
-            res['revision_tokens'] = context
+            res = get_benchmark_workflow().bind_preview(res, context)
         return self._json_response(res)
 
     def _handle_parse(self):

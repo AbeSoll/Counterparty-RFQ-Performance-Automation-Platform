@@ -2,6 +2,8 @@
 
 Local-first RFQ review platform for commodity-option indicative pricing. It parses counterparty responses, records Bloomberg benchmarks, calculates daily and selected-date monthly rankings, and exports a validated master Excel workbook.
 
+The application boundaries and migration rules are documented in [Clean architecture](docs/clean-architecture.md). Domain policy is isolated from HTTP, SQLite, Excel, and the optional Bloomberg SDK; compatibility facades preserve existing integrations while each workflow is migrated.
+
 ## Recommended stack and why
 
 The current stack is intentionally small:

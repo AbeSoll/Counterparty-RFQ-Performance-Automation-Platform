@@ -2,7 +2,7 @@
 from decimal import Decimal
 from statistics import median
 from analytics_engine import _decimal, _float, _find_quote, _canonical_approved, response_seconds
-from business_rules import CANONICAL_CPS, CALCULATION_VERSION, session_tenor_band_pairs
+from rfq_platform.domain.rules import CANONICAL_CPS, CALCULATION_VERSION, session_tenor_band_pairs
 
 
 def _method(mode, weighting, scope_text, eligibility='direct_positive_matching_strikes'):
