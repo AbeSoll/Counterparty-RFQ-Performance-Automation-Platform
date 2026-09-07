@@ -301,6 +301,17 @@ h4,
   background: var(--bg-hover);
 }
 
+.nav-tab--utility {
+  margin-left: 4px;
+  padding-left: 18px;
+  border-left: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.nav-tab--utility:hover {
+  color: var(--text-primary);
+}
+
 .nav-tab.active {
   background: var(--bg-card);
   color: var(--accent-strong);
