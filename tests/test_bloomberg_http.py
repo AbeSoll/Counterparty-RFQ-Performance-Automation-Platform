@@ -18,6 +18,7 @@ KEY = 'Jan27|-5'
 READING = {'tenor': 'Jan27', 'band': '-5', 'premium': 0, 'atm_strike': 75.125,
            'lower_strike': 70.125, 'swap_ref': 75.2, 'timestamp': '16:30:00',
            'bop_id': 'BOP1', 'source': 'BLPAPI', 'validation_status': 'ready',
+           'valuation_at': '2026-09-07T16:30:00+08:00',
            'validation_errors': [], 'provenance': {'field_map': {'premium': 'VERIFIED_FIELD'},
                'raw_values': {'VERIFIED_FIELD': 0}, 'mapping_verified': True,
                'retrieved_at': '2026-09-07T08:31:00+00:00', 'valuation_timezone': 'Asia/Kuala_Lumpur'}}
@@ -127,8 +128,8 @@ class TestBloombergHTTP(unittest.TestCase):
 
     def test_existing_provenance_survives_save_without_client_metadata(self):
         _, preview = self.fetch()
-        self.save(preview['benchmarks'], preview['preview_id'])
-        plain = {k: v for k, v in READING.items() if k not in ('source', 'provenance', 'validation_status', 'validation_errors')}
+        _, first = self.save(preview['benchmarks'], preview['preview_id'])
+        plain = {k: v for k, v in first['benchmarks'][KEY].items() if k not in ('source', 'provenance', 'validation_status', 'validation_errors')}
         status, saved = self.save({KEY: plain})
         self.assertEqual(status, 200)
         self.assertEqual(saved['benchmarks'][KEY]['provenance'], READING['provenance'])
@@ -146,7 +147,7 @@ class TestBloombergHTTP(unittest.TestCase):
 
     def test_stale_preview_cannot_attach_to_current_revision(self):
         _, preview = self.fetch()
-        self.save({KEY: {'premium': 1.25}})
+        self.save({KEY: self.manual_reading(1.25)})
         status, data = self.save(preview['benchmarks'], preview['preview_id'])
         self.assertEqual((status, data['code']), (409, 'RFQ_CONFLICT'))
 
@@ -191,12 +192,41 @@ class TestBloombergHTTP(unittest.TestCase):
             self.assertTrue(entered.wait(2))
             self.assertEqual(self.request('/api/session')[0], 200)
             self.assertEqual(self.request('/api/bbg-status')[0], 503)
-            self.assertEqual(self.save({KEY: {'premium': 1.25}})[0], 200)
+            self.assertEqual(self.save({KEY: self.manual_reading(1.25)})[0], 200)
         finally:
             release.set()
             thread.join(5)
         self.assertEqual(replies[0][0], 409)
         self.assertEqual(replies[0][1]['code'], 'RFQ_CONFLICT')
+
+    @staticmethod
+    def manual_reading(premium):
+        return {field: premium if field == 'premium' else READING[field] for field in
+                ('tenor', 'band', 'premium', 'atm_strike', 'lower_strike', 'swap_ref', 'timestamp', 'bop_id')}
+
+    def test_invalid_manual_edits_cannot_bypass_browser_validation(self):
+        _, preview = self.fetch()
+        for change in ({'premium': ''}, {'lower_strike': 100}, {'timestamp': '25:00:00'},
+                       {'timestamp': '08/09/2026 16:30:00'}):
+            with self.subTest(change=change):
+                row = {**preview['benchmarks'][KEY], **change}
+                status, data = self.save({KEY: row}, preview['preview_id'])
+                self.assertEqual(status, 422, data)
+
+    def test_day_first_manual_timestamp_saves_canonical_instant(self):
+        row = {**self.manual_reading(2.5), 'timestamp': '07/09/2026 16:30:00'}
+        status, data = self.save({KEY: row})
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data['benchmarks'][KEY]['valuation_at'], '2026-09-07T16:30:00+08:00')
+        stored = self.manager.load_session(self.context()['session_id'])
+        self.assertEqual(stored['session']['bbg_benchmarks'][KEY]['valuation_at'], '2026-09-07T16:30:00+08:00')
+
+    def test_api_valuation_for_other_rfq_day_is_preview_only(self):
+        self.result['benchmarks'][KEY]['valuation_at'] = '2026-09-08T00:30:00+08:00'
+        _, preview = self.fetch()
+        self.assertFalse(preview['complete'])
+        self.assertEqual(preview['benchmarks'][KEY]['validation_status'], 'incomplete')
+        self.assertEqual(self.save(preview['benchmarks'], preview['preview_id'])[0], 422)
 
 
 if __name__ == '__main__':

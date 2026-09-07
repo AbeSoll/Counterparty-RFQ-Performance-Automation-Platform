@@ -1,8 +1,12 @@
 # Treasury analytics implementation
 
-The Executive Analytics tab contains RFQ Comparison and Historical CP Performance.
-The existing session selector chooses the daily RFQ. Historical date filters read
-the active SQLite revisions in the selected interval; they do not change sessions.
+The Executive Analytics tab contains Current RFQ, Package Analysis, and Historical
+Performance modes. Current RFQ compares one tenor and one width. Package Analysis
+aggregates explicitly comparable structures while keeping monthly/quarterly and
+USD5/USD10 sections separate. Historical Performance supports both one structure
+and combined monthly/quarterly scopes. The existing session selector chooses the
+daily RFQ; historical date filters read active SQLite revisions in the selected
+interval and do not change sessions.
 
 ## Terminology
 
@@ -20,16 +24,20 @@ Matching strikes is a necessary check, not confirmation that all pricing convent
 or valuation times coincide. These remain indicative comparisons, not execution savings.
 
 Historical differences are computed per matched quote, then averaged equally per
-RFQ for the selected tenor and width. Missing observations are not zero. Calculated
-quarterly quotes are excluded. The mean retains Decimal precision until presentation.
-Response counts do not claim invitation-based participation. Median and nearest-rank
-P90 use available response timestamps, including midnight rollover.
+RFQ for a selected tenor and width. Combined history first averages comparable
+structures within each RFQ, then averages those RFQ results equally across the
+period. Missing observations are not zero. Calculated quarterly quotes are excluded.
+The mean retains Decimal precision until presentation. Response counts do not claim
+invitation-based participation. Median and nearest-rank P90 use available response
+timestamps, including midnight rollover.
 
 ## Presentation
 
 Two purposeful charts per view, four compact cards, exact-value tables, visible
 scope, accessible labelled filters, responsive stacking, light/dark themes and
-explicit loading, missing-data and request-error states. Values use USD/bbl and
+explicit loading, missing-data and request-error states. Package Analysis adds a
+structure-coverage matrix. Method and data-quality details, calculation version,
+and visible CSV export are available beside the result. Values use USD/bbl and
 response durations use minutes. This approved design supersedes the older dashboard
 skill's rigid four-chart layout and ambiguous whole-structure OTM labels.
 

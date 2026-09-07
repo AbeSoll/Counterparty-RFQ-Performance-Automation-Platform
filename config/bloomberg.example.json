@@ -11,7 +11,8 @@
     "atm_strike": "FXOPT_STRIKE",
     "lower_strike": "",
     "swap_ref": "FXOPT_FORWARD",
-    "valuation_at": "FXOPT_VALUATION_TIME"
+    "valuation_at": "FXOPT_VALUATION_TIME",
+    "valuation_date": ""
   },
   "overrides": {},
   "premium_unit": "",

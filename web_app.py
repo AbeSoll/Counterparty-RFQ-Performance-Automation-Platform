@@ -57,6 +57,7 @@ from excel_reader import RFQExcelReader, WorkbookValidationError
 from session_manager import SessionManager
 from bbg_extractor import BloombergBOPExtractor
 from bbg_review import reviewed_benchmarks
+from bbg_time import CLOCK, normalize_valuation_timestamp
 from workbook_import.service import WorkbookImportService
 from workbook_import.models import ImportFailure, Limits
 from workbook_import.http import upload_part, json_body
@@ -803,7 +804,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._handle_get_summary()
 
         if path == "/api/dashboard":
-            from dashboard_metrics import comparison, history, package_summary
+            from dashboard_metrics import comparison, history, history_combined, package_summary
             query = parse_qs(urlparse(self.path).query)
             tenor = query.get('tenor', [''])[0]
             band = query.get('band', ['-5'])[0]
@@ -821,7 +822,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     end = datetime.strptime(query.get('to', [''])[0], '%Y-%m-%d').date()
                     if start > end:
                         raise ValueError('Start date must precede end date')
-                    return self._json_response(history(session_manager.repository.list_range(start.isoformat(), end.isoformat()), tenor, band))
+                    sessions = session_manager.repository.list_range(start.isoformat(), end.isoformat())
+                    if tenor in {'monthly', 'quarterly'}:
+                        return self._json_response(history_combined(sessions, tenor, band))
+                    return self._json_response(history(sessions, tenor, band))
                 except ValueError as exc:
                     return self._json_response({'error': str(exc)}, status=400)
             return self._json_response(comparison(payload, tenor, band))
@@ -1261,11 +1265,17 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 body.get("benchmarks", {}),
                 [f"{pair['tenor']}|{pair['band']}" for pair in current_session.tenor_band_pairs],
                 current_session.bbg_benchmarks, preview,
+                rfq_date=current_session.date,
             )
         except ValueError as exc:
             return self._json_response({'error': str(exc), 'code': 'INVALID_BENCHMARK'}, 422)
         current_session.bbg_benchmarks = benchmarks
         session_manager.save_session(current_session.to_dict(), approved_cps)
+        # Return the same canonical values/timestamps that a subsequent reload
+        # reads, so saving again cannot relabel an unchanged source clock as an edit.
+        persisted = session_manager.load_session(current_session.session_id)
+        benchmarks = persisted['session']['bbg_benchmarks']
+        current_session.bbg_benchmarks = benchmarks
         if preview_id:
             bbg_previews.discard(preview_id)
         sync_res = self._auto_sync_master()
@@ -1345,6 +1355,24 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 bbg_request_slot.release()
         with state_lock:
             self._bbg_context(context)
+            for row in res.get('benchmarks', {}).values():
+                if row.get('source') == 'TABLE_PASTE':
+                    try:
+                        stamp = row.get('timestamp', '')
+                        row['valuation_at'] = normalize_valuation_timestamp(stamp, 'Asia/Kuala_Lumpur',
+                            session.date if re.fullmatch(CLOCK, stamp) else None)
+                        row.setdefault('provenance', {}).update(
+                            valuation_timezone='Asia/Kuala_Lumpur', normalized_valuation_at=row['valuation_at'],
+                            valuation_date_context='Selected RFQ date for clock-only manual paste')
+                    except ValueError as exc:
+                        row.setdefault('validation_errors', []).append(str(exc))
+                        row['validation_status'] = 'incomplete'
+                        res['complete'] = False
+                if row.get('valuation_at') and row['valuation_at'][:10] != session.date:
+                    row.setdefault('validation_errors', []).append(
+                        f'Valuation date in MYT does not match the selected RFQ date ({session.date}).')
+                    row['validation_status'] = 'incomplete'
+                    res['complete'] = False
             if res.get('benchmarks'):
                 res['preview_id'] = bbg_previews.put({'context': context, 'benchmarks': res['benchmarks'],
                                                     'source': res.get('source'), 'complete': res.get('complete', False)})

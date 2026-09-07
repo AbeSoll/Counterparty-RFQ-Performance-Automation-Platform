@@ -2,7 +2,34 @@
 from decimal import Decimal
 from statistics import median
 from analytics_engine import _decimal, _float, _find_quote, _canonical_approved, response_seconds
-from business_rules import CANONICAL_CPS, session_tenor_band_pairs
+from business_rules import CANONICAL_CPS, CALCULATION_VERSION, session_tenor_band_pairs
+
+
+def _method(mode, weighting, scope_text, eligibility='direct_positive_matching_strikes'):
+    return {
+        'mode': mode,
+        'weighting': weighting,
+        'scope': scope_text,
+        'eligibility': eligibility,
+        'calculation_version': CALCULATION_VERSION,
+    }
+
+
+def _quality(rows):
+    matched = sum(1 for row in rows if row.get('comparable'))
+    direct = sum(1 for row in rows if row.get('source') == 'Quoted')
+    calculated = sum(1 for row in rows if row.get('source') == 'Calculated')
+    no_response = sum(1 for row in rows if row.get('source') == 'Unavailable')
+    unmatched = sum(1 for row in rows if row.get('source') == 'Quoted' and not row.get('comparable'))
+    return {
+        'rows': len(rows),
+        'matched_direct_quotes': matched,
+        'direct_quotes': direct,
+        'calculated_quotes': calculated,
+        'unmatched_direct_quotes': unmatched,
+        'no_approved_response': no_response,
+        'excluded_from_comparison': len(rows) - matched,
+    }
 
 
 def _is_quarterly(tenor):
@@ -33,7 +60,17 @@ def comparison(payload, tenor, band):
             seconds=response_seconds(session.get('rfq_t'),obj.get('rfq_a'),session.get('date')) if direct else None,
             arrival=obj.get('rfq_a')))
     rows.sort(key=lambda r: (not r['comparable'], float(r['premium']) if r['premium'] is not None else float('inf'),r['cp']))
-    return dict(rows=rows, benchmark=benchmark, requested=requested, session_id=session.get('session_id'), date=session.get('date'), rfq_t=session.get('rfq_t'))
+    return dict(
+        rows=rows,
+        benchmark=benchmark,
+        requested=requested,
+        session_id=session.get('session_id'),
+        date=session.get('date'),
+        rfq_t=session.get('rfq_t'),
+        scope={'mode': 'current_rfq', 'structure': f'{tenor}|{band}', 'tenor': tenor, 'band': band},
+        method=_method('current_rfq', 'not_applicable', 'one tenor and one protection width'),
+        quality=_quality(rows),
+    )
 
 
 def history(sessions, tenor, band):
@@ -58,7 +95,114 @@ def history(sessions, tenor, band):
             p90_seconds=times[max(0, (9*len(times)+9)//10-1)] if times else None))
     rows.sort(key=lambda r:(r['delta'] is None, r['delta'] or 0,r['cp']))
     return dict(rows=rows, observations=observations, rfqs=applicable,
-        method='Equal weight per RFQ; one selected tenor and width. Direct quotes with matching BBG strikes only. Timing and contract conventions still require review. Response counts use in-scope RFQs, not confirmed invitations.')
+        scope={'mode': 'historical', 'tenor': tenor, 'band': band},
+        method=_method('historical', 'equal_per_observation', 'one selected tenor and one protection width'),
+        method_note='Equal weight per RFQ; direct quotes with matching BBG strikes only. Timing and contract conventions still require review. Response counts use in-scope RFQs, not confirmed invitations.',
+        quality=_quality(observations),
+        calculation_version=CALCULATION_VERSION)
+
+
+def history_combined(sessions, tenor_scope, band):
+    """Return cumulative performance for a monthly or quarterly structure family.
+
+    Each RFQ contributes one average delta per counterparty. Structures within
+    that RFQ have equal weight, then RFQs have equal weight across the period.
+    Monthly and quarterly scopes are intentionally handled in separate calls.
+    """
+    if tenor_scope not in {'monthly', 'quarterly'}:
+        raise ValueError('tenor_scope must be monthly or quarterly')
+
+    records = []
+    all_cps = set(CANONICAL_CPS)
+    requested_observations = 0
+    status_counts = {'matched': 0, 'quoted_unmatched': 0, 'calculated': 0, 'no_response': 0}
+    for sid, payload in sorted(sessions.items()):
+        session = payload.get('session', {}) or {}
+        structures = [
+            pair for pair in session_tenor_band_pairs(session)
+            if pair['band'] == band and (_is_quarterly(pair['tenor']) if tenor_scope == 'quarterly' else not _is_quarterly(pair['tenor']))
+        ]
+        if not structures:
+            continue
+        results = [comparison(payload, pair['tenor'], band) for pair in structures]
+        cp_names = set(CANONICAL_CPS) | set(_canonical_approved(payload.get('approved_cps', {})))
+        all_cps.update(cp_names)
+        requested_observations += len(structures) * len(cp_names)
+        for cp in sorted(cp_names):
+            matched = []
+            response_seen = False
+            seconds = None
+            for result in results:
+                row = next((item for item in result['rows'] if item['cp'] == cp), None)
+                if not row:
+                    continue
+                if row['source'] == 'Quoted':
+                    response_seen = True
+                    seconds = row.get('seconds') if row.get('seconds') is not None else seconds
+                if row['comparable']:
+                    matched.append(row)
+                    status_counts['matched'] += 1
+                elif row['source'] == 'Calculated':
+                    status_counts['calculated'] += 1
+                elif row['source'] == 'Quoted':
+                    status_counts['quoted_unmatched'] += 1
+                else:
+                    status_counts['no_response'] += 1
+            deltas = [_decimal(row['raw_delta']) for row in matched]
+            rfq_delta = sum(deltas, Decimal('0')) / Decimal(len(deltas)) if deltas else None
+            records.append({
+                'session_id': sid,
+                'date': session.get('date'),
+                'cp': cp,
+                'delta': _float(rfq_delta),
+                'raw_delta': str(rfq_delta) if rfq_delta is not None else None,
+                'matched_count': len(matched),
+                'requested_count': len(structures),
+                'coverage': _float(Decimal(len(matched)) / Decimal(len(structures)), 4),
+                'response': response_seen,
+                'seconds': seconds,
+                'structure_keys': [f"{pair['tenor']}|{pair['band']}" for pair in structures],
+            })
+
+    rows = []
+    for cp in sorted(all_cps):
+        group = [record for record in records if record['cp'] == cp]
+        rfq_values = [_decimal(record['raw_delta']) for record in group if record['raw_delta'] is not None]
+        matched_observations = sum(record['matched_count'] for record in group)
+        requested_for_cp = sum(record['requested_count'] for record in group)
+        times = sorted(record['seconds'] for record in group if record['seconds'] is not None)
+        rows.append({
+            'cp': cp,
+            'delta': _float(sum(rfq_values, Decimal('0')) / Decimal(len(rfq_values))) if rfq_values else None,
+            'samples': len(rfq_values),
+            'rfqs_with_response': sum(1 for record in group if record['response']),
+            'matched_observations': matched_observations,
+            'requested_observations': requested_for_cp,
+            'coverage': _float(Decimal(matched_observations) / Decimal(requested_for_cp), 4) if requested_for_cp else None,
+            'median_seconds': median(times) if times else None,
+            'p90_seconds': times[max(0, (9 * len(times) + 9) // 10 - 1)] if times else None,
+        })
+    rows.sort(key=lambda row: (row['delta'] is None, row['delta'] if row['delta'] is not None else 0, row['cp']))
+
+    rfq_ids = sorted({record['session_id'] for record in records})
+    matched_records = [record for record in records if record['raw_delta'] is not None]
+    return {
+        'rows': rows,
+        'observations': matched_records,
+        'rfqs': len(rfq_ids),
+        'scope': {'mode': 'historical_combined', 'tenor_scope': tenor_scope, 'band': band},
+        'method': _method('historical_combined', 'equal_per_rfq_after_equal_per_structure', f'{tenor_scope} structures and one protection width'),
+        'method_note': 'Each RFQ contributes one equal-weight average across its comparable structures; the period average then weights each RFQ equally. Monthly and quarterly scopes are separate. Direct quotes with matching BBG strikes only. Response counts use in-scope RFQs, not confirmed invitations.',
+        'quality': {
+            'rfqs_in_scope': len(rfq_ids),
+            'rfqs_with_matched_data': len({record['session_id'] for record in matched_records}),
+            'matched_observations': sum(record['matched_count'] for record in records),
+            'requested_observations': requested_observations,
+            'excluded_observations': max(0, requested_observations - sum(record['matched_count'] for record in records)),
+            'status_counts': status_counts,
+        },
+        'calculation_version': CALCULATION_VERSION,
+    }
 
 
 def package_summary(payload, tenor_scope='monthly', bands=None):
@@ -82,14 +226,31 @@ def package_summary(payload, tenor_scope='monthly', bands=None):
             continue
         observations = [comparison(payload, p['tenor'], band) for p in structures]
         rows = []
+        matrix = []
+        structure_keys = [f"{p['tenor']}|{p['band']}" for p in structures]
         for cp in sorted(set(CANONICAL_CPS) | set(_canonical_approved(payload.get('approved_cps', {})))):
-            matched = [next((r for r in result['rows'] if r['cp'] == cp and r['comparable']), None) for result in observations]
-            matched = [r for r in matched if r]
-            quoted = [next((r for r in result['rows'] if r['cp'] == cp and r['source'] == 'Quoted'), None) for result in observations]
-            quoted = [r for r in quoted if r]
+            cells = []
+            for structure, result in zip(structures, observations):
+                row = next((r for r in result['rows'] if r['cp'] == cp), None)
+                row = row or {'source': 'Unavailable', 'comparable': False, 'premium': None, 'delta': None, 'status': 'No approved response'}
+                status = 'matched' if row['comparable'] else (
+                    'calculated' if row['source'] == 'Calculated' else
+                    'quoted_unmatched' if row['source'] == 'Quoted' else 'no_response'
+                )
+                cells.append({
+                    'key': f"{structure['tenor']}|{structure['band']}",
+                    'tenor': structure['tenor'],
+                    'band': structure['band'],
+                    'status': status,
+                    'premium': row.get('premium'),
+                    'delta': row.get('delta'),
+                    'detail': row.get('status'),
+                })
+            matched = [cell for cell in cells if cell['status'] == 'matched']
+            quoted = [cell for cell in cells if cell['status'] in {'matched', 'quoted_unmatched'}]
             premium_values = [_decimal(r['premium']) for r in matched]
-            delta_values = [_decimal(r['raw_delta']) for r in matched]
-            rows.append({
+            delta_values = [_decimal(r['delta']) for r in matched]
+            row_data = {
                 'cp': cp,
                 'avg_premium': _float(sum(premium_values, Decimal('0')) / Decimal(len(premium_values))) if premium_values else None,
                 'avg_delta': _float(sum(delta_values, Decimal('0')) / Decimal(len(delta_values))) if delta_values else None,
@@ -97,7 +258,12 @@ def package_summary(payload, tenor_scope='monthly', bands=None):
                 'quoted_count': len(quoted),
                 'requested_count': len(structures),
                 'complete': len(matched) == len(structures),
-            })
+                'coverage': _float(Decimal(len(matched)) / Decimal(len(structures)), 4) if structures else None,
+                'matched_structures': [cell['key'] for cell in matched],
+                'cells': cells,
+            }
+            rows.append(row_data)
+            matrix.append({'cp': cp, 'cells': cells})
         complete = sorted([r for r in rows if r['complete']], key=lambda r: (r['avg_premium'] is None, r['avg_premium'] or 0, r['cp']))
         rows = sorted(rows, key=lambda r: (not r['complete'], r['avg_premium'] is None, r['avg_premium'] or 0, r['cp']))
         sections.append({
@@ -106,14 +272,26 @@ def package_summary(payload, tenor_scope='monthly', bands=None):
             'width_label': f'ATM put spread — USD{abs(float(band)):g}/bbl wide',
             'tenors': [p['tenor'] for p in structures],
             'rows': rows,
+            'matrix': matrix,
+            'structure_keys': structure_keys,
             'best': complete[0] if complete else None,
             'complete_count': len(complete),
             'structure_count': len(structures),
+            'matched_observation_count': sum(row['matched_count'] for row in rows),
+            'requested_observation_count': len(structures) * len(rows),
         })
     total = sum(section['structure_count'] for section in sections)
     return {
         'session_id': session.get('session_id'), 'date': session.get('date'),
         'tenor_scope': tenor_scope, 'sections': sections,
         'section_count': len(sections), 'structure_count': total,
-        'method': 'Equal-weight average across the displayed structures. Monthly and quarterly tenors, and USD5/USD10 widths, remain separate. Complete package ranking requires matched direct quotes for every displayed structure.',
+        'method': _method('package', 'equal_per_structure', 'displayed structures within one tenor family and one width'),
+        'method_note': 'Average delta is calculated from comparable direct quotes only. Monthly and quarterly tenors, and USD5/USD10 widths, remain separate. Complete package ranking requires matched direct quotes for every displayed structure.',
+        'quality': {
+            'sections': len(sections),
+            'complete_sections': sum(1 for section in sections if section['best']),
+            'matched_observations': sum(section['matched_observation_count'] for section in sections),
+            'requested_observations': sum(section['requested_observation_count'] for section in sections),
+        },
+        'calculation_version': CALCULATION_VERSION,
     }

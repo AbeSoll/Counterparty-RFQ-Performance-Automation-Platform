@@ -7,9 +7,9 @@ Executive Commodity Hedging Analytics Dashboard.
 Enforces:
 - Anti-AI-Slop & 40 Golden Dashboard Rules compliance
 - Local standalone Chart.js vendor integrity
-- Strict segregation of +5 OTM and +10 OTM put spread math
+- Strict segregation of ATM put spreads USD5/bbl and USD10/bbl wide
 - Live session calculations (20260824-01) validation
-- Panel health (13 Quoted, 2 Passed: JPM, MERC)
+- Listed-panel response coverage (13 direct responses, 2 no approved response: JPM, MERC)
 """
 
 import json
@@ -77,9 +77,9 @@ def test_analytics_mathematical_engine_execution():
     const RFQAnalytics = require(path);
     const sessionObj = JSON.parse(fs.readFileSync(sessionPath, 'utf8'));
 
-    // 1. Leaderboard for -5 OTM
+    // 1. Leaderboard for ATM put spread USD5/bbl wide
     const lb5 = RFQAnalytics.computePackageLeaderboard(sessionObj, '-5');
-    // 2. Leaderboard for -10 OTM
+    // 2. Leaderboard for ATM put spread USD10/bbl wide
     const lb10 = RFQAnalytics.computePackageLeaderboard(sessionObj, '-10');
     // 3. Tenor Dispersion
     const disp = RFQAnalytics.computeTenorDispersion(sessionObj, '-5');
@@ -105,7 +105,7 @@ def test_analytics_mathematical_engine_execution():
     )
     out = json.loads(res.stdout)
 
-    # Validate -5 OTM Leaderboard
+    # Validate USD5/bbl-wide put-spread leaderboard
     lb5 = out['lb5']
     assert lb5['band'] == '-5'
     assert round(lb5['bbgPackage'], 3) == 2.510, f"Expected BBG Mid 2.510, got {lb5['bbgPackage']}"
@@ -114,7 +114,7 @@ def test_analytics_mathematical_engine_execution():
     assert abs(lb5['bestCp']['packageCost'] - 2.5125) < 1e-4, f"Expected MACQ package 2.5125, got {lb5['bestCp']['packageCost']}"
     assert abs(lb5['bestCp']['deltaVsBbg'] - 0.0025) < 1e-4, f"Expected MACQ delta +0.0025, got {lb5['bestCp']['deltaVsBbg']}"
 
-    # Validate -10 OTM Leaderboard (Distinct from -5, never blended)
+    # Validate USD10/bbl-wide put-spread leaderboard (distinct from USD5, never blended)
     lb10 = out['lb10']
     assert lb10['band'] == '-10'
     assert round(lb10['bbgPackage'], 3) == 4.454, f"Expected BBG Mid 4.454, got {lb10['bbgPackage']}"

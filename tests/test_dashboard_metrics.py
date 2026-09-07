@@ -1,5 +1,5 @@
 from copy import deepcopy
-from dashboard_metrics import comparison, history, package_summary
+from dashboard_metrics import comparison, history, history_combined, package_summary
 
 
 def fixture():
@@ -12,8 +12,11 @@ def fixture():
 
 def test_strike_matching_and_midnight():
     p=fixture()
-    row=comparison(p,'Jan27','-5')['rows'][0]
+    result = comparison(p,'Jan27','-5')
+    row=result['rows'][0]
     assert row['delta']==-0.1 and row['seconds']==300
+    assert result['method']['mode'] == 'current_rfq'
+    assert result['quality']['matched_direct_quotes'] == 1
     p['approved_cps']['ANZ']['quotes'][0]['atm_strike']=81
     row=next(r for r in comparison(p,'Jan27','-5')['rows'] if r['cp']=='ANZ')
     assert row['delta'] is None and row['premium']==2.5
@@ -57,3 +60,29 @@ def test_package_keeps_widths_and_quarterly_separate():
         ('Monthly tenors','-5'),('Monthly tenors','-10'),('Quarterly tenor','-5')}
     assert all(s['structure_count']==1 for s in result['sections'])
     assert result['sections'][0]['best']['cp']=='ANZ'
+    assert result['sections'][0]['matrix'][0]['cells'][0]['status'] == 'matched'
+    assert result['method']['mode'] == 'package'
+
+
+def test_combined_history_averages_within_rfq_then_across_rfqs():
+    first = fixture()
+    first['session']['tenor_band_pairs'].append({'tenor': 'Feb27', 'band': '-5'})
+    first['session']['bbg_benchmarks']['Feb27|-5'] = {'premium': 3.0, 'atm_strike': 80, 'lower_strike': 75}
+    first['approved_cps']['ANZ']['quotes'].append(
+        {'tenor': 'Feb27', 'band': '-5', 'premium': 2.9, 'atm_strike': 80, 'lower_strike': 75}
+    )
+    second = deepcopy(first)
+    second['approved_cps']['ANZ']['quotes'][0]['premium'] = 2.7  # Jan delta +0.1
+    second['approved_cps']['ANZ']['quotes'][1]['premium'] = 3.3  # Feb delta +0.3
+
+    result = history_combined({'one': first, 'two': second}, 'monthly', '-5')
+    row = next(item for item in result['rows'] if item['cp'] == 'ANZ')
+    assert result['rfqs'] == 2
+    assert row['samples'] == 2
+    assert row['matched_observations'] == 4
+    assert row['requested_observations'] == 4
+    assert row['coverage'] == 1.0
+    assert row['delta'] == 0.05
+    assert result['method']['weighting'] == 'equal_per_rfq_after_equal_per_structure'
+    assert result['quality']['requested_observations'] == 60
+    assert result['quality']['matched_observations'] == 4

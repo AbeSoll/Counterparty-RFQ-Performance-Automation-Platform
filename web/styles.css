@@ -3671,6 +3671,7 @@ th.group-header-nonisda,
 }
 .treasury-dashboard { padding:24px; color:var(--text-primary, #cbd5e1); }
 .td-heading { display:flex; justify-content:space-between; align-items:center; gap:24px; margin-bottom:24px; }
+.td-heading-actions { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
 .td-heading h2 { font-size:26px; margin:6px 0; }
 .td-heading p,.td-context,.td-panel p { color:var(--text-secondary, #94a3b8); font-size:14px; line-height:1.6; }
 .td-eyebrow { font-size:12px; letter-spacing:.08em; color:var(--accent, #0284c7); }
@@ -3684,6 +3685,11 @@ th.group-header-nonisda,
 .td-kpi span,.td-kpi small { display:block; font-size:13px; line-height:1.6; }
 .td-kpi strong { display:block; margin:12px 0; font-size:23px; font-variant-numeric:tabular-nums; }
 .td-note { padding:12px 16px; border-left:3px solid #0284c7; font-size:14px; line-height:1.7; }
+.td-method-details { margin:0 0 20px; border:1px solid var(--border-color,#334155); border-radius:8px; background:var(--bg-secondary,#111c2d); }
+.td-method-details summary { cursor:pointer; padding:12px 16px; font-weight:700; }
+.td-method-details > div { padding:0 16px 14px; }
+.td-method-details p { color:var(--text-secondary,#94a3b8); font-size:13px; line-height:1.6; }
+.td-method-warning { border-left:3px solid #f59e0b; padding-left:10px; }
 .td-charts { display:grid; grid-template-columns:1.2fr 1fr; gap:20px; margin:20px 0; }
 .td-package-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
 .td-package-panel { margin-bottom:0; }
@@ -3695,6 +3701,16 @@ th.group-header-nonisda,
 .td-status-complete,.td-status-text.is-complete { color:#047857; border-color:#6ee7b7; background:#ecfdf5; }
 .td-status-partial,.td-status-text.is-partial { color:#92400e; border-color:#fbbf24; background:#fffbeb; }
 .td-status-text { padding:4px 7px; border-radius:4px; }
+.td-coverage { margin-top:18px; border-top:1px solid var(--border-color,#334155); padding-top:16px; }
+.td-coverage h4 { margin:0 0 10px; font-size:14px; }
+.td-coverage-matrix { font-size:12px !important; }
+.td-coverage-matrix th,.td-coverage-matrix td { padding:9px 8px !important; text-align:center !important; }
+.td-coverage-matrix th:first-child,.td-coverage-matrix td:first-child { text-align:left !important; }
+.td-cell-status { display:inline-block; padding:4px 6px; border-radius:4px; font-size:11px; font-weight:700; }
+.td-cell-status.is-matched { color:#047857; background:#ecfdf5; }
+.td-cell-status.is-mismatch { color:#92400e; background:#fffbeb; }
+.td-cell-status.is-calculated { color:#475569; background:#e2e8f0; }
+.td-cell-status.is-missing { color:#64748b; background:#f1f5f9; }
 .td-panel { margin-bottom:20px; min-width:0; }
 .td-panel h3 { margin:0 0 8px; font-size:17px; }
 .td-chart { height:400px; position:relative; }
@@ -3707,7 +3723,9 @@ th.group-header-nonisda,
 .td-trend-select small { color:var(--text-muted,#94a3b8); font-size:12px; }
 .td-trend-select select[multiple] { min-height:138px; }
 [data-theme="light"] .treasury-dashboard { color:#0f172a; background:#f3f5f8; }
-[data-theme="light"] .td-panel,[data-theme="light"] .td-kpi,[data-theme="light"] .td-controls select,[data-theme="light"] .td-controls input,[data-theme="light"] .td-trend-select select { background:#fff; border-color:#dbe2ea; }
+[data-theme="light"] .td-panel,[data-theme="light"] .td-kpi,[data-theme="light"] .td-controls select,[data-theme="light"] .td-controls input,[data-theme="light"] .td-trend-select select,[data-theme="light"] .td-method-details { background:#fff; border-color:#dbe2ea; }
+[data-theme="light"] .td-cell-status.is-calculated { color:#475569; background:#e2e8f0; }
+[data-theme="light"] .td-cell-status.is-missing { color:#64748b; background:#f1f5f9; }
 [data-theme="light"] .td-heading p,[data-theme="light"] .td-context,[data-theme="light"] .td-panel p { color:#475569; }
 @media(max-width:1000px) { .td-kpis { grid-template-columns:repeat(2,minmax(0,1fr)); } .td-charts,.td-package-grid { grid-template-columns:1fr; } }
-@media(max-width:600px) { .treasury-dashboard { padding:12px; } .td-heading { align-items:flex-start; flex-direction:column; } .td-kpis { grid-template-columns:1fr; } .td-controls label { width:100%; } }
+@media(max-width:600px) { .treasury-dashboard { padding:12px; } .td-heading { align-items:flex-start; flex-direction:column; } .td-heading-actions { justify-content:flex-start; } .td-kpis { grid-template-columns:1fr; } .td-controls label { width:100%; } }

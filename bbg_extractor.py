@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Optional
 
 from bbg_client import BloombergClient, blpapi, json_value, load_bloomberg_config
+from bbg_time import normalize_valuation_timestamp, resolve_timezone
 
 BLPAPI_AVAILABLE = blpapi is not None
 PRICE_FIELDS = ("premium", "atm_strike", "lower_strike", "swap_ref")
@@ -106,6 +107,11 @@ class BloombergBOPExtractor:
             issues.append("Confirm premium_unit as USD/bbl; automatic unit conversion is not supported.")
         if not isinstance(config["valuation_timezone"], str) or not config["valuation_timezone"].strip():
             issues.append("Configure the timezone used by source valuations.")
+        else:
+            try:
+                resolve_timezone(config["valuation_timezone"])
+            except ValueError as exc:
+                issues.append(str(exc))
         if not isinstance(config["verification_note"], str) or not config["verification_note"].strip():
             issues.append("Record the Terminal comparison in verification_note before using API benchmarks.")
         return {
@@ -198,6 +204,14 @@ class BloombergBOPExtractor:
             if valuation_field in data["field_errors"] or data["security_error"]:
                 row["timestamp"] = ""
             row["validation_errors"] = _row_errors(row)
+            date_field = self.config["field_map"].get("valuation_date")
+            valuation_date = raw.get(date_field) if date_field else None
+            try:
+                row["valuation_at"] = normalize_valuation_timestamp(
+                    row["timestamp"], self.config["valuation_timezone"], valuation_date)
+            except ValueError as exc:
+                row["valuation_at"] = None
+                row["validation_errors"].append(str(exc))
             if data["security_error"]:
                 row["validation_errors"].append(data["security_error"])
             row["validation_errors"].extend(f"{field}: {message}" for field, message in data["field_errors"].items())
@@ -209,6 +223,7 @@ class BloombergBOPExtractor:
                 "field_map": dict(self.config["field_map"]), "overrides": dict(self.config["overrides"]),
                 "raw_values": json_value(raw), "field_errors": dict(data["field_errors"]),
                 "retrieved_at": response["retrieved_at"], "valuation_at": json_value(valuation),
+                "valuation_date": json_value(valuation_date), "normalized_valuation_at": row["valuation_at"],
                 "valuation_timezone": self.config["valuation_timezone"], "premium_unit": self.config["premium_unit"],
                 "mapping_verified": readiness["mapping_verified"], "mapping_ready": readiness["mapping_ready"],
                 "verification_note": self.config["verification_note"], "config_source": self.config["config_source"],

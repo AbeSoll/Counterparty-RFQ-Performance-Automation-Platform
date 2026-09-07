@@ -69,8 +69,9 @@ def load_bloomberg_config(config: dict | None = None) -> tuple[dict, list[str]]:
         if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= maximum:
             errors.append(f"{key} must be an integer between 1 and {maximum}.")
     fields = result["field_map"]
-    if not isinstance(fields, dict) or set(fields) != set(DEFAULT_CONFIG["field_map"]):
-        errors.append("field_map must contain premium, atm_strike, lower_strike, swap_ref and valuation_at.")
+    if (not isinstance(fields, dict) or not set(DEFAULT_CONFIG["field_map"]).issubset(fields)
+            or set(fields) - set(DEFAULT_CONFIG["field_map"]) - {"valuation_date"}):
+        errors.append("field_map must contain premium, atm_strike, lower_strike, swap_ref and valuation_at; valuation_date is optional.")
     elif any(not isinstance(value, str) or (value and not re.fullmatch(r"[A-Za-z0-9_]+", value)) for value in fields.values()):
         errors.append("Each field_map value must be a Bloomberg field mnemonic or an empty string.")
     if not isinstance(result["overrides"], dict) or any(

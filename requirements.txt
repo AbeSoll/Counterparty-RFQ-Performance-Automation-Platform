@@ -1,5 +1,7 @@
 # Core platform dependencies
 openpyxl>=3.1.5
+# IANA valuation timezones on Windows (Bloomberg source timestamps).
+tzdata>=2024.1
 
 # Bloomberg OVML bot & RPA automation
 pyautogui>=0.9.54

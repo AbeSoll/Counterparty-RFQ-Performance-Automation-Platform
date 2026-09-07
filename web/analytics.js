@@ -6,9 +6,9 @@
  *
  * Enforces Anti-AI-Slop and 40 Golden Dashboard Rules:
  * - Pure Cartesian 2D charts (Zero 3D, Zero Pie charts)
- * - Strict segregation of +5 OTM and +10 OTM put spreads
+ * - Strict segregation of ATM put spreads — USD5/bbl and USD10/bbl wide
  * - Exact units: USD/bbl (3 decimals for premiums, 2 decimals for strikes), minutes/seconds
- * - Institutional color palette: Green (#10b981) for savings, Amber (#f59e0b) for tolerance,
+ * - Institutional color palette: Green (#10b981) for favourable benchmark-relative delta, Amber (#f59e0b) for tolerance,
  *   Accent (#0ea5e9/#38bdf8) for active benchmark
  */
 
@@ -66,7 +66,7 @@
   }
 
   /**
-   * Format dollar savings or delta with sign (+/-) and 3 decimals
+   * Format benchmark-relative delta with sign (+/-) and 3 decimals
    */
   function formatDelta(val) {
     const num = Number(val);
@@ -305,7 +305,9 @@
     const allPanelCps = Array.from(new Set([...CANONICAL_15_CPS, ...Object.keys(approved)]));
 
     const quotedCps = [];
-    const passedCps = [];
+    // Compatibility aliases are retained for older callers, but the domain
+    // label is explicitly "No approved response". Missing data is not a pass.
+    const noResponseCps = [];
 
     allPanelCps.forEach(cp => {
       const eligibleCount = approved[cp] && Array.isArray(approved[cp].quotes)
@@ -317,7 +319,7 @@
       if (responded) {
         quotedCps.push(cp);
       } else {
-        passedCps.push(cp);
+        noResponseCps.push(cp);
       }
     });
 
@@ -346,10 +348,14 @@
     return {
       total_panel: allPanelCps.length,
       quoted_count: quotedCps.length,
-      passed_count: passedCps.length,
-      participation_rate: allPanelCps.length > 0 ? (quotedCps.length / allPanelCps.length) * 100 : 0,
+      no_response_count: noResponseCps.length,
+      listed_panel_coverage: allPanelCps.length > 0 ? (quotedCps.length / allPanelCps.length) * 100 : 0,
       quoted_cps: quotedCps,
-      passed_cps: passedCps,
+      no_response_cps: noResponseCps,
+      // Deprecated compatibility fields; do not use these labels in new UI.
+      passed_count: noResponseCps.length,
+      participation_rate: allPanelCps.length > 0 ? (quotedCps.length / allPanelCps.length) * 100 : 0,
+      passed_cps: noResponseCps,
       breakdowns: cpBreakdowns,
     };
   }
@@ -610,7 +616,7 @@
               label: (context) => {
                 const p = context.raw;
                 const deltaStr = p.delta_bbg !== null
-                  ? (p.y <= 0 ? `-$${Math.abs(p.y).toFixed(3)} savings` : `+$${p.y.toFixed(3)} above BBG`)
+                  ? (p.y <= 0 ? `-$${Math.abs(p.y).toFixed(3)} Δ vs BBG` : `+$${p.y.toFixed(3)} Δ vs BBG`)
                   : `Avg: $${formatPremium(p.avg_premium)}/bbl (No BBG Mid)`;
                 return ` ${p.cp_name} (${p.isda_category}): ${p.x}m (${p.arrival_time}) · ${deltaStr}`;
               }
@@ -652,7 +658,9 @@
   }
 
   /**
-   * Visual 4: Panel Participation & Quoting Reliability (Stacked Bar)
+   * Visual 4: Listed panel response coverage (Stacked Bar).
+   * Invitation/decline records are unavailable, so the second segment is
+   * intentionally labelled "No approved response", not "Passed".
    */
   function renderPanelHealthChart(canvas, panelData) {
     if (!canvas || !window.Chart) return;
@@ -680,8 +688,8 @@
             barThickness: 28,
           },
           {
-            label: `Passed / No Response (${panelData.passed_count} CPs)`,
-            data: [panelData.passed_count],
+            label: `No approved response (${panelData.no_response_count ?? panelData.passed_count} CPs)`,
+            data: [panelData.no_response_count ?? panelData.passed_count],
             backgroundColor: colors.red,
             borderRadius: 5,
             barThickness: 28,
@@ -711,10 +719,11 @@
                     return `Active (${panelData.quoted_count}): ${panelData.quoted_cps.join(', ')}`;
                   }
                 } else if (idx === 1) {
-                  if (panelData.passed_cps && panelData.passed_cps.length) {
-                    return `Passed (${panelData.passed_count}): ${panelData.passed_cps.join(', ')}`;
+                  const noResponse = panelData.no_response_cps || panelData.passed_cps || [];
+                  if (noResponse.length) {
+                    return `No approved response (${noResponse.length}): ${noResponse.join(', ')}`;
                   }
-                  return '100% Panel Participation';
+                  return 'All listed panelists have approved responses';
                 }
                 return '';
               }

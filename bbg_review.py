@@ -5,6 +5,7 @@ import copy
 import math
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from bbg_time import normalize_valuation_timestamp
 
 VALUE_FIELDS = ("premium", "atm_strike", "lower_strike", "swap_ref")
 TEXT_FIELDS = ("timestamp", "bop_id")
@@ -38,7 +39,7 @@ def same_value(field, left, right):
     return str(left).strip() == str(right).strip()
 
 
-def reviewed_benchmarks(submitted, expected_keys, saved, preview=None):
+def reviewed_benchmarks(submitted, expected_keys, saved, preview=None, *, rfq_date=None):
     """Ignore client provenance; use trusted preview or existing revision evidence.
 
     Incomplete API readings cannot become approved data just by editing their
@@ -79,6 +80,32 @@ def reviewed_benchmarks(submitted, expected_keys, saved, preview=None):
             for field in (*VALUE_FIELDS, *TEXT_FIELDS)
             if not same_value(field, baseline.get(field), row[field])
         }
+        # Validate changed/new readings and all supplied preview rows on the
+        # server. Unchanged legacy evidence can still be retained in a revision.
+        validate = bool(changes) or from_preview or not baseline
+        if validate:
+            missing = [field for field in VALUE_FIELDS if row[field] is None]
+            if missing:
+                raise ValueError(f"{key}: required benchmark fields are missing: {', '.join(missing)}.")
+            width = Decimal(str(row['atm_strike'])) - Decimal(str(row['lower_strike']))
+            try:
+                band_width = abs(Decimal(band))
+            except InvalidOperation:
+                raise ValueError(f"{key}: invalid spread band.") from None
+            if abs(width - band_width) > Decimal('0.001'):
+                raise ValueError(f"{key}: upper and lower strikes must match the spread width.")
+            try:
+                # An unchanged API timestamp uses its server-normalized instant.
+                # Manual clocks are explicitly entered in MYT on the RFQ date.
+                if 'timestamp' not in changes and baseline.get('valuation_at'):
+                    valuation_at = normalize_valuation_timestamp(baseline['valuation_at'], 'Asia/Kuala_Lumpur')
+                else:
+                    valuation_at = normalize_valuation_timestamp(row['timestamp'], 'Asia/Kuala_Lumpur',
+                        rfq_date if ':' in row['timestamp'] and 'T' not in row['timestamp'] and ' ' not in row['timestamp'] else None)
+            except ValueError as exc:
+                raise ValueError(f"{key}: {exc}") from exc
+            if rfq_date and valuation_at[:10] != rfq_date:
+                raise ValueError(f"{key}: valuation date in MYT does not match the selected RFQ date ({rfq_date}).")
         for field in EVIDENCE_FIELDS:
             if field in baseline:
                 row[field] = copy.deepcopy(baseline[field])
@@ -94,11 +121,9 @@ def reviewed_benchmarks(submitted, expected_keys, saved, preview=None):
                 row["source"] = "MANUAL"
             row["validation_status"] = "manual_reviewed"
             row["validation_errors"] = []
-            # A changed display valuation must not leave a different canonical
-            # timestamp attached to the current price. Raw source stays in evidence.
-            if "timestamp" in changes:
-                row.pop("valuation_at", None)
         elif not baseline:
             row["source"] = "MANUAL"
+        if validate:
+            row['valuation_at'] = valuation_at
         result[key] = row
     return result
