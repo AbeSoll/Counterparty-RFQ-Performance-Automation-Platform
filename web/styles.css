@@ -4067,81 +4067,255 @@ th.group-header-nonisda,
   color: var(--text-primary);
 }
 
-/* 5. Package Overview & Coverage */
-.pbi-package-grid {
+/* 5. RFQ Comparison 2-Column Cockpit Layout (Image 2) */
+.pbi-cockpit-layout {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(640px, 1fr));
+  grid-template-columns: 1.02fr 1fr;
   gap: 12px;
+  align-items: stretch;
   margin-bottom: 12px;
 }
 
-.pbi-package-card {
-  padding: 10px 14px;
+.pbi-cockpit-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
-.pbi-eyebrow {
-  font-size: 10.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  color: var(--accent);
-  letter-spacing: 0.05em;
-  display: block;
-  margin-bottom: 2px;
+.pbi-cockpit-charts .pbi-visual-card {
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
 }
 
-.pbi-subheading {
-  font-size: 11.5px;
-  font-weight: 650;
-  margin: 10px 0 6px;
-  color: var(--text-secondary);
+.pbi-cockpit-charts .pbi-chart-container {
+  height: 190px;
+  min-height: 190px;
 }
 
-.pbi-coverage-matrix {
-  width: 100%;
-  border-collapse: collapse;
+.pbi-cockpit-table {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 0;
+  height: 100%;
+}
+
+.pbi-cockpit-table .pbi-table-wrap {
+  flex: 1;
+  max-height: 425px;
+  overflow-y: auto;
+  position: relative;
+}
+
+.pbi-cockpit-table .pbi-table thead th,
+.pbi-cockpit-table .pbi-table tbody th,
+.pbi-cockpit-table .pbi-table tbody td {
+  padding: 4.5px 6px;
   font-size: 11px;
 }
 
-.pbi-coverage-matrix th,
-.pbi-coverage-matrix td {
-  padding: 6px 8px;
-  border-bottom: 1px solid var(--border-subtle);
-  text-align: center;
+@media (max-width: 1200px) {
+  .pbi-cockpit-layout {
+    grid-template-columns: 1fr;
+  }
+  .pbi-cockpit-table .pbi-table-wrap {
+    max-height: 380px;
+  }
 }
 
-.pbi-coverage-matrix th:first-child,
-.pbi-coverage-matrix td:first-child {
-  text-align: left;
-}
-
-.pbi-cell-pill {
-  display: inline-block;
-  padding: 2px 5px;
-  border-radius: 3px;
-  font-size: 10.5px;
-  font-weight: 650;
-}
-
-.pbi-cell-pill.is-matched { color: #10b981; background: rgba(16, 185, 129, 0.15); }
-.pbi-cell-pill.is-mismatch { color: #f59e0b; background: rgba(245, 184, 76, 0.15); }
-.pbi-cell-pill.is-calculated { color: #94a3b8; background: rgba(148, 163, 184, 0.12); }
-.pbi-cell-pill.is-missing { color: #64748b; background: rgba(148, 163, 184, 0.08); }
-
-/* 6. Trend Control Bar */
-.pbi-trend-control-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  background: var(--bg-card);
-  border: 1px solid var(--border-subtle);
-  border-radius: 4px;
-  padding: 6px 12px;
+/* 6. Historical Multi-Trend Visual & Right Filter Rail (Image 3) */
+.pbi-grid-historical-visuals {
+  display: grid;
+  grid-template-columns: 0.95fr 1.35fr;
+  gap: 12px;
+  align-items: stretch;
   margin-bottom: 12px;
 }
 
-.pbi-select--multi {
-  min-height: 80px;
+.pbi-trend-card {
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pbi-trend-container {
+  display: grid;
+  grid-template-columns: 1fr 185px;
+  gap: 8px;
+  align-items: stretch;
+  height: 250px;
+}
+
+.pbi-chart-container--trend {
+  height: 100% !important;
+  min-height: 240px;
+}
+
+.pbi-trend-filter-rail {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  overflow: hidden;
+  height: 250px;
+}
+
+.pbi-rail-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 8px;
+  background: var(--bg-card);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.pbi-rail-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.pbi-rail-toggle-btn {
+  background: none;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.pbi-rail-toggle-btn:hover {
+  background: rgba(2, 132, 199, 0.1);
+  border-color: var(--accent);
+}
+
+.pbi-rail-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pbi-rail-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3.5px 6px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
   width: 100%;
+  text-align: left;
+  transition: all 0.12s ease;
+}
+
+.pbi-rail-item:hover {
+  background: var(--bg-card);
+  border-color: var(--border-subtle);
+}
+
+.pbi-rail-item.is-muted {
+  opacity: 0.38;
+}
+
+.pbi-rail-item.is-muted .pbi-rail-name {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.pbi-rail-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.pbi-rail-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pbi-rail-n {
+  font-size: 9.5px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+}
+
+.pbi-rail-check {
+  font-size: 10px;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.pbi-rail-item.is-muted .pbi-rail-check {
+  color: var(--text-muted);
+}
+
+@media (max-width: 1200px) {
+  .pbi-grid-historical-visuals {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 768px) {
+  .pbi-trend-container {
+    grid-template-columns: 1fr;
+    height: auto;
+  }
+  .pbi-trend-filter-rail {
+    height: 140px;
+  }
+}
+
+/* 7. Side-by-Side Historical Tables (Image 4) */
+.pbi-history-tables-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: stretch;
+  margin-bottom: 12px;
+}
+
+.pbi-history-tables-grid .pbi-matrix-card {
+  margin-bottom: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pbi-history-tables-grid .pbi-table-wrap {
+  flex: 1;
+  max-height: 380px;
+  overflow-y: auto;
+  position: relative;
+}
+
+.pbi-history-tables-grid .pbi-table thead th,
+.pbi-history-tables-grid .pbi-table tbody th,
+.pbi-history-tables-grid .pbi-table tbody td {
+  padding: 4.5px 7px;
+  font-size: 11px;
+}
+
+@media (max-width: 1100px) {
+  .pbi-history-tables-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* 7. Power BI Audit Modal */

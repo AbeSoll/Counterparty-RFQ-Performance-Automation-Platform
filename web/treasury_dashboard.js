@@ -8,6 +8,12 @@
   const el = id => document.getElementById(id);
   function destroy() { charts.forEach(c=>c.destroy()); charts=[]; }
 
+  const CP_PALETTE = [
+    '#0284c7', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899',
+    '#06b6d4', '#f97316', '#14b8a6', '#6366f1', '#a855f7',
+    '#ef4444', '#84cc16', '#3b82f6', '#d946ef', '#64748b'
+  ];
+
   function readUrlParams() {
     try {
       const p = new URLSearchParams(window.location.search);
@@ -26,7 +32,7 @@
     }
   }
 
-  function syncUrlParams(view, currentSession) {
+  function syncUrlParams(view, currentSession, activeCps = null, totalCps = 0) {
     try {
       const url = new URL(window.location.href);
       url.searchParams.set('tab', 'analytics');
@@ -40,10 +46,10 @@
         const toVal = el('tdTo')?.value;
         if (fromVal) url.searchParams.set('from', fromVal);
         if (toVal) url.searchParams.set('to', toVal);
-        const trendSelect = el('tdTrendCp');
-        if (trendSelect) {
-          const selected = Array.from(trendSelect.selectedOptions).map(o=>o.value);
-          if (selected.length) url.searchParams.set('cps', selected.join(','));
+        if (activeCps && totalCps > 0 && activeCps.size < totalCps) {
+          url.searchParams.set('cps', Array.from(activeCps).join(','));
+        } else if (activeCps && activeCps.size === totalCps) {
+          url.searchParams.delete('cps');
         }
       } else {
         url.searchParams.delete('from');
@@ -226,7 +232,6 @@
             <label for="tdScope" class="pbi-slicer-label">View Mode</label>
             <select id="tdScope" class="pbi-select">
               <option value="daily">RFQ Comparison</option>
-              <option value="package">Package Overview</option>
               <option value="history">Historical CP Performance</option>
             </select>
           </div>
@@ -289,7 +294,7 @@
     </section>`;
 
     const urlParams = readUrlParams();
-    if (urlParams.view && ['daily','package','history'].includes(urlParams.view)) {
+    if (urlParams.view && ['daily','history'].includes(urlParams.view)) {
       el('tdScope').value = urlParams.view;
     }
     ['tdScope','tdTenor','tdBand','tdFrom','tdTo'].forEach(id=>el(id).addEventListener('change',()=>window.TreasuryDashboard.render()));
@@ -324,12 +329,7 @@
 
   function configureScopeControls(session, view, preferTenor, preferBand) {
     const bands=session.bands || ['-5','-10'];
-    if(view==='package') {
-      el('tdTenorLabel').textContent='Package Tenor Scope';
-      el('tdBandLabel').textContent='Spread Width';
-      selectOptions('tdTenor',['monthly','quarterly','all'], preferTenor);
-      selectOptions('tdBand',['both',...bands], preferBand);
-    } else if(view==='history') {
+    if(view==='history') {
       el('tdTenorLabel').textContent='Historical Scope';
       el('tdBandLabel').textContent='Spread Width';
       selectOptions('tdTenor',['monthly','quarterly',...(session.tenors || [])], preferTenor);
@@ -512,63 +512,65 @@
         ${card('Matched Quote Dispersion', spread==null?'Unavailable':`${num(spread)} USD/bbl`, `${matched.length} quotes with BBG strikes`, 'amber')}
       </div>
 
-      <!-- Power BI 2-Column Visual Charts Grid -->
-      <div class="pbi-grid-2col">
-        ${panel('Best Execution Leaderboard (Δ vs BBG)', 'tdPrices', 'USD/bbl vs Bloomberg benchmark · Lower is cheaper (green = savings)')}
-        ${panel('Response Duration vs Price Delta', 'tdLatency', 'Minutes from RFQ blast vs Δ vs BBG · Fast & aggressive execution')}
-      </div>
+      <!-- Power BI 2-Column Cockpit Layout: Left Stacked Visuals, Right Execution Matrix Table -->
+      <div class="pbi-cockpit-layout">
+        <div class="pbi-cockpit-charts">
+          ${panel('Best Execution Leaderboard (Δ vs BBG)', 'tdPrices', 'USD/bbl vs Bloomberg benchmark · Lower is cheaper (green = savings)')}
+          ${panel('Response Duration vs Price Delta', 'tdLatency', 'Minutes from RFQ blast vs Δ vs BBG · Fast & aggressive execution')}
+        </div>
 
-      <!-- Power BI Quote Matrix Table Visual -->
-      <article class="pbi-card pbi-matrix-card">
-        <div class="pbi-visual-header">
-          <div>
-            <h3 class="pbi-visual-title">Counterparty Quote Details &amp; Execution Matrix</h3>
-            <span class="pbi-visual-sub">Tenor: <strong>${esc(el('tdTenor').value)}</strong> · Spread: <strong>${esc(el('tdBand').selectedOptions[0]?.textContent)}</strong> · BBG Net: <strong>${num(data.benchmark.premium)} USD/bbl</strong> (Strikes: ${num(data.benchmark.atm_strike)} / ${num(data.benchmark.lower_strike)} · Valuation: ${esc(data.benchmark.timestamp || 'Active')})</span>
+        <!-- Power BI Quote Matrix Table Visual (Right-Hand Execution Matrix) -->
+        <article class="pbi-card pbi-matrix-card pbi-cockpit-table">
+          <div class="pbi-visual-header">
+            <div>
+              <h3 class="pbi-visual-title">Counterparty Quote Details &amp; Execution Matrix</h3>
+              <span class="pbi-visual-sub">Tenor: <strong>${esc(el('tdTenor').value)}</strong> · Spread: <strong>${esc(el('tdBand').selectedOptions[0]?.textContent)}</strong> · BBG Net: <strong>${num(data.benchmark.premium)} USD/bbl</strong> (Strikes: ${num(data.benchmark.atm_strike)} / ${num(data.benchmark.lower_strike)} · Valuation: ${esc(data.benchmark.timestamp || 'Active')})</span>
+            </div>
+            <div class="pbi-visual-actions">
+              <span class="pbi-badge">Strict Strike Matching</span>
+            </div>
           </div>
-          <div class="pbi-visual-actions">
-            <span class="pbi-badge">Strict Strike Matching</span>
+          <div class="pbi-table-wrap">
+            <table class="pbi-table">
+              <thead>
+                <tr>
+                  <th>Counterparty</th>
+                  <th>Upper / Lower Strike</th>
+                  <th>Swap Ref</th>
+                  <th>Net Premium</th>
+                  <th>Δ vs BBG</th>
+                  <th>Response</th>
+                  <th>Arrival</th>
+                  <th>Participation &amp; Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${data.rows.map(r=>{
+                  const isNonQuoted = ['Unavailable', 'Declined', 'Uninvited'].includes(r.source);
+                  const deltaClass = r.delta != null ? (r.delta < 0 ? 'pbi-delta--better' : r.delta > 0 ? 'pbi-delta--worse' : 'pbi-delta--even') : '';
+                  const dispSelect = isNonQuoted ? `
+                    <select class="td-disposition-select pbi-disp-select" data-cp="${esc(r.cp)}" title="Set participation disposition">
+                      <option value="" ${!r.disposition ? 'selected' : ''}>No response</option>
+                      <option value="declined" ${r.disposition==='declined' ? 'selected' : ''}>Pass / Declined</option>
+                      <option value="uninvited" ${r.disposition==='uninvited' ? 'selected' : ''}>Not invited</option>
+                    </select>
+                  ` : '';
+                  return `<tr data-cp="${esc(r.cp)}">
+                    <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
+                    <td>${num(r.upper)} / ${num(r.lower)}</td>
+                    <td>${num(r.swap)}</td>
+                    <td class="pbi-val-cell"><strong>${num(r.premium)}</strong></td>
+                    <td><span class="pbi-pill ${deltaClass}">${signed(r.delta)}</span></td>
+                    <td>${minutes(r.seconds)}</td>
+                    <td>${esc(r.arrival)}</td>
+                    <td><span class="pbi-status-tag pbi-status--${(r.source||'').toLowerCase()}">${esc(r.status)}</span>${dispSelect}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
           </div>
-        </div>
-        <div class="pbi-table-wrap">
-          <table class="pbi-table">
-            <thead>
-              <tr>
-                <th>Counterparty</th>
-                <th>Upper / Lower Strike</th>
-                <th>Swap Ref</th>
-                <th>Net Premium</th>
-                <th>Δ vs BBG</th>
-                <th>Response</th>
-                <th>Arrival</th>
-                <th>Participation &amp; Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${data.rows.map(r=>{
-                const isNonQuoted = ['Unavailable', 'Declined', 'Uninvited'].includes(r.source);
-                const deltaClass = r.delta != null ? (r.delta < 0 ? 'pbi-delta--better' : r.delta > 0 ? 'pbi-delta--worse' : 'pbi-delta--even') : '';
-                const dispSelect = isNonQuoted ? `
-                  <select class="td-disposition-select pbi-disp-select" data-cp="${esc(r.cp)}" title="Set participation disposition">
-                    <option value="" ${!r.disposition ? 'selected' : ''}>No response</option>
-                    <option value="declined" ${r.disposition==='declined' ? 'selected' : ''}>Pass / Declined</option>
-                    <option value="uninvited" ${r.disposition==='uninvited' ? 'selected' : ''}>Not invited</option>
-                  </select>
-                ` : '';
-                return `<tr data-cp="${esc(r.cp)}">
-                  <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
-                  <td>${num(r.upper)} / ${num(r.lower)}</td>
-                  <td>${num(r.swap)}</td>
-                  <td class="pbi-val-cell"><strong>${num(r.premium)}</strong></td>
-                  <td><span class="pbi-pill ${deltaClass}">${signed(r.delta)}</span></td>
-                  <td>${minutes(r.seconds)}</td>
-                  <td>${esc(r.arrival)}</td>
-                  <td><span class="pbi-status-tag pbi-status--${(r.source||'').toLowerCase()}">${esc(r.status)}</span>${dispSelect}</td>
-                </tr>`;
-              }).join('')}
-            </tbody>
-          </table>
-        </div>
-      </article>
+        </article>
+      </div>
 
       ${signoffHtml()}
     `;
@@ -584,7 +586,13 @@
   function historical(data) {
     const matched=data.rows.filter(r=>r.delta!=null), observations=data.observations.filter(r=>r.comparable);
     const urlParams = readUrlParams();
-    const defaultCps = urlParams.cps || matched.slice(0,4).map(r=>r.cp);
+    let activeCps = new Set(urlParams.cps && urlParams.cps.length ? urlParams.cps : matched.map(r=>r.cp));
+
+    const cpColorMap = {};
+    matched.forEach((r, i) => {
+      cpColorMap[r.cp] = CP_PALETTE[i % CP_PALETTE.length];
+    });
+
     el('tdResults').innerHTML=`
       ${printHeaderHtml(window.TreasuryDashboard.session, data, `Historical Performance · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
       
@@ -595,82 +603,205 @@
         ${card('Equal RFQ Weighting', '1.0 / RFQ', 'Tenors kept unblended', 'amber')}
       </div>
 
-      <div class="pbi-grid-2col">
-        ${panel('Mean Difference vs BBG (USD/bbl)', 'tdPrices', 'Each RFQ has equal weight · Sample count indicated')}
-        ${panel('Pricing Difference Trend by RFQ', 'tdTrend', 'Select up to 4 counterparties below · Dashed line is BBG')}
-      </div>
-
-      <div class="pbi-trend-control-bar">
-        <label for="tdTrendCp" class="pbi-slicer-label">Filter Trend Counterparties (Max 4):</label>
-        <select id="tdTrendCp" class="pbi-select pbi-select--multi" multiple size="4">
-          ${matched.map((r)=>`<option value="${esc(r.cp)}" ${defaultCps.includes(r.cp)?'selected':''}>${esc(r.cp)} · n=${r.samples}</option>`).join('')}
-        </select>
-      </div>
-
-      <article class="pbi-card pbi-matrix-card">
-        <div class="pbi-visual-header">
-          <div>
-            <h3 class="pbi-visual-title">Historical Counterparty Performance Breakdown</h3>
-            <span class="pbi-visual-sub">P90 calculated via nearest-rank method across in-scope RFQ sessions</span>
+      <!-- Power BI Historical Visuals: Bar Chart on Left, Multi-Trend Chart with Right Indicator Filter Rail on Right -->
+      <div class="pbi-grid-historical-visuals">
+        <article class="pbi-card pbi-visual-card">
+          <div class="pbi-visual-header">
+            <div>
+              <h3 class="pbi-visual-title">Mean Difference vs BBG (USD/bbl)</h3>
+              <span class="pbi-visual-sub">Each RFQ has equal weight · Sample count indicated</span>
+            </div>
           </div>
-        </div>
-        <div class="pbi-table-wrap">
-          <table class="pbi-table">
-            <thead>
-              <tr><th>Counterparty</th><th>Mean Δ vs BBG</th><th>Matched RFQs</th><th>Direct Responses</th><th>Median Response</th><th>P90 Response</th></tr>
-            </thead>
-            <tbody>
-              ${data.rows.map(r=>`<tr data-cp="${esc(r.cp)}">
-                <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
-                <td><span class="pbi-pill ${r.delta < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.delta)}</span></td>
-                <td>${r.samples} / ${data.rfqs}</td>
-                <td>${r.responses}</td>
-                <td>${minutes(r.median_seconds)}</td>
-                <td>${minutes(r.p90_seconds)}</td>
-              </tr>`).join('')}
-            </tbody>
-          </table>
-        </div>
-      </article>
+          <div class="pbi-chart-container" style="height: 250px;">
+            <canvas id="tdPrices" role="img" aria-label="Mean Difference vs BBG"></canvas>
+          </div>
+        </article>
 
-      <article class="pbi-card pbi-matrix-card">
-        <div class="pbi-visual-header">
-          <h3 class="pbi-visual-title">Trend Observation Points</h3>
-        </div>
-        <div id="tdObservations" class="pbi-table-wrap"></div>
-      </article>
+        <article class="pbi-card pbi-visual-card pbi-trend-card">
+          <div class="pbi-visual-header">
+            <div>
+              <h3 class="pbi-visual-title">Pricing Difference Trend by RFQ</h3>
+              <span class="pbi-visual-sub">Dashed line is BBG · Toggle line indicators on right</span>
+            </div>
+            <div class="pbi-visual-actions">
+              <span class="pbi-badge" id="tdTrendActiveBadge">${activeCps.size} / ${matched.length} Active</span>
+            </div>
+          </div>
+          <div class="pbi-trend-container">
+            <div class="pbi-chart-container pbi-chart-container--trend">
+              <canvas id="tdTrend" role="img" aria-label="Pricing Difference Trend by RFQ"></canvas>
+            </div>
+            <div class="pbi-trend-filter-rail">
+              <div class="pbi-rail-header">
+                <span class="pbi-rail-title">Counterparties</span>
+                <button type="button" id="tdTrendToggleAll" class="pbi-rail-toggle-btn" title="Toggle all counterparties">Toggle All</button>
+              </div>
+              <div class="pbi-rail-list" id="tdTrendRailList"></div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- Side-by-Side Historical Tables (Image 4) -->
+      <div class="pbi-history-tables-grid">
+        <article class="pbi-card pbi-matrix-card">
+          <div class="pbi-visual-header">
+            <div>
+              <h3 class="pbi-visual-title">Historical Counterparty Performance Breakdown</h3>
+              <span class="pbi-visual-sub">P90 calculated via nearest-rank method across in-scope RFQ sessions</span>
+            </div>
+          </div>
+          <div class="pbi-table-wrap">
+            <table class="pbi-table">
+              <thead>
+                <tr><th>Counterparty</th><th>Mean Δ vs BBG</th><th>Matched RFQs</th><th>Direct Responses</th><th>Median</th><th>P90</th></tr>
+              </thead>
+              <tbody>
+                ${data.rows.map(r=>`<tr data-cp="${esc(r.cp)}">
+                  <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
+                  <td><span class="pbi-pill ${r.delta < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.delta)}</span></td>
+                  <td>${r.samples} / ${data.rfqs}</td>
+                  <td>${r.responses}</td>
+                  <td>${minutes(r.median_seconds)}</td>
+                  <td>${minutes(r.p90_seconds)}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="pbi-card pbi-matrix-card">
+          <div class="pbi-visual-header">
+            <div>
+              <h3 class="pbi-visual-title">Trend Observation Points</h3>
+              <span class="pbi-visual-sub">Observation data points for active counterparties</span>
+            </div>
+          </div>
+          <div id="tdObservations" class="pbi-table-wrap"></div>
+        </article>
+      </div>
+
       ${signoffHtml()}
     `;
 
     chart('tdPrices','bar',matched.map(r=>`${r.cp} (n=${r.samples})`),[{label:'Mean Δ (USD/bbl)',data:matched.map(r=>r.delta),backgroundColor:matched.map(r=>r.delta<0?'#10b981':'#64748b'),borderRadius:3}],barOptions());
-    
-    function trend() {
+
+    function renderRail() {
+      const railList = el('tdTrendRailList');
+      if (!railList) return;
+      railList.innerHTML = matched.map(r => {
+        const isActive = activeCps.has(r.cp);
+        const col = cpColorMap[r.cp] || '#64748b';
+        return `<button type="button" class="pbi-rail-item ${isActive ? 'is-active' : 'is-muted'}" data-cp="${esc(r.cp)}" title="Click to show/hide ${esc(r.cp)}">
+          <span class="pbi-rail-dot" style="background-color: ${col};"></span>
+          <span class="pbi-rail-name">${esc(r.cp)}</span>
+          <span class="pbi-rail-n">n=${r.samples}</span>
+          <span class="pbi-rail-check">${isActive ? '●' : '○'}</span>
+        </button>`;
+      }).join('');
+
+      railList.querySelectorAll('.pbi-rail-item').forEach(btn => {
+        const cp = btn.dataset.cp;
+        btn.addEventListener('click', () => {
+          if (activeCps.has(cp)) {
+            activeCps.delete(cp);
+          } else {
+            activeCps.add(cp);
+          }
+          updateTrend();
+        });
+        btn.addEventListener('mouseenter', () => highlightCp(cp));
+        btn.addEventListener('mouseleave', () => clearHighlight());
+      });
+
+      const badge = el('tdTrendActiveBadge');
+      if (badge) badge.textContent = `${activeCps.size} / ${matched.length} Active`;
+    }
+
+    function updateTrend() {
+      renderRail();
       const existingTrendChart = charts.find(c => c.canvas?.id === 'tdTrend');
-      if(existingTrendChart) {
+      if (existingTrendChart) {
         charts = charts.filter(c => c !== existingTrendChart);
         existingTrendChart.destroy();
       }
-      const select=el('tdTrendCp');
-      const selectedCps=Array.from(select.selectedOptions).map(o=>o.value).slice(0,4);
-      if (Array.from(select.selectedOptions).length > 4) Array.from(select.options).forEach(o=>{ if(!selectedCps.includes(o.value)) o.selected=false; });
-      const selected=observations.filter(r=>selectedCps.includes(r.cp)).sort((a,b)=>String(a.date).localeCompare(String(b.date)) || String(a.session_id).localeCompare(String(b.session_id)));
-      const labels=[...new Set(selected.map(r=>r.session_id))];
-      const palette=['#0284c7','#d97706','#10b981','#8b5cf6'];
-      const datasets=selectedCps.map((cp,i)=>({label:cp,data:labels.map(sid=>{const row=selected.find(r=>r.cp===cp&&r.session_id===sid);return row?Number(row.raw_delta ?? row.delta):null;}),borderColor:palette[i],backgroundColor:palette[i],pointRadius:4,tension:0.1,spanGaps:false}));
-      datasets.push({label:'Bloomberg reference',data:labels.map(()=>0),borderColor:'#64748b',borderDash:[5,4],pointRadius:0,borderWidth:1.5});
-      chart('tdTrend','line',labels,datasets);
-      el('tdObservations').innerHTML=`<table class="pbi-table pbi-table--dense"><thead><tr><th>RFQ</th><th>Date</th><th>Counterparty</th><th>Δ vs BBG (USD/bbl)</th></tr></thead><tbody>${selected.map(r=>`<tr data-cp="${esc(r.cp)}"><td>${esc(r.session_id)}</td><td>${esc(r.date)}</td><td>${esc(r.cp)}</td><td><span class="pbi-pill ${Number(r.raw_delta ?? r.delta)<0?'pbi-delta--better':'pbi-delta--worse'}">${signed(r.raw_delta ?? r.delta)}</span></td></tr>`).join('')}</tbody></table>${selected.length?'':'<p class="td-empty" style="position:static;padding:12px;">No matched observations for this selection.</p>'}`;
+
+      const activeList = Array.from(activeCps);
+      const selected = observations.filter(r => activeList.includes(r.cp)).sort((a,b)=>String(a.date).localeCompare(String(b.date)) || String(a.session_id).localeCompare(String(b.session_id)));
+      const labels = [...new Set(observations.map(r => r.session_id))];
+      
+      const datasets = activeList.map(cp => {
+        const col = cpColorMap[cp] || '#64748b';
+        return {
+          label: cp,
+          data: labels.map(sid => {
+            const row = observations.find(r => r.cp === cp && r.session_id === sid);
+            return row ? Number(row.raw_delta ?? row.delta) : null;
+          }),
+          borderColor: col,
+          backgroundColor: col,
+          pointRadius: 4,
+          tension: 0.1,
+          spanGaps: false
+        };
+      });
+      datasets.push({
+        label: 'Bloomberg reference',
+        data: labels.map(() => 0),
+        borderColor: '#64748b',
+        borderDash: [5, 4],
+        pointRadius: 0,
+        borderWidth: 1.5
+      });
+
+      chart('tdTrend', 'line', labels, datasets, {
+        plugins: {
+          legend: { display: false }
+        }
+      });
+
+      const obsContainer = el('tdObservations');
+      if (obsContainer) {
+        obsContainer.innerHTML = `<table class="pbi-table pbi-table--dense">
+          <thead><tr><th>RFQ</th><th>Date</th><th>Counterparty</th><th>Δ vs BBG (USD/bbl)</th></tr></thead>
+          <tbody>
+            ${selected.map(r => `<tr data-cp="${esc(r.cp)}">
+              <td>${esc(r.session_id)}</td>
+              <td>${esc(r.date)}</td>
+              <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
+              <td><span class="pbi-pill ${Number(r.raw_delta ?? r.delta) < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.raw_delta ?? r.delta)}</span></td>
+            </tr>`).join('')}
+          </tbody>
+        </table>${selected.length ? '' : '<p class="td-empty" style="position:static;padding:12px;">No observations for selected counterparties.</p>'}`;
+      }
+
       bindTableEvents();
-      syncUrlParams('history', window.TreasuryDashboard.session);
+      syncUrlParams('history', window.TreasuryDashboard.session, activeCps, matched.length);
     }
-    el('tdTrendCp').addEventListener('change',trend); trend();
+
+    el('tdTrendToggleAll').addEventListener('click', () => {
+      if (activeCps.size === matched.length) {
+        activeCps.clear();
+      } else {
+        activeCps = new Set(matched.map(r => r.cp));
+      }
+      updateTrend();
+    });
+
+    updateTrend();
     bindTableEvents();
   }
 
   function historicalCombined(data) {
     const matched=data.rows.filter(r=>r.delta!=null), observations=data.observations || [], quality=data.quality || {}, best=matched[0];
     const urlParams = readUrlParams();
-    const defaultCps = urlParams.cps || matched.slice(0,4).map(r=>r.cp);
+    let activeCps = new Set(urlParams.cps && urlParams.cps.length ? urlParams.cps : matched.map(r=>r.cp));
+
+    const cpColorMap = {};
+    matched.forEach((r, i) => {
+      cpColorMap[r.cp] = CP_PALETTE[i % CP_PALETTE.length];
+    });
+
     el('tdResults').innerHTML=`
       ${printHeaderHtml(window.TreasuryDashboard.session, data, `Combined Historical Performance · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
       
@@ -681,154 +812,194 @@
         ${card('Matched Observations', quality.matched_observations ?? 0, `${quality.requested_observations ?? 0} requested obs`, 'indigo')}
       </div>
 
-      <div class="pbi-grid-2col">
-        ${panel('Cumulative Average Δ vs BBG (USD/bbl)', 'tdPrices', 'Equal RFQ weight after within-RFQ structure average')}
-        ${panel('Cumulative Δ Trend by RFQ', 'tdTrend', 'Select up to 4 counterparties below')}
-      </div>
-
-      <div class="pbi-trend-control-bar">
-        <label for="tdTrendCp" class="pbi-slicer-label">Filter Trend Counterparties (Max 4):</label>
-        <select id="tdTrendCp" class="pbi-select pbi-select--multi" multiple size="4">
-          ${matched.map((r)=>`<option value="${esc(r.cp)}" ${defaultCps.includes(r.cp)?'selected':''}>${esc(r.cp)} · n=${r.samples}</option>`).join('')}
-        </select>
-      </div>
-
-      <article class="pbi-card pbi-matrix-card">
-        <div class="pbi-visual-header">
-          <div>
-            <h3 class="pbi-visual-title">Combined Counterparty Performance</h3>
-            <span class="pbi-visual-sub">Structure coverage and response denominators visible</span>
+      <!-- Power BI Historical Visuals: Bar Chart on Left, Multi-Trend Chart with Right Indicator Filter Rail on Right -->
+      <div class="pbi-grid-historical-visuals">
+        <article class="pbi-card pbi-visual-card">
+          <div class="pbi-visual-header">
+            <div>
+              <h3 class="pbi-visual-title">Cumulative Average Δ vs BBG (USD/bbl)</h3>
+              <span class="pbi-visual-sub">Equal RFQ weight after within-RFQ structure average</span>
+            </div>
           </div>
-        </div>
-        <div class="pbi-table-wrap">
-          <table class="pbi-table">
-            <thead>
-              <tr><th>Counterparty</th><th>Cumulative Avg Δ</th><th>Matched RFQs</th><th>Structure Coverage</th><th>Direct Responses</th><th>Median Response</th><th>P90 Response</th></tr>
-            </thead>
-            <tbody>
-              ${data.rows.map(r=>`<tr data-cp="${esc(r.cp)}">
-                <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
-                <td><span class="pbi-pill ${r.delta < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.delta)}</span></td>
-                <td>${r.samples} / ${data.rfqs}</td>
-                <td>${r.matched_observations} / ${r.requested_observations}${r.coverage == null ? '' : ` (${Math.round(r.coverage*100)}%)`}</td>
-                <td>${r.rfqs_with_response}</td>
-                <td>${minutes(r.median_seconds)}</td>
-                <td>${minutes(r.p90_seconds)}</td>
-              </tr>`).join('')}
-            </tbody>
-          </table>
-        </div>
-      </article>
+          <div class="pbi-chart-container" style="height: 250px;">
+            <canvas id="tdPrices" role="img" aria-label="Cumulative Average Δ vs BBG"></canvas>
+          </div>
+        </article>
 
-      <article class="pbi-card pbi-matrix-card">
-        <div class="pbi-visual-header">
-          <h3 class="pbi-visual-title">RFQ-Level Observations</h3>
-        </div>
-        <div id="tdObservations" class="pbi-table-wrap"></div>
-      </article>
+        <article class="pbi-card pbi-visual-card pbi-trend-card">
+          <div class="pbi-visual-header">
+            <div>
+              <h3 class="pbi-visual-title">Cumulative Δ Trend by RFQ</h3>
+              <span class="pbi-visual-sub">Dashed line is BBG · Toggle line indicators on right</span>
+            </div>
+            <div class="pbi-visual-actions">
+              <span class="pbi-badge" id="tdTrendActiveBadge">${activeCps.size} / ${matched.length} Active</span>
+            </div>
+          </div>
+          <div class="pbi-trend-container">
+            <div class="pbi-chart-container pbi-chart-container--trend">
+              <canvas id="tdTrend" role="img" aria-label="Cumulative Δ Trend by RFQ"></canvas>
+            </div>
+            <div class="pbi-trend-filter-rail">
+              <div class="pbi-rail-header">
+                <span class="pbi-rail-title">Counterparties</span>
+                <button type="button" id="tdTrendToggleAll" class="pbi-rail-toggle-btn" title="Toggle all counterparties">Toggle All</button>
+              </div>
+              <div class="pbi-rail-list" id="tdTrendRailList"></div>
+            </div>
+          </div>
+        </article>
+      </div>
+
+      <!-- Side-by-Side Historical Tables (Image 4) -->
+      <div class="pbi-history-tables-grid">
+        <article class="pbi-card pbi-matrix-card">
+          <div class="pbi-visual-header">
+            <div>
+              <h3 class="pbi-visual-title">Combined Counterparty Performance</h3>
+              <span class="pbi-visual-sub">Structure coverage and response denominators visible</span>
+            </div>
+          </div>
+          <div class="pbi-table-wrap">
+            <table class="pbi-table">
+              <thead>
+                <tr><th>Counterparty</th><th>Cumulative Avg Δ</th><th>Matched RFQs</th><th>Structure Coverage</th><th>Responses</th><th>Median</th><th>P90</th></tr>
+              </thead>
+              <tbody>
+                ${data.rows.map(r=>`<tr data-cp="${esc(r.cp)}">
+                  <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
+                  <td><span class="pbi-pill ${r.delta < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.delta)}</span></td>
+                  <td>${r.samples} / ${data.rfqs}</td>
+                  <td>${r.matched_observations} / ${r.requested_observations}${r.coverage == null ? '' : ` (${Math.round(r.coverage*100)}%)`}</td>
+                  <td>${r.rfqs_with_response}</td>
+                  <td>${minutes(r.median_seconds)}</td>
+                  <td>${minutes(r.p90_seconds)}</td>
+                </tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="pbi-card pbi-matrix-card">
+          <div class="pbi-visual-header">
+            <div>
+              <h3 class="pbi-visual-title">RFQ-Level Observations</h3>
+              <span class="pbi-visual-sub">Observations for active trend counterparties</span>
+            </div>
+          </div>
+          <div id="tdObservations" class="pbi-table-wrap"></div>
+        </article>
+      </div>
+
       ${signoffHtml()}
     `;
 
     chart('tdPrices','bar',matched.map(r=>`${r.cp} (n=${r.samples})`),[{label:'Cumulative average Δ (USD/bbl)',data:matched.map(r=>r.delta),backgroundColor:matched.map(r=>r.delta<0?'#10b981':'#64748b'),borderRadius:3}],barOptions());
-    
-    function trend() {
+
+    function renderRail() {
+      const railList = el('tdTrendRailList');
+      if (!railList) return;
+      railList.innerHTML = matched.map(r => {
+        const isActive = activeCps.has(r.cp);
+        const col = cpColorMap[r.cp] || '#64748b';
+        return `<button type="button" class="pbi-rail-item ${isActive ? 'is-active' : 'is-muted'}" data-cp="${esc(r.cp)}" title="Click to show/hide ${esc(r.cp)}">
+          <span class="pbi-rail-dot" style="background-color: ${col};"></span>
+          <span class="pbi-rail-name">${esc(r.cp)}</span>
+          <span class="pbi-rail-n">n=${r.samples}</span>
+          <span class="pbi-rail-check">${isActive ? '●' : '○'}</span>
+        </button>`;
+      }).join('');
+
+      railList.querySelectorAll('.pbi-rail-item').forEach(btn => {
+        const cp = btn.dataset.cp;
+        btn.addEventListener('click', () => {
+          if (activeCps.has(cp)) {
+            activeCps.delete(cp);
+          } else {
+            activeCps.add(cp);
+          }
+          updateTrend();
+        });
+        btn.addEventListener('mouseenter', () => highlightCp(cp));
+        btn.addEventListener('mouseleave', () => clearHighlight());
+      });
+
+      const badge = el('tdTrendActiveBadge');
+      if (badge) badge.textContent = `${activeCps.size} / ${matched.length} Active`;
+    }
+
+    function updateTrend() {
+      renderRail();
       const existingTrendChart = charts.find(c => c.canvas?.id === 'tdTrend');
-      if(existingTrendChart) {
+      if (existingTrendChart) {
         charts = charts.filter(c => c !== existingTrendChart);
         existingTrendChart.destroy();
       }
-      const select=el('tdTrendCp');
-      const selectedCps=Array.from(select.selectedOptions).map(o=>o.value).slice(0,4);
-      if (Array.from(select.selectedOptions).length > 4) Array.from(select.options).forEach(o=>{ if(!selectedCps.includes(o.value)) o.selected=false; });
-      const selected=observations.filter(r=>selectedCps.includes(r.cp)).sort((a,b)=>String(a.date).localeCompare(String(b.date)) || String(a.session_id).localeCompare(String(b.session_id)));
-      const labels=[...new Set(selected.map(r=>r.session_id))];
-      const palette=['#0284c7','#d97706','#10b981','#8b5cf6'];
-      const datasets=selectedCps.map((cp,i)=>({label:cp,data:labels.map(sid=>{const row=selected.find(r=>r.cp===cp&&r.session_id===sid);return row?Number(row.raw_delta ?? row.delta):null;}),borderColor:palette[i],backgroundColor:palette[i],pointRadius:4,tension:0.1,spanGaps:false}));
-      datasets.push({label:'Bloomberg reference',data:labels.map(()=>0),borderColor:'#64748b',borderDash:[5,4],pointRadius:0,borderWidth:1.5});
-      chart('tdTrend','line',labels,datasets);
-      el('tdObservations').innerHTML=`<table class="pbi-table pbi-table--dense"><thead><tr><th>RFQ</th><th>Date</th><th>Counterparty</th><th>RFQ Avg Δ vs BBG</th><th>Coverage</th></tr></thead><tbody>${selected.map(r=>`<tr data-cp="${esc(r.cp)}"><td>${esc(r.session_id)}</td><td>${esc(r.date)}</td><td>${esc(r.cp)}</td><td><span class="pbi-pill ${Number(r.raw_delta ?? r.delta)<0?'pbi-delta--better':'pbi-delta--worse'}">${signed(r.raw_delta ?? r.delta)}</span></td><td>${r.matched_count} / ${r.requested_count}</td></tr>`).join('')}</tbody></table>${selected.length?'':'<p class="td-empty" style="position:static;padding:12px;">No matched observations for this selection.</p>'}`;
-      bindTableEvents();
-      syncUrlParams('history', window.TreasuryDashboard.session);
-    }
-    el('tdTrendCp').addEventListener('change',trend); trend();
-    bindTableEvents();
-  }
 
-  function packageView(data) {
-    const sections=data.sections || [];
-    const completeSections=sections.filter(s=>s.best).length;
-    const bestComplete=sections.map(s=>s.best).filter(Boolean).sort((a,b)=>(a.avg_delta ?? Infinity)-(b.avg_delta ?? Infinity))[0];
-    const cellLabel = status => ({matched:'Matched',quoted_unmatched:'Strike mismatch',declined:'Pass / Declined',uninvited:'Not invited',calculated:'Calculated',no_response:'No response'}[status] || status);
-    const cellClass = status => status === 'matched' ? 'is-matched' : status === 'quoted_unmatched' ? 'is-mismatch' : status === 'declined' ? 'is-mismatch' : status === 'calculated' ? 'is-calculated' : 'is-missing';
-    const coverageText = r => `${r.matched_count} / ${r.requested_count} (${r.coverage == null ? '—' : `${Math.round(r.coverage * 100)}%`})`;
-
-    el('tdResults').innerHTML=`
-      ${printHeaderHtml(window.TreasuryDashboard.session, data, 'Package Overview · Executive RFQ Report')}
+      const activeList = Array.from(activeCps);
+      const selected = observations.filter(r => activeList.includes(r.cp)).sort((a,b)=>String(a.date).localeCompare(String(b.date)) || String(a.session_id).localeCompare(String(b.session_id)));
+      const labels = [...new Set(observations.map(r => r.session_id))];
       
-      <div class="pbi-kpi-row">
-        ${card('Package Sections', sections.length, 'Monthly / quarterly & widths', 'cyan')}
-        ${card('Structures in Scope', data.structure_count, 'Displayed separately', 'blue')}
-        ${card('Complete Packages', `${completeSections} / ${sections.length}`, 'All structures matched', 'emerald')}
-        ${card('Best Complete Δ', bestComplete?signed(bestComplete.avg_delta)+' USD/bbl':'Unavailable', bestComplete?`${bestComplete.cp} (Package winner)`:'Complete coverage required', 'indigo')}
-      </div>
+      const datasets = activeList.map(cp => {
+        const col = cpColorMap[cp] || '#64748b';
+        return {
+          label: cp,
+          data: labels.map(sid => {
+            const row = observations.find(r => r.cp === cp && r.session_id === sid);
+            return row ? Number(row.raw_delta ?? row.delta) : null;
+          }),
+          borderColor: col,
+          backgroundColor: col,
+          pointRadius: 4,
+          tension: 0.1,
+          spanGaps: false
+        };
+      });
+      datasets.push({
+        label: 'Bloomberg reference',
+        data: labels.map(() => 0),
+        borderColor: '#64748b',
+        borderDash: [5, 4],
+        pointRadius: 0,
+        borderWidth: 1.5
+      });
 
-      <div class="pbi-package-grid">
-        ${sections.map((s,i)=>`
-          <article class="pbi-card pbi-package-card">
-            <div class="pbi-visual-header">
-              <div>
-                <span class="pbi-eyebrow">${esc(s.label)}</span>
-                <h3 class="pbi-visual-title">${esc(s.width_label)}</h3>
-                <span class="pbi-visual-sub">${esc(s.tenors.join(' · '))} · ${s.structure_count} structures · ${s.matched_observation_count} / ${s.requested_observation_count} obs</span>
-              </div>
-              <span class="pbi-pill ${s.best ? 'pbi-pill--success' : 'pbi-pill--warning'}">${s.best ? 'Complete Available' : 'Partial Package'}</span>
-            </div>
-            <div class="pbi-chart-container pbi-chart-container--compact">
-              <canvas id="tdPackage${i}" role="img" aria-label="${esc(s.label)} ${esc(s.width_label)} average delta"></canvas>
-            </div>
-            <div class="pbi-table-wrap">
-              <table class="pbi-table pbi-table--dense">
-                <thead>
-                  <tr><th>Counterparty</th><th>Avg Δ vs BBG</th><th>Avg Premium</th><th>Coverage</th><th>Status</th></tr>
-                </thead>
-                <tbody>
-                  ${s.rows.map(r=>`<tr data-cp="${esc(r.cp)}">
-                    <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
-                    <td><span class="pbi-pill ${r.avg_delta < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.avg_delta)}</span></td>
-                    <td class="pbi-val-cell">${num(r.avg_premium)}</td>
-                    <td>${coverageText(r)}</td>
-                    <td><span class="pbi-status-tag ${r.complete ? 'is-complete' : 'is-partial'}">${r.complete ? 'Complete' : 'Partial'}</span></td>
-                  </tr>`).join('')}
-                </tbody>
-              </table>
-            </div>
-            <div class="pbi-coverage-section">
-              <h4 class="pbi-subheading">Structure Coverage Matrix</h4>
-              <div class="pbi-table-wrap">
-                <table class="pbi-coverage-matrix">
-                  <thead>
-                    <tr><th>Counterparty</th>${s.structure_keys.map(key=>`<th>${esc(key.replace('|',' · '))}</th>`).join('')}</tr>
-                  </thead>
-                  <tbody>
-                    ${s.matrix.map(row=>`<tr data-cp="${esc(row.cp)}">
-                      <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(row.cp)}</span></th>
-                      ${row.cells.map(cell=>`<td><span class="pbi-cell-pill ${cellClass(cell.status)}" title="${esc(cell.detail || cellLabel(cell.status))}">${esc(cellLabel(cell.status))}</span></td>`).join('')}
-                    </tr>`).join('')}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </article>
-        `).join('')}
-      </div>
-      ${signoffHtml()}
-    `;
+      chart('tdTrend', 'line', labels, datasets, {
+        plugins: {
+          legend: { display: false }
+        }
+      });
 
-    sections.forEach((s,i)=>{
-      const rows=s.rows.filter(r=>r.avg_delta!=null);
-      chart(`tdPackage${i}`,'bar',rows.map(r=>r.cp),[{label:'Avg Δ vs BBG (USD/bbl)',data:rows.map(r=>r.avg_delta),backgroundColor:rows.map(r=>r.complete?(r.avg_delta<0?'#10b981':'#0284c7'):'#64748b'),borderRadius:3}],{scales:{x:{title:{display:true,text:'Average Δ vs BBG (USD/bbl)', font:{size:11, weight:'600'}}}}});
-      if(!rows.length) el(`tdPackage${i}`).parentElement.insertAdjacentHTML('beforeend','<p class="td-empty">No positive direct premiums available for this section.</p>');
+      const obsContainer = el('tdObservations');
+      if (obsContainer) {
+        obsContainer.innerHTML = `<table class="pbi-table pbi-table--dense">
+          <thead><tr><th>RFQ</th><th>Date</th><th>Counterparty</th><th>RFQ Avg Δ vs BBG</th><th>Coverage</th></tr></thead>
+          <tbody>
+            ${selected.map(r => `<tr data-cp="${esc(r.cp)}">
+              <td>${esc(r.session_id)}</td>
+              <td>${esc(r.date)}</td>
+              <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
+              <td><span class="pbi-pill ${Number(r.raw_delta ?? r.delta) < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(r.raw_delta ?? r.delta)}</span></td>
+              <td>${r.matched_count} / ${r.requested_count}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table>${selected.length ? '' : '<p class="td-empty" style="position:static;padding:12px;">No observations for selected counterparties.</p>'}`;
+      }
+
+      bindTableEvents();
+      syncUrlParams('history', window.TreasuryDashboard.session, activeCps, matched.length);
+    }
+
+    el('tdTrendToggleAll').addEventListener('click', () => {
+      if (activeCps.size === matched.length) {
+        activeCps.clear();
+      } else {
+        activeCps = new Set(matched.map(r => r.cp));
+      }
+      updateTrend();
     });
+
+    updateTrend();
     bindTableEvents();
   }
 
@@ -841,8 +1012,8 @@
 
       if(session.session_id!==this.sessionId) {
         this.sessionId=session.session_id;
-        const initialView = (!initialParamsApplied && urlParams.view) ? urlParams.view : el('tdScope').value;
-        if (!initialParamsApplied && urlParams.view) el('tdScope').value = urlParams.view;
+        const initialView = (!initialParamsApplied && urlParams.view && ['daily','history'].includes(urlParams.view)) ? urlParams.view : el('tdScope').value;
+        if (!initialParamsApplied && urlParams.view && ['daily','history'].includes(urlParams.view)) el('tdScope').value = urlParams.view;
         configureScopeControls(session, initialView, !initialParamsApplied ? urlParams.tenor : null, !initialParamsApplied ? urlParams.band : null);
         el('tdFrom').value = (!initialParamsApplied && urlParams.from) ? urlParams.from : ((session.date || new Date().toISOString().slice(0,10)).slice(0,7)+'-01');
         el('tdTo').value = (!initialParamsApplied && urlParams.to) ? urlParams.to : (session.date || new Date().toISOString().slice(0,10));
@@ -851,20 +1022,18 @@
 
       const view=el('tdScope').value;
       configureScopeControls(session, view);
-      const history=view==='history', packageViewActive=view==='package';
+      const history=view==='history';
       document.querySelectorAll('.td-period').forEach(n=>n.hidden=!history);
-      const token=++sequence; lastView=history?'history':packageViewActive?'package':'daily'; lastData=null; destroy(); el('tdResults').replaceChildren(); el('tdExport').disabled=true;
+      const token=++sequence; lastView=history?'history':'daily'; lastData=null; destroy(); el('tdResults').replaceChildren(); el('tdExport').disabled=true;
       el('tdStatus').textContent='Loading…';
       
       const contextText = history
         ? `${el('tdFrom').value} to ${el('tdTo').value} · ${el('tdTenor').value}`
-        : packageViewActive
-        ? `RFQ ${session.session_id || 'Active'} · ${session.date || ''}`
         : `RFQ ${session.session_id || 'Active'} · ${session.date || ''} (${session.rfq_t || 'Active'})`;
       
       el('tdContext').textContent = contextText;
 
-      const params=new URLSearchParams({scope:history?'history':packageViewActive?'package':'daily',tenor:el('tdTenor').value,band:el('tdBand').value,tenor_scope:packageViewActive?el('tdTenor').value:'',bands:packageViewActive?el('tdBand').value:'',from:el('tdFrom').value,to:el('tdTo').value});
+      const params=new URLSearchParams({scope:history?'history':'daily',tenor:el('tdTenor').value,band:el('tdBand').value,from:el('tdFrom').value,to:el('tdTo').value});
 
       try {
         const res=await fetch('/api/dashboard?'+params); const data=await res.json();
@@ -872,8 +1041,6 @@
         if(!res.ok || data.error) throw Error(data.error || 'Analytics request failed');
         if(history) {
           ['monthly','quarterly'].includes(el('tdTenor').value) ? historicalCombined(data) : historical(data);
-        } else if(packageViewActive) {
-          packageView(data);
         } else {
           daily(data);
         }
