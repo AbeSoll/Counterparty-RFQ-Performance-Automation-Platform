@@ -802,6 +802,30 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/summary":
             return self._handle_get_summary()
 
+        if path == "/api/dashboard":
+            from dashboard_metrics import comparison, history, package_summary
+            query = parse_qs(urlparse(self.path).query)
+            tenor = query.get('tenor', [''])[0]
+            band = query.get('band', ['-5'])[0]
+            stored = session_manager.load_session(current_session.session_id)
+            payload = stored or {'session': current_session.to_dict(), 'approved_cps': approved_cps}
+            if query.get('scope', ['daily'])[0] == 'package':
+                tenor_scope = query.get('tenor_scope', ['monthly'])[0]
+                bands = query.get('bands', [band])[0].split(',')
+                if tenor_scope not in {'monthly', 'quarterly', 'all'}:
+                    return self._json_response({'error': 'tenor_scope must be monthly, quarterly, or all'}, status=400)
+                return self._json_response(package_summary(payload, tenor_scope, bands))
+            if query.get('scope', ['daily'])[0] == 'history':
+                try:
+                    start = datetime.strptime(query.get('from', [''])[0], '%Y-%m-%d').date()
+                    end = datetime.strptime(query.get('to', [''])[0], '%Y-%m-%d').date()
+                    if start > end:
+                        raise ValueError('Start date must precede end date')
+                    return self._json_response(history(session_manager.repository.list_range(start.isoformat(), end.isoformat()), tenor, band))
+                except ValueError as exc:
+                    return self._json_response({'error': str(exc)}, status=400)
+            return self._json_response(comparison(payload, tenor, band))
+
         if path == "/api/monthly-summary":
             return self._handle_get_monthly_summary()
 

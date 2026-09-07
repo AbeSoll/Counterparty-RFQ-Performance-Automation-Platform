@@ -22,11 +22,11 @@ Every visual element in a treasury hedging dashboard must serve one of three spe
 
 | Financial Metric | Meaningful (Actionable) | AI Slop (Forbidden) | Rationale & Domain Mathematics |
 | :--- | :--- | :--- | :--- |
-| **Premium ($/bbl)** | ✅ Stratified by Structure (+5 OTM vs +10 OTM) & Tenor | ❌ Blended average of +5 and +10 OTM spreads | A $5-wide put spread (cost ~2.60) and a $10-wide put spread (cost ~4.50) have fundamentally different deltas and payout profiles. Blending them into one "Average Premium" is mathematically invalid. |
+| **Premium ($/bbl)** | ✅ Stratified by Structure (ATM put spread — USD5/bbl or USD10/bbl wide) & Tenor | ❌ Blended average of different widths | The purchased upper put is ATM-based; the sold lower put is below the reference. Different widths have different payout profiles and must remain separate. |
 | **Benchmark Delta ($\Delta$ vs BBG)** | ✅ $(Quote - BBG\ Mid)$ in USD/bbl or cents/bbl | ❌ Percentage difference without dollar reference | In physical barrel hedging (e.g. 500,000 bbl/month), a 2 cent/bbl difference is $10,000 USD. Traders calculate in absolute cents/bbl, not vague percentages. |
-| **Counterparty Ranking** | ✅ Ranked horizontally by total package cost | ❌ 3D Donut / Pie chart of "Counterparty Quote Share" | Counterparties do not have a fixed quota share in an RFQ. Only the best price wins. Donut/Pie charts distort visual comparison and waste whitespace. |
+| **Counterparty Ranking** | ✅ Ranked by lowest comparable indicative net spread premium | ❌ 3D Donut / Pie chart of "Counterparty Quote Share" | Counterparties do not have a fixed quota share in an RFQ. Only directly quoted, complete terms with matching strikes are comparable. |
 | **Quote Latency** | ✅ Arrival timestamp (HH:MM:SS) correlated to Price | ❌ Animated gauge/speedometer of "Fastness" | Speedometers provide zero analytical context. A scatter plot of Latency vs. Premium Delta reveals whether early quoters (e.g., CITI 16:52) beat latecomers (Engie 17:01). |
-| **Participation** | ✅ Quoted vs Passed (e.g. MERC & JPM: No Response) | ❌ Raw quote count without pass tracking | Banks that ghost an RFQ damage liquidity. Tracking "Passed" vs "Traded" directly impacts panel tiering. |
+| **Participation** | ✅ Responded / Partial response / No approved response | ❌ Calling missing data a pass or trade | An approved quote is not an execution. An absent response is not an explicit decline, and invitation records are required before calculating participation rates. |
 
 ---
 

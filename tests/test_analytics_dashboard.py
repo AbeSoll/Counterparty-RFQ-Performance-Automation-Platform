@@ -46,26 +46,10 @@ def test_html_dashboard_structure():
     assert 'data-tab="analyticsTab"' in html, "Executive Analytics tab button missing"
     assert 'id="analyticsTab"' in html, "analyticsTab container missing"
 
-    # Structure switcher
-    assert 'id="analyticsStructureSwitcher"' in html, "Structure switcher missing"
-    assert 'data-band="-5"' in html, "-5 band button missing"
-    assert 'data-band="-10"' in html, "-10 band button missing"
-
-    # 4 KPI cards
-    assert 'id="kpiBestCp"' in html, "kpiBestCp missing"
-    assert 'id="kpiSavingsDelta"' in html, "kpiSavingsDelta missing"
-    assert 'id="kpiPanelRate"' in html, "kpiPanelRate missing"
-    assert 'id="kpiSpreadRange"' in html, "kpiSpreadRange missing"
-
-    # Strictly 4 Cartesian visual canvas elements (Anti-AI-Slop)
-    assert 'id="chartLeaderboard"' in html, "chartLeaderboard missing"
-    assert 'id="chartTenorDispersion"' in html, "chartTenorDispersion missing"
-    assert 'id="chartLatency"' in html, "chartLatency missing"
-    assert 'id="chartPanelHealth"' in html, "chartPanelHealth missing"
-
-    # Script imports
-    assert 'src="vendor/chart.umd.min.js"' in html, "vendor chart script tag missing"
-    assert 'src="analytics.js' in html, "analytics.js script tag missing"
+    # The interactive dashboard now mounts two views from its presentation module.
+    assert 'src="vendor/chart.umd.min.js"' in html
+    assert 'src="treasury_dashboard.js' in html
+    assert '+5 OTM Put Spread' not in html
 
 
 def test_styles_dashboard_definitions():

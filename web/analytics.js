@@ -44,6 +44,18 @@
     return h * 3600 + m * 60 + s;
   }
 
+  function elapsedSeconds(sent, arrived) {
+    if (sent == null || arrived == null) return null;
+    let delta = arrived - sent;
+    if (delta < 0) delta += 24 * 60 * 60;
+    return delta;
+  }
+
+  function eligibleQuote(q, includeSynthetic = false) {
+    if (!q || !Number.isFinite(Number(q.premium)) || Number(q.premium) <= 0) return false;
+    return includeSynthetic || !q.is_synthetic;
+  }
+
   /**
    * Format premium number to fixed 3 decimals
    */
@@ -104,7 +116,7 @@
       let matchCount = 0;
 
       tenors.forEach(t => {
-        const match = quotes.find(q => cleanT(q.tenor) === cleanT(t) && q.band === band);
+        const match = quotes.find(q => cleanT(q.tenor) === cleanT(t) && q.band === band && eligibleQuote(q));
         if (match && Number.isFinite(Number(match.premium))) {
           const p = Number(match.premium);
           cpTenorQuotes[t] = p;
@@ -180,7 +192,7 @@
       const cpQuotes = [];
 
       Object.entries(approved).forEach(([cpName, cpObj]) => {
-        const match = (cpObj.quotes || []).find(q => cleanT(q.tenor) === cleanT(tenor) && q.band === band);
+        const match = (cpObj.quotes || []).find(q => cleanT(q.tenor) === cleanT(tenor) && q.band === band && eligibleQuote(q));
         if (match && Number.isFinite(Number(match.premium))) {
           const isdaCategory = (cpObj.isda === false || cpObj.isda_status === 'Non-ISDA' || NON_ISDA_SET.has(cpName)) ? 'Non-ISDA' : 'ISDA';
           cpQuotes.push({
@@ -241,13 +253,13 @@
       if (arrivalSec === null || arrivalSec === undefined) return;
 
       // Latency in minutes from RFQ.T
-      let latencyMinutes = rfqTSec !== null ? (arrivalSec - rfqTSec) / 60 : null;
-      if (latencyMinutes !== null && latencyMinutes < 0) latencyMinutes = 0;
+      const elapsed = rfqTSec !== null ? elapsedSeconds(rfqTSec, arrivalSec) : null;
+      const latencyMinutes = elapsed !== null ? elapsed / 60 : null;
 
       // Calculate CP Package
       let cpSum = 0, cpCount = 0;
       (cpObj.quotes || []).forEach(q => {
-        if (q.band === band && Number.isFinite(Number(q.premium))) {
+        if (q.band === band && eligibleQuote(q)) {
           cpSum += Number(q.premium);
           cpCount++;
         }
@@ -260,7 +272,7 @@
 
         points.push({
           x: latencyMinutes !== null ? Math.round(latencyMinutes * 10) / 10 : 0,
-          y: deltaBbg !== null ? deltaBbg : 0,
+          y: deltaBbg,
           delta_bbg: deltaBbg,
           deltaVsBbg: deltaBbg,
           has_bbg: bbgPkg !== null,
@@ -283,6 +295,11 @@
     if (!data) return null;
     const approved = data.approved_cps || {};
     const bestQuotes = data.best_quotes || {};
+    const authoritativeActivity = new Map(
+      Array.isArray(data.cp_summaries)
+        ? data.cp_summaries.map(row => [row.cp_name, Boolean(row.has_activity)])
+        : []
+    );
 
     // Dynamically include any guest or additional counterparties present in approved_cps
     const allPanelCps = Array.from(new Set([...CANONICAL_15_CPS, ...Object.keys(approved)]));
@@ -291,7 +308,13 @@
     const passedCps = [];
 
     allPanelCps.forEach(cp => {
-      if (approved[cp]) {
+      const eligibleCount = approved[cp] && Array.isArray(approved[cp].quotes)
+        ? approved[cp].quotes.filter(q => eligibleQuote(q)).length
+        : 0;
+      const responded = authoritativeActivity.has(cp)
+        ? authoritativeActivity.get(cp)
+        : eligibleCount > 0;
+      if (responded) {
         quotedCps.push(cp);
       } else {
         passedCps.push(cp);
@@ -316,7 +339,7 @@
         isda_category: isdaCategory,
         quoted: isQuoted,
         wins: winCounts[cp] || 0,
-        quote_count: isQuoted ? (cpObj.quotes || []).length : 0,
+        quote_count: (cpObj.quotes || []).filter(q => eligibleQuote(q)).length,
       };
     });
 
@@ -551,9 +574,9 @@
     }
 
     const colors = getThemeColors();
-    if (!points || !points.length) return;
+    if (!points || !points.length || !points.some(p => p.delta_bbg !== null)) return;
 
-    const dataPoints = points.map(p => ({
+    const dataPoints = points.filter(p => p.delta_bbg !== null).map(p => ({
       x: p.x, // minutes from RFQ.T
       y: p.y, // delta vs BBG ($/bbl) or 0
       delta_bbg: p.delta_bbg,
@@ -650,7 +673,7 @@
         labels: ['RFQ Quoting Panel'],
         datasets: [
           {
-            label: `Quoted & Traded (${panelData.quoted_count} CPs)`,
+            label: `Responded (${panelData.quoted_count} CPs)`,
             data: [panelData.quoted_count],
             backgroundColor: colors.green,
             borderRadius: 5,
