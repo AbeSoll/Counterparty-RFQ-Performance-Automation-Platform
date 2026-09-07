@@ -40,6 +40,7 @@ skills-lock.json
 # Local / Machine-specific calibration & harvest cache
 config/ovml_coords.json
 config/bop_harvest_latest.json
+config/bloomberg.json
 
 # Local SQLite Database & runtime session storage
 data/*.db

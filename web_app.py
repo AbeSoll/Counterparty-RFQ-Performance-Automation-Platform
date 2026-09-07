@@ -23,7 +23,7 @@ import sys
 import time
 import webbrowser
 from functools import wraps
-from threading import RLock
+from threading import BoundedSemaphore, RLock
 from datetime import datetime
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
@@ -56,6 +56,7 @@ from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly
 from excel_reader import RFQExcelReader, WorkbookValidationError
 from session_manager import SessionManager
 from bbg_extractor import BloombergBOPExtractor
+from bbg_review import reviewed_benchmarks
 from workbook_import.service import WorkbookImportService
 from workbook_import.models import ImportFailure, Limits
 from workbook_import.http import upload_part, json_body
@@ -68,8 +69,8 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.06.2"
-API_CONTRACT_VERSION = "4"
+DEPLOYMENT_VERSION = "2026.09.07.1"
+API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
 state_lock = RLock()
@@ -162,6 +163,8 @@ def _parse_draft_ttl() -> int:
 
 
 parse_drafts = ParseDraftStore(_parse_draft_ttl())
+bbg_previews = ParseDraftStore(900, max_entries=64)
+bbg_request_slot = BoundedSemaphore(1)
 
 # Excel ingestion is deliberately explicit via /api/ingest-master-excel.
 # Importing this module must never mutate session data or the master workbook.
@@ -250,6 +253,19 @@ def synchronized(method):
     @wraps(method)
     def wrapper(*args, **kwargs):
         global current_session, approved_cps
+        handler = args[0]
+        path = urlparse(handler.path).path
+        # Bloomberg retrieval never mutates the RFQ. Its handlers capture and
+        # recheck revision context under the lock, then wait for the SDK outside it.
+        if (method.__name__, path) in {
+            ('do_GET', '/api/bbg-status'), ('do_POST', '/api/bbg-bop-extract')
+        }:
+            handler._cached_body = None
+            try:
+                return method(*args, **kwargs)
+            except ImportFailure as exc:
+                return handler._json_response({'success': False, 'error': exc.message,
+                                               'code': exc.code}, exc.status)
         with state_lock:
             handler=args[0]
             binding=mutation_expected.set(None)
@@ -1204,9 +1220,30 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def _handle_save_bbg_benchmark(self):
         """POST /api/bbg-benchmark — save Bloomberg benchmark readings."""
         body = self._read_body()
-        benchmarks = body.get("benchmarks", {})
+        preview = None
+        preview_id = body.get("preview_id")
+        if preview_id:
+            draft = bbg_previews.get(preview_id)
+            if not draft:
+                raise ImportFailure('BBG_PREVIEW_EXPIRED', 'The Bloomberg preview expired. Fetch and review again.', 409)
+            context = self._bbg_context(body)[0]
+            if draft['context'] != context:
+                raise ImportFailure('RFQ_CONFLICT', 'The RFQ changed after the Bloomberg preview. Fetch and review again.', 409)
+            if draft.get('source') == 'BLPAPI' and draft.get('complete') is not True:
+                raise ImportFailure('BBG_PREVIEW_INCOMPLETE', 'The Bloomberg preview is incomplete or unverified. Resolve its diagnostics and fetch again.', 422)
+            preview = draft['benchmarks']
+        try:
+            benchmarks = reviewed_benchmarks(
+                body.get("benchmarks", {}),
+                [f"{pair['tenor']}|{pair['band']}" for pair in current_session.tenor_band_pairs],
+                current_session.bbg_benchmarks, preview,
+            )
+        except ValueError as exc:
+            return self._json_response({'error': str(exc), 'code': 'INVALID_BENCHMARK'}, 422)
         current_session.bbg_benchmarks = benchmarks
         session_manager.save_session(current_session.to_dict(), approved_cps)
+        if preview_id:
+            bbg_previews.discard(preview_id)
         sync_res = self._auto_sync_master()
 
         return self._json_response({
@@ -1218,56 +1255,79 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_bbg_status(self):
         """GET /api/bbg-status — check Bloomberg blpapi connection status."""
-        extractor = BloombergBOPExtractor()
-        conn = extractor.check_connection()
-        return self._json_response(conn)
+        if not bbg_request_slot.acquire(blocking=False):
+            return self._json_response({'available': True, 'connected': False,
+                'busy': True, 'reason': 'A Bloomberg request is already running. Retry shortly.'}, 503)
+        try:
+            return self._json_response(BloombergBOPExtractor().check_connection())
+        finally:
+            bbg_request_slot.release()
+
+    def _bbg_context(self, body):
+        """Caller holds state_lock; never let late market data attach to a new RFQ."""
+        sid = body.get('session_id')
+        if not sid or sid != current_session.session_id:
+            raise ImportFailure('RFQ_CONFLICT', 'The selected RFQ changed. Reload before fetching or saving.', 409)
+        stored = session_manager.load_session(sid)
+        if stored and stored.get('deleted'):
+            raise ImportFailure('RFQ_CONFLICT', 'The selected RFQ is deleted. Reload before fetching.', 409)
+        context = {'session_id': sid, 'expected_revision_id': (stored or {}).get('active_revision_id'),
+                   'expected_row_version': (stored or {}).get('row_version', 0)}
+        if type(body.get('expected_row_version')) is not int or any(body.get(k) != v for k, v in context.items()):
+            raise ImportFailure('RFQ_CONFLICT', 'The RFQ revision changed. Reload and fetch again.', 409)
+        session = SessionConfig.from_dict(stored['session']) if stored else current_session
+        return context, session
 
     def _handle_bbg_bop_extract(self):
-        """POST /api/bbg-bop-extract — extract or parse benchmark values from BOP IDs or OVML text."""
-        body = self._read_body()
+        """Fetch or parse into a bounded, revision-bound preview; never save here."""
+        body = json_body(self)
+        if not isinstance(body, dict):
+            return self._json_response({'success': False, 'error': 'A JSON object is required.'}, 400)
+        mode = body.get('mode')
+        if mode not in ('api', 'paste'):
+            return self._json_response({'success': False, 'error': "Select mode 'api' or 'paste'."}, 400)
         raw_input = str(body.get("raw_input") or body.get("bop_input") or "").strip()
         bop_map = body.get("bop_map") or {}
-
+        if not isinstance(bop_map, dict) or any(not isinstance(k, str) or not isinstance(v, str) for k, v in bop_map.items()):
+            return self._json_response({'success': False, 'error': 'bop_map must map structure keys to security identifiers.'}, 400)
+        with state_lock:
+            context, session = self._bbg_context(body)
+            tenors, bands = list(session.tenors), list(session.bands)
+            expected_keys = [f"{p['tenor']}|{p['band']}" for p in session.tenor_band_pairs]
+        if set(bop_map) - set(expected_keys):
+            return self._json_response({'success': False, 'error': 'BOP map includes structures outside the selected RFQ.'}, 422)
         extractor = BloombergBOPExtractor()
-        tenors = list(current_session.tenors)
-        bands = list(current_session.bands)
-        expected_keys = [
-            f"{pair['tenor']}|{pair['band']}"
-            for pair in current_session.tenor_band_pairs
-        ]
-
-        conn = extractor.check_connection()
-
-        # 1. If Desktop API is connected and a BOP mapping is supplied, pull live via blpapi
-        if conn.get("connected") and bop_map:
+        if mode == 'paste':
+            if not raw_input:
+                return self._json_response({'success': False, 'error': 'Paste BOP IDs or an OVML table first.'}, 400)
+            res = extractor.parse_raw_bop_input(raw_input, active_tenors=tenors,
+                                              active_bands=bands, expected_keys=expected_keys)
+        else:
+            # Raw identifier assignment is a separate preview step: do not silently
+            # replace the structure mapping currently visible in the table.
+            if not bop_map or not any(value.strip() for value in bop_map.values()):
+                return self._json_response({'success': False, 'error': 'Enter BOP securities in the table, or parse and apply pasted IDs first.'}, 400)
+            if not bbg_request_slot.acquire(blocking=False):
+                return self._json_response({'success': False, 'code': 'BBG_BUSY',
+                    'error': 'A Bloomberg request is already running. Retry shortly.'}, 503)
             try:
-                res = extractor.extract_from_api(
-                    bop_map, active_tenors=tenors, active_bands=bands,
-                    expected_keys=expected_keys,
-                )
-                res["blpapi_connected"] = True
-                return self._json_response(res)
-            except Exception as e:
-                # Log and fallback to text parsing below
-                pass
-
-        # 2. Resilient fallback: parse raw text, BDP formulas, or BOP deal tokens
-        if raw_input:
-            res = extractor.parse_raw_bop_input(
-                raw_input, active_tenors=tenors, active_bands=bands,
-                expected_keys=expected_keys,
-            )
-            res["blpapi_connected"] = conn.get("connected", False)
-            res["blpapi_status"] = conn
-            return self._json_response(res)
-
-        return self._json_response(
-            {
-                "success": False,
-                "error": "Provide 'raw_input' text (BOP IDs / OVML copy) or 'bop_map' dictionary.",
-            },
-            status=400,
-        )
+                res = extractor.extract_from_api(bop_map, active_tenors=tenors,
+                                                 active_bands=bands, expected_keys=expected_keys)
+            except Exception as exc:
+                res = {'success': False, 'complete': False, 'benchmarks': {},
+                       'source': 'BLPAPI', 'error': f'Bloomberg retrieval failed: {exc}',
+                       'errors': [str(exc)], 'warnings': []}
+            finally:
+                bbg_request_slot.release()
+        with state_lock:
+            self._bbg_context(context)
+            if res.get('benchmarks'):
+                res['preview_id'] = bbg_previews.put({'context': context, 'benchmarks': res['benchmarks'],
+                                                    'source': res.get('source'), 'complete': res.get('complete', False)})
+                res['preview_expires_in_seconds'] = bbg_previews.ttl_seconds
+            res.update(context)
+            res['revision_tokens'] = context
+        return self._json_response(res)
 
     def _handle_parse(self):
         """POST /api/parse — parse raw CP text with dynamic expected count."""
@@ -1835,7 +1895,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return {}
 
     def _json_response(self, data: dict, status: int = 200):
-        if isinstance(data,dict) and status<400 and not urlparse(self.path).path.startswith(('/api/workbook-','/api/import-')):
+        if isinstance(data,dict) and status<400 and not urlparse(self.path).path.startswith(('/api/workbook-','/api/import-', '/api/bbg-status', '/api/bbg-bop-extract')):
             stored=session_manager.load_session(current_session.session_id)
             data={**data,'revision_tokens':{'session_id':current_session.session_id,'expected_revision_id':(stored or {}).get('active_revision_id'),'expected_row_version':(stored or {}).get('row_version',0)}}
         body = json.dumps(data, indent=2, default=str).encode("utf-8")

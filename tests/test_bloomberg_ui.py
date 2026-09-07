@@ -1,0 +1,164 @@
+"""Terminal-free regression checks for benchmark review and RFQ draft binding."""
+import shutil
+import subprocess
+import unittest
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@unittest.skipUnless(shutil.which("node"), "Node.js is required for frontend unit tests")
+class TestBloombergReview(unittest.TestCase):
+    def run_js(self, script):
+        completed = subprocess.run(
+            [shutil.which("node"), "-e", "const assert = require('assert'); const b = require('./web/bloomberg.js');\n" + script],
+            cwd=ROOT, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+    def test_source_survives_unchanged_save_and_manual_edits_keep_origin(self):
+        self.run_js(r"""
+const baseline = {source: 'BLPAPI', bop_id: 'BOP1 Comdty', atm_strike: 75,
+  lower_strike: 70, swap_ref: 74.9, premium: 0, timestamp: '16:40:00',
+  provenance: {security: 'BOP1 Comdty', retrieved_at: '2026-09-07T08:40:00Z'},
+  validation_status: 'ready'};
+const values = Object.fromEntries(b.fields.map(field => [field, String(baseline[field])]));
+values.premium = '0.000';
+const unchanged = b.editedRow(baseline, values);
+assert.strictEqual(unchanged.source, 'BLPAPI');
+assert.deepStrictEqual(unchanged.provenance, baseline.provenance);
+assert.strictEqual(b.editedRow(baseline, {...values, premium: '1'}).source, 'MANUAL_EDIT');
+assert.strictEqual(b.editedRow(baseline, values).source, 'BLPAPI');
+unchanged.provenance.security = 'changed locally';
+assert.strictEqual(baseline.provenance.security, 'BOP1 Comdty');
+""")
+
+    def test_incomplete_unverified_and_stale_previews_cannot_be_applied(self):
+        self.run_js(r"""
+const context = b.context({session_id: 'rfq-a', expected_revision_id: 'r1', expected_row_version: 1});
+const preview = {context, preview_id: 'p1', complete: true, benchmarks: {'Jan27|-5': {premium: 0, validation_status: 'ready'}}};
+assert.strictEqual(b.canApply(preview, context), true);
+assert.strictEqual(b.canApply({...preview, complete: false}, context), false);
+for (const validation_status of ['incomplete', 'unverified']) {
+  assert.strictEqual(b.canApply({...preview, benchmarks: {'Jan27|-5': {validation_status}}}, context), false);
+}
+for (const changed of [{session_id:'rfq-b'}, {expected_revision_id:'r2'}, {expected_row_version:2}]) {
+  assert.throws(() => b.applyPreview(preview, {...context, ...changed}, {}));
+}
+""")
+
+    def test_api_application_preserves_zero_and_never_fills_missing_values(self):
+        self.run_js(r"""
+const context = b.context({session_id:'rfq-a', expected_revision_id:'r1', expected_row_version:1});
+const item = {source:'BLPAPI', bop_id:'BOP1', atm_strike:75.125, lower_strike:69.9,
+  premium:0, swap_ref:74.8, validation_status:'ready'};
+const preview = {context, preview_id:'p1', complete:true, benchmarks:{'Jan27|-5':item}};
+const rows = b.applyPreview(preview, context, {'Jan27|-5':{timestamp:'16:34:59',premium:2.5}, 'Jan27|-10':{premium:3}});
+assert.strictEqual(rows['Jan27|-5'].premium, 0);
+assert.strictEqual(rows['Jan27|-5'].timestamp, '');
+assert.strictEqual(rows['Jan27|-5'].atm_strike, 75.125);
+assert.strictEqual(rows['Jan27|-5'].lower_strike, 69.9);
+assert.strictEqual(rows['Jan27|-5'].swap_ref, 74.8);
+assert.strictEqual(rows['Jan27|-10'].premium, 3);
+assert.strictEqual(b.valueText(null), '');
+assert.strictEqual(b.valueText(0), '0');
+""")
+
+    def test_identifier_assignment_clears_old_prices_and_requires_review(self):
+        self.run_js(r"""
+const context = b.context({session_id:'rfq-a', expected_revision_id:'r1', expected_row_version:1});
+const preview = {context, preview_id:'p1', source:'BOP_ID_LIST', success:true, complete:false,
+  errors:[], benchmarks:{'Jan27|-5':{source:'BOP_ID_ASSIGNED',bop_id:'BOP2'}}};
+assert.strictEqual(b.canApply(preview, context), true);
+const rows = b.applyPreview(preview, context, {'Jan27|-5':{premium:2,swap_ref:75,timestamp:'16:00:00'},'Jan27|-10':{premium:3}});
+assert.strictEqual(rows['Jan27|-5'].bop_id, 'BOP2');
+for (const field of [...b.numericFields,'timestamp']) assert.strictEqual(rows['Jan27|-5'][field], '');
+assert.strictEqual(rows['Jan27|-10'].premium, 3);
+assert.strictEqual(b.canApply({...preview, errors:['Ambiguous identifiers']}, context), false);
+assert.throws(() => b.serialize(rows));
+""")
+
+    def test_save_requires_actual_values_and_time_and_preserves_zero(self):
+        self.run_js(r"""
+const row = {bop_id:'BOP1',atm_strike:'75',lower_strike:'70',premium:'0',swap_ref:'74.9',timestamp:'16:40:00'};
+const saved = b.serialize({'Jan27|-5':row, 'Jan27|-10':{}});
+assert.strictEqual(saved['Jan27|-5'].premium, 0);
+assert.deepStrictEqual(Object.keys(saved), ['Jan27|-5']);
+for (const changed of [{premium:''}, {premium:'NaN'}, {swap_ref:null}, {timestamp:''}, {timestamp:'25:00:00'}]) {
+  assert.throws(() => b.serialize({'Jan27|-5':{...row,...changed}}));
+}
+""")
+
+    def test_late_fetch_cannot_replace_another_rfqs_draft(self):
+        self.run_js(r"""
+const fs = require('fs');
+const vm = require('vm');
+const app = fs.readFileSync('./web/app.js','utf8');
+const handler = app.slice(app.indexOf('async function handleFetchBop(mode)'),app.indexOf('function handleClearBop()'));
+(async () => {
+  for (const change of ['session','revision','inputs']) {
+    const context = b.context({session_id:'rfq-a',expected_revision_id:'r1',expected_row_version:1});
+    let finish;
+    const sandbox = {BloombergReview:b, bbgSaveInFlight:false, bbgDraft:{context,rows:{'Jan27|-5':{bop_id:'BOP1'}}},
+      bbgRequestSerial:0, bbgTableVersion:0, bbgPreview:null, current:{...context}, captureBbgDraft:()=>{},
+      bbgCurrentContext:()=>sandbox.current, renderBbgPreview:()=>{}, showToast:()=>{},
+      $:()=>({value:'', classList:{add(){},remove(){}}}),
+      window:{fetch:()=>new Promise(resolve=>{finish=resolve;})}};
+    vm.createContext(sandbox); vm.runInContext(handler,sandbox);
+    const pending = sandbox.handleFetchBop('api');
+    if(change==='session') sandbox.current={...context,session_id:'rfq-b'};
+    if(change==='revision') sandbox.current={...context,expected_row_version:2};
+    if(change==='inputs') sandbox.bbgTableVersion++;
+    finish({ok:true,json:async()=>({...context,success:true,complete:true,preview_id:'p1',benchmarks:{}})});
+    await pending;
+    assert.strictEqual(sandbox.bbgPreview,null);
+  }
+})().catch(error=>{console.error(error);process.exit(1);});
+""")
+
+    def test_source_timestamp_is_preserved_through_apply_and_save(self):
+        self.run_js(r"""
+const context=b.context({session_id:'rfq-a',expected_revision_id:'r1',expected_row_version:1});
+for (const timestamp of ['2026-09-07T16:40:12.123456+08:00','2026-09-07T08:40:12Z','2026-09-07 16:40:12', '16:40:12.123456+08:00','07/09/2026 16:40:12']) {
+  const row={source:'BLPAPI',validation_status:'ready',atm_strike:75,lower_strike:70,premium:0,swap_ref:74.9,timestamp};
+  const preview={context,preview_id:'p1',complete:true,benchmarks:{'Jan27|-5':row}};
+  const applied=b.applyPreview(preview,context,{});
+  const saved=b.serialize(applied);
+  assert.strictEqual(saved['Jan27|-5'].timestamp,timestamp);
+  assert.strictEqual(saved['Jan27|-5'].source,'BLPAPI');
+}
+assert.strictEqual(b.validTimestamp('31/02/2026 16:40:00'),false);
+assert.strictEqual(b.validTimestamp('2026-02-31T16:40:00Z'),false);
+assert.strictEqual(b.validTimestamp('09/07/2026'),false);
+""")
+
+    def test_late_save_does_not_replace_current_session_or_revision_tokens(self):
+        self.run_js(r"""
+const fs = require('fs');
+const vm = require('vm');
+const app = fs.readFileSync('./web/app.js','utf8');
+const handler = app.slice(app.indexOf('async function handleSaveBbgBenchmarks()'),app.indexOf('async function checkBbgApiStatus()'));
+(async()=>{
+  const context=b.context({session_id:'rfq-a',expected_revision_id:'r1',expected_row_version:1});
+  const row={atm_strike:75,lower_strike:70,premium:0,swap_ref:74.9,timestamp:'16:40:00'};
+  let finish, sent;
+  const sandbox={BloombergReview:b,bbgSaveInFlight:false,bbgDraft:{context,preview_id:'p1',rows:{'Jan27|-5':row}},
+    current:{...context},revisionTokens:{...context},state:{session:{bbg_benchmarks:{untouched:true}}},
+    bbgCurrentContext:()=>sandbox.current,captureBbgDraft:()=>{},showToast:()=>{},
+    saveBbgBtn:{disabled:false},bbgTableBody:{querySelectorAll:()=>[]},
+    window:{fetch:(url,options)=>{sent=JSON.parse(options.body);return new Promise(resolve=>{finish=resolve;});}}};
+  vm.createContext(sandbox);vm.runInContext(handler,sandbox);
+  const pending=sandbox.handleSaveBbgBenchmarks();
+  assert.strictEqual(sent.session_id,'rfq-a');assert.strictEqual(sent.expected_row_version,1);assert.strictEqual(sent.preview_id,'p1');
+  sandbox.current={...context,session_id:'rfq-b'};
+  finish({ok:true,json:async()=>({benchmarks:{wrong:true},revision_tokens:{session_id:'rfq-a',expected_row_version:2}})});
+  await pending;
+  assert.strictEqual(sandbox.state.session.bbg_benchmarks.untouched,true);
+  assert.strictEqual(sandbox.revisionTokens.expected_row_version,1);
+})().catch(error=>{console.error(error);process.exit(1);});
+""")
+
+
+if __name__ == "__main__":
+    unittest.main()

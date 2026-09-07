@@ -15,6 +15,11 @@ NUMBERS = {"premium", "premium_initial", "premium_final", "atm_strike", "lower_s
 
 def canonicalize(snapshot):
     def normalize(value, key=None):
+        # Evidence is already JSON-compatible source data. Keys inside it can
+        # describe a field mapping (premium="FIELD_ID"), not a pricing value.
+        # Preserve raw precision, source timezone and validation messages exactly.
+        if key in ("provenance", "validation_errors"):
+            return deepcopy(value)
         if key in NUMBERS:
             if value in (None, ""): return None
             try:
@@ -75,7 +80,9 @@ def field_diff(existing, incoming):
         if isinstance(value, list):
             result = {}
             for index, child in enumerate(value):
-                key = child.get("cp") or (f"{child['tenor']}|{child['band']}" if "tenor" in child else str(index))
+                key = str(index)
+                if isinstance(child, dict):
+                    key = child.get("cp") or (f"{child['tenor']}|{child['band']}" if "tenor" in child and "band" in child else key)
                 result.update(fields(child, path + "/" + key))
             return result
         return {path: value}

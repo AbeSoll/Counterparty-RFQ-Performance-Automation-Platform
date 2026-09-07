@@ -381,16 +381,22 @@
           <div>
             <div class="card-title">📈 Bloomberg OVML Market Benchmark Entry</div>
             <div class="card-subtitle">
-              Enter or auto-extract the indicative baseline valuation from OVML (Columns E, I, J, K in Excel).
+                Fetch or enter OVML valuations, review the values, then save a benchmark revision.
             </div>
           </div>
-          <div class="card-actions" style="display:flex; align-items:center; gap:10px;">
-            <span id="bbgApiStatusBadge" class="badge-tier"
+          <div class="card-actions" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span id="bbgApiStatusBadge" class="badge-tier" role="status" aria-live="polite"
               style="font-size:11.5px; padding:5px 10px; background:var(--surface-sunken); border:1px solid var(--border-subtle);">●
               Desktop API: Checking...</span>
-            <button id="saveBbgBtn" class="btn btn-primary btn-sm">💾 Save Benchmark</button>
+              <button id="saveBbgBtn" class="btn btn-primary btn-sm">💾 Save Benchmark</button>
           </div>
-        </div>
+
+          </div>
+
+          <div style="display:flex; gap:10px; align-items:center; margin-bottom:12px;">
+            <p id="bbgApiStatusDetail" role="status" style="font-size:12px; color:var(--text-muted); flex:1; margin:0;"></p>
+            <button id="refreshBbgStatusBtn" class="btn btn-xs btn-secondary" type="button">Check connection</button>
+          </div>
 
         <!-- ⚡ Quick BOP / OVML Bulk Extraction Panel -->
         <div
@@ -399,27 +405,53 @@
             style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
             <div
               style="font-weight:700; font-size:13px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
-              <span>⚡ Auto-Populate from Bloomberg BOP Deals</span>
-              <span class="text-muted" style="font-size:11.5px; font-weight:400;">(Desktop API & Smart Paste)</span>
+                <span>Bloomberg BOP valuation preview</span>
             </div>
             <div style="display:flex; gap:8px;">
               <button id="fetchBopBtn" class="btn btn-sm btn-primary" type="button"
                 style="padding:6px 14px; font-weight:600;">
                 <span class="spinner"></span>
-                <span class="btn-text">⚡ Fetch & Auto-Fill</span>
+                  <span class="btn-text">Fetch from Terminal</span>
+                </button>
+                <button id="parseBopBtn" class="btn btn-sm btn-secondary" type="button">
+                  <span class="spinner"></span>
+                  <span class="btn-text">Parse pasted text</span>
               </button>
               <button id="clearBopBtn" class="btn btn-sm btn-secondary" type="button"
                 style="padding:6px 12px;">Clear</button>
             </div>
           </div>
-          <textarea id="bopPasteArea" class="paste-area"
+           <textarea id="bopPasteArea" class="paste-area" aria-label="BOP identifiers or pasted OVML valuation table"
             style="min-height:55px; height:60px; font-size:12px; padding:8px 12px; font-family:'JetBrains Mono',monospace;"
             placeholder="Paste BOP deal codes (e.g. BOP1001, BOP1002, BOP1003...) or copy/paste formatted table from OVML here..."></textarea>
           <div style="font-size:11px; color:var(--text-muted); margin-top:5px;">
-            Supported: Standalone BOP deal IDs, OVML tab-delimited exports, or BDP formulas (`=BDP("BOP... Comdty",
-            "FXOPT_PREMIUM")`).
+              For Terminal retrieval, enter each BOP identifier in its matching row, or parse an ID list and review the assignment. Use Parse pasted text for copied OVML values.
+              API requests show connection or field errors here; pasted values are always identified separately.
+            </div>
           </div>
-        </div>
+
+          <section id="bbgPreviewPanel" hidden aria-labelledby="bbgPreviewHeading"
+            style="border:1px solid var(--border-subtle); border-radius:10px; padding:14px; margin-bottom:18px;">
+            <h3 id="bbgPreviewHeading" style="margin:0 0 8px; font-size:14px;">Review fetched values</h3>
+            <p id="bbgPreviewSummary" role="status" aria-live="polite" style="font-size:12px;"></p>
+            <ul id="bbgPreviewMessages" style="font-size:12px; color:var(--text-secondary);"></ul>
+            <div class="table-container">
+              <table>
+                <thead><tr><th>Structure</th><th>BOP ID</th><th>Upper strike</th><th>Lower strike</th><th>Premium ($/bbl)</th><th>Swap ref</th><th>Valuation time</th><th>Validation / source time</th></tr></thead>
+                <tbody id="bbgPreviewBody"></tbody>
+              </table>
+            </div>
+            <p id="bbgPreviewHelp" style="font-size:12px; color:var(--text-muted);">Check every structure, value and valuation time before applying.</p>
+            <div style="display:flex; gap:8px;">
+              <button id="applyBbgPreviewBtn" class="btn btn-sm btn-primary" type="button" disabled>I reviewed these values — apply to draft</button>
+              <button id="dismissBbgPreviewBtn" class="btn btn-sm btn-secondary" type="button">Dismiss preview</button>
+            </div>
+          </section>
+
+          <div style="display:flex; justify-content:space-between; gap:10px; align-items:center; margin-bottom:10px;">
+            <span id="bbgDraftStatus" role="status" style="font-size:12px; color:var(--text-muted);"></span>
+            <button id="discardBbgDraftBtn" class="btn btn-xs btn-secondary" type="button">Restore saved values</button>
+          </div>
 
         <div class="table-container">
           <table>
@@ -444,7 +476,8 @@
 
         <div class="card-footer-tip">
           💡 <strong>Tip:</strong> Upper ATM, Lower Strike and Swap Ref are linked by tenor. Enter any one to
-          calculate the others; clearing any one clears the linked values for both bands.
+            calculate the others during manual entry; clearing any one clears the linked values for both bands.
+            Terminal values retain their individual strikes, forward and valuation time. Manual changes are recorded separately.
         </div>
       </div>
     </div>
@@ -863,13 +896,14 @@
     <div class="toast-container" id="toastContainer"></div>
 
     <script src="bbg_fields.js?v=1"></script>
+    <script src="bloomberg.js?v=1"></script>
     <script src="band_colors.js?v=1"></script>
     <script src="structure_sorting.js?v=1"></script>
     <script src="session_dropdown.js?v=2"></script>
     <script src="ranking.js?v=4"></script>
     <script src="tenor_presets.js?v=1"></script>
     <script src="date_format.js?v=1"></script>
-    <script src="app.js?v=32"></script>
+    <script src="app.js?v=33"></script>
 </body>
 
 </html>

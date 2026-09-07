@@ -1,0 +1,21 @@
+{
+  "host": "127.0.0.1",
+  "port": 8194,
+  "connect_timeout_ms": 3000,
+  "service_timeout_ms": 5000,
+  "request_timeout_ms": 10000,
+  "total_timeout_ms": 20000,
+  "security_suffix": "Comdty",
+  "field_map": {
+    "premium": "FXOPT_PREMIUM",
+    "atm_strike": "FXOPT_STRIKE",
+    "lower_strike": "",
+    "swap_ref": "FXOPT_FORWARD",
+    "valuation_at": "FXOPT_VALUATION_TIME"
+  },
+  "overrides": {},
+  "premium_unit": "",
+  "valuation_timezone": "",
+  "verified": false,
+  "verification_note": ""
+}

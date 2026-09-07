@@ -49,7 +49,13 @@ def legacy_snapshot(session, responses, insights):
         tenor, _, band = key.partition("|")
         benchmarks.append({"tenor": b.get("tenor") or tenor, "band": b.get("band") or band,
                            **{field: b.get(field) for field in ("premium", "atm_strike", "lower_strike", "swap_ref")},
-                           "valuation_at": legacy_timestamp(b.get("timestamp") or b.get("valuation_at"), day)["value"], "bop_id": b.get("bop_id") or None})
+                           # An API valuation date must not be replaced by the RFQ date
+                           # when its compatibility timestamp contains only a clock time.
+                           "valuation_at": legacy_timestamp(b.get("valuation_at") or b.get("timestamp"), day)["value"],
+                           "bop_id": b.get("bop_id") or None,
+                           **{field: deepcopy(b[field]) for field in
+                              ("source", "provenance", "validation_status", "validation_errors", "retrieved_at")
+                              if field in b}})
     return {"date": day, "context": {"commodity": session.get("commodity") or "Brent (CO1)", "instrument": "APO_PUT_SPREAD", "currency": "USD", "premium_unit": "USD/bbl", "timezone": "Asia/Kuala_Lumpur"},
             "sent_at": sent, "structures": structures, "responses": cps, "benchmarks": benchmarks, "insights": insights}
 

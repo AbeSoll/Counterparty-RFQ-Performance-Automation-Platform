@@ -1,0 +1,5 @@
+# Optional Bloomberg Desktop API dependency; install into the same environment
+# used by start.bat/web_app.py on the Bloomberg Terminal PC.
+# Official distribution: https://professional.bloomberg.com/support/api-library/
+--index-url https://blpapi.bloomberg.com/repository/releases/python/simple/
+blpapi>=3.24.6
