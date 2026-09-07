@@ -664,9 +664,40 @@ async function init() {
         loadSummaryMatrix();
       } else if (targetId === 'bbgTab') {
         renderBbgTable();
+      } else if (targetId === 'analyticsTab') {
+        renderAnalyticsDashboard();
       }
     });
   });
+
+  // Setup Executive Analytics Controls
+  const analyticsSwitcher = $('#analyticsStructureSwitcher');
+  if (analyticsSwitcher) {
+    analyticsSwitcher.addEventListener('click', (e) => {
+      const btn = e.target.closest('.btn-structure');
+      if (!btn || !btn.dataset.band) return;
+      analyticsSwitcher.querySelectorAll('.btn-structure').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      state.analyticsBand = btn.dataset.band;
+      renderAnalyticsDashboard();
+    });
+  }
+
+  const refreshAnalyticsBtn = $('#refreshAnalyticsBtn');
+  if (refreshAnalyticsBtn) {
+    refreshAnalyticsBtn.addEventListener('click', async () => {
+      const origText = refreshAnalyticsBtn.innerHTML;
+      refreshAnalyticsBtn.disabled = true;
+      refreshAnalyticsBtn.innerHTML = '🔄 Refreshing...';
+      try {
+        await renderAnalyticsDashboard(true);
+        showToast('Analytics refreshed', 'info');
+      } finally {
+        refreshAnalyticsBtn.disabled = false;
+        refreshAnalyticsBtn.innerHTML = origText;
+      }
+    });
+  }
 
   // 2. Setup Session Modal Triggers
   sessionConfigBtn.addEventListener('click', () => {
@@ -949,7 +980,14 @@ function setActiveSession(session, source) {
   if (sessionChanged) {
     state.insightRatings = {};
     state.insightDirtyCPs.clear();
+    state.analyticsData = null;
     if (insightRationaleInput) insightRationaleInput.value = '';
+    if (typeof RFQAnalytics !== 'undefined' && RFQAnalytics.destroyAllCharts) {
+      RFQAnalytics.destroyAllCharts();
+    }
+    if ($('#analyticsTab')?.classList.contains('active')) {
+      renderAnalyticsDashboard(true);
+    }
   }
   if (!Array.isArray(session?.tenor_band_pairs)) {
     console.warn(
@@ -1086,6 +1124,7 @@ async function loadSupportedCPs() {
 }
 
 async function loadSessionData() {
+  state.analyticsData = null;
   try {
     const res = await rfqFetch('/api/session');
     const data = await res.json();
@@ -2873,6 +2912,7 @@ async function loadSummaryMatrix() {
     state.insightDirtyCPs.clear();
     if (insightRationaleInput) insightRationaleInput.value = '';
     if (insightSaveStatus) insightSaveStatus.textContent = 'No unsaved changes';
+    state.analyticsData = data;
     renderSummaryDashboard(data);
   } catch (e) {
     showToast('Failed to load summary matrix: ' + e.message, 'error');
@@ -4324,27 +4364,123 @@ function updateMasterSyncBadge(syncResult) {
   }
 }
 
-async function handleSyncMasterExcel() {
-  const dot = $('#masterSyncDot');
-  const text = $('#masterSyncText');
-  if (dot) dot.style.background = '#3b82f6';
-  if (text) text.textContent = 'Excel: Syncing...';
+// ================================================================
+// Executive Treasury & Commodity Hedging Analytics Dashboard
+// ================================================================
+async function renderAnalyticsDashboard(forceReload = false) {
+  const activeBand = state.analyticsBand || '-5';
+  state.analyticsBand = activeBand;
+
+  const switcher = $('#analyticsStructureSwitcher');
+  if (switcher) {
+    switcher.querySelectorAll('.btn-structure').forEach(btn => {
+      const isActive = btn.dataset.band === activeBand;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+    });
+  }
 
   try {
-    const res = await rfqFetch('/api/sync-master-excel', { method: 'POST' });
-    const data = await res.json();
-    updateMasterSyncBadge(data);
-    if (data.success) {
-      showToast('Master Excel (FY2027 PCHP CP P&R Analysis.xlsx) live synced successfully', 'success');
-    } else if (data.locked) {
-      showToast(data.message, 'warning');
-    } else {
-      showToast(data.message || 'Sync failed', 'error');
+    if (forceReload || !state.analyticsData) {
+      const res = await rfqFetch('/api/summary');
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        throw new Error(data.detail || data.error || `Summary API failed (${res.status})`);
+      }
+      state.analyticsData = data;
     }
+
+    const data = state.analyticsData;
+    if (!data || typeof RFQAnalytics === 'undefined') return;
+
+    // 1. Calculate Financial Analytics Models
+    const leaderboard = RFQAnalytics.computePackageLeaderboard(data, activeBand);
+    const dispersion = RFQAnalytics.computeTenorDispersion(data, activeBand);
+    const latency = RFQAnalytics.computeLatencyVsPrice(data, activeBand);
+    const panel = RFQAnalytics.computePanelHealth(data);
+
+    // 2. Populate 4 KPI Metrics
+    const kpiBestCp = $('#kpiBestCp');
+    const kpiBestCpSub = $('#kpiBestCpSub');
+    if (kpiBestCp && kpiBestCpSub) {
+      if (leaderboard?.bestCp) {
+        kpiBestCp.innerHTML = `${escHtml(leaderboard.bestCp.cpName)} <span class="unit">$${RFQAnalytics.formatPremium(leaderboard.bestCp.packageCost)}/bbl</span>`;
+        kpiBestCpSub.textContent = `Rank #1 · Delta vs BBG: ${RFQAnalytics.formatDelta(leaderboard.bestCp.deltaVsBbg)}/bbl`;
+      } else {
+        kpiBestCp.innerHTML = `— <span class="unit">$/bbl</span>`;
+        kpiBestCpSub.textContent = `No complete quotes for ${activeBand} band`;
+      }
+    }
+
+    const kpiSavingsDelta = $('#kpiSavingsDelta');
+    const kpiSavingsDeltaSub = $('#kpiSavingsDeltaSub');
+    if (kpiSavingsDelta && kpiSavingsDeltaSub) {
+      if (leaderboard?.bestCp && leaderboard.bestCp.deltaVsBbg !== null) {
+        const delta = leaderboard.bestCp.deltaVsBbg;
+        const sign = delta > 0 ? '+' : '';
+        const isSaving = delta < -0.0001;
+        const isWithinTol = Math.abs(delta) <= 0.015;
+        const color = isSaving ? 'var(--green)' : (isWithinTol ? 'var(--amber)' : 'var(--red)');
+        kpiSavingsDelta.innerHTML = `<span style="color:${color}">${sign}$${Math.abs(delta).toFixed(3)}</span> <span class="unit">$/bbl</span>`;
+        kpiSavingsDeltaSub.textContent = isSaving
+          ? `Saving $${Math.abs(delta).toFixed(3)}/bbl vs BBG Mid ($${RFQAnalytics.formatPremium(leaderboard.bbgPackage)})`
+          : (isWithinTol
+              ? `At-market tolerance vs BBG Mid ($${RFQAnalytics.formatPremium(leaderboard.bbgPackage)})`
+              : `Premium above BBG Mid ($${RFQAnalytics.formatPremium(leaderboard.bbgPackage)})`);
+      } else {
+        kpiSavingsDelta.innerHTML = `— <span class="unit">$/bbl</span>`;
+        kpiSavingsDeltaSub.textContent = `BBG reference unavailable`;
+      }
+    }
+
+    const kpiPanelRate = $('#kpiPanelRate');
+    const kpiPanelRateSub = $('#kpiPanelRateSub');
+    if (kpiPanelRate && kpiPanelRateSub) {
+      if (panel) {
+        kpiPanelRate.innerHTML = `${panel.quoted_count} / ${panel.total_panel} <span class="unit">CPs (${panel.participation_rate.toFixed(1)}%)</span>`;
+        kpiPanelRateSub.textContent = panel.passed_count > 0
+          ? `${panel.passed_count} Passed (${panel.passed_cps.join(', ')})`
+          : '100% Panel Participation';
+      }
+    }
+
+    const kpiSpreadRange = $('#kpiSpreadRange');
+    const kpiSpreadRangeSub = $('#kpiSpreadRangeSub');
+    if (kpiSpreadRange && kpiSpreadRangeSub) {
+      if (leaderboard && leaderboard.spreadRange !== null && leaderboard.rankings.length > 1) {
+        kpiSpreadRange.innerHTML = `$${RFQAnalytics.formatPremium(leaderboard.spreadRange)} <span class="unit">$/bbl</span>`;
+        const minCost = RFQAnalytics.formatPremium(leaderboard.rankings[0].packageCost);
+        const maxCost = RFQAnalytics.formatPremium(leaderboard.rankings[leaderboard.rankings.length - 1].packageCost);
+        kpiSpreadRangeSub.textContent = `Min $${minCost} to Max $${maxCost}`;
+      } else {
+        kpiSpreadRange.innerHTML = `— <span class="unit">$/bbl</span>`;
+        kpiSpreadRangeSub.textContent = `Single or zero quotes available`;
+      }
+    }
+
+    // 3. Render 4 Cartesian Visualizations
+    RFQAnalytics.renderLeaderboardChart($('#chartLeaderboard'), leaderboard);
+    RFQAnalytics.renderTenorDispersionChart($('#chartTenorDispersion'), dispersion);
+    RFQAnalytics.renderLatencyScatterChart($('#chartLatency'), latency);
+    RFQAnalytics.renderPanelHealthChart($('#chartPanelHealth'), panel);
+
   } catch (err) {
-    updateMasterSyncBadge({ success: false });
-    showToast('Failed to sync master workbook: ' + err.message, 'error');
+    showToast('Failed to load analytics: ' + err.message, 'error');
   }
+}
+
+function renderAnalyticsChartsOnly() {
+  if (!state.analyticsData || typeof RFQAnalytics === 'undefined') return;
+  const activeBand = state.analyticsBand || '-5';
+  const leaderboard = RFQAnalytics.computePackageLeaderboard(state.analyticsData, activeBand);
+  const dispersion = RFQAnalytics.computeTenorDispersion(state.analyticsData, activeBand);
+  const latency = RFQAnalytics.computeLatencyVsPrice(state.analyticsData, activeBand);
+  const panel = RFQAnalytics.computePanelHealth(state.analyticsData);
+
+  RFQAnalytics.renderLeaderboardChart($('#chartLeaderboard'), leaderboard);
+  RFQAnalytics.renderTenorDispersionChart($('#chartTenorDispersion'), dispersion);
+  RFQAnalytics.renderLatencyScatterChart($('#chartLatency'), latency);
+  RFQAnalytics.renderPanelHealthChart($('#chartPanelHealth'), panel);
 }
 
 async function handleIngestMasterExcel() {
@@ -4414,6 +4550,9 @@ function applyTheme(theme) {
       btn.title = 'Switch to Day Mode';
       btn.innerHTML = '☀️ <span id="themeToggleText">Day Mode</span>';
     }
+  }
+  if (typeof RFQAnalytics !== 'undefined' && state.analyticsData) {
+    renderAnalyticsChartsOnly();
   }
 }
 function formatDateDDMMYYYY(dateStr) {

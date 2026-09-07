@@ -34,6 +34,7 @@
           id="bbgBadge">0/8</span></button>
       <button class="nav-tab" data-tab="summaryTab">📊 Live Comparison <span class="tab-badge" id="approvedBadge">0
           CP</span></button>
+      <button class="nav-tab" data-tab="analyticsTab">📊 Executive Analytics</button>
       <a class="nav-tab nav-tab--utility" href="/import.html">Workbook upload</a>
     </nav>
 
@@ -894,6 +895,96 @@
       </div>
     </div>
 
+    <!-- ======================================================== -->
+    <!-- TAB 4: EXECUTIVE TREASURY & COMMODITY HEDGING ANALYTICS   -->
+    <!-- ======================================================== -->
+    <div class="tab-pane" id="analyticsTab">
+      <div class="tab-card">
+        <div class="analytics-header-strip">
+          <div class="analytics-header-titles">
+            <h3>📊 Executive Treasury &amp; Commodity Hedging Analytics</h3>
+            <p>Oil &amp; Gas Exposure Management · Brent APO Put Spread · Decision-Driven RFQ Performance</p>
+          </div>
+          <div class="analytics-toolbar-controls">
+            <div class="analytics-structure-switcher" id="analyticsStructureSwitcher" role="group" aria-label="Protection Structure">
+              <button type="button" class="btn-structure active" data-band="-5">+5 OTM Put Spread (-$5)</button>
+              <button type="button" class="btn-structure" data-band="-10">+10 OTM Put Spread (-$10)</button>
+            </div>
+            <button id="refreshAnalyticsBtn" class="btn btn-outline btn-sm">🔄 Refresh Analytics</button>
+          </div>
+        </div>
+
+        <!-- KPI Summary Cards (4 Non-slop Metrics) -->
+        <div class="analytics-kpi-grid">
+          <div class="analytics-kpi-card" id="kpiCardBestCp">
+            <div class="analytics-kpi-title">Best Package Quote (Cost Minimization)</div>
+            <div class="analytics-kpi-value" id="kpiBestCp">— <span class="unit">$/bbl</span></div>
+            <div class="analytics-kpi-sub" id="kpiBestCpSub">Lowest total premium across all tenors</div>
+          </div>
+          <div class="analytics-kpi-card" id="kpiCardSavingsDelta">
+            <div class="analytics-kpi-title">Execution Edge vs BBG Mid</div>
+            <div class="analytics-kpi-value" id="kpiSavingsDelta">— <span class="unit">$/bbl</span></div>
+            <div class="analytics-kpi-sub" id="kpiSavingsDeltaSub">Benchmark savings against Bloomberg Mid</div>
+          </div>
+          <div class="analytics-kpi-card" id="kpiCardPanelRate">
+            <div class="analytics-kpi-title">Panel Participation Rate</div>
+            <div class="analytics-kpi-value" id="kpiPanelRate">— <span class="unit">CPs</span></div>
+            <div class="analytics-kpi-sub" id="kpiPanelRateSub">13 Quoted · 2 Passed</div>
+          </div>
+          <div class="analytics-kpi-card" id="kpiCardSpreadRange">
+            <div class="analytics-kpi-title">Market Dispersion Spread</div>
+            <div class="analytics-kpi-value" id="kpiSpreadRange">— <span class="unit">$/bbl</span></div>
+            <div class="analytics-kpi-sub" id="kpiSpreadRangeSub">Spread between best and worst CP quote</div>
+          </div>
+        </div>
+
+        <!-- Visualizations Grid (Strictly 4 Cartesian visual decisions) -->
+        <div class="analytics-grid">
+          <div class="analytics-card" id="analyticsCardLeaderboard">
+            <div class="analytics-card-header">
+              <h4 class="analytics-card-title">1. Package Cost Leaderboard vs Bloomberg Mid</h4>
+              <p class="analytics-card-sub">Ranked by Total Package Premium ($/bbl). Lower cost = optimal execution.</p>
+            </div>
+            <div class="analytics-chart-wrap">
+              <canvas id="chartLeaderboard"></canvas>
+            </div>
+          </div>
+
+          <div class="analytics-card" id="analyticsCardTenorDispersion">
+            <div class="analytics-card-header">
+              <h4 class="analytics-card-title">2. Tenor-by-Tenor Price Dispersion</h4>
+              <p class="analytics-card-sub">Min Quote vs Max Quote Range per Contract Tenor compared to Bloomberg Mid.</p>
+            </div>
+            <div class="analytics-chart-wrap">
+              <canvas id="chartTenorDispersion"></canvas>
+            </div>
+          </div>
+
+          <div class="analytics-card" id="analyticsCardLatency">
+            <div class="analytics-card-header">
+              <h4 class="analytics-card-title">3. Quote Latency vs Pricing Edge</h4>
+              <p class="analytics-card-sub">Response Time from RFQ Blast (Minutes) vs Price Delta against Bloomberg ($/bbl).</p>
+            </div>
+            <div class="analytics-chart-wrap">
+              <canvas id="chartLatency"></canvas>
+            </div>
+          </div>
+
+          <div class="analytics-card" id="analyticsCardPanelHealth">
+            <div class="analytics-card-header">
+              <h4 class="analytics-card-title">4. Panel Engagement &amp; Quoting Health</h4>
+              <p class="analytics-card-sub">Active Panelists with Complete Quotes vs Counterparties who Passed / Declined.</p>
+            </div>
+            <div class="analytics-chart-wrap">
+              <canvas id="chartPanelHealth"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
     <!-- Custom Confirmation Modal (Enterprise Non-blocking) -->
     <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true"
       aria-labelledby="confirmModalTitleText" aria-describedby="confirmModalMessage" style="z-index: 2000;">
@@ -956,7 +1047,9 @@
     <script src="ranking.js?v=4"></script>
     <script src="tenor_presets.js?v=1"></script>
     <script src="date_format.js?v=1"></script>
-    <script src="app.js?v=34"></script>
+    <script src="vendor/chart.umd.min.js"></script>
+    <script src="analytics.js?v=1"></script>
+    <script src="app.js?v=35"></script>
 </body>
 
 </html>
