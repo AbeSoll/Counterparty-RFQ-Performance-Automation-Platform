@@ -18,6 +18,7 @@
     <section class="import-panel" aria-labelledby="uploadTitle">
       <h2 id="uploadTitle">Choose your source</h2>
       <p>The current GCEM workbook layout is supported. Other worksheets are listed with an explanation.</p>
+      <p>Dates display as DD/MM/YYYY. Times use Malaysia time (MYT). Original workbook values remain visible in the source evidence.</p>
       <form id="uploadForm">
         <label for="workbookFile">Excel workbook (.xlsx, up to <span id="uploadLimit">25 MiB</span>)</label>
         <input id="workbookFile" name="file" type="file" accept=".xlsx" required>
@@ -67,6 +68,7 @@
     </div>
   </div>
 
-  <script src="import.js?v=20260906_5"></script>
+  <script src="date_format.js?v=1"></script>
+  <script src="import.js?v=20260907_1"></script>
 </body>
 </html>

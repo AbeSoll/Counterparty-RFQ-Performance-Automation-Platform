@@ -220,15 +220,18 @@ def validate_corrections(corrections, preview):
     if not isinstance(corrections, list) or len(corrections) > 2000:
         raise ImportFailure("INVALID_CORRECTION", "Corrections must be a list of at most 2000 cell changes.", 400)
     allowed = {c["sheet_name"] for c in preview["candidates"]}
-    exposed_cells = {c["sheet_name"]: set(c["provenance"]) for c in preview["candidates"]}
+    exposed_cells = {}
+    for candidate in preview["candidates"]:
+        exposed_cells.setdefault(candidate["sheet_name"], set()).update(candidate["provenance"])
     clean, seen = [], set()
     for item in corrections:
         if not isinstance(item, dict): raise ImportFailure("INVALID_CORRECTION", "Each correction must be an object.", 400)
         sheet, cell, value, reason = item.get("sheet_name"), item.get("cell"), item.get("value"), item.get("reason")
         if not isinstance(sheet, str) or sheet not in allowed or not isinstance(cell, str):
             raise ImportFailure("INVALID_CORRECTION", "Choose a cell in a supported RFQ worksheet.", 400)
-        if cell != "@rfq_date" and not re.fullmatch(r"(?:C|E|H|I|J|K|L|M|N|O|P|Q|R)(?:1[7-9]|[2-9]\d|\d{3,6})", cell):
-            raise ImportFailure("INVALID_CORRECTION", "Only known-layout business input cells can be corrected.", 400)
+        if cell != "@rfq_date" and (not re.fullmatch(r"(?:C|E|H|I|J|K|L|M|N|O|P|Q|R)[1-9]\d{0,6}", cell)
+                                    or int(re.search(r"\d+$", cell).group()) > 1048576):
+            raise ImportFailure("INVALID_CORRECTION", "Only supported business input cells can be corrected.", 400)
         if cell != "@rfq_date" and cell not in exposed_cells[sheet]:
             raise ImportFailure("INVALID_CORRECTION", "Choose a source cell exposed in the extraction evidence.", 400)
         if value is not None and not isinstance(value, str):
@@ -237,10 +240,13 @@ def validate_corrections(corrections, preview):
             raise ImportFailure("INVALID_CORRECTION", "Each correction needs a short reason and bounded literal value.", 400)
         if cell == "@rfq_date":
             try:
+                if re.fullmatch(r"\d{2}/\d{2}/\d{4}", value or ""):
+                    day, month, year = map(int, value.split("/"))
+                    value = date(year, month, day).isoformat()
                 if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value or ""): raise ValueError()
                 date.fromisoformat(value)
             except ValueError as exc:
-                raise ImportFailure("INVALID_CORRECTION", "The corrected RFQ date must be a valid ISO date.", 400) from exc
+                raise ImportFailure("INVALID_CORRECTION", "Enter a valid RFQ date as DD/MM/YYYY (for example 06/09/2026 for 6 September 2026). ISO YYYY-MM-DD is also accepted.", 400) from exc
         key = (sheet, cell)
         if key in seen: raise ImportFailure("INVALID_CORRECTION", "A cell may have only one saved correction.", 400)
         seen.add(key)

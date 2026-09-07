@@ -395,6 +395,8 @@ def extract_known_sheet(r, candidate_id, header_row=16, max_row=None, rfq_index=
                     f"The supplied {label} conflicts with the supported Brent indicative template.", value_ref)
     structures, benchmarks, responses, seen = [], [], {}, set()
     for row in starts:
+        if max_row is not None and row + len(CANONICAL_CPS) - 1 > max_row:
+            r.issue("RFQ_BOUNDARY_UNKNOWN", "The counterparty block overlaps the next RFQ header; confirm the worksheet boundaries.", f"E{row}")
         tenor_raw = r.read(f"E{row}")
         tenor = normalize_tenor(tenor_raw or "")
         if not tenor:

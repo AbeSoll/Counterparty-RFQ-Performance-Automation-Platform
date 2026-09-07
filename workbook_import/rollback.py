@@ -112,6 +112,8 @@ def get_batch_detail(service, batch_id):
             "counts": result.get("counts", {}),
             "database_status": result.get("database_status", "committed"),
             "output_status": result.get("output_status", "not_requested"),
+            "outputs": result.get("outputs", []),
+            "output_error": result.get("output_error"),
             "items": items,
             "reports": reports,
             "rollback_info": result.get("rollback"),
@@ -131,6 +133,7 @@ def preview_rollback(service, batch_id):
                 "state": "rolled_back",
                 "can_rollback": False,
                 "already_rolled_back": True,
+                "rollback_info": json.loads(b_row["result_json"]).get("rollback"),
                 "blocking_reasons": ["This import batch has already been rolled back."],
                 "effects": [],
                 "affected_reports": [],
@@ -174,11 +177,19 @@ def preview_rollback(service, batch_id):
             live_active = live["active_revision_id"]
             live_row_ver = live["row_version"]
 
-            # 1. Check if active pointer has diverged (subsequent revision or edit)
-            if live_active != new_rev:
-                blocking_reasons.append(
-                    f"RFQ session {sid} was modified after this import (active revision {live_active[:8]}… != imported revision {new_rev[:8]}…)."
-                )
+            # Require the original post-import state, even if a later rollback
+            # returned the active pointer to the same revision (the ABA case).
+            expected_row_ver = item["after_row_version"]
+            if live["deleted_at"] is not None or live_active is None:
+                reason = "Session was deleted or deactivated after this import."
+            elif live_active != new_rev:
+                reason = "Active revision changed due to subsequent edits."
+            elif live_row_ver != expected_row_ver:
+                reason = "Session row version changed after this import, even though the imported revision is active again."
+            else:
+                reason = None
+            if reason:
+                blocking_reasons.append(f"RFQ session {sid} was modified after this import. {reason} (current row version {live_row_ver}; expected {expected_row_ver}).")
                 effects.append({
                     "session_id": sid,
                     "action": "diverged",
@@ -186,7 +197,8 @@ def preview_rollback(service, batch_id):
                     "current_revision_id": live_active,
                     "expected_revision_id": new_rev,
                     "current_row_version": live_row_ver,
-                    "reason": "Active revision changed due to subsequent edits.",
+                    "expected_row_version": expected_row_ver,
+                    "reason": reason,
                 })
                 continue
 

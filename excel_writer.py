@@ -15,6 +15,7 @@ import io
 import os
 import re
 import shutil
+import tempfile
 import zipfile
 import xml.etree.ElementTree as ET
 from datetime import datetime
@@ -273,13 +274,17 @@ class RFQExcelWriter:
         # Write to temp file in the same directory, then atomically replace
         tmp_target = target_path.with_suffix(".tmp_sync.xlsx")
         try:
-            self._export_sessions_to_package(
-                sessions_to_export=[(session_data, approved_cps)],
-                output_path=tmp_target,
-                prune_unrelated=False,
-            )
+            # Sync starts with the target's current contents, including other months.
+            with tempfile.TemporaryDirectory(prefix="rfq-master-sync-") as scratch:
+                snapshot = Path(scratch) / "master.xlsx"
+                shutil.copyfile(target_path, snapshot)
+                RFQExcelWriter(template_path=snapshot)._export_sessions_to_package(
+                    sessions_to_export=[(session_data, approved_cps)],
+                    output_path=tmp_target,
+                    prune_unrelated=False,
+                )
             # Atomically replace target
-            shutil.move(str(tmp_target), str(target_path))
+            os.replace(tmp_target, target_path)
             return {
                 "success": True,
                 "path": str(target_path),
@@ -341,14 +346,17 @@ class RFQExcelWriter:
 
         tmp_target = target_path.with_suffix(".tmp_sync.xlsx")
         try:
-            self.export_monthly_master(
-                month_str,
-                sessions_dict,
-                tmp_target,
-                insight_scores=insight_scores,
-                prune_unrelated=False,
-            )
-            shutil.move(str(tmp_target), str(target_path))
+            with tempfile.TemporaryDirectory(prefix="rfq-master-sync-") as scratch:
+                snapshot = Path(scratch) / "master.xlsx"
+                shutil.copyfile(target_path, snapshot)
+                RFQExcelWriter(template_path=snapshot).export_monthly_master(
+                    month_str,
+                    sessions_dict,
+                    tmp_target,
+                    insight_scores=insight_scores,
+                    prune_unrelated=False,
+                )
+            os.replace(tmp_target, target_path)
             return {
                 "success": True,
                 "path": str(target_path),

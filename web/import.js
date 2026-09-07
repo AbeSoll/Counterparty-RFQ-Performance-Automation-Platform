@@ -51,7 +51,7 @@
     history.replaceState(null, '', `?preview=${encodeURIComponent(preview.preview_id)}`);
     decisionReaders = []; exclusions = [];
     byId('previewPanel').hidden = false;
-    byId('previewSummary').textContent = `${preview.candidates.length} RFQ candidate(s) across ${preview.sheets.length} worksheet(s). Preview expires ${new Date(preview.expires_at).toLocaleString()}.`;
+    byId('previewSummary').textContent = `${preview.candidates.length} RFQ candidate(s) across ${preview.sheets.length} worksheet(s). Preview expires ${RFQDates.dateTime(preview.expires_at)}.`;
     const sheets = byId('sheetResults'); sheets.replaceChildren(table(['Worksheet', 'Classification', 'Layout Adapter', 'Explanation'], preview.sheets.map(sheet => [
       sheet.sheet_name,
       labels[sheet.type] || sheet.type,
@@ -72,15 +72,15 @@
       const summaryParts = [
         candidate.sheet_name,
         rfqLabel,
-        payload.date || 'Date unresolved',
+        RFQDates.date(payload.date, 'Date unresolved'),
         labels[candidate.status] || candidate.status,
         `${candidate.findings.length} finding(s)`
       ].filter(Boolean);
       details.append(element('summary', summaryParts.join(' · ')));
-      const adapterMeta = candidate.layout_adapter_id ? `Adapter: ${candidate.layout_adapter_id} (v${candidate.layout_adapter_version || '1.0'}) · ` : '';
-      details.append(element('p', `${adapterMeta}${payload.structures.length} structure(s), ${payload.responses.length} responding CP(s). Sent time: ${payload.sent_at.value || 'Missing'}.`));
-      details.append(table(['Tenor', 'Band', 'Benchmark premium', 'Benchmark time'], payload.benchmarks.map(b => [b.tenor, b.band, b.premium, b.valuation_at])));
-      const quotes = payload.responses.flatMap(cp => cp.quotes.map(q => [cp.cp, q.tenor, q.band, q.premium, q.swap_ref, cp.arrival_at.value, q.is_synthetic ? 'Synthetic' : 'Supplied']));
+      const adapterMeta = candidate.adapter_id ? `Adapter: ${candidate.adapter_id} (v${candidate.adapter_version || '1.0'}) · ` : '';
+      details.append(element('p', `${adapterMeta}${payload.structures.length} structure(s), ${payload.responses.length} responding CP(s). Sent time: ${RFQDates.dateTime(payload.sent_at.value)}.`));
+      details.append(table(['Tenor', 'Band', 'Benchmark premium', 'Benchmark time'], payload.benchmarks.map(b => [b.tenor, b.band, b.premium, RFQDates.dateTime(b.valuation_at)])));
+      const quotes = payload.responses.flatMap(cp => cp.quotes.map(q => [cp.cp, q.tenor, q.band, q.premium, q.swap_ref, RFQDates.dateTime(cp.arrival_at.value), q.is_synthetic ? 'Synthetic' : 'Supplied']));
       details.append(table(['CP', 'Tenor', 'Band', 'Premium', 'Swap reference', 'Arrival', 'Origin'], quotes));
       const findings = element('details'); findings.append(element('summary', 'Validation and review findings'));
       findings.append(table(['Severity', 'Field / cell', 'Finding'], candidate.findings.map(f => [f.severity, f.range || 'Worksheet', f.message])));
@@ -126,14 +126,16 @@
     const panel = element('div', undefined, 'batch-panel');
     const header = element('div', undefined, 'batch-header');
     header.append(element('h3', 'Import Batch Results'));
-    const statusBadge = element('span', batch.replayed ? 'Replayed' : 'Committed', 'batch-badge badge-success');
+    const isRolledBack = batch.state === 'rolled_back';
+    const statusBadge = element('span', isRolledBack ? 'Rolled Back' : batch.replayed ? 'Replayed' : 'Committed', `batch-badge ${isRolledBack ? 'badge-rolledback' : 'badge-success'}`);
     header.append(statusBadge);
     panel.append(header);
 
     const meta = element('div', undefined, 'batch-meta');
     meta.append(element('p', `Batch ID: ${batch.batch_id}`));
     meta.append(element('p', `Counts: ${batch.counts.create} created · ${batch.counts.revision} revised · ${batch.counts.no_change} unchanged · ${batch.counts.skip} skipped`));
-    meta.append(element('p', `Database: ${batch.database_status} · Output status: ${batch.output_status}`));
+    meta.append(element('p', `Database: ${batch.state || batch.database_status} · Output status: ${batch.output_status}`));
+    if (isRolledBack) meta.append(element('p', 'This batch was rolled back. Its Excel reports describe the historical imported revisions and are marked stale.', 'review-error'));
     panel.append(meta);
 
     if (batch.items && batch.items.length) {
@@ -142,7 +144,7 @@
         item.action.replace('_', ' '),
         item.prior_revision_id ? item.prior_revision_id.slice(0, 8) + '…' : 'None',
         item.new_revision_id ? item.new_revision_id.slice(0, 8) + '…' : 'None',
-        item.before_row_version != null ? `v${item.before_row_version} → v${item.after_row_version}` : 'New (v1)',
+        item.action === 'skip' ? 'Unchanged' : item.before_row_version != null ? `v${item.before_row_version} → v${item.after_row_version}` : 'New (v1)',
         item.reason || 'None'
       ]);
       panel.append(element('h4', 'Committed RFQ Items'));
@@ -163,7 +165,7 @@
       exportSection.append(element('p', `Excel output failed: ${batch.output_error}`, 'review-error'));
     }
 
-    actionButton(exportSection, batch.output_status === 'succeeded' ? 'Regenerate Excel output' : 'Generate Excel output from frozen revisions', async () => {
+    actionButton(exportSection, batch.output_status === 'succeeded' ? 'Verify or retry Excel output' : 'Generate Excel output from frozen revisions', async () => {
       const result = await post(`/api/import-batches/${batch.batch_id}/export`, {});
       renderBatchResults(result);
       byId('importStatus').textContent = result.output_status === 'failed'
@@ -198,7 +200,7 @@
   function renderCorrections(preview) {
     const root = byId('correctionResults'); root.replaceChildren();
     const panel = element('details'); panel.append(element('summary', 'Correct extracted values (with a reason)')); root.append(panel);
-    panel.append(element('p', 'Use the source cell shown in the evidence, for example N17 for premium or Q17 for sent time. Use @rfq_date with YYYY-MM-DD to resolve an ambiguous date. Each saved correction resets candidate decisions and acknowledgements.'));
+    panel.append(element('p', 'Use the source cell shown in the evidence, for example N17 for premium or Q17 for sent time. Use @rfq_date with DD/MM/YYYY to confirm the intended RFQ date, for example 06/09/2026 for 6 September 2026. Each saved correction resets candidate decisions and acknowledgements.'));
     const sheet = control(panel, 'Worksheet', 'select');
     Array.from(new Set(preview.candidates.map(c => c.sheet_name))).forEach(name => option(sheet, name, name));
     const cell = control(panel, 'Cell or @rfq_date'); cell.placeholder = 'N17';
@@ -211,7 +213,7 @@
       await saveReview({corrections: [...preview.corrections.filter(c => c.sheet_name !== change.sheet_name || c.cell !== change.cell), change]});
     });
     preview.corrections.forEach(c => {
-      const row = element('div'); row.append(element('p', `${c.sheet_name} / ${c.cell}: ${c.value === null ? 'Missing' : c.value === '' ? 'Blank' : c.value} — ${c.reason}`));
+      const row = element('div'); row.append(element('p', `${c.sheet_name} / ${c.cell}: ${c.value === null ? 'Missing' : c.value === '' ? 'Blank' : c.cell === '@rfq_date' ? RFQDates.date(c.value) : c.value} — ${c.reason}`));
       actionButton(row, `Remove correction ${c.sheet_name} ${c.cell}`, () => saveReview({corrections: preview.corrections.filter(item => item !== c)})); panel.append(row);
     });
   }
@@ -222,7 +224,7 @@
     [['', 'Choose an action'], ['create', 'Create distinct RFQ'], ['revision', 'Create revision of existing RFQ'], ['no_change', 'Verify no change'], ['skip', 'Skip this candidate']].forEach(([v, t]) => option(action, v, t));
     action.value = saved.action || '';
     const target = control(panel, 'Existing RFQ to compare', 'select'); option(target, '', 'Choose existing RFQ');
-    candidate.target_options.forEach(t => option(target, t.session_id, `${t.date} · RFQ ${t.exercise_sequence} · ${t.session_id}${t.deleted ? ' (deleted)' : ''}`, t.deleted));
+    candidate.target_options.forEach(t => option(target, t.session_id, `${RFQDates.date(t.date)} · RFQ ${t.exercise_sequence} · ${t.session_id}${t.deleted ? ' (deleted)' : ''}`, t.deleted));
     target.value = saved.target_session_id || '';
     const reason = control(panel, 'Decision reason'); reason.value = saved.reason || ''; reason.maxLength = 2000;
     const distinct = checkbox(panel, 'This is a separate exercise, even if the date or content matches', saved.distinct_exercise);
@@ -231,7 +233,7 @@
     if (candidate.proposed_snapshot.insights.length) panel.append(table(['CP', 'Frozen Insight score', 'Source'], candidate.proposed_snapshot.insights.map(i => [i.cp, i.score, i.source_session_id || i.source_kind])));
     if (candidate.diff.length) {
       const display = (present, value) => !present ? 'Absent' : value === null ? 'Missing (null)' : value === '' ? 'Blank' : String(value);
-      const comparison = table(['Field', 'Change', 'Existing RFQ', 'Incoming workbook'], candidate.diff.map(d => [d.path, d.change, display(d.existing_present, d.existing), display(d.incoming_present, d.incoming)]));
+      const comparison = table(['Field', 'Change', 'Existing RFQ', 'Incoming workbook'], candidate.diff.map(d => [d.path, d.change, display(d.existing_present, RFQDates.comparison(d.path, d.existing)), display(d.incoming_present, RFQDates.comparison(d.path, d.incoming))]));
       comparison.classList.add('comparison-table'); comparison.setAttribute('aria-label', 'Complete comparison with existing RFQ');
       panel.append(element('p', `${candidate.diff.length} field difference(s). Scroll the comparison to review every change.`), comparison);
     }
@@ -267,7 +269,7 @@
     data.sources.forEach(source => {
       const entry = element('div', undefined, 'source-entry');
       entry.append(element('h3', source.original_filename));
-      entry.append(element('p', `${labels[source.state] || source.state} · ${new Date(source.created_at).toLocaleString()} · Local operator`));
+      entry.append(element('p', `${labels[source.state] || source.state} · ${RFQDates.dateTime(source.created_at)} · Local operator`));
       if (source.error) entry.append(element('p', source.error.message));
       if (source.sha256) entry.append(element('code', `SHA-256: ${source.sha256}`));
       const actions = element('div', undefined, 'import-actions');
@@ -314,20 +316,20 @@
       const title = element('h3', `Batch ${batch.batch_id.slice(0, 8)}…`);
       title.title = `Full Batch ID: ${batch.batch_id}`;
       header.append(title);
-      const isRolledBack = batch.database_status === 'rolled_back';
+      const isRolledBack = batch.state === 'rolled_back';
       const badge = element('span', isRolledBack ? 'Rolled Back' : 'Committed', `batch-badge ${isRolledBack ? 'badge-rolledback' : 'badge-committed'}`);
       header.append(badge);
       entry.append(header);
 
       const meta = element('div', undefined, 'batch-entry-meta');
-      const createdStr = batch.created_at ? new Date(batch.created_at).toLocaleString() : 'Unknown date';
+      const createdStr = RFQDates.dateTime(batch.committed_at, 'Unknown date');
       meta.append(element('p', `Source: ${batch.original_filename || 'Unknown source'} · Created: ${createdStr}`));
       if (batch.counts) {
         meta.append(element('p', `Counts: ${batch.counts.create || 0} created · ${batch.counts.revision || 0} revised · ${batch.counts.no_change || 0} unchanged · ${batch.counts.skip || 0} skipped`));
       }
-      if (isRolledBack && batch.rollback_metadata) {
-        const rb = batch.rollback_metadata;
-        const rbDate = rb.rolled_back_at ? new Date(rb.rolled_back_at).toLocaleString() : 'Unknown';
+      if (isRolledBack && batch.rollback_info) {
+        const rb = batch.rollback_info;
+        const rbDate = RFQDates.dateTime(rb.rolled_back_at, 'Unknown');
         meta.append(element('p', `Rolled back: ${rbDate} — Reason: ${rb.reason || 'No reason specified'}`, 'review-error'));
       }
       entry.append(meta);
@@ -351,13 +353,18 @@
     const titleEl = byId('rollbackModalTitle');
     titleEl.textContent = `Batch Rollback: ${batchId.slice(0, 8)}…`;
 
-    const summary = element('p', `Batch Status: ${(preview.batch_status || 'unknown').toUpperCase()} · Target Batch: ${batchId}`);
+    const summary = element('p', `Batch Status: ${(preview.state || 'unknown').toUpperCase()} · Target Batch: ${batchId}`);
     body.append(summary);
 
-    if (preview.batch_status === 'rolled_back') {
+    if (preview.state === 'rolled_back') {
       const banner = element('div', undefined, 'rollback-banner rollback-banner-warning');
       banner.textContent = 'This batch has already been rolled back. Below is the historical compensating record.';
       body.append(banner);
+      if (preview.rollback_info) {
+        const record = preview.rollback_info;
+        body.append(element('p', `Rolled back: ${RFQDates.dateTime(record.rolled_back_at)} · Reason: ${record.reason}`));
+        body.append(table(['Session ID', 'Recorded Action', 'Row Version'], record.items.map(item => [item.session_id, item.action.replaceAll('_', ' '), `v${item.before_row_version} → v${item.after_row_version}`])));
+      }
     } else if (preview.can_rollback) {
       const banner = element('div', undefined, 'rollback-banner rollback-banner-success');
       banner.textContent = 'Safe to roll back. No downstream edits, newer batch revisions, or active dependent Insight sessions exist for this batch.';
@@ -367,24 +374,26 @@
       banner.append(element('strong', 'Rollback is BLOCKED by dependency safeguards.'));
       banner.append(element('p', 'Cascading rollbacks are not permitted. The following conflict(s) must be resolved first:'));
       const list = element('ul', undefined, 'rollback-conflicts-list');
-      (preview.conflicts || []).forEach(c => {
+      (preview.blocking_reasons || []).forEach(reason => {
         const li = element('li');
-        li.textContent = `Session ${c.session_id}: ${c.reason} (${c.type.replace(/_/g, ' ')})`;
+        li.textContent = reason;
         list.append(li);
       });
       banner.append(list);
       body.append(banner);
     }
 
-    if (preview.affected_sessions && preview.affected_sessions.length) {
+    if (preview.effects && preview.effects.length) {
       body.append(element('h4', 'Compensating Session Actions'));
-      const rows = preview.affected_sessions.map(s => [
+      const effectLabels = {deactivate: 'Deactivate (mark deleted)', restore_prior: 'Restore prior revision', none: 'No change'};
+      const rows = preview.effects.map(s => [
         s.session_id,
-        s.action === 'tombstone' ? 'Tombstone (mark deleted)' : 'Revert to prior revision',
+        s.status === 'blocked' ? 'Blocked' : effectLabels[s.action] || s.action,
         s.target_revision_id ? s.target_revision_id.slice(0, 8) + '…' : 'None',
-        s.active_revision_id ? s.active_revision_id.slice(0, 8) + '…' : 'None'
+        s.current_revision_id ? s.current_revision_id.slice(0, 8) + '…' : 'None',
+        s.current_row_version != null ? `v${s.current_row_version}${s.expected_row_version != null ? ` (expected v${s.expected_row_version})` : ''}` : 'Unchanged'
       ]);
-      body.append(table(['Session ID', 'Compensating Action', 'Target Revision', 'Active Revision'], rows));
+      body.append(table(['Session ID', 'Compensating Action', 'Target Revision', 'Active Revision', 'Row Version'], rows));
     }
 
     if (preview.affected_reports && preview.affected_reports.length) {
@@ -393,7 +402,7 @@
       const rptList = element('ul', undefined, 'rollback-conflicts-list');
       preview.affected_reports.forEach(r => {
         const li = element('li');
-        li.textContent = `${r.report_id} (${r.month}): status will update to stale_due_to_rollback. Physical file on disk is preserved.`;
+        li.textContent = `${r.report_id}: ${r.output_status}. If rollback completes, this report will be marked stale. Physical file on disk is preserved.`;
         rptList.append(li);
       });
       reportNotice.append(rptList);
@@ -406,9 +415,11 @@
     closeBtn.addEventListener('click', () => modal.classList.remove('visible'));
     footer.append(closeBtn);
 
-    if (preview.can_rollback && preview.batch_status !== 'rolled_back') {
+    if (preview.can_rollback && preview.state !== 'rolled_back') {
       const reasonBox = element('div', undefined, 'rollback-reason-box');
-      reasonBox.append(element('label', 'Rollback reason (required, minimum 5 characters):'));
+      const reasonLabel = element('label', 'Rollback reason (required, minimum 3 characters):');
+      reasonLabel.htmlFor = 'rollbackReasonInput';
+      reasonBox.append(reasonLabel);
       const reasonInput = element('textarea');
       reasonInput.id = 'rollbackReasonInput';
       reasonInput.placeholder = 'e.g. Corrected source workbook required due to incorrect benchmark strike inputs...';
@@ -419,8 +430,8 @@
       confirmBtn.type = 'button';
       confirmBtn.addEventListener('click', async () => {
         const reason = reasonInput.value.trim();
-        if (!reason || reason.length < 5) {
-          alert('Please enter an operator reason of at least 5 characters.');
+        if (!reason || reason.length < 3) {
+          alert('Please enter an operator reason of at least 3 characters.');
           return;
         }
         if (!confirm(`Are you sure you want to roll back batch ${batchId}? This will atomically revert modified RFQs and tombstone created RFQs.`)) {
@@ -434,7 +445,10 @@
             body: JSON.stringify({ rollback_token: preview.rollback_token, reason })
           });
           modal.classList.remove('visible');
-          byId('importStatus').textContent = `Batch rolled back. ${res.tombstoned_count} session(s) tombstoned, ${res.reverted_count} session(s) reverted to prior revisions.`;
+          const deactivated = res.items.filter(item => item.action === 'deactivated').length;
+          const restored = res.items.filter(item => item.action === 'restored_prior').length;
+          byId('importStatus').textContent = `Batch rolled back. ${deactivated} session(s) deactivated, ${restored} session(s) restored to prior revisions.`;
+          if (currentPreview?.batch_id === batchId) renderBatchResults(await request(`/api/import-batches/${batchId}`));
           await refreshBatches();
         });
       });

@@ -700,7 +700,7 @@ async function handleOpenSessionHistory() {
       card.className = `rev-timeline-item ${isActive ? 'active' : ''}`;
 
       const originClass = `rev-origin-${rev.origin || 'baseline'}`;
-      const createdStr = rev.created_at ? new Date(rev.created_at).toLocaleString() : 'Unknown date';
+      const createdStr = RFQDates.dateTime(rev.created_at, 'Unknown date');
       const shortId = rev.revision_id ? rev.revision_id.slice(0, 8) : 'unknown';
 
       card.innerHTML = `

@@ -166,7 +166,7 @@ class FlexibleGcemAdapter(BaseLayoutAdapter):
 class MultiRfqGcemAdapter(BaseLayoutAdapter):
     """Multiple distinct GCEM header rows within a single worksheet."""
     adapter_id = "gcem_multi_rfq_v1"
-    adapter_version = "1.0.0"
+    adapter_version = "1.0.1"
     description = "Multiple GCEM RFQ exercises in a single worksheet"
 
     def can_adapt(self, sheet_name: str, grid: dict[str, dict]) -> tuple[bool, float, list[str]]:
@@ -176,7 +176,7 @@ class MultiRfqGcemAdapter(BaseLayoutAdapter):
         return False, 0.0, []
 
     def extract_candidates(self, reader, candidate_id_prefix: str, sheet_id: str | None = None) -> list[dict]:
-        from .extractor import extract_known_sheet
+        from .extractor import SheetReader, extract_known_sheet
         header_rows = find_gcem_header_rows(reader.grid)
         candidates = []
 
@@ -184,8 +184,16 @@ class MultiRfqGcemAdapter(BaseLayoutAdapter):
         for idx, h_row in enumerate(header_rows, 1):
             next_h_row = header_rows[idx] if idx < len(header_rows) else None
             cid = f"{candidate_id_prefix}:rfq{idx}"
+            # Share only worksheet-level context above the first header. Each
+            # exercise owns its findings, provenance and field-source mappings.
+            region = {
+                ref: cell for ref, cell in reader.grid.items()
+                if (row := int(re.search(r"\d+$", ref).group())) < header_rows[0]
+                or (row >= h_row and (next_h_row is None or row < next_h_row))
+            }
+            region_reader = SheetReader(reader.name, region, reader.date1904, reader.confirmed_date)
             candidate = extract_known_sheet(
-                reader,
+                region_reader,
                 cid,
                 header_row=h_row,
                 max_row=next_h_row - 1 if next_h_row else None,

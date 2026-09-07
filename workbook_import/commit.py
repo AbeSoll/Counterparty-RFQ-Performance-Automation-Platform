@@ -89,7 +89,36 @@ def get_batch(service, batch_id):
 
 
 def export_batch(service, batch_id):
-    """Regenerate outputs only from this batch's frozen revisions, including on retry."""
+    """Retry frozen outputs without replacing artifacts referenced by prior manifests."""
+    with service.store.lock:
+        return _export_batch(service, batch_id)
+
+
+def _reusable_output(service, batch_id, month, chosen):
+    from .storage import file_hash
+    with service.store.connection() as db:
+        manifests = db.execute(
+            "SELECT * FROM report_manifests WHERE output_status IN ('succeeded','stale_due_to_rollback') ORDER BY created_at DESC, report_id"
+        ).fetchall()
+    for manifest in manifests:
+        scope = json.loads(manifest['scope_json'])
+        if scope.get('batch_id') != batch_id or scope.get('month') != month:
+            continue
+        if json.loads(manifest['revision_selection_json']) != chosen:
+            continue
+        if not manifest['output_path'] or not manifest['output_hash']:
+            continue
+        try:
+            if file_hash(manifest['output_path']) != manifest['output_hash']:
+                continue
+        except OSError:
+            continue
+        return {'report_id': manifest['report_id'], 'month': month,
+                'sha256': manifest['output_hash'], 'path': manifest['output_path']}
+    return None
+
+
+def _export_batch(service, batch_id):
     from database import SQLiteSessionRepository
     from analytics_engine import calculate_monthly_summary
     from excel_writer import export_monthly_to_excel
@@ -106,27 +135,46 @@ def export_batch(service, batch_id):
     repository=SQLiteSessionRepository(service.store.db_path)
     root=service.store.db_path.parent/'generated_reports'/batch_id
     outputs=[]
+    report_id = None
+    output_error = None
     try:
         root.mkdir(parents=True,exist_ok=True)
         for month,sessions in groups.items():
+            report_id = None
+            chosen={sid:selection[sid] for sid in sessions}
+            reusable = _reusable_output(service, batch_id, month, chosen)
+            if reusable:
+                outputs.append(reusable)
+                continue
             scores={}
             for payload in sessions.values():
                 for cp,r in payload['insight_ratings'].items(): scores.setdefault(cp,[]).append(float(r['score']))
             scores={cp:sum(values)/len(values) for cp,values in scores.items()}
             metrics=calculate_monthly_summary(month,sessions,insight_scores=scores)
-            chosen={sid:selection[sid] for sid in sessions}
             report_id=repository.record_report(chosen,{'month':month,'batch_id':batch_id,'include_synthetic':True},metrics)
-            output=root/(month+'.xlsx')
+            output=root/(month+'-'+report_id+'.xlsx')
             export_monthly_to_excel(month,sessions,output_path=output,insight_scores=scores)
             checksum=file_hash(output)
             with service.store.connection() as db:
-                db.execute("UPDATE report_manifests SET output_status='succeeded',output_path=?,output_hash=? WHERE report_id=?",(str(output),checksum,report_id))
+                db.execute("UPDATE report_manifests SET output_status=CASE WHEN output_status='stale_due_to_rollback' THEN output_status ELSE 'succeeded' END,output_path=?,output_hash=? WHERE report_id=?",(str(output),checksum,report_id))
             outputs.append({'report_id':report_id,'month':month,'sha256':checksum,'path':str(output)})
-        result.update(output_status='succeeded' if groups else 'not_applicable',outputs=outputs)
-        result.pop('output_error',None)
     except Exception as exc:
-        result.update(output_status='failed',output_error=str(exc),outputs=outputs)
+        output_error = str(exc)
+        if report_id:
+            with service.store.connection() as db:
+                db.execute("UPDATE report_manifests SET output_status='failed' WHERE report_id=?", (report_id,))
     with service.store.connection() as db:
+        db.execute('BEGIN IMMEDIATE')
+        # Preserve rollback metadata if the batch changed while writing files.
+        result = json.loads(db.execute('SELECT result_json FROM import_batches WHERE batch_id=?', (batch_id,)).fetchone()[0])
+        result.update(output_status='failed' if output_error is not None else ('succeeded' if groups else 'not_applicable'), outputs=outputs)
+        if output_error is not None:
+            result['output_error'] = output_error
+        else:
+            result.pop('output_error', None)
+        if result.get('state') == 'rolled_back':
+            for output in outputs:
+                db.execute("UPDATE report_manifests SET output_status='stale_due_to_rollback' WHERE report_id=?", (output['report_id'],))
         db.execute('UPDATE import_batches SET result_json=? WHERE batch_id=?',(encode(result),batch_id))
         service.store.audit(db,'workbook_batch_output',batch_id,{'status':result['output_status']},'import_batch')
     return result
