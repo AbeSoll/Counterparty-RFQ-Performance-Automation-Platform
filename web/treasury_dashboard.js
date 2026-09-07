@@ -6,6 +6,15 @@
   const signed = v => v == null ? '—' : `${v > 0 ? '+' : ''}${num(v)}`;
   const minutes = v => v == null ? '—' : `${num(v/60,1)} min`;
   const el = id => document.getElementById(id);
+  const formatDate = v => {
+    if (!v) return '—';
+    const s = String(v).trim();
+    const mIso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (mIso) return `${mIso[3]}/${mIso[2]}/${mIso[1]}`;
+    const mRaw = s.match(/^(\d{4})(\d{2})(\d{2})/);
+    if (mRaw) return `${mRaw[3]}/${mRaw[2]}/${mRaw[1]}`;
+    return s;
+  };
   function destroy() { charts.forEach(c=>c.destroy()); charts=[]; }
 
   const CP_PALETTE = [
@@ -103,7 +112,7 @@
       </div>
       <h1>${esc(title || 'RFQ Executive Pricing &amp; Performance Report')}</h1>
       <div class="td-print-meta">
-        <span><strong>RFQ Session:</strong> ${esc(session?.session_id || 'Current')} (Date: ${esc(session?.date || '—')} · Sent: ${esc(session?.rfq_t || '—')})</span>
+        <span><strong>RFQ Session:</strong> ${esc(session?.session_id || 'Current')} (Date: ${esc(formatDate(session?.date))} · Sent: ${esc(session?.rfq_t || '—')})</span>
         <span><strong>Benchmark Valuation:</strong> ${esc(data?.benchmark?.timestamp || '—')} · <strong>Engine:</strong> ${esc(data?.calculation_version || '2026.09.07.1')}</span>
         <span><strong>Generated:</strong> ${new Date().toLocaleString()}</span>
       </div>
@@ -901,13 +910,41 @@
 
       const activeList = Array.from(activeCps);
       const selected = observations.filter(r => activeList.includes(r.cp)).sort((a,b)=>String(a.date).localeCompare(String(b.date)) || String(a.session_id).localeCompare(String(b.session_id)));
-      const labels = [...new Set(observations.map(r => r.session_id))];
+      const sessionIds = [...new Set(observations.map(r => r.session_id))].sort((a, b) => {
+        const rowA = observations.find(r => r.session_id === a);
+        const rowB = observations.find(r => r.session_id === b);
+        return String(rowA?.date || a).localeCompare(String(rowB?.date || b)) || String(a).localeCompare(String(b));
+      });
+
+      // Construct clean DD/MM/YYYY labels for the x-axis with automatic same-day disambiguation
+      const sessionMeta = sessionIds.map(sid => {
+        const row = observations.find(r => r.session_id === sid);
+        const dStr = row?.date || (sid.length >= 8 ? `${sid.slice(0,4)}-${sid.slice(4,6)}-${sid.slice(6,8)}` : sid);
+        const formatted = formatDate(dStr);
+        return { sid, date: dStr, formatted };
+      });
+
+      const dateCounts = {};
+      sessionMeta.forEach(m => {
+        dateCounts[m.formatted] = (dateCounts[m.formatted] || 0) + 1;
+      });
+
+      const dateOccurrences = {};
+      const labels = sessionMeta.map(m => {
+        if (dateCounts[m.formatted] > 1) {
+          dateOccurrences[m.formatted] = (dateOccurrences[m.formatted] || 0) + 1;
+          const seqMatch = m.sid.match(/-(\d+)$/);
+          const seq = seqMatch ? `#${parseInt(seqMatch[1], 10)}` : `#${dateOccurrences[m.formatted]}`;
+          return `${m.formatted} (${seq})`;
+        }
+        return m.formatted;
+      });
       
       const datasets = activeList.map(cp => {
         const col = cpColorMap[cp] || '#64748b';
         return {
           label: cp,
-          data: labels.map(sid => {
+          data: sessionIds.map(sid => {
             const row = observations.find(r => r.cp === cp && r.session_id === sid);
             if (!row) return null;
             return isBestMetric
@@ -923,16 +960,60 @@
       });
       datasets.push({
         label: baselineLabel,
-        data: labels.map(() => 0),
+        data: sessionIds.map(() => 0),
         borderColor: '#64748b',
         borderDash: [5, 4],
         pointRadius: 0,
         borderWidth: 1.5
       });
 
+      const light = document.documentElement.getAttribute('data-theme') === 'light';
+      const textColor = light ? '#475569' : '#94a3b8';
+      const gridColor = light ? '#e2e8f0' : '#1e293b';
+
       chart('tdTrend', 'line', labels, datasets, {
         plugins: {
-          legend: { display: false }
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              title: (items) => {
+                if (!items.length) return '';
+                const idx = items[0].dataIndex;
+                const m = sessionMeta[idx];
+                return m ? `${m.formatted} · RFQ ${m.sid}` : items[0].label;
+              },
+              label: (context) => {
+                const val = context.parsed.y;
+                if (val === null || val === undefined) return '';
+                const cp = context.dataset.label;
+                if (cp === baselineLabel) return `${baselineLabel}: 0.000 USD/bbl`;
+                const sign = val > 0 ? '+' : '';
+                return `${cp}: ${sign}${num(val)} USD/bbl`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            ticks: { color: textColor, font: { size: 11, weight: '600' } },
+            grid: { color: gridColor },
+            title: {
+              display: true,
+              text: 'RFQ Session Date (DD/MM/YYYY)',
+              color: textColor,
+              font: { size: 11, weight: '600' }
+            }
+          },
+          y: {
+            ticks: { color: textColor, font: { size: 11, weight: '600' } },
+            grid: { color: gridColor },
+            title: {
+              display: true,
+              text: isBestMetric ? 'Spread to Best (USD/bbl)' : 'Δ vs BBG (USD/bbl)',
+              color: textColor,
+              font: { size: 11, weight: '600' }
+            }
+          }
         }
       });
 
@@ -960,7 +1041,7 @@
               }
               return `<tr data-cp="${esc(r.cp)}">
                 <td>${esc(r.session_id)}</td>
-                <td>${esc(r.date)}</td>
+                <td>${esc(formatDate(r.date))}</td>
                 <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
                 <td>${isdaBadge(r.cp, true)}</td>
                 <td>${pill}</td>
@@ -1023,8 +1104,8 @@
       el('tdStatus').textContent='Loading…';
       
       const contextText = history
-        ? `${el('tdFrom').value} to ${el('tdTo').value} · ${el('tdTenor').value}`
-        : `RFQ ${session.session_id || 'Active'} · ${session.date || ''} (${session.rfq_t || 'Active'})`;
+        ? `${formatDate(el('tdFrom').value)} to ${formatDate(el('tdTo').value)} · ${el('tdTenor').value}`
+        : `RFQ ${session.session_id || 'Active'} · ${formatDate(session.date)} (${session.rfq_t || 'Active'})`;
       
       el('tdContext').textContent = contextText;
 
