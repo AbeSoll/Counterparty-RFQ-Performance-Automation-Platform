@@ -19,16 +19,29 @@ def _quality(rows):
     matched = sum(1 for row in rows if row.get('comparable'))
     direct = sum(1 for row in rows if row.get('source') == 'Quoted')
     calculated = sum(1 for row in rows if row.get('source') == 'Calculated')
+    declined = sum(1 for row in rows if row.get('source') == 'Declined')
+    uninvited = sum(1 for row in rows if row.get('source') == 'Uninvited')
     no_response = sum(1 for row in rows if row.get('source') == 'Unavailable')
     unmatched = sum(1 for row in rows if row.get('source') == 'Quoted' and not row.get('comparable'))
+
+    panel_total = len(rows)
+    panel_invited = max(0, panel_total - uninvited)
+    panel_participating = direct + declined  # Actively engaged (quoted or formal decline)
+    response_rate = round(panel_participating / panel_invited, 3) if panel_invited > 0 else None
+
     return {
-        'rows': len(rows),
+        'rows': panel_total,
         'matched_direct_quotes': matched,
         'direct_quotes': direct,
         'calculated_quotes': calculated,
         'unmatched_direct_quotes': unmatched,
+        'explicit_declines': declined,
+        'uninvited_counterparties': uninvited,
         'no_approved_response': no_response,
-        'excluded_from_comparison': len(rows) - matched,
+        'panel_invited': panel_invited,
+        'panel_participating': panel_participating,
+        'official_response_rate': response_rate,
+        'excluded_from_comparison': panel_total - matched,
     }
 
 
@@ -40,23 +53,42 @@ def _is_quarterly(tenor):
 def comparison(payload, tenor, band):
     session = payload.get('session', {})
     approved = _canonical_approved(payload.get('approved_cps', {}))
+    dispositions = session.get('cp_dispositions', {})
     requested = any(p['tenor'] == tenor and p['band'] == band for p in session_tenor_band_pairs(session))
     benchmark = session.get('bbg_benchmarks', {}).get(f'{tenor}|{band}', {}) if requested else {}
     bp = _decimal(benchmark.get('premium'))
     rows = []
     for cp in sorted(set(CANONICAL_CPS) | set(approved)):
         obj = approved.get(cp, {})
+        disp = dispositions.get(cp)
         q = _find_quote(obj, tenor, band, True) if requested else None
         direct = q is not None and not q.get('is_synthetic')
         same = direct and bp is not None and bp > 0 and all(
             _decimal(q.get(k)) is not None and _decimal(q.get(k)) > 0 and _decimal(q.get(k)) == _decimal(benchmark.get(k))
             for k in ('atm_strike', 'lower_strike'))
         delta = _decimal(q['premium']) - bp if same else None
+
+        if q:
+            source = 'Calculated' if not direct else 'Quoted'
+            status = 'Matched strikes' if same else 'Calculated; excluded' if not direct else 'Unmatched / missing benchmark'
+        else:
+            if disp == 'declined':
+                source = 'Declined'
+                status = 'Explicit decline (passed)'
+            elif disp == 'uninvited':
+                source = 'Uninvited'
+                status = 'Not invited / excluded'
+            elif disp == 'no_response':
+                source = 'Unavailable'
+                status = 'No response'
+            else:
+                source = 'Unavailable'
+                status = 'No approved response'
+
         rows.append(dict(cp=cp, premium=q.get('premium') if q else None,
             upper=q.get('atm_strike') if q else None, lower=q.get('lower_strike') if q else None,
             swap=q.get('swap_ref') if q else None, delta=_float(delta), raw_delta=str(delta) if delta is not None else None,
-            comparable=bool(same), source='Calculated' if q and not direct else 'Quoted' if q else 'Unavailable',
-            status='Matched strikes' if same else 'Calculated; excluded' if q and not direct else 'Unmatched / missing benchmark' if q else 'No approved response',
+            comparable=bool(same), source=source, status=status, disposition=disp,
             seconds=response_seconds(session.get('rfq_t'),obj.get('rfq_a'),session.get('date')) if direct else None,
             arrival=obj.get('rfq_a')))
     rows.sort(key=lambda r: (not r['comparable'], float(r['premium']) if r['premium'] is not None else float('inf'),r['cp']))
@@ -235,7 +267,9 @@ def package_summary(payload, tenor_scope='monthly', bands=None):
                 row = row or {'source': 'Unavailable', 'comparable': False, 'premium': None, 'delta': None, 'status': 'No approved response'}
                 status = 'matched' if row['comparable'] else (
                     'calculated' if row['source'] == 'Calculated' else
-                    'quoted_unmatched' if row['source'] == 'Quoted' else 'no_response'
+                    'quoted_unmatched' if row['source'] == 'Quoted' else
+                    'declined' if row['source'] == 'Declined' else
+                    'uninvited' if row['source'] == 'Uninvited' else 'no_response'
                 )
                 cells.append({
                     'key': f"{structure['tenor']}|{structure['band']}",

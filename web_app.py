@@ -890,6 +890,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/update-cp-time":
             return self._handle_update_cp_time()
 
+        if path == "/api/cp-disposition":
+            return self._handle_cp_disposition()
+
         if path == "/api/export-excel":
             return self._handle_export_excel()
 
@@ -1642,6 +1645,30 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             "cp_name": target_key,
             "rfq_a": formatted_time,
             "excel_sync": sync_res,
+        })
+
+    def _handle_cp_disposition(self):
+        """POST /api/cp-disposition — update CP participation disposition (declined, uninvited, no_response, or empty to clear)."""
+        body = self._read_body()
+        raw_cp = str(body.get("cp_name", "") or body.get("cp", "")).strip()
+        cp_name = factory.normalize_cp_name(raw_cp)
+        status = str(body.get("status", "")).strip().lower()
+        if status not in {"declined", "uninvited", "no_response", ""}:
+            return self._json_response({"error": "Invalid status. Must be 'declined', 'uninvited', 'no_response', or empty to clear."}, status=400)
+
+        dispositions = dict(getattr(current_session, 'cp_dispositions', {}) or {})
+        if status:
+            dispositions[cp_name] = status
+        else:
+            dispositions.pop(cp_name, None)
+        current_session.cp_dispositions = dispositions
+        session_manager.save_session(current_session.to_dict(), approved_cps, event_type="cp_disposition_updated")
+
+        return self._json_response({
+            "status": "updated",
+            "cp_name": cp_name,
+            "disposition": status or None,
+            "cp_dispositions": dispositions,
         })
 
     def _handle_get_summary(self):

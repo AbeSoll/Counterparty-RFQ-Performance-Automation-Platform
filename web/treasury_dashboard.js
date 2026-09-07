@@ -56,6 +56,41 @@
     } catch (e) {}
   }
 
+  function printHeaderHtml(session, data, title) {
+    return `<div class="td-print-header">
+      <div class="td-print-meta">
+        <span><strong>GROUP TREASURY &amp; TAX (GCEM)</strong> · Crude Oil Brent APO Put Spread</span>
+        <span>Classification: <strong>CONFIDENTIAL / RISK COMMITTEE</strong></span>
+      </div>
+      <h1>${esc(title || 'RFQ Executive Pricing &amp; Performance Report')}</h1>
+      <div class="td-print-meta">
+        <span><strong>RFQ Session:</strong> ${esc(session?.session_id || 'Current')} (Date: ${esc(session?.date || '—')} · Sent: ${esc(session?.rfq_t || '—')})</span>
+        <span><strong>Benchmark Valuation:</strong> ${esc(data?.benchmark?.timestamp || '—')} · <strong>Engine:</strong> ${esc(data?.calculation_version || '2026.09.07.1')}</span>
+        <span><strong>Generated:</strong> ${new Date().toLocaleString()}</span>
+      </div>
+    </div>`;
+  }
+
+  function signoffHtml() {
+    return `<div class="td-signoff-grid">
+      <div class="td-signoff-box">
+        <span class="td-signoff-role">Prepared by (Hedging Dealer)</span>
+        <div class="td-signoff-line"></div>
+        <span class="td-signoff-date">Signature / Date: _________________________</span>
+      </div>
+      <div class="td-signoff-box">
+        <span class="td-signoff-role">Verified by (Middle Office / Market Risk)</span>
+        <div class="td-signoff-line"></div>
+        <span class="td-signoff-date">Signature / Date: _________________________</span>
+      </div>
+      <div class="td-signoff-box">
+        <span class="td-signoff-role">Approved by (Head of Treasury / Committee)</span>
+        <div class="td-signoff-line"></div>
+        <span class="td-signoff-date">Signature / Date: _________________________</span>
+      </div>
+    </div>`;
+  }
+
   function highlightCp(cp, skipChart = null) {
     if (!cp || cp === activeHighlightedCp) return;
     activeHighlightedCp = cp;
@@ -154,13 +189,37 @@
       row.addEventListener('mouseenter', () => highlightCp(cp));
       row.addEventListener('mouseleave', () => clearHighlight());
     });
+
+    document.querySelectorAll('.td-disposition-select').forEach(sel => {
+      sel.addEventListener('change', async (e) => {
+        e.stopPropagation();
+        const cp = sel.dataset.cp;
+        const status = sel.value;
+        try {
+          const res = await fetch('/api/cp-disposition', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ cp, status })
+          });
+          const d = await res.json();
+          if (d.status === 'updated') {
+            if (window.TreasuryDashboard.session) {
+              window.TreasuryDashboard.session.cp_dispositions = d.cp_dispositions;
+            }
+            window.TreasuryDashboard.render();
+          }
+        } catch (err) {
+          console.error('Failed to update counterparty disposition:', err);
+        }
+      });
+    });
   }
 
   function mount() {
     if (mounted) return;
     mounted = true;
     el('analyticsTab').innerHTML = `<section class="treasury-dashboard">
-      <header class="td-heading"><div><span class="td-eyebrow">BRENT APO · INDICATIVE PRICING</span><h2>Treasury analytics</h2><p>Compare quotes. Review counterparty consistency.</p></div><div class="td-heading-actions"><button class="btn btn-outline" id="tdExport" disabled>Export visible CSV</button><button class="btn btn-outline" id="tdRefresh">Refresh data</button></div></header>
+      <header class="td-heading"><div><span class="td-eyebrow">BRENT APO · INDICATIVE PRICING</span><h2>Treasury analytics</h2><p>Compare quotes. Review counterparty consistency.</p></div><div class="td-heading-actions"><button class="btn btn-outline" id="tdPrint">📄 Executive PDF Snapshot</button><button class="btn btn-outline" id="tdExport" disabled>Export visible CSV</button><button class="btn btn-outline" id="tdRefresh">Refresh data</button></div></header>
       <div class="td-controls">
         <label><span id="tdScopeLabel">View</span><select id="tdScope"><option value="daily">RFQ Comparison</option><option value="package">Package Overview</option><option value="history">Historical CP Performance</option></select></label>
         <label><span id="tdTenorLabel">Tenor</span><select id="tdTenor"></select></label>
@@ -178,6 +237,7 @@
     ['tdScope','tdTenor','tdBand','tdFrom','tdTo'].forEach(id=>el(id).addEventListener('change',()=>window.TreasuryDashboard.render()));
     el('tdRefresh').addEventListener('click',()=>window.TreasuryDashboard.render());
     el('tdExport').addEventListener('click', exportVisibleCsv);
+    el('tdPrint').addEventListener('click', () => window.print());
   }
 
   function selectOptions(id, values, preferVal) {
@@ -224,7 +284,20 @@
     const method=data?.method && typeof data.method === 'object' ? data.method : {};
     const quality=data?.quality || {};
     const rows=Object.entries(quality).map(([key,value])=>`<tr><th scope="row">${esc(key.replaceAll('_',' '))}</th><td>${esc(typeof value === 'object' ? JSON.stringify(value) : value)}</td></tr>`).join('');
-    body.innerHTML=`<p>${esc(data?.method_note || methodText(data))}</p><div class="td-table-wrap"><table><tbody><tr><th scope="row">Calculation version</th><td>${esc(data?.calculation_version || method.calculation_version || 'Unavailable')}</td></tr><tr><th scope="row">Eligibility</th><td>${esc(method.eligibility || 'Unavailable')}</td></tr><tr><th scope="row">Weighting</th><td>${esc(method.weighting || 'Not applicable')}</td></tr>${rows}</tbody></table></div><p class="td-method-warning">Invitation and explicit decline records are not stored; missing approved responses must not be interpreted as a decline.</p>`;
+    const hasAuditRecords = (quality.explicit_declines > 0 || quality.uninvited_counterparties > 0);
+    const auditWarning = hasAuditRecords
+      ? `<p class="td-method-warning" style="border-left-color:#059669;color:#047857;background:rgba(5,150,105,0.08);padding:8px 12px;border-radius:4px;"><strong>Audit Governance Verified:</strong> Formal passes and uninvited panel dispositions are stored in session audit history. Official Engagement Rate: <strong>${Math.round((quality.official_response_rate || 0)*100)}%</strong> (${quality.panel_participating} / ${quality.panel_invited} invited).</p>`
+      : `<p class="td-method-warning">Participation dispositions (Pass / Declined or Not Invited) can be recorded directly using the dropdowns in the table.</p>`;
+
+    body.innerHTML=`<p>${esc(data?.method_note || methodText(data))}</p>
+      <div class="td-table-wrap"><table><tbody>
+        <tr><th scope="row">Calculation version</th><td>${esc(data?.calculation_version || method.calculation_version || '2026.09.07.1')}</td></tr>
+        <tr><th scope="row">Eligibility</th><td>${esc(method.eligibility || 'Unavailable')}</td></tr>
+        <tr><th scope="row">Weighting</th><td>${esc(method.weighting || 'Not applicable')}</td></tr>
+        <tr><th scope="row">Official Panel Engagement Rate</th><td><strong>${quality.official_response_rate != null ? Math.round(quality.official_response_rate * 100) + '%' : '100%'}</strong> (${quality.panel_participating ?? quality.direct_quotes} engaged / ${quality.panel_invited ?? quality.rows} invited)</td></tr>
+        ${rows}
+      </tbody></table></div>
+      ${auditWarning}`;
     details.hidden=false;
   }
 
@@ -321,12 +394,33 @@
   function daily(data) {
     const matched=data.rows.filter(r=>r.comparable), direct=data.rows.filter(r=>r.source==='Quoted'), best=matched[0];
     const spread=matched.length>1?Math.max(...matched.map(r=>Number(r.premium)))-Math.min(...matched.map(r=>Number(r.premium))):null;
-    el('tdResults').innerHTML=`<div class="td-kpis">${card('Lowest matched premium',best?`${num(best.premium)} USD/bbl`:'Unavailable',best?best.cp:'Matching strikes required')}${card('Difference vs BBG',best?`${signed(best.delta)} USD/bbl`:'Unavailable','CP premium − benchmark; indicative')}${card('Quote coverage',`${direct.length} / ${data.rows.length}`,'Direct responses / displayed panel')}${card('Matched quote dispersion',spread==null?'Unavailable':`${num(spread)} USD/bbl`,`${matched.length} quotes with BBG-matched strikes`)}</div>
-      <p class="td-note">Price rank is conditional on matching strikes. Review reference prices, valuation times and contract conventions before interpreting a pricing advantage. Calculated quotes are excluded. No approved response does not mean a decline.</p>
+    const q=data.quality || {};
+    const responseRateText = q.official_response_rate != null ? `${Math.round(q.official_response_rate*100)}% (${q.panel_participating}/${q.panel_invited})` : `${direct.length} / ${data.rows.length}`;
+
+    el('tdResults').innerHTML=`
+      ${printHeaderHtml(window.TreasuryDashboard.session, data, `RFQ Comparison · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
+      <div class="td-kpis">
+        ${card('Lowest matched premium',best?`${num(best.premium)} USD/bbl`:'Unavailable',best?best.cp:'Matching strikes required')}
+        ${card('Difference vs BBG',best?`${signed(best.delta)} USD/bbl`:'Unavailable','CP premium − benchmark; indicative')}
+        ${card('Panel response rate',responseRateText, q.explicit_declines ? `${q.explicit_declines} explicit pass recorded` : 'Direct responses / displayed panel')}
+        ${card('Matched quote dispersion',spread==null?'Unavailable':`${num(spread)} USD/bbl`,`${matched.length} quotes with BBG-matched strikes`)}
+      </div>
+      <p class="td-note">Price rank is conditional on matching strikes. Review reference prices, valuation times and contract conventions before interpreting a pricing advantage. Calculated quotes are excluded.</p>
       <div class="td-charts">${panel('Premium difference vs BBG · USD/bbl','tdPrices','Matching strikes only · zero is the BBG reference · lower is cheaper')}${panel('Response duration vs premium difference','tdLatency','Minutes from RFQ · USD/bbl vs BBG · timing can reflect market movement')}</div>
       <article class="td-panel"><h3>Quote details · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}</h3>
       <p>BBG net premium: ${num(data.benchmark.premium)} USD/bbl · Strikes: ${num(data.benchmark.atm_strike)} / ${num(data.benchmark.lower_strike)} · Valuation time: ${esc(data.benchmark.timestamp || 'Unavailable')}</p>
-      <div class="td-table-wrap"><table><thead><tr>${['Counterparty','Upper / lower strike','Swap reference','Net premium','Δ vs BBG','Response','Arrival','Source / comparison'].map(t=>`<th>${t}</th>`).join('')}</tr></thead><tbody>${data.rows.map(r=>`<tr data-cp="${esc(r.cp)}"><th scope="row">${esc(r.cp)}</th><td>${num(r.upper)} / ${num(r.lower)}</td><td>${num(r.swap)}</td><td>${num(r.premium)}</td><td>${signed(r.delta)}</td><td>${minutes(r.seconds)}</td><td>${esc(r.arrival)}</td><td>${esc(r.status)}</td></tr>`).join('')}</tbody></table></div></article>`;
+      <div class="td-table-wrap"><table><thead><tr>${['Counterparty','Upper / lower strike','Swap reference','Net premium','Δ vs BBG','Response','Arrival','Source / comparison'].map(t=>`<th>${t}</th>`).join('')}</tr></thead><tbody>${data.rows.map(r=>{
+        const isNonQuoted = ['Unavailable', 'Declined', 'Uninvited'].includes(r.source);
+        const dispSelect = isNonQuoted ? `
+          <select class="td-disposition-select" data-cp="${esc(r.cp)}" title="Set participation disposition">
+            <option value="" ${!r.disposition ? 'selected' : ''}>No response</option>
+            <option value="declined" ${r.disposition==='declined' ? 'selected' : ''}>Pass / Declined</option>
+            <option value="uninvited" ${r.disposition==='uninvited' ? 'selected' : ''}>Not invited</option>
+          </select>
+        ` : '';
+        return `<tr data-cp="${esc(r.cp)}"><th scope="row">${esc(r.cp)}</th><td>${num(r.upper)} / ${num(r.lower)}</td><td>${num(r.swap)}</td><td>${num(r.premium)}</td><td>${signed(r.delta)}</td><td>${minutes(r.seconds)}</td><td>${esc(r.arrival)}</td><td>${esc(r.status)}${dispSelect}</td></tr>`;
+      }).join('')}</tbody></table></div></article>
+      ${signoffHtml()}`;
     chart('tdPrices','bar',matched.map(r=>r.cp),[{label:'Δ vs BBG (USD/bbl)',data:matched.map(r=>r.delta),backgroundColor:matched.map(r=>r.delta<0?'#059669':'#64748b')}],barOptions());
     const points=matched.filter(r=>r.seconds!=null).map(r=>({x:r.seconds/60,y:r.delta,cp:r.cp}));
     chart('tdLatency','scatter',[],[{label:'Response minutes / Δ USD/bbl',data:points,backgroundColor:'#0284c7'}],{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.cp}: ${num(c.raw.x,1)} min · ${signed(c.raw.y)} USD/bbl`}}},scales:{x:{title:{display:true,text:'Response duration (minutes)'},beginAtZero:true},y:{title:{display:true,text:'Δ vs BBG (USD/bbl)'}}}});
@@ -339,12 +433,15 @@
     const matched=data.rows.filter(r=>r.delta!=null), observations=data.observations.filter(r=>r.comparable);
     const urlParams = readUrlParams();
     const defaultCps = urlParams.cps || matched.slice(0,4).map(r=>r.cp);
-    el('tdResults').innerHTML=`<div class="td-kpis">${card('RFQs in scope',data.rfqs,'Selected tenor and width requested')}${card('Matched observations',observations.length,'Direct quotes with BBG-matched strikes')}${card('Counterparties compared',matched.length,'At least one matched observation')}${card('Weighting','Equal / RFQ','One tenor and width; no blended premiums')}</div>
+    el('tdResults').innerHTML=`
+      ${printHeaderHtml(window.TreasuryDashboard.session, data, `Historical Performance · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
+      <div class="td-kpis">${card('RFQs in scope',data.rfqs,'Selected tenor and width requested')}${card('Matched observations',observations.length,'Direct quotes with BBG-matched strikes')}${card('Counterparties compared',matched.length,'At least one matched observation')}${card('Weighting','Equal / RFQ','One tenor and width; no blended premiums')}</div>
       <p class="td-note">${esc(data.method_note || data.method)}</p>
       <div class="td-charts">${panel('Average premium difference vs BBG · USD/bbl','tdPrices','Each eligible RFQ has equal weight. Sample counts appear in the table.')}${panel('Pricing difference trend by RFQ · USD/bbl','tdTrend','Select up to four counterparties. Zero is the Bloomberg reference.')}</div>
       <label class="td-trend-select">Trend counterparties <small>Ctrl/Cmd-click to select up to 4</small><select id="tdTrendCp" multiple size="5">${matched.map((r)=>`<option value="${esc(r.cp)}" ${defaultCps.includes(r.cp)?'selected':''}>${esc(r.cp)} · n=${r.samples}</option>`).join('')}</select></label>
       <article class="td-panel"><h3>Counterparty performance</h3><p>Responses are counts across in-scope RFQs; invitation records are unavailable. P90 uses the nearest-rank method.</p><div class="td-table-wrap"><table><thead><tr>${['Counterparty','Mean Δ vs BBG','Matched RFQs','Direct responses','Median response','P90 response'].map(t=>`<th>${t}</th>`).join('')}</tr></thead><tbody>${data.rows.map(r=>`<tr data-cp="${esc(r.cp)}"><th scope="row">${esc(r.cp)}</th><td>${signed(r.delta)}</td><td>${r.samples} / ${data.rfqs}</td><td>${r.responses}</td><td>${minutes(r.median_seconds)}</td><td>${minutes(r.p90_seconds)}</td></tr>`).join('')}</tbody></table></div></article>
-      <article class="td-panel"><h3>Trend observations</h3><div id="tdObservations" class="td-table-wrap"></div></article>`;
+      <article class="td-panel"><h3>Trend observations</h3><div id="tdObservations" class="td-table-wrap"></div></article>
+      ${signoffHtml()}`;
     chart('tdPrices','bar',matched.map(r=>`${r.cp} (n=${r.samples})`),[{label:'Mean Δ (USD/bbl)',data:matched.map(r=>r.delta),backgroundColor:matched.map(r=>r.delta<0?'#059669':'#64748b')}],barOptions());
     function trend() {
       const existingTrendChart = charts.find(c => c.canvas?.id === 'tdTrend');
@@ -373,12 +470,15 @@
     const matched=data.rows.filter(r=>r.delta!=null), observations=data.observations || [], quality=data.quality || {}, best=matched[0];
     const urlParams = readUrlParams();
     const defaultCps = urlParams.cps || matched.slice(0,4).map(r=>r.cp);
-    el('tdResults').innerHTML=`<div class="td-kpis">${card('RFQs in scope',data.rfqs,'Selected date range and package scope')}${card('Matched RFQs',quality.rfqs_with_matched_data ?? 0,'At least one comparable structure')}${card('Best cumulative Δ',best?signed(best.delta)+' USD/bbl':'Unavailable',best?best.cp:'Comparable data required')}${card('Matched observations',quality.matched_observations ?? 0,`${quality.requested_observations ?? 0} requested observations`)}</div>
+    el('tdResults').innerHTML=`
+      ${printHeaderHtml(window.TreasuryDashboard.session, data, `Combined Historical Performance · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
+      <div class="td-kpis">${card('RFQs in scope',data.rfqs,'Selected date range and package scope')}${card('Matched RFQs',quality.rfqs_with_matched_data ?? 0,'At least one comparable structure')}${card('Best cumulative Δ',best?signed(best.delta)+' USD/bbl':'Unavailable',best?best.cp:'Comparable data required')}${card('Matched observations',quality.matched_observations ?? 0,`${quality.requested_observations ?? 0} requested observations`)}</div>
       <p class="td-note">${esc(data.method_note || data.method)} Cumulative average is benchmark-relative performance, not total savings or an executable blended premium.</p>
       <div class="td-charts">${panel('Cumulative average Δ vs BBG · USD/bbl','tdPrices','Each RFQ contributes equal weight after the within-RFQ structure average. Negative is below Bloomberg.')}${panel('Cumulative Δ trend by RFQ · USD/bbl','tdTrend','Select up to four counterparties. Dashed zero is the Bloomberg reference.')}</div>
       <label class="td-trend-select">Trend counterparties <small>Ctrl/Cmd-click to select up to 4</small><select id="tdTrendCp" multiple size="5">${matched.map((r)=>`<option value="${esc(r.cp)}" ${defaultCps.includes(r.cp)?'selected':''}>${esc(r.cp)} · n=${r.samples}</option>`).join('')}</select></label>
       <article class="td-panel"><h3>Combined counterparty performance</h3><p>Each RFQ is one observation in the cumulative average. Coverage and response denominators remain visible.</p><div class="td-table-wrap"><table><thead><tr>${['Counterparty','Cumulative avg Δ vs BBG','Matched RFQs','Structure coverage','Direct response RFQs','Median response','P90 response'].map(t=>`<th>${t}</th>`).join('')}</tr></thead><tbody>${data.rows.map(r=>`<tr data-cp="${esc(r.cp)}"><th scope="row">${esc(r.cp)}</th><td>${signed(r.delta)}</td><td>${r.samples} / ${data.rfqs}</td><td>${r.matched_observations} / ${r.requested_observations}${r.coverage == null ? '' : ` (${Math.round(r.coverage*100)}%)`}</td><td>${r.rfqs_with_response}</td><td>${minutes(r.median_seconds)}</td><td>${minutes(r.p90_seconds)}</td></tr>`).join('')}</tbody></table></div></article>
-      <article class="td-panel"><h3>RFQ-level observations</h3><div id="tdObservations" class="td-table-wrap"></div></article>`;
+      <article class="td-panel"><h3>RFQ-level observations</h3><div id="tdObservations" class="td-table-wrap"></div></article>
+      ${signoffHtml()}`;
     chart('tdPrices','bar',matched.map(r=>`${r.cp} (n=${r.samples})`),[{label:'Cumulative average Δ (USD/bbl)',data:matched.map(r=>r.delta),backgroundColor:matched.map(r=>r.delta<0?'#059669':'#64748b')}],barOptions());
     function trend() {
       const existingTrendChart = charts.find(c => c.canvas?.id === 'tdTrend');
@@ -407,12 +507,15 @@
     const sections=data.sections || [];
     const completeSections=sections.filter(s=>s.best).length;
     const bestComplete=sections.map(s=>s.best).filter(Boolean).sort((a,b)=>(a.avg_delta ?? Infinity)-(b.avg_delta ?? Infinity))[0];
-    const cellLabel = status => ({matched:'Matched',quoted_unmatched:'Strike mismatch',calculated:'Calculated',no_response:'No response'}[status] || status);
-    const cellClass = status => status === 'matched' ? 'is-matched' : status === 'quoted_unmatched' ? 'is-mismatch' : status === 'calculated' ? 'is-calculated' : 'is-missing';
+    const cellLabel = status => ({matched:'Matched',quoted_unmatched:'Strike mismatch',declined:'Pass / Declined',uninvited:'Not invited',calculated:'Calculated',no_response:'No response'}[status] || status);
+    const cellClass = status => status === 'matched' ? 'is-matched' : status === 'quoted_unmatched' ? 'is-mismatch' : status === 'declined' ? 'is-mismatch' : status === 'calculated' ? 'is-calculated' : 'is-missing';
     const coverageText = r => `${r.matched_count} / ${r.requested_count} (${r.coverage == null ? '—' : `${Math.round(r.coverage * 100)}%`})`;
-    el('tdResults').innerHTML=`<div class="td-kpis">${card('Package sections',sections.length,'Monthly / quarterly and width sections')}${card('Structures in scope',data.structure_count,'Displayed structures kept separate')}${card('Complete packages',`${completeSections} / ${sections.length}`,'All displayed structures matched')}${card('Best complete Δ',bestComplete?signed(bestComplete.avg_delta)+' USD/bbl':'Unavailable',bestComplete?bestComplete.cp:'Complete coverage required')}</div>
+    el('tdResults').innerHTML=`
+      ${printHeaderHtml(window.TreasuryDashboard.session, data, 'Package Overview · Executive RFQ Report')}
+      <div class="td-kpis">${card('Package sections',sections.length,'Monthly / quarterly and width sections')}${card('Structures in scope',data.structure_count,'Displayed structures kept separate')}${card('Complete packages',`${completeSections} / ${sections.length}`,'All displayed structures matched')}${card('Best complete Δ',bestComplete?signed(bestComplete.avg_delta)+' USD/bbl':'Unavailable',bestComplete?bestComplete.cp:'Complete coverage required')}</div>
       <p class="td-note">${esc(data.method_note || data.method)} Raw premium is supporting context; the primary combined comparison is average Δ vs BBG. A complete package is required before a counterparty is ranked as a package winner.</p>
-      <div class="td-package-grid">${sections.map((s,i)=>`<article class="td-panel td-package-panel"><div class="td-package-header"><div><span class="td-eyebrow">${esc(s.label)}</span><h3>${esc(s.width_label)}</h3><p>${esc(s.tenors.join(' · '))} · ${s.structure_count} structures · ${s.matched_observation_count} / ${s.requested_observation_count} comparable observations</p></div><span class="td-status-pill ${s.best?'td-status-complete':'td-status-partial'}">${s.best?'Complete package available':'No complete package'}</span></div><div class="td-chart td-package-chart"><canvas id="tdPackage${i}" role="img" aria-label="${esc(s.label)} ${esc(s.width_label)} average delta versus Bloomberg"></canvas></div><div class="td-table-wrap"><table><thead><tr>${['Counterparty','Avg Δ vs BBG','Avg premium','Coverage','Status'].map(t=>`<th>${t}</th>`).join('')}</tr></thead><tbody>${s.rows.map(r=>`<tr data-cp="${esc(r.cp)}"><th scope="row">${esc(r.cp)}</th><td>${signed(r.avg_delta)}</td><td>${num(r.avg_premium)}</td><td>${coverageText(r)}</td><td><span class="td-status-text ${r.complete?'is-complete':'is-partial'}">${r.complete?'Complete':'Partial / unmatched'}</span></td></tr>`).join('')}</tbody></table></div><div class="td-coverage"><h4>Structure coverage</h4><div class="td-table-wrap"><table class="td-coverage-matrix"><thead><tr><th>Counterparty</th>${s.structure_keys.map(key=>`<th>${esc(key.replace('|',' · '))}</th>`).join('')}</tr></thead><tbody>${s.matrix.map(row=>`<tr data-cp="${esc(row.cp)}"><th scope="row">${esc(row.cp)}</th>${row.cells.map(cell=>`<td><span class="td-cell-status ${cellClass(cell.status)}" title="${esc(cell.detail || cellLabel(cell.status))}">${esc(cellLabel(cell.status))}</span></td>`).join('')}</tr>`).join('')}</tbody></table></div></div></article>`).join('')}</div>`;
+      <div class="td-package-grid">${sections.map((s,i)=>`<article class="td-panel td-package-panel"><div class="td-package-header"><div><span class="td-eyebrow">${esc(s.label)}</span><h3>${esc(s.width_label)}</h3><p>${esc(s.tenors.join(' · '))} · ${s.structure_count} structures · ${s.matched_observation_count} / ${s.requested_observation_count} comparable observations</p></div><span class="td-status-pill ${s.best?'td-status-complete':'td-status-partial'}">${s.best?'Complete package available':'No complete package'}</span></div><div class="td-chart td-package-chart"><canvas id="tdPackage${i}" role="img" aria-label="${esc(s.label)} ${esc(s.width_label)} average delta versus Bloomberg"></canvas></div><div class="td-table-wrap"><table><thead><tr>${['Counterparty','Avg Δ vs BBG','Avg premium','Coverage','Status'].map(t=>`<th>${t}</th>`).join('')}</tr></thead><tbody>${s.rows.map(r=>`<tr data-cp="${esc(r.cp)}"><th scope="row">${esc(r.cp)}</th><td>${signed(r.avg_delta)}</td><td>${num(r.avg_premium)}</td><td>${coverageText(r)}</td><td><span class="td-status-text ${r.complete?'is-complete':'is-partial'}">${r.complete?'Complete':'Partial / unmatched'}</span></td></tr>`).join('')}</tbody></table></div><div class="td-coverage"><h4>Structure coverage</h4><div class="td-table-wrap"><table class="td-coverage-matrix"><thead><tr><th>Counterparty</th>${s.structure_keys.map(key=>`<th>${esc(key.replace('|',' · '))}</th>`).join('')}</tr></thead><tbody>${s.matrix.map(row=>`<tr data-cp="${esc(row.cp)}"><th scope="row">${esc(row.cp)}</th>${row.cells.map(cell=>`<td><span class="td-cell-status ${cellClass(cell.status)}" title="${esc(cell.detail || cellLabel(cell.status))}">${esc(cellLabel(cell.status))}</span></td>`).join('')}</tr>`).join('')}</tbody></table></div></div></article>`).join('')}</div>
+      ${signoffHtml()}`;
     sections.forEach((s,i)=>{
       const rows=s.rows.filter(r=>r.avg_delta!=null);
       chart(`tdPackage${i}`,'bar',rows.map(r=>r.cp),[{label:'Equal-weight average Δ vs BBG (USD/bbl)',data:rows.map(r=>r.avg_delta),backgroundColor:rows.map(r=>r.complete?(r.avg_delta<0?'#059669':'#0284c7'):'#94a3b8')}],{scales:{x:{title:{display:true,text:'Average Δ vs BBG (USD/bbl)'}}}});

@@ -86,3 +86,20 @@ def test_combined_history_averages_within_rfq_then_across_rfqs():
     assert result['method']['weighting'] == 'equal_per_rfq_after_equal_per_structure'
     assert result['quality']['requested_observations'] == 60
     assert result['quality']['matched_observations'] == 4
+
+
+def test_cp_disposition_and_panel_engagement():
+    p = fixture()
+    p['session']['cp_dispositions'] = {'JPM': 'declined', 'MERC': 'uninvited'}
+    res = comparison(p, 'Jan27', '-5')
+    jpm = next(r for r in res['rows'] if r['cp'] == 'JPM')
+    merc = next(r for r in res['rows'] if r['cp'] == 'MERC')
+    assert jpm['source'] == 'Declined' and jpm['status'] == 'Explicit decline (passed)'
+    assert merc['source'] == 'Uninvited' and merc['status'] == 'Not invited / excluded'
+    q = res['quality']
+    assert q['explicit_declines'] == 1
+    assert q['uninvited_counterparties'] == 1
+    assert q['panel_invited'] == 14  # 15 total CPs - 1 uninvited = 14
+    assert q['panel_participating'] == 2  # 1 direct quote (ANZ) + 1 explicit decline (JPM)
+    assert q['official_response_rate'] == round(2 / 14, 3)
+

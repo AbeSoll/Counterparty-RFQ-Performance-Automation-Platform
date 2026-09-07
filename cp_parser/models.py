@@ -253,6 +253,7 @@ class SessionConfig:
     bbg_benchmarks: dict = field(default_factory=dict) # key: "Jan27|-5" -> dict
     source_workbook: str = ""             # stable import identity (internal only)
     source_sheet_name: str = ""           # stable import identity (internal only)
+    cp_dispositions: Dict[str, str] = field(default_factory=dict) # key: "JPM" -> "declined" | "uninvited" | "no_response"
 
     def __post_init__(self) -> None:
         source = {"tenors": self.tenors, "bands": self.bands}
@@ -280,6 +281,7 @@ class SessionConfig:
             "bbg_benchmarks":       self.bbg_benchmarks,
             "source_workbook":      self.source_workbook,
             "source_sheet_name":    self.source_sheet_name,
+            "cp_dispositions":      dict(self.cp_dispositions or {}),
         }
 
     @classmethod
@@ -311,4 +313,5 @@ class SessionConfig:
             bbg_benchmarks=benchmarks,
             source_workbook=str(data.get("source_workbook") or ""),
             source_sheet_name=str(data.get("source_sheet_name") or ""),
+            cp_dispositions=dict(data.get("cp_dispositions") or {}),
         )
