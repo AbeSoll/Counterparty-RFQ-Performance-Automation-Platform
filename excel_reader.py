@@ -43,8 +43,8 @@ class WorkbookValidationError(ValueError):
 
 
 def find_template_workbook() -> Path:
-    target = Path(__file__).resolve().parent / "templates" / "FY2027 PCHP CP P&R Analysis.xlsx"
-    return target
+    from excel_writer import find_ingest_workbook
+    return find_ingest_workbook()
 
 
 def format_excel_time(val: Any) -> str:

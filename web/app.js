@@ -1185,6 +1185,7 @@ async function loadSupportedCPs() {
 }
 
 async function loadSessionData() {
+  updateMasterSyncBadge(null);
   state.analyticsData = null;
   try {
     const res = await rfqFetch('/api/session');
@@ -4419,22 +4420,6 @@ function showConfirmDialog({ title = 'Confirm Action', message = 'Are you sure?'
   });
 }
 
-function updateMasterSyncBadge(syncResult) {
-  const dot = $('#masterSyncDot');
-  const text = $('#masterSyncText');
-  if (!dot || !text) return;
-
-  if (syncResult && syncResult.locked) {
-    dot.style.background = '#f59e0b';
-    text.textContent = 'Excel: Open in Desktop';
-  } else if (syncResult && syncResult.success === false) {
-    dot.style.background = '#ef4444';
-    text.textContent = 'Excel: Sync Failed';
-  } else {
-    dot.style.background = '#10b981';
-    text.textContent = 'Excel: Live Synced';
-  }
-}
 
 // ================================================================
 // Executive Treasury & Commodity Hedging Analytics Dashboard
@@ -4624,14 +4609,19 @@ function updateMasterSyncBadge(syncResult) {
 
   if (syncResult && syncResult.locked) {
     dot.style.background = '#f59e0b';
-    text.textContent = 'Excel: Open in Desktop';
+    text.textContent = 'Excel: Sync blocked';
   } else if (syncResult && syncResult.success === false) {
     dot.style.background = '#ef4444';
     text.textContent = 'Excel: Sync Failed';
-  } else {
+  } else if (syncResult && syncResult.success === true) {
     dot.style.background = '#10b981';
-    text.textContent = 'Excel: Live Synced';
+    text.textContent = 'Excel: Synced';
+  } else {
+    dot.style.background = '#64748b';
+    text.textContent = 'Excel: Not checked';
   }
+  const badge = $('#masterSyncBadge');
+  if (badge) badge.title = syncResult?.path ? `${syncResult.message || ''}\nWorkbook: ${syncResult.path}` : 'Click to sync saved RFQs for the active month';
 }
 
 async function handleSyncMasterExcel() {
@@ -4645,7 +4635,7 @@ async function handleSyncMasterExcel() {
     const data = await res.json();
     updateMasterSyncBadge(data);
     if (data.success) {
-      showToast('Master Excel (FY2027 PCHP CP P&R Analysis.xlsx) live synced successfully', 'success');
+      showToast(data.message || 'Working workbook synchronized', 'success');
     } else if (data.locked) {
       showToast(data.message, 'warning');
     } else {

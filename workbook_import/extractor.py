@@ -279,8 +279,14 @@ class SheetReader:
                 dt = dt.replace(tzinfo=tz) if dt.tzinfo is None else dt.astimezone(tz)
             else:
                 if not rfq_date: raise ValueError()
-                if re.fullmatch(r"\d*(?:\.\d+)?", value) and Decimal(value) < 1:
-                    seconds = int((Decimal(value) * 86400).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+                if re.fullmatch(r"\d+(?:\.\d+)?|\.\d+", value):
+                    serial = Decimal(value)
+                    seconds = int((serial * 86400).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+                    if serial >= 1:
+                        dated = True
+                        if sent is None or serial >= 366:
+                            epoch = date(1904, 1, 1) if self.date1904 else date(1899, 12, 30)
+                            seconds -= (date.fromisoformat(rfq_date) - epoch).days * 86400
                 else:
                     match = re.fullmatch(r"(\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?", value)
                     if not match: raise ValueError()
@@ -448,19 +454,40 @@ def extract_known_sheet(r, candidate_id, header_row=16, max_row=None, rfq_index=
             if response["arrival_at"] != arrival:
                 r.issue("RESPONSE_TIME_CONFLICT", f"Different arrival times supplied for {cp}; select the intended response time.", f"R{n}")
             quote_type = r.read(f"P{n}") or "Indicative"
-            if quote_type.lower() not in ("indic", "indicative"):
+            if quote_type.lower() not in ("indic", "indicative", "synthetic"):
                 r.issue("QUOTE_TYPE_CONFLICT", "This adapter supports indicative quotes only.", f"P{n}")
+            premium_formula = r.grid.get(f'N{n}',{}).get('formula') or ''
+            synthetic = quote_type.lower() == 'synthetic' or bool(re.search(r'\bAVERAGE\(',premium_formula,re.I))
             quote = {"tenor": tenor, "band": band, "premium": premium,
                      "premium_initial": r.number(f"M{n}"), "premium_final": premium,
                      "swap_ref": r.number(f"O{n}"), "atm_strike": None, "lower_strike": None,
-                     "quote_type": "Indicative", "is_synthetic": False}
+                     "quote_type": "Indicative", "is_synthetic": synthetic}
             response["quotes"].append(quote)
             response_index = list(responses).index(cp)
             quote_path = f"/responses/{response_index}/quotes/{len(response['quotes'])-1}"
             for field, column in (("premium", "N"), ("premium_final", "N"), ("premium_initial", "M"), ("swap_ref", "O"), ("quote_type", "P")):
                 r.bind(f"{quote_path}/{field}", f"{column}{n}")
             r.bind(f"/responses/{response_index}/arrival_at", f"R{n}")
-            r.issue("MISSING_STRIKE_OR_REFERENCE", f"CP strikes are not supplied for {cp}; Bloomberg strikes are not copied into the CP quote.", f"N{n}", "review")
+            # Only the explicitly labelled ATM/Swap template supports this
+            # interpretation. A generic Swap column is not evidence of strike.
+            atm_header = f'O{header_row-1}'
+            if str(r.grid.get(atm_header,{}).get('value') or '').strip().upper() == 'ATM' and quote['swap_ref'] is not None:
+                cp_upper = Decimal(quote['swap_ref'])
+                cp_lower = cp_upper + Decimal(band)
+                if cp_upper > 0 and cp_lower > 0:
+                    quote.update(atm_strike=decimal_text(cp_upper), lower_strike=decimal_text(cp_lower), strike_source='template_atm_swap')
+                    r.read(atm_header)
+                    r.provenance[f'O{n}']['strike_derivation'] = {'rule':'ATM-labelled CP Swap is upper strike; lower = upper + negative band', 'header':atm_header,'band_source':strike_ref}
+                    r.bind(f'{quote_path}/atm_strike',f'O{n}',atm_header)
+                    r.bind(f'{quote_path}/lower_strike',f'O{n}',atm_header,strike_ref)
+                    r.issue('CP_STRIKES_DERIVED_FROM_ATM', f'{cp}: confirm ATM-labelled CP Swap {quote["atm_strike"]} as upper strike; lower {quote["lower_strike"]} is derived using band {band}. No Bloomberg strike is copied.', f'O{n}', 'review')
+                else:
+                    r.issue('INVALID_CP_STRIKES','ATM value and width produce a non-positive strike.',f'O{n}')
+            else:
+                r.issue("MISSING_STRIKE_OR_REFERENCE", f"CP strikes are not supplied for {cp}; Bloomberg strikes are not copied into the CP quote.", f"N{n}", "review")
+            if synthetic:
+                r.bind(f'{quote_path}/is_synthetic',f'N{n}',f'P{n}')
+                r.issue('SYNTHETIC_QUOTE',f'{cp}: this is an averaged/synthetic quote, not a direct counterparty price.', f'N{n}', 'review')
     if not structures:
         r.issue("EMPTY_RFQ", "No valid explicit tenor-band pairs were extracted.")
     total_quotes = sum(len(resp["quotes"]) for resp in responses.values())

@@ -50,10 +50,7 @@ class TestPhase7ExportCutover(unittest.TestCase):
         with zipfile.ZipFile(template_path, "r") as z:
             wb_xml = z.read("xl/workbook.xml").decode("utf-8")
             wb_tree = ET.fromstring(wb_xml)
-            sheet_names = [
-                s.attrib.get("name")
-                for s in wb_tree.findall("{http://purl.oclc.org/ooxml/spreadsheetml/main}sheets/{http://purl.oclc.org/ooxml/spreadsheetml/main}sheet")
-            ]
+            sheet_names = [s.attrib.get("name") for s in wb_tree.iter() if s.tag.endswith("}sheet")]
 
         expected_structural_sheets = [
             "FO_Checklist",
@@ -91,22 +88,19 @@ class TestPhase7ExportCutover(unittest.TestCase):
         with zipfile.ZipFile(out_path, "r") as z:
             wb_xml = z.read("xl/workbook.xml").decode("utf-8")
             wb_tree = ET.fromstring(wb_xml)
-            sheet_names = [
-                s.attrib.get("name")
-                for s in wb_tree.findall("{http://purl.oclc.org/ooxml/spreadsheetml/main}sheets/{http://purl.oclc.org/ooxml/spreadsheetml/main}sheet")
-            ]
+            sheet_names = [s.attrib.get("name") for s in wb_tree.iter() if s.tag.endswith("}sheet")]
 
         # The September sheet MUST be present
         self.assertIn("15_Sep_26_RFQ1", sheet_names)
         # Structural sheets MUST be present
-        self.assertIn("Live_Summary", sheet_names)
-        self.assertIn("TemplateByDay", sheet_names)
+        self.assertIn("Live Summary", sheet_names)
+        self.assertIn("TemplateByDaily", sheet_names)
         # August dated sheets MUST be pruned
-        self.assertNotIn("6_Aug_26_RFQ1", sheet_names)
-        self.assertNotIn("11_Aug_26_RFQ1", sheet_names)
-        self.assertNotIn("24_Aug_26_RFQ1", sheet_names)
-        self.assertNotIn("26_Aug_26_RFQ1", sheet_names)
-        self.assertNotIn("Aug_26", sheet_names)
+        self.assertNotIn("6 Aug 26", sheet_names)
+        self.assertNotIn("11 Aug 26", sheet_names)
+        self.assertNotIn("24 Aug 26", sheet_names)
+        self.assertNotIn("26 Aug 26", sheet_names)
+        self.assertNotIn("Aug 26", sheet_names)
 
     def test_export_includes_revision_provenance_metadata(self):
         """3. Verify export embeds Dublin Core revision and policy metadata in docProps/core.xml."""

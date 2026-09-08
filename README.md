@@ -49,7 +49,7 @@ pip install -r requirements.txt
 python web_app.py
 ```
 
-Open `http://localhost:8080`. The application does not modify workbooks without explicit user action. Master Excel sync is fully automated upon benchmark save or counterparty quote approvals.
+Open `http://localhost:8080`. The application does not modify the original reference workbook. Master sync is an explicit operation that stages a separate working workbook, validates it, creates a backup when replacing an existing copy, and then publishes it atomically.
 
 ### Bloomberg Desktop API
 
@@ -77,12 +77,15 @@ Tests cover golden daily results, selected monthly combinations, synthetic quote
 
 ## Excel behaviour
 
-- Each date has exactly one active RFQ record and one dated workbook worksheet.
+- SQLite revisions are the operational source of truth; Excel remains an import/export and review artifact.
 - Dealer/Column B is outside the platform data model. Excel ingest uses Bloomberg benchmark fields and CP quote/arrival fields only, while export leaves Column B untouched.
-- Excel ingest is idempotent: the same workbook sheet updates (or restores) the same RFQ date instead of creating a duplicate selector entry.
-- `Live_Summary` is rebuilt as a dependency-free value snapshot from the same canonical engine as the dashboard, eliminating legacy `#REF!` links.
+- Excel ingest is immutable and review-first. The source file is stored by content hash and decisions are committed as revisions.
+- The original sheet names, styles, number formats, formulas, merges, widths and validations are preserved during round-trip writes.
 - The workbook is marked for full formula recalculation when opened in Excel.
 - Monthly export uses the RFQ dates selected in the dashboard.
+
+The detailed value, timestamp, strike and write-safety contract is in
+[Workbook round-trip contract](docs/workbook-roundtrip-contract.md).
 
 ## Security and operations
 

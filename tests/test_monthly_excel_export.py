@@ -44,8 +44,8 @@ class TestMonthlyExcelExport(unittest.TestCase):
             with zipfile.ZipFile(out_file, "r") as z:
                 wb_xml = z.read("xl/workbook.xml").decode("utf-8")
                 # Ensure dated sheets exist in workbook
-                self.assertIn("6_Aug_26", wb_xml)
-                self.assertIn("11_Aug_26", wb_xml)
+                self.assertIn("6 Aug 26", wb_xml)
+                self.assertIn("11 Aug 26", wb_xml)
                 self.assertIn('fullCalcOnLoad="1"', wb_xml)
                 
                 # Live_Summary must be preserved identically from template

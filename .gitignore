@@ -48,6 +48,8 @@ data/*.db-shm
 data/*.db-wal
 data/sessions/
 data/workbook_sources/
+data/workbooks/
+data/workbook-backups/
 
 # Temporary / Scratch scripts and Excel locks
 scratch/

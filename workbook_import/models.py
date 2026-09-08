@@ -3,7 +3,7 @@ from dataclasses import dataclass
 import os
 
 CONTRACT_VERSION = "rfq-import-v1"
-ADAPTER_VERSION = "gcem-known-layout-v1"
+ADAPTER_VERSION = "gcem-known-layout-v2-atm-time"
 
 
 @dataclass(frozen=True)

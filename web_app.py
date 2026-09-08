@@ -52,7 +52,7 @@ from cp_parser import CPParserFactory
 from cp_parser.models import SessionConfig, ParseContext
 from analytics_engine import calculate_session_summary
 from rfq_platform.domain.rules import get_cp_classification, normalize_tenor_band_pairs, session_tenor_band_pairs
-from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly_to_excel
+from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly_to_excel, find_ingest_workbook
 from excel_reader import RFQExcelReader, WorkbookValidationError
 from session_manager import SessionManager
 from bbg_extractor import BloombergBOPExtractor
@@ -929,7 +929,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             if path.endswith("/register-current"):
                 if body:
                     raise ImportFailure("INVALID_REQUEST", "Current-workbook registration does not accept a client path.", 400)
-                result = service.register_current(Path(__file__).resolve().parent / "templates" / "FY2027 PCHP CP P&R Analysis.xlsx")
+                result = service.register_current(find_ingest_workbook())
                 return self._json_response(result, 200 if result["duplicate"] else 201)
             source_id = body.get("source_id")
             if not isinstance(source_id, str) or not re.fullmatch(r"[a-f0-9]{32}", source_id):
@@ -1145,10 +1145,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             writer = RFQExcelWriter()
             month_str = current_session.date[:7]
             monthly_sessions = session_manager.get_monthly_sessions(month_str)
-            monthly_sessions[current_session.session_id] = {
-                "session": current_session.to_dict(),
-                "approved_cps": approved_cps,
-            }
+            if current_session.session_id not in monthly_sessions:
+                return {'success': False, 'locked': False, 'message': 'Save or import the RFQ before syncing its workbook.'}
             insight_scores = session_manager.get_month_insight_scores(monthly_sessions)
             res = writer.sync_month_to_master(
                 month_str,
@@ -1167,7 +1165,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def _handle_ingest_master_excel(self):
         """POST /api/ingest-master-excel — scan master Excel and ingest all dated sheets into session storage."""
         service=get_workbook_import_service()
-        source=service.register_current(Path(__file__).resolve().parent/'templates'/'FY2027 PCHP CP P&R Analysis.xlsx')
+        source=service.register_current(find_ingest_workbook())
         preview=service.create_preview(source['source_id'])
         return self._json_response({'status':'review_required','preview_id':preview['preview_id'],'review_url':'/import.html?preview='+preview['preview_id'],'processed_count':0})
         global current_session, approved_cps
@@ -1764,15 +1762,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         try:
             parsed_url = urlparse(self.path)
             query = parse_qs(parsed_url.query)
-            target_sess = current_session.to_dict()
-            target_approved = approved_cps
-
-            if "session_id" in query:
-                s_id = query["session_id"][0]
-                loaded = session_manager.load_session(s_id)
-                if loaded:
-                    target_sess = loaded.get("session", target_sess)
-                    target_approved = loaded.get("approved_cps", target_approved)
+            s_id = query.get('session_id', [current_session.session_id])[0]
+            loaded = session_manager.load_session(s_id)
+            if not loaded:
+                return self._json_response({'error': 'Requested RFQ does not exist or has not been saved.'}, status=404)
+            target_sess = loaded['session']
+            target_approved = loaded.get('approved_cps', {})
 
             out_path = export_session_to_excel(target_sess, target_approved)
             with open(out_path, "rb") as f:
