@@ -1217,7 +1217,7 @@ function openSessionModal() {
   sessionDate.disabled = !creating;
   sessionDate.title = creating ? '' : 'RFQ date is immutable after creation; create a new RFQ for another date.';
   sessionCommodity.value = state.session.commodity || 'Brent (CO1)';
-  sessionRfqT.value = state.session.rfq_t || '16:40:21';
+  sessionRfqT.value = RFQDates.time(state.session.rfq_t, '');
   renderTenorTags();
   renderBandTags();
   sessionModal.classList.add('visible');
@@ -1896,7 +1896,10 @@ function captureBbgDraft() {
   bbgTableBody.querySelectorAll('tr').forEach(tr => {
     const values = {};
     BloombergReview.fields.forEach(field => {
-      values[field] = tr.querySelector(`[data-field="${field}"]`)?.value ?? '';
+      const input = tr.querySelector(`[data-field="${field}"]`);
+      values[field] = field === 'timestamp' && input?.dataset.userEdited !== 'true'
+        ? (bbgDraft.rows[tr.dataset.key]?.timestamp ?? '')
+        : (input?.value ?? '');
     });
     bbgDraft.rows[tr.dataset.key] = BloombergReview.editedRow(bbgDraft.baseline[tr.dataset.key], values);
     const item = bbgDraft.rows[tr.dataset.key];
@@ -1946,7 +1949,7 @@ function renderBbgTable() {
       <td><input class="input-field bbg-cell" style="width:105px;" type="text" inputmode="decimal" data-field="lower_strike" value="${value('lower_strike')}" placeholder="e.g. 69.715"></td>
       <td><input class="input-field bbg-cell" style="width:105px; font-weight:700; color:var(--accent);" type="text" inputmode="decimal" data-field="premium" value="${value('premium')}" placeholder="e.g. 2.54"></td>
       <td><input class="input-field bbg-cell" style="width:105px;" type="text" inputmode="decimal" data-field="swap_ref" value="${value('swap_ref')}" placeholder="e.g. 74.715"></td>
-      <td><input class="input-field bbg-cell font-mono" style="width:170px;" type="text" data-field="timestamp" value="${value('timestamp')}" placeholder="HH:MM:SS / source time"></td>
+      <td><input class="input-field bbg-cell font-mono" style="width:260px;" type="text" data-field="timestamp" value="${escHtml(RFQDates.dateTime(saved.timestamp, '').replace(/ MYT$/, ''))}" title="Malaysia time (UTC+08:00). Enter HH:MM:SS or DD/MM/YYYY HH:MM:SS." placeholder="DD/MM/YYYY HH:MM:SS"></td>
       <td><span class="status-indicator">${escHtml(bbgRowStatus(saved))}</span></td>
     `;
     tr.querySelectorAll('input').forEach(input => {
@@ -1965,7 +1968,6 @@ function renderBbgTable() {
     const tsInput = tr.querySelector('[data-field="timestamp"]');
     tsInput.addEventListener('blur', () => {
       if (tsInput.dataset.userEdited !== 'true' || !/^(?:\d{1,6}|\d{1,2}:\d{2}(?::\d{2})?)$/.test(tsInput.value.trim())) return;
-      tsInput.dataset.userEdited = 'false';
       const formatted = formatTimeString(tsInput.value);
       if (formatted !== tsInput.value) {
         tsInput.value = formatted;
@@ -2358,6 +2360,9 @@ function assessApprovalReadiness() {
 
   if (invalidKeys.length) {
     blockedReasons.push(`${invalidKeys.length} quote(s) have missing or non-numeric values: ${[...new Set(invalidKeys)].join(', ')}.`);
+    if (quotes.some(q => q.atm_strike == null || q.lower_strike == null)) {
+      blockedReasons.push('CP upper/lower strikes are missing. Workbook premiums and swap references do not establish CP strikes. Paste the original CP response with its strike pairs and parse again; you can replace the saved response without deleting it first.');
+    }
   }
   if (unexpectedKeys.length) {
     blockedReasons.push(`Quotes outside the active tenor/band configuration: ${[...new Set(unexpectedKeys)].join(', ')}.`);
@@ -2377,6 +2382,9 @@ function assessApprovalReadiness() {
   }
 
   const syntheticCount = quotes.filter(quoteIsSynthetic).length;
+  if (syntheticCount) {
+    reviewReasons.push(`${syntheticCount} synthetic/averaged quote(s) require review acknowledgement.`);
+  }
 
   const warnings = Array.isArray(result?.parse_errors)
     ? result.parse_errors.filter(message => String(message || '').trim())
@@ -2896,6 +2904,9 @@ async function handleRemoveCP(cpName) {
       body: JSON.stringify({ cp_name: cpName }),
     });
     const data = await res.json();
+    if (!res.ok || data.error) {
+      throw new Error(data.detail || data.error || `Removal failed (${res.status}). Refresh the session and retry.`);
+    }
     delete state.approvedCPs[cpName.toUpperCase()];
     renderApprovedSidebar();
     await loadSessionList();

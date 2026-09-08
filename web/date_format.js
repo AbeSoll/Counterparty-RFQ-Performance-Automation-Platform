@@ -33,5 +33,11 @@
     return value;
   }
 
-  return Object.freeze({ date, dateTime, comparison });
+  function time(value, missing = 'Missing') {
+    const formatted = dateTime(value, missing);
+    const match = / (\d{2}:\d{2}:\d{2}) MYT$/.exec(formatted);
+    return match ? match[1] : formatted;
+  }
+
+  return Object.freeze({ date, dateTime, time, comparison });
 });

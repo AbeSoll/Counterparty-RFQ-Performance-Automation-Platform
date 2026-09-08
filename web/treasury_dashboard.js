@@ -122,7 +122,7 @@
       </div>
       <h1>${esc(title || 'RFQ Executive Pricing &amp; Performance Report')}</h1>
       <div class="td-print-meta">
-        <span><strong>RFQ Session:</strong> ${esc(session?.session_id || 'Current')} (Date: ${esc(formatDate(session?.date))} · Sent: ${esc(session?.rfq_t || '—')})</span>
+        <span><strong>RFQ Session:</strong> ${esc(session?.session_id || 'Current')} (Date: ${esc(formatDate(session?.date))} · Sent: ${esc(RFQDates.time(session?.rfq_t, '—'))} MYT)</span>
         <span><strong>Benchmark Valuation:</strong> ${esc(data?.benchmark?.timestamp || '—')} · <strong>Engine:</strong> ${esc(data?.calculation_version || '2026.09.07.1')}</span>
         <span><strong>Generated:</strong> ${new Date().toLocaleString()}</span>
       </div>
@@ -606,6 +606,7 @@
       ${printHeaderHtml(window.TreasuryDashboard.session, data, `RFQ Comparison · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
       
       <!-- Power BI Uniform KPI Scorecards Row -->
+      ${!matched.length ? '<div class="deployment-warning" role="status">No eligible price comparisons. CP strikes must be supplied and match the benchmark. Imported premiums and response times may have no CP strikes. Review the quote details or parse the original CP responses.</div>' : ''}
       <div class="pbi-kpi-row">
         ${card('Lowest Matched Premium', best?`${num(best.premium)} USD/bbl`:'Unavailable', best?`${best.cp} (Best execution)`:'Matching strikes required', 'emerald')}
         ${card(kpi2Title, kpi2Val, kpi2Sub, kpi2Theme)}
@@ -676,7 +677,7 @@
                     <td class="pbi-val-cell"><strong>${num(r.premium)}</strong></td>
                     <td>${metricPill}</td>
                     <td>${minutes(r.seconds)}</td>
-                    <td>${esc(r.arrival)}</td>
+                    <td>${esc(RFQDates.dateTime(r.arrival, '—'))}</td>
                     <td><span class="pbi-status-tag pbi-status--${(r.source||'').toLowerCase()}">${esc(r.status)}</span>${dispSelect}</td>
                   </tr>`;
                 }).join('')}
@@ -743,6 +744,7 @@
         ${card('Compared Counterparties', matched.length, 'At least 1 observation', 'indigo')}
         ${card('Equal RFQ Weighting', '1.0 / RFQ', 'Tenors kept unblended', 'amber')}
       </div>
+      ${!observations.length ? '<div class="deployment-warning" role="status">No eligible price observations in this date range and structure. Check CP strikes and benchmark coverage. Workbook imports can supply premiums and response times without CP strikes; those quotes cannot enter the matched-price charts.</div>' : ''}
 
       <!-- Block 1: Bar Chart (Left) + Breakdown Table (Right) -->
       <div class="pbi-history-pair pbi-history-pair--overall">
@@ -1117,7 +1119,7 @@
       
       const contextText = history
         ? `${formatDate(el('tdFrom').value)} to ${formatDate(el('tdTo').value)} · ${el('tdTenor').value}`
-        : `RFQ ${session.session_id || 'Active'} · ${formatDate(session.date)} (${session.rfq_t || 'Active'})`;
+        : `RFQ ${session.session_id || 'Active'} · ${formatDate(session.date)} (${RFQDates.time(session.rfq_t, '—')} MYT)`;
       
       el('tdContext').textContent = contextText;
 

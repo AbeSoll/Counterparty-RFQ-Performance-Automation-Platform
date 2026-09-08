@@ -1522,9 +1522,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         to_remove = [k for k in list(approved_cps.keys()) if factory.normalize_cp_name(k) == cp_name or k.upper().strip() == raw_cp.upper().strip()]
         if to_remove:
+            remaining = {k: v for k, v in approved_cps.items() if k not in to_remove}
+            session_manager.save_session(current_session.to_dict(), remaining)
             for k in to_remove:
                 del approved_cps[k]
-            session_manager.save_session(current_session.to_dict(), approved_cps)
             sync_res = self._auto_sync_master()
         else:
             sync_res = {"success": True, "message": "No change"}
