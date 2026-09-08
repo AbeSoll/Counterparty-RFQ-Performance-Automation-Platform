@@ -16,6 +16,7 @@ from cp_parser.contextual_blocks import (
     parse_transposed_premium_matrix,
 )
 from cp_parser.models import CPQuote, PARSER_VERSION, ParseContext, TenorQuote
+from cp_parser.normalizers import normalize_tenor, normalize_tenor_fuzzy
 from cp_parser.universal_parser import UniversalAdaptiveParser
 from cp_parser.parsers.table_parsers import (
     ANZParser,
@@ -60,6 +61,14 @@ def _configured_band(
     return None
 
 
+def _canonical_band_label(value: object) -> Optional[str]:
+    """Return a stable numeric band label, or None for an unrecognised label."""
+    match = re.fullmatch(r"-?\s*(\d+(?:\.\d+)?)", str(value or "").strip())
+    if not match:
+        return None
+    return f"-{float(match.group(1)):g}"
+
+
 def _is_semantically_valid_quote(
     quote: TenorQuote,
     active_tenors: list[str],
@@ -97,11 +106,19 @@ def _quote_snapshot(quote: TenorQuote) -> dict:
         "premium": quote.premium,
         "swap_ref": quote.swap_ref,
         "quote_type": quote.quote_type,
+        "classification": quote.classification,
+        "strike_source": quote.strike_source,
+        "structure_source": quote.structure_source,
+        "derived_from": list(quote.derived_from),
     }
 
 
 def _quotes_equivalent(left: TenorQuote, right: TenorQuote) -> bool:
     """Return True only for repeated copies of the same economic quote."""
+    if str(left.quote_type or "Indic").strip().lower() != str(right.quote_type or "Indic").strip().lower():
+        return False
+    if str(left.strike_source or "explicit") != str(right.strike_source or "explicit"):
+        return False
     return all(
         math.isclose(float(a), float(b), abs_tol=tolerance)
         for a, b, tolerance in (
@@ -121,23 +138,94 @@ def _audit_quotes(quotes: list[TenorQuote], context: ParseContext) -> dict[str, 
     """
     groups: dict[tuple[str, str], list[TenorQuote]] = {}
     invalid: list[dict] = []
+    out_of_scope: list[dict] = []
+    ambiguous: list[dict] = []
+    active_tenors = {str(tenor).strip().lower() for tenor in context.active_tenors}
+    active_band_labels = {
+        _canonical_band_label(band) or str(band).strip().lower(): str(band).strip()
+        for band in context.active_bands
+    }
+    expected_pairs = {
+        (
+            str(key).partition("|")[0].strip().lower(),
+            _canonical_band_label(str(key).partition("|")[2].strip())
+            or str(key).partition("|")[2].strip().lower(),
+        )
+        for key in context.expected_keys
+        if "|" in str(key)
+    }
+
+    def width_candidates(width: float) -> list[str]:
+        return [
+            str(band)
+            for band in context.active_bands
+            if band in context.band_widths
+            and abs(width - float(context.band_widths[band])) <= 1.5
+        ]
 
     for quote in quotes:
-        if not _is_semantically_valid_quote(
-            quote,
-            context.active_tenors,
-            context.active_bands,
-            context.band_widths,
+        values = (quote.atm_strike, quote.lower_strike, quote.premium, quote.swap_ref)
+        numeric_valid = all(math.isfinite(float(value)) for value in values)
+        positive_valid = numeric_valid and all(float(value) > 0 for value in values)
+        width = float(quote.atm_strike) - float(quote.lower_strike) if numeric_valid else 0.0
+        if not positive_valid or width <= 0 or quote.premium >= 25 or any(
+            float(value) >= 500 for value in (quote.atm_strike, quote.lower_strike, quote.swap_ref)
         ):
             invalid.append(_quote_snapshot(quote))
             continue
-        band = _configured_band(quote, context.active_bands, context.band_widths)
-        canonical = quote if quote.band == band else replace(quote, band=str(band))
-        if f"{canonical.tenor}|{canonical.band}".lower() not in {
-            key.lower() for key in context.expected_keys
-        }:
-            invalid.append(_quote_snapshot(canonical))
+
+        explicit_band = _canonical_band_label(quote.band)
+        if explicit_band is None:
+            candidates = width_candidates(width)
+            if len(candidates) > 1:
+                snapshot = _quote_snapshot(quote)
+                snapshot.update({
+                    "classification": "ambiguous",
+                    "reason": "strike_width_matches_multiple_active_bands",
+                    "candidate_bands": candidates,
+                })
+                ambiguous.append(snapshot)
+                continue
+            if len(candidates) == 1:
+                explicit_band = _canonical_band_label(candidates[0])
+            else:
+                invalid.append(_quote_snapshot(quote))
+                continue
+
+        tenor_key = str(quote.tenor).strip().lower()
+        if tenor_key not in active_tenors or explicit_band not in active_band_labels:
+            snapshot = _quote_snapshot(quote)
+            snapshot.update({"classification": "out_of_scope", "reason": "tenor_or_band_not_active"})
+            out_of_scope.append(snapshot)
             continue
+
+        configured_band = _configured_band(quote, context.active_bands, context.band_widths)
+        if configured_band is None:
+            invalid.append(_quote_snapshot(quote))
+            continue
+        configured_label = _canonical_band_label(configured_band) or str(configured_band).strip().lower()
+        expected_width = context.band_widths.get(configured_band)
+        if expected_width is None:
+            try:
+                expected_width = abs(float(configured_band))
+            except (TypeError, ValueError):
+                invalid.append(_quote_snapshot(quote))
+                continue
+        if abs(width - float(expected_width)) > 1.5:
+            invalid.append(_quote_snapshot(quote))
+            continue
+
+        if (tenor_key, configured_label) not in expected_pairs:
+            snapshot = _quote_snapshot(quote)
+            snapshot.update({"classification": "out_of_scope", "reason": "structure_not_selected"})
+            out_of_scope.append(snapshot)
+            continue
+
+        canonical = replace(
+            quote,
+            band=active_band_labels.get(configured_label, str(configured_band)),
+            classification=("accepted_derived" if quote.strike_source != "explicit" else "accepted_direct"),
+        )
         groups.setdefault((canonical.tenor.lower(), canonical.band), []).append(canonical)
 
     reconciled: list[TenorQuote] = []
@@ -161,6 +249,10 @@ def _audit_quotes(quotes: list[TenorQuote], context: ParseContext) -> dict[str, 
         "quotes": reconciled,
         "invalid_quotes": invalid,
         "invalid_count": len(invalid),
+        "out_of_scope_quotes": out_of_scope,
+        "out_of_scope_count": len(out_of_scope),
+        "ambiguous_quotes": ambiguous,
+        "ambiguous_count": len(ambiguous),
         "duplicate_count": duplicate_count,
         "conflicts": conflicts,
         "conflict_count": len(conflicts),
@@ -196,6 +288,59 @@ def _mean_half_up(values: list[float], digits: int) -> float:
 def _mean_unrounded(values: list[float]) -> float:
     total = sum((Decimal(str(value)) for value in values), Decimal("0"))
     return float(total / Decimal(len(values)))
+
+
+def _cp_stated_average_tenors(
+    raw_text: str,
+    active_tenors: list[str],
+) -> set[str]:
+    """Find quarter/strip rows explicitly described as averages by the CP."""
+    active = {str(tenor).lower(): str(tenor) for tenor in active_tenors}
+    default_year = "27"
+    for tenor in active_tenors:
+        match = re.search(r"(\d{2})$", str(tenor))
+        if match:
+            default_year = match.group(1)
+            break
+
+    average_tenors: set[str] = set()
+    average_words = re.compile(r"\b(avg|average|averaged|implied|synthetic|derived|calculated)\b", re.I)
+    tenor_tokens = re.compile(r"(?i)\b(?:q\s*[1-4]|[1-4]\s*q)(?:\s*[-/' ]?\s*\d{2,4})?\b")
+    for line in raw_text.splitlines():
+        if not average_words.search(line):
+            continue
+        for token in tenor_tokens.findall(line):
+            tenor = normalize_tenor(token) or normalize_tenor_fuzzy(token, default_year=default_year)
+            if tenor and tenor.lower() in active:
+                average_tenors.add(active[tenor.lower()])
+    return average_tenors
+
+
+def _mark_cp_stated_averages(
+    quotes: list[TenorQuote],
+    raw_text: str,
+    active_tenors: list[str],
+) -> list[TenorQuote]:
+    average_tenors = {tenor.lower() for tenor in _cp_stated_average_tenors(raw_text, active_tenors)}
+    if not average_tenors:
+        return quotes
+
+    marked: list[TenorQuote] = []
+    for quote in quotes:
+        if quote.tenor.lower() not in average_tenors or quote.is_synthetic:
+            marked.append(quote)
+            continue
+        constituents = get_constituent_tenors(quote.tenor)
+        marked.append(replace(
+            quote,
+            quote_type=(quote.quote_type if str(quote.quote_type).lower().startswith("avg") else "Avg (CP stated)"),
+            is_synthetic=True,
+            classification="accepted_synthetic",
+            strike_source="cp_stated_average",
+            structure_source="cp_stated_average",
+            derived_from=[f"{tenor}|{quote.band}" for tenor in constituents],
+        ))
+    return marked
 
 
 def get_constituent_tenors(strip_tenor: str) -> list[str]:
@@ -275,6 +420,10 @@ def auto_synthesize_strip_quotes(
                     swap_ref=avg_swap,
                     quote_type=f"Avg ({constituents[0][:3]}-{constituents[-1][:3]})",
                     is_synthetic=True,
+                    classification="accepted_synthetic",
+                    strike_source="derived_from_monthly_average",
+                    structure_source="monthly_constituent_synthesis",
+                    derived_from=[f"{c}|{band}" for c in constituents],
                 )
                 synthesized.append(synth_quote)
                 quotes_by_key[key] = synth_quote
@@ -582,15 +731,20 @@ class CPParserFactory:
             context.band_widths,
             context.expected_keys,
         )
+        final_quotes = _mark_cp_stated_averages(
+            final_quotes,
+            raw_text,
+            tenor_list,
+        )
 
         parse_errors = list(best_candidate.parse_errors)
         if best_audit["invalid_count"]:
             parse_errors.append(
                 f"Discarded {best_audit['invalid_count']} semantically invalid quote(s)"
             )
-        if best_audit["duplicate_count"]:
+        if best_audit["ambiguous_count"]:
             parse_errors.append(
-                f"Collapsed {best_audit['duplicate_count']} identical duplicate quote(s)"
+                f"Ambiguous tenor/band interpretation(s) require review: {best_audit['ambiguous_count']}"
             )
         if best_audit["conflict_count"]:
             conflict_keys = ", ".join(
@@ -599,18 +753,31 @@ class CPParserFactory:
             parse_errors.append(
                 f"Conflicting duplicate quote(s) require review: {conflict_keys}"
             )
+        if candidate_conflicts or candidate_disagreements:
+            parse_errors.append(
+                "Conflicting parser interpretations require review"
+            )
         if raw_text.strip() and not final_quotes:
             parse_errors.append(
                 "No financially coherent quotes for the active tenor/band configuration were detected"
             )
 
-        direct_count = sum(not quote.is_synthetic for quote in final_quotes)
+        direct_count = sum(
+            not quote.is_synthetic and quote.strike_source == "explicit"
+            for quote in final_quotes
+        )
         synthetic_count = sum(quote.is_synthetic for quote in final_quotes)
+        derived_count = sum(
+            not quote.is_synthetic and quote.strike_source != "explicit"
+            for quote in final_quotes
+        )
         if effective_expected > 0:
             # Synthetic completion carries materially less evidence than a CP
-            # quote observed directly in the pasted message.
+            # quote observed directly in the pasted message. Derived strikes
+            # sit between direct and synthetic evidence.
             conf = (
                 (direct_count / effective_expected) * 0.95
+                + (derived_count / effective_expected) * 0.65
                 + (synthetic_count / effective_expected) * 0.35
             )
         else:
@@ -625,6 +792,7 @@ class CPParserFactory:
                 "raw_quote_count": len(candidate.quotes),
                 "valid_quote_count": len(audit["quotes"]),
                 "invalid_quote_count": audit["invalid_count"],
+                "out_of_scope_quote_count": audit["out_of_scope_count"],
                 "duplicate_quote_count": audit["duplicate_count"],
                 "conflict_count": audit["conflict_count"],
             }
@@ -633,7 +801,13 @@ class CPParserFactory:
         quote_sources = {
             f"{quote.tenor}|{quote.band}": {
                 "strategy": best_strategy,
-                "origin": "synthetic" if quote.is_synthetic else "direct",
+                "origin": (
+                    "synthetic" if quote.is_synthetic
+                    else "derived" if quote.strike_source != "explicit"
+                    else "direct"
+                ),
+                "strike_source": quote.strike_source,
+                "derived_from": list(quote.derived_from),
             }
             for quote in final_quotes
         }
@@ -659,7 +833,14 @@ class CPParserFactory:
             diagnostics={
                 "candidate_evaluations": candidate_evaluations,
                 "invalid_quotes": best_audit["invalid_quotes"],
+                "out_of_scope_quotes": best_audit["out_of_scope_quotes"],
+                "out_of_scope_count": best_audit["out_of_scope_count"],
+                "ambiguous_quotes": best_audit["ambiguous_quotes"],
                 "duplicate_quote_count": best_audit["duplicate_count"],
+                "duplicate_notice": (
+                    f"Collapsed {best_audit['duplicate_count']} identical duplicate quote(s)"
+                    if best_audit["duplicate_count"] else None
+                ),
                 "conflicts": best_audit["conflicts"],
                 "candidate_conflicts": candidate_conflicts,
                 "candidate_disagreements": candidate_disagreements,

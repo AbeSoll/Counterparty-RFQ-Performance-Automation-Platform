@@ -161,6 +161,54 @@ def test_transposed_swap_premium_matrix_synthesizes_missing_quarter():
     assert (q110.atm_strike, q110.lower_strike) == (79.88, 69.88)
     assert abs(q110.premium - ((4.72 + 4.59 + 4.47) / 3)) < 1e-14
 
+
+def test_ms_swap_reference_dual_premium_rows_collapse_duplicate_and_mark_derived_strikes():
+    text = """16:56:29
+    Swap ref +5 OTM +10 OTM
+    Jan-27 82.61 2.66 4.61
+    Feb-27 81.46 2.64 4.58
+    Feb-27 81.46 2.64 4.58
+    Mar-27 80.52 2.59 4.52
+    1Q27 81.53 2.63 4.58
+    """
+    result = factory.parse("MSCG", text)
+
+    assert result.quote_count == 8
+    assert result.is_complete is True
+    assert result.diagnostics["duplicate_quote_count"] == 2
+    assert result.parse_errors == []
+    assert result.coverage["direct_count"] == 0
+    assert result.coverage["derived_count"] == 8
+    assert all(
+        quote.strike_source == "derived_from_configured_width"
+        for quote in result.quotes
+    )
+
+
+def test_ms_dual_premium_header_maps_custom_seven_and_ten_widths():
+    from cp_parser import ParseContext
+
+    text = """Swap ref +7 OTM +10 OTM
+    Jan-27 82.61 2.66 4.61
+    Feb-27 81.46 2.64 4.58
+    Mar-27 80.52 2.59 4.52
+    1Q27 81.53 2.63 4.58
+    """
+    context = ParseContext(
+        active_tenors=["Jan27", "Feb27", "Mar27", "Q127"],
+        active_bands=["-7", "-10"],
+        expected_keys=[
+            "Jan27|-7", "Jan27|-10", "Feb27|-7", "Feb27|-10",
+            "Mar27|-7", "Mar27|-10", "Q127|-7", "Q127|-10",
+        ],
+    )
+
+    result = factory.parse("MSCG", text, context=context)
+
+    assert result.is_complete is True
+    assert {quote.band for quote in result.quotes} == {"-7", "-10"}
+    assert all(abs(quote.atm_strike - quote.lower_strike) in {7.0, 10.0} for quote in result.quotes)
+
 def test_citi_switches_to_freetext():
     """CITI normally sends a table, but today sends free-text like MSCG."""
     text = """

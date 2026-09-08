@@ -2326,6 +2326,14 @@ function quoteIsSynthetic(quote) {
   );
 }
 
+function quoteIsDerived(quote) {
+  return Boolean(
+    quote
+    && !quoteIsSynthetic(quote)
+    && String(quote.strike_source || 'explicit') !== 'explicit'
+  );
+}
+
 function indexCurrentQuotes(data) {
   state.currentQuoteById = new Map();
   const occurrences = new Map();
@@ -2431,6 +2439,11 @@ function assessApprovalReadiness() {
     reviewReasons.push(`${syntheticCount} synthetic/averaged quote(s) require review acknowledgement.`);
   }
 
+  const derivedCount = quotes.filter(quoteIsDerived).length;
+  if (derivedCount) {
+    reviewReasons.push(`${derivedCount} quote(s) use derived strike values and require review acknowledgement.`);
+  }
+
   const warnings = Array.isArray(result?.parse_errors)
     ? result.parse_errors.filter(message => String(message || '').trim())
     : [];
@@ -2461,6 +2474,7 @@ function assessApprovalReadiness() {
     blockedReasons,
     reviewReasons,
     syntheticCount,
+    derivedCount,
   };
 }
 
@@ -2548,15 +2562,16 @@ function renderParseResults(data) {
   const coverage = data.coverage || {};
   const directCount = Number(coverage.direct_count ?? data.quotes.filter(q => !quoteIsSynthetic(q)).length);
   const synthCount = Number(coverage.synthetic_count ?? data.quotes.filter(quoteIsSynthetic).length);
+  const derivedCount = Number(coverage.derived_count ?? data.quotes.filter(quoteIsDerived).length);
   const expected = data.expected_count || coverage.expected_count || state.session.expected_quote_count || 8;
-  const missingCount = Number(coverage.missing_count ?? Math.max(0, expected - (directCount + synthCount)));
+  const missingCount = Number(coverage.missing_count ?? Math.max(0, expected - (directCount + synthCount + derivedCount)));
 
   statQuotes.textContent = `${directCount}/${expected}`;
   statQuotes.className = 'stat-card__value ' +
-    (directCount >= expected ? 'green' : (directCount + synthCount) >= expected ? 'amber' : 'red');
+    (directCount >= expected ? 'green' : (directCount + synthCount + derivedCount) >= expected ? 'amber' : 'red');
 
   if (statCoverageBreakdown) {
-    statCoverageBreakdown.textContent = `Synth: ${synthCount} · Miss: ${missingCount}`;
+    statCoverageBreakdown.textContent = `Synth: ${synthCount} · Derived: ${derivedCount} · Miss: ${missingCount}`;
   }
 
   const conf = Math.round((data.confidence || 0) * 100);
@@ -2574,11 +2589,32 @@ function renderParseResults(data) {
   statTurnaround.textContent = latencyStr;
   statTurnaround.className = 'stat-card__value green';
 
-  // Errors Panel
-  if (data.parse_errors && data.parse_errors.length > 0) {
+  // Parser governance notices. Out-of-scope rows and identical duplicates are
+  // useful audit information, but are not parser failures and must not force
+  // a review when all active structures are complete.
+  const diagnostics = data.diagnostics || {};
+  const notices = [];
+  (data.parse_errors || []).forEach(message => notices.push({ level: 'warning', text: message }));
+  if (Number(diagnostics.duplicate_quote_count || 0) > 0) {
+    notices.push({
+      level: 'info',
+      text: diagnostics.duplicate_notice || `Consolidated ${diagnostics.duplicate_quote_count} identical duplicate quote(s).`,
+    });
+  }
+  if (Number(diagnostics.out_of_scope_count || 0) > 0) {
+    const keys = (diagnostics.out_of_scope_quotes || [])
+      .map(item => `${item.tenor}|${item.band}`)
+      .filter(Boolean);
+    const suffix = keys.length ? `: ${[...new Set(keys)].join(', ')}` : '';
+    notices.push({
+      level: 'info',
+      text: `${diagnostics.out_of_scope_count} valid quote(s) outside the active RFQ configuration were excluded${suffix}.`,
+    });
+  }
+  if (notices.length > 0) {
     errorsPanel.classList.add('visible');
-    errorsList.innerHTML = data.parse_errors
-      .map(e => `<li>${escHtml(e)}</li>`)
+    errorsList.innerHTML = notices
+      .map(notice => `<li class="parser-notice parser-notice--${notice.level}">${escHtml(notice.text)}</li>`)
       .join('');
   } else {
     errorsPanel.classList.remove('visible');
@@ -2610,10 +2646,14 @@ function renderParseResults(data) {
     }
 
     const isAvg = quoteIsSynthetic(q);
+    const isDerived = quoteIsDerived(q);
     const tenorBadge = isAvg ? ` <span class="badge-avg" title="${escHtml(q.quote_type || 'Auto-averaged from monthly legs')}">Avg</span>` : '';
+    const derivedBadge = isDerived
+      ? `<span class="badge-avg" style="font-size:11px;" title="${escHtml(q.structure_source || 'Derived strike layout')}">Derived strike</span>`
+      : '';
     const quoteTypeBadge = isAvg
       ? `<span class="badge-avg" style="font-size:11px;">Synthetic</span>`
-      : `<span style="font-size:12px; color:var(--text-muted);">${escHtml(q.quote_type || 'Indic')}</span>`;
+      : `${derivedBadge}<span style="font-size:12px; color:var(--text-muted);">${escHtml(q.quote_type || 'Indic')}</span>`;
 
     const row = document.createElement('tr');
     const quoteId = q._clientQuoteId;
@@ -2622,6 +2662,7 @@ function renderParseResults(data) {
     row.dataset.band = q.band;
     row.dataset.quoteType = q.quote_type || 'Indic';
     row.dataset.isSynthetic = isAvg ? 'true' : 'false';
+    row.dataset.strikeSource = q.strike_source || 'explicit';
     row.innerHTML = `
       <td style="font-weight:700; color:var(--text-primary);">${escHtml(q.tenor)}${tenorBadge}</td>
       <td><span class="band-tag ${bandClass}">${escHtml(q.band)}</span></td>
@@ -4532,16 +4573,17 @@ function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
   localStorage.setItem('rfq_theme', theme);
   const btn = $('#themeToggleBtn');
-  const txt = $('#themeToggleText');
   if (theme === 'light') {
     if (btn) {
       btn.title = 'Switch to Night Mode';
-      btn.innerHTML = '🌙 <span id="themeToggleText">Night Mode</span>';
+      btn.setAttribute('aria-label', 'Switch to Night Mode');
+      btn.textContent = '🌙';
     }
   } else {
     if (btn) {
       btn.title = 'Switch to Day Mode';
-      btn.innerHTML = '☀️ <span id="themeToggleText">Day Mode</span>';
+      btn.setAttribute('aria-label', 'Switch to Day Mode');
+      btn.textContent = '☀️';
     }
   }
   if (typeof TreasuryDashboard !== 'undefined') {

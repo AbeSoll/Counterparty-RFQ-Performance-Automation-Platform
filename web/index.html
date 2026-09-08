@@ -10,10 +10,10 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20260909_sidebar_3">
+  <link rel="stylesheet" href="styles.css?v=20260909_parser_6">
 </head>
 
-<body>
+<body class="rfq-app">
 
   <div class="app-shell">
     <aside class="app-sidebar" id="appSidebar" aria-label="Primary navigation">
@@ -165,10 +165,9 @@
         <div id="masterSyncDot" class="dot" style="background:#64748b;"></div>
         <span id="masterSyncText">Excel: Not checked</span>
       </div>
-      <button id="themeToggleBtn" class="btn btn-xs btn-secondary"
-        style="cursor: pointer; font-size:12px; padding: 4px 8px; display:flex; align-items:center; gap:4px;"
-        title="Toggle Day / Night Mode">
-        ☀️ <span id="themeToggleText">Day Mode</span>
+      <button id="themeToggleBtn" class="btn btn-xs btn-secondary theme-toggle" type="button"
+        aria-label="Switch to Day Mode" title="Switch to Day Mode">
+        <span aria-hidden="true">☀️</span>
       </button>
     </div>
   </header>
@@ -356,8 +355,7 @@
               <span class="text-muted" id="cpFormatHint">Table or Free-text</span>
             </div>
             <textarea id="pasteArea" class="paste-area"
-              placeholder="Paste counterparty message from Bloomberg Chat here...&#10;&#10;• Tables: Click 'Copy Formatted Table' in BBG Chat&#10;• Free-text: Select all → Ctrl+C"
-              style="flex:1;"></textarea>
+              placeholder="Paste counterparty message from Bloomberg Chat here...&#10;&#10;• Tables: Click 'Copy Formatted Table' in BBG Chat&#10;• Free-text: Select all → Ctrl+C"></textarea>
           </div>
 
           <!-- Parse Button -->
@@ -426,7 +424,7 @@
 
           <!-- Errors Panel -->
           <div class="errors-panel" id="errorsPanel">
-            <div class="errors-panel__title">⚠ Parse Warnings & Deviations</div>
+            <div class="errors-panel__title">⚠ Parse Warnings &amp; Scope Notes</div>
             <ul class="errors-panel__list" id="errorsList"></ul>
           </div>
 
@@ -1021,7 +1019,7 @@
     <script src="vendor/chart.umd.min.js"></script>
     <script src="analytics.js?v=3"></script>
     <script src="treasury_dashboard.js?v=7"></script>
-    <script src="app.js?v=38"></script>
+  <script src="app.js?v=39"></script>
 </body>
 
 </html>

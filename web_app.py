@@ -477,6 +477,10 @@ def validate_approval_quotes(
                 **numeric,
                 "quote_type": str(quote.get("quote_type") or "Indic").strip() or "Indic",
                 "is_synthetic": is_synthetic,
+                "classification": str(quote.get("classification") or "accepted_direct").strip() or "accepted_direct",
+                "strike_source": str(quote.get("strike_source") or "explicit").strip() or "explicit",
+                "structure_source": str(quote.get("structure_source") or "parsed").strip() or "parsed",
+                "derived_from": [str(item) for item in (quote.get("derived_from") or []) if str(item).strip()],
             }
         )
 
@@ -573,6 +577,10 @@ def merge_approved_quotes(original_quotes: list[dict], edited_quotes: list[dict]
         item = dict(quote)
         item["quote_type"] = str(original.get("quote_type") or "Indic")
         item["is_synthetic"] = bool(original.get("is_synthetic", False))
+        item["classification"] = str(original.get("classification") or "accepted_direct")
+        item["strike_source"] = str(original.get("strike_source") or "explicit")
+        item["structure_source"] = str(original.get("structure_source") or "parsed")
+        item["derived_from"] = copy.deepcopy(original.get("derived_from") or [])
         item["premium_initial"] = float(original["premium"])
         item["premium_final"] = float(quote["premium"])
         item["parser_source"] = copy.deepcopy(
@@ -1458,6 +1466,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 )
             if any(quote.get("is_synthetic") for quote in merged_quotes):
                 immutable_review_reasons.append("Result contains synthetic/averaged quotes")
+            if any(
+                str(quote.get("strike_source") or "explicit") != "explicit"
+                for quote in merged_quotes
+            ):
+                immutable_review_reasons.append(
+                    "Result contains quote rows with derived strike values"
+                )
             review = validate_review_gate(
                 merged_quotes,
                 original_missing,

@@ -85,6 +85,12 @@ class TenorQuote:
     swap_ref:     float  # ATM swap / forward reference price
     quote_type:   str = "Indic"
     is_synthetic: bool = False
+    # Governance metadata carried with the quote so approval and analytics do
+    # not have to infer provenance again.
+    classification: str = "accepted_direct"
+    strike_source: str = "explicit"
+    structure_source: str = "parsed"
+    derived_from: List[str] = field(default_factory=list)
 
     @property
     def band_width(self) -> float:
@@ -134,21 +140,27 @@ class CPQuote:
         direct_keys = {
             f"{quote.tenor}|{quote.band}".lower()
             for quote in self.quotes
-            if not quote.is_synthetic
+            if not quote.is_synthetic and quote.strike_source == "explicit"
         }
         synthetic_keys = {
             f"{quote.tenor}|{quote.band}".lower()
             for quote in self.quotes
             if quote.is_synthetic
         }
+        derived_keys = {
+            f"{quote.tenor}|{quote.band}".lower()
+            for quote in self.quotes
+            if not quote.is_synthetic and quote.strike_source != "explicit"
+        }
         expected_keys = list(self.expected_keys)
         expected_lookup = {key.lower() for key in expected_keys}
-        observed = direct_keys | synthetic_keys
+        observed = direct_keys | synthetic_keys | derived_keys
         missing = [key for key in expected_keys if key.lower() not in observed]
         denominator = len(expected_lookup) or self.expected_count
         return {
             "direct_count": len(direct_keys),
             "synthetic_count": len(synthetic_keys),
+            "derived_count": len(derived_keys),
             "total_count": len(observed),
             "expected_count": denominator,
             "direct_ratio": round(len(direct_keys) / denominator, 4) if denominator else 0.0,
@@ -203,6 +215,10 @@ class CPQuote:
                     "quote_type":   q.quote_type,
                     "band_width":   q.band_width,
                     "is_synthetic": q.is_synthetic,
+                    "classification": q.classification,
+                    "strike_source": q.strike_source,
+                    "structure_source": q.structure_source,
+                    "derived_from": list(q.derived_from),
                 }
                 for q in self.quotes
             ],

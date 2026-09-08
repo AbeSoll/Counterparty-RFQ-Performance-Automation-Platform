@@ -25,6 +25,7 @@ def test_parse_context_preserves_raw_text_and_exposes_contract_fields():
     assert payload["coverage"] == {
         "direct_count": 2,
         "synthetic_count": 0,
+        "derived_count": 0,
         "total_count": 2,
         "expected_count": 2,
         "direct_ratio": 1.0,
@@ -34,6 +35,83 @@ def test_parse_context_preserves_raw_text_and_exposes_contract_fields():
     }
     assert payload["provenance"]["parse_context"]["rfq_date"] == "2027-08-11"
     assert "candidate_evaluations" in payload["diagnostics"]
+
+
+def test_valid_extra_tenor_is_out_of_scope_not_a_parser_error():
+    from cp_parser.factory import _audit_quotes
+    from cp_parser.models import TenorQuote
+
+    context = ParseContext(
+        active_tenors=["Jan27"],
+        active_bands=["-5"],
+        expected_keys=["Jan27|-5"],
+    )
+    audited = _audit_quotes(
+        [
+            TenorQuote("Jan27", "-5", 80, 75, 2.5, 80),
+            TenorQuote("Feb27", "-5", 79, 74, 2.4, 79),
+        ],
+        context,
+    )
+
+    assert [quote.tenor for quote in audited["quotes"]] == ["Jan27"]
+    assert audited["invalid_count"] == 0
+    assert audited["out_of_scope_count"] == 1
+    assert audited["out_of_scope_quotes"][0]["tenor"] == "Feb27"
+
+
+def test_identical_duplicate_tenor_band_is_collapsed_without_conflict():
+    from cp_parser.factory import _audit_quotes
+    from cp_parser.models import TenorQuote
+
+    context = ParseContext(
+        active_tenors=["Jan27"],
+        active_bands=["-5"],
+        expected_keys=["Jan27|-5"],
+    )
+    row = TenorQuote("Jan27", "-5", 80, 75, 2.5, 80)
+    audited = _audit_quotes([row, TenorQuote("Jan27", "-5", 80, 75, 2.5, 80)], context)
+
+    assert len(audited["quotes"]) == 1
+    assert audited["duplicate_count"] == 1
+    assert audited["conflict_count"] == 0
+
+
+def test_cp_stated_quarterly_average_is_marked_synthetic():
+    raw_text = "Q127 ref 79.50 (average)\n79.50/74.50 put spread offer = 2.60"
+    context = ParseContext(
+        active_tenors=["Q127"],
+        active_bands=["-5"],
+        expected_keys=["Q127|-5"],
+    )
+
+    result = CPParserFactory().parse("ICBC", raw_text, context=context)
+
+    quote = result.get_quote("Q127", "-5")
+    assert quote is not None
+    assert quote.is_synthetic is True
+    assert quote.strike_source == "cp_stated_average"
+    assert quote.classification == "accepted_synthetic"
+
+
+def test_ambiguous_width_is_not_silently_mapped_to_one_active_band():
+    from cp_parser.factory import _audit_quotes
+    from cp_parser.models import TenorQuote
+
+    context = ParseContext(
+        active_tenors=["Jan27"],
+        active_bands=["-7", "-8"],
+        band_widths={"-7": 7.0, "-8": 8.0},
+        expected_keys=["Jan27|-7", "Jan27|-8"],
+    )
+    audited = _audit_quotes(
+        [TenorQuote("Jan27", "other(7.5)", 80, 72.5, 2.5, 80)],
+        context,
+    )
+
+    assert audited["quotes"] == []
+    assert audited["ambiguous_count"] == 1
+    assert audited["ambiguous_quotes"][0]["candidate_bands"] == ["-7", "-8"]
 
 
 def test_configured_nonstandard_band_is_validated_by_its_width():
@@ -178,5 +256,3 @@ def test_backend_validation_and_review_gate():
     )
     assert gate["status"] == "review_required"
     assert gate["review_acknowledged"] is True
-
-

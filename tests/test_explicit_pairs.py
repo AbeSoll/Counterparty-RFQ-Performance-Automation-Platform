@@ -87,7 +87,8 @@ class TestExplicitTenorBandPairs(unittest.TestCase):
         ]
         audited = _audit_quotes(rows, context)
         self.assertEqual([f"{row.tenor}|{row.band}" for row in audited["quotes"]], ["Jan27|-5"])
-        self.assertEqual(audited["invalid_count"], 1)
+        self.assertEqual(audited["invalid_count"], 0)
+        self.assertEqual(audited["out_of_scope_count"], 1)
 
     def test_analytics_counts_only_selected_pairs(self):
         session = {

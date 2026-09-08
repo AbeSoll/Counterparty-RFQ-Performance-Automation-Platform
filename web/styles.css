@@ -1419,6 +1419,8 @@ textarea:focus-visible {
   font-size: 12px;
   line-height: 1.6;
   resize: vertical;
+  display: block;
+  box-sizing: border-box;
   transition: border-color var(--duration-fast) var(--ease), box-shadow var(--duration-fast) var(--ease);
 }
 
@@ -2425,6 +2427,24 @@ tbody tr.stagger-enter {
   position: absolute;
   left: 0;
   color: var(--red);
+}
+
+.errors-panel__list li.parser-notice--info {
+  color: var(--text-secondary);
+}
+
+.errors-panel__list li.parser-notice--info::before {
+  content: 'ℹ';
+  color: var(--accent);
+}
+
+.errors-panel__list li.parser-notice--warning {
+  color: rgba(245, 158, 11, 0.95);
+}
+
+.errors-panel__list li.parser-notice--warning::before {
+  content: '⚠';
+  color: var(--amber, #f59e0b);
 }
 
 .card-footer-tip {
@@ -5504,5 +5524,273 @@ body.sidebar-collapsed .sidebar-collapse {
   #sessionModal .config-modal__primary-actions .btn,
   #sessionModal .config-modal__secondary-actions .btn {
     width: 100%;
+  }
+}
+
+/* ================================================================
+   RFQ viewport + parser workspace correction
+   Keep the shell inside the viewport so the parser does not create a
+   second document scrollbar. Long operational lists still scroll in
+   their owning panel where that behaviour is useful.
+   ================================================================ */
+html:has(body.rfq-app),
+body.rfq-app {
+  height: 100%;
+}
+
+body.rfq-app {
+  height: 100dvh;
+  overflow: hidden;
+}
+
+body.rfq-app .app-shell {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+body.rfq-app .app-shell__body {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+body.rfq-app .app-topbar {
+  flex: 0 0 auto;
+}
+
+body.rfq-app .app-shell .main-content {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+body.rfq-app .app-sidebar {
+  scrollbar-width: none;
+}
+
+body.rfq-app .app-sidebar::-webkit-scrollbar {
+  display: none;
+}
+
+body.rfq-app #parserTab {
+  height: 100%;
+  min-height: 0;
+}
+
+body.rfq-app #parserTab .main-grid {
+  height: 100%;
+  min-height: 0;
+}
+
+body.rfq-app #parserTab .panel-input,
+body.rfq-app #parserTab .panel-results {
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+}
+
+body.rfq-app #parserTab .panel-results {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+body.rfq-app #parserTab .panel-input__section {
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: rgba(15, 23, 39, 0.42);
+}
+
+[data-theme="light"] body.rfq-app #parserTab .panel-input__section {
+  background: rgba(255, 255, 255, 0.72);
+}
+
+body.rfq-app #parserTab .panel-input__section[style*="flex:1"] {
+  min-height: 280px;
+}
+
+body.rfq-app #parserTab .history-panel {
+  padding-top: 4px;
+}
+
+body.rfq-app #parserTab .empty-state {
+  width: min(100%, 560px);
+  margin: auto;
+  padding: 56px 32px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-xl);
+  background: linear-gradient(145deg, var(--bg-card), rgba(15, 23, 39, 0.48));
+  box-shadow: var(--shadow-card);
+}
+
+[data-theme="light"] body.rfq-app #parserTab .empty-state {
+  background: linear-gradient(145deg, #ffffff, #f8fbff);
+}
+
+/* Center the brand as a stable visual anchor in the expanded sidebar. */
+body.rfq-app .sidebar-brand {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 8px 22px;
+  text-align: center;
+}
+
+body.rfq-app .sidebar-brand__copy {
+  text-align: center;
+}
+
+body.rfq-app .sidebar-brand__title {
+  font-size: 13.5px;
+}
+
+body.rfq-app .sidebar-brand__subtitle {
+  margin-top: 3px;
+}
+
+@media (max-width: 1024px) {
+  body.rfq-app .app-shell .main-content {
+    overflow: auto;
+  }
+
+  body.rfq-app #parserTab,
+  body.rfq-app #parserTab .main-grid {
+    height: auto;
+  }
+
+  body.rfq-app #parserTab .panel-input,
+  body.rfq-app #parserTab .panel-results {
+    height: auto;
+    overflow: visible;
+  }
+}
+
+/* ================================================================
+   Parser composer — keep controls stable, scroll only approved CPs
+   ================================================================ */
+@media (min-width: 1025px) {
+  body.rfq-app #parserTab .panel-input {
+    display: grid;
+    grid-template-rows: auto minmax(260px, 1fr) auto minmax(150px, 1fr);
+    align-content: stretch;
+    overflow: hidden;
+  }
+
+  body.rfq-app #parserTab .panel-input > .panel-input__section,
+  body.rfq-app #parserTab .panel-input > .btn-group,
+  body.rfq-app #parserTab .panel-input > .history-panel {
+    min-width: 0;
+  }
+
+  body.rfq-app #parserTab .panel-input > .panel-input__section[style*="flex:1"] {
+    min-height: 0;
+  }
+
+  body.rfq-app #parserTab .paste-area {
+    min-height: 0;
+    height: 100%;
+  }
+
+  body.rfq-app #parserTab .history-panel {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  body.rfq-app #parserTab #historyList {
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 6px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  body.rfq-app #parserTab #historyList::-webkit-scrollbar {
+    width: 7px;
+  }
+
+  body.rfq-app #parserTab #historyList::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 999px;
+  }
+}
+
+body.rfq-app #parserTab .panel-input > .panel-input__section:first-child > div:first-child {
+  grid-template-columns: minmax(0, 1.25fr) minmax(138px, 1fr) !important;
+}
+
+body.rfq-app #parserTab .panel-input > .panel-input__section:first-child .label-row .label {
+  white-space: nowrap;
+  font-size: 9.5px;
+  letter-spacing: 0.045em;
+}
+
+body.rfq-app #parserTab #cpSelect {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 1024px) {
+  body.rfq-app #parserTab .panel-input {
+    display: flex;
+    overflow: visible;
+  }
+
+  body.rfq-app #parserTab .panel-input > .panel-input__section:first-child .label-row .label {
+    white-space: normal;
+  }
+
+  body.rfq-app #parserTab .history-panel,
+  body.rfq-app #parserTab #historyList {
+    overflow: visible;
+  }
+}
+
+/* ================================================================
+   Compact theme control + bounded parser composer
+   ================================================================ */
+.theme-toggle {
+  width: 38px;
+  min-width: 38px;
+  height: 32px;
+  padding: 0 !important;
+  justify-content: center;
+  gap: 0 !important;
+  font-size: 16px !important;
+  line-height: 1;
+}
+
+.theme-toggle:hover,
+.theme-toggle:focus-visible {
+  transform: translateY(-1px);
+}
+
+@media (min-width: 1025px) {
+  body.rfq-app #parserTab .panel-input {
+    grid-template-rows: auto 240px auto minmax(150px, 1fr);
+  }
+
+  body.rfq-app #parserTab .panel-input > .panel-input__section[style*="flex:1"] {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  body.rfq-app #parserTab .paste-area {
+    width: 100%;
+    min-width: 0;
+    min-height: 0;
+    height: auto !important;
+    flex: none !important;
+    resize: none;
+    overflow-y: auto;
   }
 }

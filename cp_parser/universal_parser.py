@@ -72,6 +72,25 @@ class UniversalAdaptiveParser(BaseCPParser):
         r'(\d{1,2}(?:\.\d{1,4})?)\s*$'
     )
 
+    @staticmethod
+    def _dual_band_widths(raw_text: str) -> List[str]:
+        """Read ordered dual-premium widths from a table header when present."""
+        width_pattern = re.compile(
+            r"(?i)(?:[+\-]\s*)?(\d+(?:\.\d+)?)\s*(?:otm|wide)\b"
+        )
+        for line in raw_text.splitlines():
+            matches = width_pattern.findall(line)
+            if len(matches) < 2:
+                continue
+            labels: list[str] = []
+            for value in matches:
+                label = f"-{float(value):g}"
+                if label not in labels:
+                    labels.append(label)
+            if len(labels) >= 2:
+                return labels[:2]
+        return []
+
     def _parse(self, raw_text: str, rfq_a: Optional[datetime]) -> CPQuote:
         errors: List[str] = []
 
@@ -106,6 +125,7 @@ class UniversalAdaptiveParser(BaseCPParser):
             return []
 
         quotes: List[TenorQuote] = []
+        header_bands = self._dual_band_widths(raw_text)
 
         for line in lines:
             tokens = split_table_line(line)
@@ -139,8 +159,12 @@ class UniversalAdaptiveParser(BaseCPParser):
 
             if len(prems) >= 2:
                 # Dual band in 1 row (like MACQ 7-col, ANZ, CIMB, SUMI)
-                prem5  = min(prems[0], prems[1])
-                prem10 = max(prems[0], prems[1])
+                if header_bands:
+                    dual_bands = header_bands
+                    dual_premiums = prems[:2]
+                else:
+                    dual_bands = ["-5", "-10"]
+                    dual_premiums = [min(prems[0], prems[1]), max(prems[0], prems[1])]
 
                 sorted_s = sorted(strikes, reverse=True)
                 atm = sorted_s[0] if len(sorted_s) >= 1 else 0.0
@@ -150,11 +174,27 @@ class UniversalAdaptiveParser(BaseCPParser):
                     atm  = sorted_s[1]
 
                 lower_strikes = [s for s in sorted_s if s < atm - 1.0]
-                lwr5  = lower_strikes[0] if len(lower_strikes) >= 1 else (atm - 5.0)
-                lwr10 = lower_strikes[-1] if len(lower_strikes) >= 2 else (atm - 10.0)
+                dual_widths = [abs(float(label)) for label in dual_bands]
+                derived_lowers = [round(atm - width, 4) for width in dual_widths]
+                lwr5 = lower_strikes[0] if len(lower_strikes) >= 1 else derived_lowers[0]
+                lwr10 = lower_strikes[-1] if len(lower_strikes) >= 2 else derived_lowers[1]
+                strike_source = "explicit" if len(lower_strikes) >= 2 else "derived_from_configured_width"
+                structure_source = (
+                    "explicit_strike_columns"
+                    if len(lower_strikes) >= 2
+                    else "single_reference_dual_premium_row"
+                )
 
-                quotes.append(TenorQuote(tenor, "-5",  atm, lwr5,  prem5,  swap))
-                quotes.append(TenorQuote(tenor, "-10", atm, lwr10, prem10, swap))
+                quotes.append(TenorQuote(
+                    tenor, dual_bands[0], atm, lwr5, dual_premiums[0], swap,
+                    strike_source=strike_source,
+                    structure_source=structure_source,
+                ))
+                quotes.append(TenorQuote(
+                    tenor, dual_bands[1], atm, lwr10, dual_premiums[1], swap,
+                    strike_source=strike_source,
+                    structure_source=structure_source,
+                ))
 
             elif len(prems) == 1:
                 prem = prems[0]
