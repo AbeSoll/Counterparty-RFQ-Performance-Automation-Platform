@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Workbook upload · RFQ Platform</title>
-  <link rel="stylesheet" href="styles.css?v=20260905_2">
-  <link rel="stylesheet" href="import.css?v=2">
+  <link rel="stylesheet" href="styles.css?v=20260909_parser_6">
+  <link rel="stylesheet" href="import.css?v=3">
 </head>
 <body>
   <main class="import-page">
@@ -13,27 +13,88 @@
     <header class="import-heading">
       <p class="eyebrow">WORKBOOK SOURCES</p>
       <h1>Upload and inspect a workbook</h1>
-      <p>Keep a source copy and inspect its RFQ data before importing. Your active RFQs stay unchanged.</p>
+      <p>Bring in a workbook safely, review what was extracted, then decide what becomes an RFQ revision.</p>
     </header>
+    <ol class="import-steps" aria-label="Workbook import workflow">
+      <li class="import-step is-active" data-import-step="1">
+        <span class="import-step__number">1</span>
+        <span><strong>Choose a source</strong><small>Upload or snapshot</small></span>
+      </li>
+      <li class="import-step" data-import-step="2">
+        <span class="import-step__number">2</span>
+        <span><strong>Inspect extraction</strong><small>Review values and findings</small></span>
+      </li>
+      <li class="import-step" data-import-step="3">
+        <span class="import-step__number">3</span>
+        <span><strong>Confirm import</strong><small>Save only reviewed RFQs</small></span>
+      </li>
+    </ol>
     <section class="import-panel" aria-labelledby="uploadTitle">
-      <h2 id="uploadTitle">Choose your source</h2>
-      <p>The current GCEM workbook layout is supported. Other worksheets are listed with an explanation.</p>
-      <p>Dates display as DD/MM/YYYY. Times use Malaysia time (MYT). Original workbook values remain visible in the source evidence.</p>
-      <form id="uploadForm">
-        <label for="workbookFile">Excel workbook (.xlsx, up to <span id="uploadLimit">25 MiB</span>)</label>
-        <input id="workbookFile" name="file" type="file" accept=".xlsx" required>
-        <div class="import-actions">
-          <button id="uploadButton" class="btn btn-primary" type="submit">Upload and extract</button>
-          <button id="registerCurrent" class="btn btn-secondary" type="button">Snapshot current master workbook</button>
+      <div class="import-panel__heading">
+        <div>
+          <p class="section-kicker">STEP 1 · SOURCE</p>
+          <h2 id="uploadTitle">Choose a workbook source</h2>
         </div>
+        <span class="source-safety-badge">Safe staging</span>
+      </div>
+      <p class="import-lead">Select the route that matches where your workbook lives. Both routes create a source copy first; neither one changes active RFQs or imports quotes immediately.</p>
+      <div class="source-facts" aria-label="Workbook handling rules">
+        <span>📄 Supported: .xlsx</span>
+        <span>📏 Limit: <strong id="uploadLimit">25 MiB</strong></span>
+        <span>🕒 Dates: DD/MM/YYYY · MYT</span>
+      </div>
+
+      <form id="uploadForm" class="source-option source-option--upload">
+        <div class="source-option__heading">
+          <div class="source-option__icon" aria-hidden="true">📤</div>
+          <div>
+            <h3>Upload a workbook copy</h3>
+            <p>Use this when the Excel file is on your computer. The uploaded file is stored as an immutable source for inspection.</p>
+          </div>
+        </div>
+        <input id="workbookFile" class="file-input" name="file" type="file" accept=".xlsx" required>
+        <label class="file-picker" for="workbookFile">
+          <span class="file-picker__action">Choose .xlsx file</span>
+          <span id="selectedFileName" class="file-picker__name">No workbook selected</span>
+        </label>
+        <div class="source-option__actions">
+          <button id="uploadButton" class="btn btn-primary" type="submit">Upload &amp; inspect workbook</button>
+        </div>
+        <p class="source-option__note">Next: review worksheets, extracted values, and any validation findings.</p>
       </form>
-      <p class="import-note">The source copy is preserved. This step does not update the master workbook or import quotes.</p>
+
+      <div class="source-divider" role="presentation"><span>OR</span></div>
+
+      <div class="source-option source-option--snapshot">
+        <div class="source-option__heading">
+          <div class="source-option__icon" aria-hidden="true">🗂️</div>
+          <div>
+            <h3>Use the configured master workbook</h3>
+            <p>Use this when the server already points to the correct master workbook. It creates a reviewable snapshot without changing that file.</p>
+          </div>
+        </div>
+        <div class="source-option__actions">
+          <button id="registerCurrent" class="btn btn-secondary" type="button">Snapshot master workbook</button>
+        </div>
+        <p class="source-option__note">Next: inspect the snapshot before confirming any RFQ changes.</p>
+      </div>
+
+      <div class="process-note">
+        <strong>What happens next</strong>
+        <span>Source copy → extraction preview → corrections and review → explicit RFQ import.</span>
+      </div>
       <p id="importStatus" role="status" aria-live="polite"></p>
       <p id="importError" role="alert" hidden></p>
     </section>
     <section id="previewPanel" class="import-panel" aria-labelledby="previewTitle" hidden>
-      <h2 id="previewTitle" tabindex="-1">Extraction results</h2>
-      <p id="previewSummary"></p>
+      <div class="import-panel__heading">
+        <div>
+          <p class="section-kicker">STEP 2 · REVIEW</p>
+          <h2 id="previewTitle" tabindex="-1">Extraction results</h2>
+          <p id="previewSummary" class="panel-summary"></p>
+        </div>
+        <span class="source-safety-badge">Active RFQs unchanged</span>
+      </div>
       <p class="import-note">Review extraction → correct values → resolve conflicts → confirm staged decisions. Saving corrections resets decisions so the updated data can be reviewed.</p>
       <div id="sheetResults"></div>
       <div id="correctionResults"></div>
@@ -42,16 +103,25 @@
       <div id="batchResults"></div>
     </section>
     <section class="import-panel" aria-labelledby="sourcesTitle">
-      <div class="import-actions"><h2 id="sourcesTitle">Stored sources</h2><button id="refreshSources" type="button" class="btn btn-secondary">Refresh</button></div>
-      <p>Identical file contents reuse the same source, even when the filename changes. Showing the latest 100 sources.</p>
+      <div class="import-panel__heading">
+        <div>
+          <p class="section-kicker">SOURCE LIBRARY</p>
+          <h2 id="sourcesTitle">Stored sources</h2>
+        </div>
+        <button id="refreshSources" type="button" class="btn btn-secondary">Refresh</button>
+      </div>
+      <p class="import-lead">Identical file contents reuse the same source, even when the filename changes. Inspect a ready source to start a new review.</p>
       <div id="sourceList"></div>
     </section>
     <section class="import-panel" aria-labelledby="batchesTitle">
-      <div class="import-actions">
-        <h2 id="batchesTitle">Import batches &amp; rollback</h2>
+      <div class="import-panel__heading">
+        <div>
+          <p class="section-kicker">AUDIT TRAIL</p>
+          <h2 id="batchesTitle">Import batches &amp; rollback</h2>
+        </div>
         <button id="refreshBatches" type="button" class="btn btn-secondary">Refresh</button>
       </div>
-      <p>Audit past import batches and inspect or roll back changes with dependency-aware safeguards. Showing the latest 50 batches.</p>
+      <p class="import-lead">Audit committed imports and inspect rollback safeguards. The latest 50 batches are shown; physical Excel reports are preserved.</p>
       <div id="batchHistoryList"></div>
     </section>
   </main>
@@ -69,6 +139,6 @@
   </div>
 
   <script src="date_format.js?v=1"></script>
-  <script src="import.js?v=20260907_1"></script>
+  <script src="import.js?v=20260909_2"></script>
 </body>
 </html>

@@ -8,6 +8,26 @@
   let decisionReaders = [];
   let exclusions = [];
   const labels = { daily_rfq: 'RFQ worksheet', reference: 'Reference only', unknown: 'Unsupported layout', review: 'Needs review', blocked: 'Needs correction', ready: 'Stored', failed: 'Failed', receiving: 'Receiving', archived: 'Archived' };
+  function setWorkflowStep(activeStep) {
+    document.querySelectorAll('[data-import-step]').forEach(step => {
+      const number = Number(step.dataset.importStep);
+      step.classList.toggle('is-active', number === activeStep);
+      step.classList.toggle('is-complete', number < activeStep);
+    });
+  }
+  function formatFileSize(bytes) {
+    if (!Number.isFinite(bytes) || bytes < 0) return '';
+    if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KiB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
+  }
+  function updateSelectedFile() {
+    const input = byId('workbookFile');
+    const name = byId('selectedFileName');
+    if (!input || !name) return;
+    const file = input.files?.[0];
+    name.textContent = file ? `${file.name} · ${formatFileSize(file.size)}` : 'No workbook selected';
+    name.classList.toggle('is-selected', Boolean(file));
+  }
   const element = (tag, value, className) => {
     const node = document.createElement(tag);
     if (value !== undefined) node.textContent = String(value);
@@ -48,6 +68,7 @@
   }
   async function renderPreview(preview) {
     currentPreview = preview;
+    setWorkflowStep(preview.state === 'committed' || preview.ready_for_import ? 3 : 2);
     history.replaceState(null, '', `?preview=${encodeURIComponent(preview.preview_id)}`);
     decisionReaders = []; exclusions = [];
     byId('previewPanel').hidden = false;
@@ -293,6 +314,9 @@
       await refresh(); await extract(source.source_id);
     });
   });
+  byId('workbookFile').addEventListener('change', updateSelectedFile);
+  updateSelectedFile();
+  setWorkflowStep(1);
   byId('registerCurrent').addEventListener('click', () => perform(async () => {
     byId('previewPanel').hidden = true;
     byId('importStatus').textContent = 'Snapshotting the configured master workbook…';
