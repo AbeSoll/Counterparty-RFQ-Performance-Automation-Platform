@@ -92,6 +92,8 @@ function syncAllSortGroupButtons() {
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => document.querySelectorAll(sel);
 const deploymentWarning = $('#deploymentWarning');
+const footerYear = $('#footerYear');
+if (footerYear) footerYear.textContent = String(new Date().getFullYear());
 
 // Header & Tabs
 const navTabs = $$('.nav-tab[data-tab]');

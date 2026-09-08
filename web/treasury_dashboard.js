@@ -16,6 +16,7 @@
   const signed = v => v == null ? '—' : `${v > 0 ? '+' : ''}${num(v)}`;
   const minutes = v => v == null ? '—' : `${num(v/60,1)} min`;
   const el = id => document.getElementById(id);
+  const brandPrimary = () => getComputedStyle(document.documentElement).getPropertyValue('--brand-primary').trim();
   const formatDate = v => {
     if (!v) return '—';
     const s = String(v).trim();
@@ -28,7 +29,7 @@
   function destroy() { charts.forEach(c=>c.destroy()); charts=[]; }
 
   const CP_PALETTE = [
-    '#0284c7', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899',
+    brandPrimary(), '#10b981', '#f59e0b', '#8b5cf6', '#ec4899',
     '#06b6d4', '#f97316', '#14b8a6', '#6366f1', '#a855f7',
     '#ef4444', '#84cc16', '#3b82f6', '#d946ef', '#64748b'
   ];
@@ -694,7 +695,7 @@
       ? matched.map(r => r.delta_best)
       : matched.map(r => r.delta);
     const barColors = isBestMetric
-      ? matched.map(r => (r.delta_best != null && r.delta_best <= 0.0001) ? '#10b981' : (r.delta_best <= 0.02 ? '#0284c7' : '#64748b'))
+      ? matched.map(r => (r.delta_best != null && r.delta_best <= 0.0001) ? '#10b981' : (r.delta_best <= 0.02 ? brandPrimary() : '#64748b'))
       : matched.map(r => r.delta < 0 ? '#10b981' : '#64748b');
 
     chart('tdPrices','bar',matched.map(r=>r.cp),[{label:isBestMetric?'Spread to Best (USD/bbl)':'Δ vs BBG (USD/bbl)',data:barData,backgroundColor:barColors,borderRadius:3}],barOptions(activeMetric));
@@ -860,7 +861,7 @@
       ? sortedMatched.map(r => r.delta_best)
       : sortedMatched.map(r => r.delta);
     const barColors = isBestMetric
-      ? sortedMatched.map(r => (r.delta_best != null && r.delta_best <= 0.0001) ? '#10b981' : (r.delta_best <= 0.02 ? '#0284c7' : '#64748b'))
+      ? sortedMatched.map(r => (r.delta_best != null && r.delta_best <= 0.0001) ? '#10b981' : (r.delta_best <= 0.02 ? brandPrimary() : '#64748b'))
       : sortedMatched.map(r => r.delta < 0 ? '#10b981' : '#64748b');
 
     chart('tdPrices','bar',sortedMatched.map(r=>`${r.cp} (n=${r.samples})`),[{label:metricColHeader,data:barData,backgroundColor:barColors,borderRadius:3}],barOptions(activeMetric));

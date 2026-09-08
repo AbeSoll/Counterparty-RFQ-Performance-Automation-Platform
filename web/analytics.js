@@ -374,7 +374,7 @@
       mutedColor: isDark ? '#7f8ea8' : '#64748b',
       gridColor: isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(148, 163, 184, 0.2)',
       cardBg: isDark ? '#111c2d' : '#ffffff',
-      accent: isDark ? '#38bdf8' : '#0284c7',
+      accent: getComputedStyle(document.documentElement).getPropertyValue('--brand-primary').trim(),
       green: '#10b981',
       amber: '#f59e0b',
       red: '#ef4444',

@@ -5,6 +5,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>RFQ Performance Automation Platform — Group Treasury & Tax (GCEM)</title>
+  <link rel="icon" href="assets/favicon.ico" sizes="any">
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/petronas-mark.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/petronas-mark.png">
+  <link rel="manifest" href="manifest.webmanifest">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
@@ -18,7 +22,9 @@
   <div class="app-shell">
     <aside class="app-sidebar" id="appSidebar" aria-label="Primary navigation">
       <div class="sidebar-brand">
-        <div class="header__icon" aria-hidden="true">RFQ</div>
+        <img class="brand-logo brand-logo--lockup brand-logo--dark" src="assets/petronas-logo-dark.svg" alt="PETRONAS">
+        <img class="brand-logo brand-logo--lockup brand-logo--white" src="assets/petronas-logo-white.svg" alt="PETRONAS">
+        <img class="brand-logo brand-logo--mark" src="assets/petronas-mark.png" alt="PETRONAS">
         <div class="sidebar-brand__copy">
           <div class="sidebar-brand__title">Counterparty RFQ</div>
           <div class="sidebar-brand__subtitle">Treasury workspace</div>
@@ -150,10 +156,10 @@
         <button id="btnNewSession" class="btn btn-xs btn-primary" title="Create the next RFQ session for a date">+ New
           RFQ</button>
         <button id="btnIngestExcelQuick" class="btn btn-xs btn-primary"
-          style="border-color:rgba(16,185,129,0.4); color:#10b981;"
+          style="border-color:var(--brand-primary); color:var(--brand-primary);"
           title="Scan & Ingest historical sheets from Master Excel">📥 Ingest</button>
         <button id="btnSessionHistory" class="btn btn-xs btn-secondary"
-          style="border-color:rgba(56,189,248,0.4); color:#38bdf8;"
+          style="border-color:var(--brand-primary); color:var(--brand-primary);"
           title="View RFQ Revision History & Snapshots">📜 History</button>
       </div>
       <button id="sessionConfigBtn" class="btn btn-sm btn-secondary">
@@ -951,6 +957,11 @@
 
   </main>
 
+    <footer class="app-footer">
+      <span>&copy; <span id="footerYear">2026</span> PETRONAS. Group Commodity Exposure Management (GCEM). Internal use only.</span>
+      <span class="app-footer__system">Counterparty RFQ · GCEM Treasury Tools</span>
+    </footer>
+
     <!-- Custom Confirmation Modal (Enterprise Non-blocking) -->
     <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true"
       aria-labelledby="confirmModalTitleText" aria-describedby="confirmModalMessage" style="z-index: 2000;">
@@ -991,7 +1002,7 @@
           <div id="sessionHistoryTimeline" style="display: flex; flex-direction: column; gap: 12px;"></div>
           <div id="snapshotInspectionSection" style="display: none; margin-top: 16px; padding: 16px; border: 1px solid var(--border-subtle); border-radius: 8px; background: rgba(15, 23, 42, 0.6);">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-              <h4 id="snapshotInspectionTitle" style="margin:0; font-size:14px; color:#38bdf8; display:flex; align-items:center; gap:6px;">
+              <h4 id="snapshotInspectionTitle" style="margin:0; font-size:14px; color:var(--brand-primary); display:flex; align-items:center; gap:6px;">
                 <span>🔍</span> <span id="snapshotInspectionLabel">Snapshot Inspection</span>
               </h4>
               <button id="closeSnapshotInspectionBtn" class="btn btn-xs btn-secondary" type="button">✕ Close Snapshot</button>

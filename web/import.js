@@ -1,5 +1,6 @@
 /* Phase 2 source/staging UI. All workbook strings are inserted as text, never HTML. */
 (() => {
+  document.querySelectorAll('[data-footer-year]').forEach(el => { el.textContent = String(new Date().getFullYear()); });
   'use strict';
   const byId = id => document.getElementById(id);
   let busy = false;
