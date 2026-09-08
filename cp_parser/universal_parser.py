@@ -125,9 +125,21 @@ class UniversalAdaptiveParser(BaseCPParser):
             return []
 
         quotes: List[TenorQuote] = []
-        header_bands = self._dual_band_widths(raw_text)
+        header_bands: List[str] = []
+        header_tenor = None
+        width_pattern = re.compile(
+            r"(?i)(?:[+\-]\s*)?(\d+(?:\.\d+)?)\s*(?:otm|wide)\b"
+        )
 
         for line in lines:
+            # Width columns belong to the following block, in the stated order.
+            # A tenor-labelled header applies only to that tenor.
+            widths = width_pattern.findall(line)
+            if widths:
+                header_bands = [f"-{float(width):g}" for width in widths]
+                prefix = line[:width_pattern.search(line).start()].strip().rstrip(":").strip()
+                header_tenor = normalize_tenor(prefix)
+                continue
             tokens = split_table_line(line)
             if len(tokens) < 2:
                 continue
@@ -157,7 +169,31 @@ class UniversalAdaptiveParser(BaseCPParser):
             strikes = [n for n in nums if n >= 30.0]
             prems   = [n for n in nums if 0.01 <= n < 25.0]
 
+            if header_bands:
+                if header_tenor and tenor != header_tenor:
+                    continue
+                # Never guess which premium belongs to a missing/extra column.
+                if len(prems) != len(header_bands) or not strikes:
+                    continue
+                if len(set(header_bands)) != len(header_bands):
+                    continue
+                ordered_strikes = sorted(strikes, reverse=True)
+                swap = ordered_strikes[0]
+                atm = (ordered_strikes[1] if len(ordered_strikes) > 1
+                       and abs(swap - ordered_strikes[1]) < 1.0 else swap)
+                for band, premium in zip(header_bands, prems):
+                    lower = round(atm - abs(float(band)), 4)
+                    explicit = any(abs(value - lower) < 0.0001 for value in strikes)
+                    quotes.append(TenorQuote(
+                        tenor, band, atm, lower, premium, swap,
+                        strike_source="explicit" if explicit else "derived_from_configured_width",
+                        structure_source="explicit_strike_columns" if explicit else "single_reference_dual_premium_row",
+                    ))
+                continue
+
             if len(prems) >= 2:
+                if not strikes:
+                    continue
                 # Dual band in 1 row (like MACQ 7-col, ANZ, CIMB, SUMI)
                 if header_bands:
                     dual_bands = header_bands

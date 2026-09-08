@@ -401,6 +401,40 @@ Phase 8  Full regression and browser verification
 
 ## 15. Definition of done
 
+### Mixed band headers within a response
+
+The adaptive table parser now reads width headers in message order. Each header
+sets the premium column order for its following rows; headers may contain one,
+two, or more distinct widths, including decimal widths. For example:
+
+```text
+Swap ref +7 OTM +10 OTM
+Jan-27 82 2.7 4.6
+Swap ref +10 OTM +5 OTM
+Feb-27 81 4.5 2.5
+Swap ref +8 OTM
+Mar-27 80 3.8
+```
+
+Feb's first premium belongs to width 10, and its second to width 5. RFQ
+configuration still controls acceptance through exact tenor-band pairs; it
+does not relabel the counterparty's columns. A tenor-labelled header such as
+`Jan-27: +7 OTM +10 OTM` applies only to that tenor. Repeat the tenor on data
+rows. The next header replaces the previous column mapping. A header is not
+applied retrospectively to earlier rows.
+
+The table strategy skips rows whose premium count differs from the header or
+whose reference is absent, and skips duplicate width columns because their
+meaning is ambiguous. Other parser strategies still undergo the factory's
+normal candidate audit. Lower strikes calculated from a single reference
+retain derived-strike provenance and the existing review requirement. Supported
+header markers here are `OTM` and `wide`; arbitrary prose or inline header/data
+combinations are not a guaranteed input format.
+
+Regression coverage: `tests/test_parser_mixed_band_blocks.py` exercises mixed
+headers through the factory, reversed columns, three widths, a single width,
+explicit RFQ pair filtering, duplicate consolidation and tenor header scope.
+
 Implementation is complete when:
 
 1. Extra valid tenor/band rows are visibly classified as out-of-scope and do not block a complete active response.
