@@ -837,7 +837,6 @@ async function init() {
 
   // 4. Parser Tab Listeners
   const updateRfqABadge = $('#updateRfqABadge');
-  const rfqArrivalControl = updateRfqABadge?.closest('.rfq-arrival-control');
   const checkReady = () => {
     parseBtn.disabled = !(cpSelect.value && pasteArea.value.trim());
   };
@@ -850,11 +849,9 @@ async function init() {
       if (rfqAInput && approvedItem.rfq_a) {
         rfqAInput.value = formatTimeString(approvedItem.rfq_a);
       }
-      if (updateRfqABadge) updateRfqABadge.style.display = 'inline-flex';
-      rfqArrivalControl?.classList.add('is-editable');
+      if (updateRfqABadge) updateRfqABadge.style.display = 'inline';
     } else {
       if (updateRfqABadge) updateRfqABadge.style.display = 'none';
-      rfqArrivalControl?.classList.remove('is-editable');
     }
   };
 
