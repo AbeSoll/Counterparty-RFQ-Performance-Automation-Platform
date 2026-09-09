@@ -5826,14 +5826,547 @@ body.rfq-app .brand-logo--lockup {
   }
 }
 
+/* Live Comparison tables: compact desktop density at normal browser zoom. */
+@media (min-width: 1200px) {
+  body.rfq-app #summaryTab .perf-summary-table th,
+  body.rfq-app #summaryTab .perf-summary-table td,
+  body.rfq-app #summaryTab #matrixTable th,
+  body.rfq-app #summaryTab #matrixTable td {
+    padding: 5px 7px;
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
+
+  body.rfq-app #summaryTab .weighted-scoring-table th,
+  body.rfq-app #summaryTab .weighted-scoring-table td {
+    padding: 5px 6px;
+  }
+
+  body.rfq-app #summaryTab .weighted-scoring-table th:first-child,
+  body.rfq-app #summaryTab .weighted-scoring-table td:first-child,
+  body.rfq-app #summaryTab #perfSummaryTable th:first-child,
+  body.rfq-app #summaryTab #perfSummaryTable td:first-child,
+  body.rfq-app #summaryTab #monthlyPerformanceTable th:first-child,
+  body.rfq-app #summaryTab #monthlyPerformanceTable td:first-child {
+    padding-left: 8px;
+    padding-right: 8px;
+    font-size: 10.5px;
+  }
+
+  body.rfq-app #summaryTab .group-header-isda,
+  body.rfq-app #summaryTab .group-header-nonisda {
+    padding-top: 5px;
+    padding-bottom: 5px;
+    font-size: 10px;
+  }
+
+  body.rfq-app #summaryTab .insight-score-table .insight-metric-col {
+    width: 210px;
+    min-width: 190px;
+    padding: 6px 8px;
+  }
+
+  body.rfq-app #summaryTab .insight-score-table .insight-cp-col {
+    min-width: 58px;
+    padding: 4px 2px;
+  }
+
+  body.rfq-app #summaryTab .insight-input {
+    width: 44px;
+    height: 28px;
+    font-size: 12px;
+  }
+
+  body.rfq-app #summaryTab .matrix-table-wrap {
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+}
+
+/* ================================================================
+   Parser desktop density + verification table viewport
+   Keep the 100% desktop view compact while preserving readable values.
+   ================================================================ */
+.quote-table-scroll {
+  max-height: 300px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--border-strong) transparent;
+  scrollbar-width: thin;
+}
+
+.quote-table-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.quote-table-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.quote-table-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+.quote-table-scroll table {
+  min-width: 760px;
+}
+
+.quote-table-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+@supports (display: block) {
+@media (min-width: 1200px) {
+  body.rfq-app .app-topbar {
+    min-height: 64px;
+    padding: 9px 16px;
+  }
+
+  body.rfq-app .app-shell .main-content {
+    padding: 12px;
+  }
+
+  body.rfq-app #parserTab .panel-input {
+    padding: 15px 14px 14px;
+    gap: 12px;
+  }
+
+  body.rfq-app #parserTab .panel-results {
+    padding: 16px 20px 18px;
+    gap: 12px;
+  }
+
+  body.rfq-app #parserTab .stats-row {
+    gap: 10px;
+  }
+
+  body.rfq-app #parserTab .stat-card {
+    padding: 11px 13px;
+  }
+
+  body.rfq-app #parserTab .stat-card__label {
+    margin-bottom: 4px;
+    font-size: 10px;
+  }
+
+  body.rfq-app #parserTab .stat-card__value {
+    font-size: 20px;
+  }
+
+  body.rfq-app #parserTab .stat-card__sub {
+    font-size: 10.5px;
+  }
+
+  body.rfq-app #parserTab .table-header {
+    padding: 10px 14px;
+  }
+
+  body.rfq-app #parserTab .table-header__title {
+    font-size: 13px;
+  }
+
+  body.rfq-app #parserTab .table-header__sub {
+    font-size: 11px;
+  }
+
+  body.rfq-app #parserTab .quote-table-scroll thead th {
+    padding: 8px 9px;
+    font-size: 10px;
+  }
+
+  body.rfq-app #parserTab .quote-table-scroll tbody td {
+    padding: 8px 9px;
+    font-size: 12px;
+  }
+
+  body.rfq-app #parserTab .approval-status__reasons li,
+  body.rfq-app #parserTab .approval-acknowledgement {
+    font-size: 11px;
+  }
+}
+}
+
+@media (max-width: 1199px) {
+  .quote-table-scroll {
+    max-height: 340px;
+  }
+}
+
+@media (max-width: 640px) {
+  .quote-table-scroll {
+    max-height: 360px;
+  }
+}
+
+/* ================================================================
+   Global desktop compact density
+   Applies the same measured scale to every RFQ workflow tab at the
+   default 100% browser zoom. Mobile breakpoints retain their spacing.
+   ================================================================ */
+@supports (display: block) {
+@media (min-width: 1200px) {
+  body.rfq-app .app-sidebar {
+    padding: 13px 10px 11px;
+  }
+
+  body.rfq-app .sidebar-brand {
+    min-height: 38px;
+    padding: 3px 6px 15px;
+    gap: 8px;
+  }
+
+  body.rfq-app .brand-logo--lockup {
+    width: 164px;
+    height: 42px;
+  }
+
+  body.rfq-app .sidebar-brand__title {
+    font-size: 13px;
+  }
+
+  body.rfq-app .sidebar-brand__subtitle {
+    font-size: 9px;
+  }
+
+  body.rfq-app .sidebar-section-label {
+    padding: 8px 10px 6px;
+    font-size: 9px;
+  }
+
+  body.rfq-app .nav-tabs {
+    gap: 3px;
+  }
+
+  body.rfq-app .nav-tab {
+    min-height: 36px;
+    gap: 8px;
+    padding: 8px 10px;
+    font-size: 11.5px;
+  }
+
+  body.rfq-app .nav-tab__icon {
+    width: 18px;
+    min-width: 18px;
+    flex-basis: 18px;
+    font-size: 15px;
+  }
+
+  body.rfq-app .nav-tab__icon svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  body.rfq-app .sidebar-divider {
+    margin: 9px 6px;
+  }
+
+  body.rfq-app .sidebar-footer {
+    padding: 13px 6px 0;
+  }
+
+  body.rfq-app .sidebar-footer__line {
+    margin-bottom: 9px;
+  }
+
+  body.rfq-app .sidebar-footer__hint {
+    padding-bottom: 9px;
+    font-size: 8.5px;
+  }
+
+  body.rfq-app .sidebar-collapse {
+    min-height: 32px;
+    padding: 6px 8px;
+    font-size: 10.5px;
+  }
+
+  body.rfq-app .app-topbar {
+    min-height: 60px;
+    gap: 12px;
+    padding: 8px 14px;
+  }
+
+  body.rfq-app .topbar__eyebrow {
+    font-size: 8px;
+  }
+
+  body.rfq-app .topbar__title {
+    font-size: 13px;
+  }
+
+  body.rfq-app .app-topbar .header__status {
+    gap: 6px;
+  }
+
+  body.rfq-app .session-selector-wrap {
+    gap: 4px;
+    padding: 2px 6px;
+  }
+
+  body.rfq-app .session-label {
+    font-size: 10px;
+  }
+
+  body.rfq-app .session-picker__trigger {
+    gap: 6px;
+    padding: 2px 5px 2px 7px;
+    font-size: 11px;
+  }
+
+  body.rfq-app .session-picker__chevron {
+    width: 20px;
+    height: 20px;
+  }
+
+  body.rfq-app .app-topbar .btn {
+    min-height: 32px;
+    padding: 6px 11px;
+    font-size: 11.5px;
+  }
+
+  body.rfq-app .app-topbar .status-badge {
+    padding: 4px 10px;
+    font-size: 10.5px;
+  }
+
+  body.rfq-app .app-shell .main-content {
+    padding: 10px;
+  }
+
+  body.rfq-app .tab-card {
+    padding: 16px 20px;
+  }
+
+  body.rfq-app .card-header {
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  body.rfq-app .card-title {
+    font-size: 16px;
+  }
+
+  body.rfq-app .card-subtitle {
+    font-size: 11.5px;
+  }
+
+  body.rfq-app .grid-2col {
+    gap: 10px;
+  }
+
+  body.rfq-app .btn {
+    min-height: 32px;
+    padding: 6px 12px;
+    font-size: 11.5px;
+  }
+
+  body.rfq-app .btn-sm {
+    min-height: 29px;
+    padding: 5px 10px;
+    font-size: 11px;
+  }
+
+  body.rfq-app .btn-xs {
+    min-height: 24px;
+    padding: 3px 7px;
+    font-size: 10.5px;
+  }
+
+  body.rfq-app .label {
+    font-size: 10px;
+  }
+
+  body.rfq-app .input-field,
+  body.rfq-app .cp-selector select {
+    min-height: 38px;
+    padding: 7px 10px;
+    font-size: 12px;
+  }
+
+  body.rfq-app .cp-selector select {
+    height: 38px;
+    padding-right: 28px;
+  }
+
+  body.rfq-app .paste-area {
+    padding: 10px 12px;
+    font-size: 11.5px;
+    line-height: 1.5;
+  }
+
+  body.rfq-app table thead th {
+    padding: 7px 8px;
+    font-size: 10.5px;
+  }
+
+  body.rfq-app table tbody td {
+    padding: 7px 8px;
+    font-size: 11.5px;
+  }
+
+  body.rfq-app .table-header {
+    padding: 10px 14px;
+  }
+
+  body.rfq-app .table-header__title {
+    font-size: 13px;
+  }
+
+  body.rfq-app .table-header__sub {
+    font-size: 11px;
+  }
+
+  body.rfq-app .stats-row {
+    gap: 10px;
+  }
+
+  body.rfq-app .stat-card {
+    padding: 11px 13px;
+  }
+
+  body.rfq-app .stat-card__label {
+    margin-bottom: 4px;
+    font-size: 10px;
+  }
+
+  body.rfq-app .stat-card__value {
+    font-size: 20px;
+  }
+
+  body.rfq-app .stat-card__sub {
+    font-size: 10.5px;
+  }
+
+  body.rfq-app #approveBtn {
+    padding: 10px 16px !important;
+    font-size: 12px !important;
+  }
+
+  body.rfq-app .pbi-dashboard {
+    padding: 8px 14px 18px;
+  }
+
+  body.rfq-app .pbi-slicer-bar {
+    gap: 8px;
+    padding: 5px 10px;
+    margin-bottom: 8px;
+  }
+
+  body.rfq-app .pbi-slicer-left {
+    gap: 8px;
+  }
+
+  body.rfq-app .pbi-kpi-row,
+  body.rfq-app .pbi-grid-2col {
+    gap: 9px;
+    margin-bottom: 8px;
+  }
+
+  body.rfq-app .pbi-card,
+  body.rfq-app .pbi-visual-card,
+  body.rfq-app .pbi-matrix-card {
+    padding: 8px 11px;
+  }
+
+  body.rfq-app .pbi-kpi-label,
+  body.rfq-app .pbi-visual-sub,
+  body.rfq-app .pbi-kpi-sub {
+    font-size: 10px;
+  }
+
+  body.rfq-app .pbi-kpi-value {
+    font-size: 18px;
+  }
+
+  body.rfq-app .pbi-visual-title {
+    font-size: 11.5px;
+  }
+
+  body.rfq-app .pbi-table {
+    font-size: 11px;
+  }
+
+  body.rfq-app .pbi-table thead th,
+  body.rfq-app .pbi-table tbody th,
+  body.rfq-app .pbi-table tbody td {
+    padding: 5px 8px;
+  }
+
+  body.rfq-app .pbi-table thead th {
+    font-size: 10px;
+  }
+}
+}
+
+@media (min-width: 1600px) {
+  body.rfq-app .app-topbar {
+    flex-wrap: nowrap;
+  }
+
+  body.rfq-app .app-topbar .header__status {
+    flex-wrap: nowrap;
+  }
+}
+
 body.rfq-app #parserTab .panel-input > .panel-input__section:first-child > div:first-child {
   grid-template-columns: minmax(0, 1.25fr) minmax(138px, 1fr) !important;
 }
 
 body.rfq-app #parserTab .panel-input > .panel-input__section:first-child .label-row .label {
   white-space: nowrap;
-  font-size: 9.5px;
+  font-size: 10.5px;
   letter-spacing: 0.045em;
+}
+
+body.rfq-app #parserTab .rfq-arrival-field {
+  min-width: 0;
+}
+
+body.rfq-app #parserTab .rfq-arrival-control {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 6px;
+}
+
+body.rfq-app #parserTab .rfq-arrival-control.is-editable {
+  grid-template-columns: minmax(0, 1fr) 34px;
+}
+
+body.rfq-app #parserTab .rfq-arrival-control #rfqAInput {
+  width: 100%;
+  min-width: 0;
+}
+
+body.rfq-app #parserTab .rfq-time-save {
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  min-width: 34px;
+  height: 42px;
+  padding: 0;
+  color: var(--accent);
+  font-size: 14px;
+  line-height: 1;
+  background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
+  border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border-subtle));
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color var(--duration-fast) var(--ease), border-color var(--duration-fast) var(--ease), box-shadow var(--duration-fast) var(--ease), transform var(--duration-fast) var(--ease);
+}
+
+body.rfq-app #parserTab .rfq-time-save:hover {
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg-card));
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+body.rfq-app #parserTab .rfq-time-save:focus-visible {
+  outline: 0;
+  box-shadow: 0 0 0 3px var(--accent-glow);
 }
 
 body.rfq-app #parserTab #cpSelect {
