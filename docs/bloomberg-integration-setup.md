@@ -1,6 +1,6 @@
 # Bloomberg integration: setup and operating guide
 
-Updated: 8 September 2026.
+Updated: 9 September 2026.
 
 The application now supports bounded Bloomberg Desktop API retrieval, configurable BOP field mappings, a reviewable preview, and an explicit benchmark save into the existing immutable revision workflow. Pasted OVML data remains a separate input method.
 
@@ -24,7 +24,7 @@ If the app reports SDK unavailable after installation, check that the `python` u
 
 Copy `config/bloomberg.example.json` to `config/bloomberg.json`. The local file is ignored by Git. Alternatively, set `RFQ_BLOOMBERG_CONFIG` to a local JSON path; for the diagnostic CLI, pass `--config` explicitly or set the process environment variable.
 
-Use the exact security identity and available fields shown by the Terminal's field/developer resources. The project references include a [field discovery example](https://github.com/msitt/blpapi-python/blob/master/examples/demoapps/ApiFieldsExample.py).
+Use the exact security identity and available fields shown by the Terminal's field/developer resources. For the saved BOP field failures from the corporate laptop, start with the [self-service field discovery guide](bloomberg-field-discovery.md). The new diagnostic searches Bloomberg's field catalogue, retrieves definitions and probes candidates on supplied securities; it does not change the active mapping.
 
 | Setting | Required interpretation |
 | --- | --- |
@@ -56,7 +56,7 @@ After configuring the verified map, request one real structure, replacing the ex
 python bbg_diagnostics.py --config config/bloomberg.json --bop "Jan27|-5=BOP_REPLACE_WITH_REAL_ID Comdty"
 ```
 
-The CLI prints JSON and never saves RFQ data. Exit code `0` means the selected diagnostic succeeded; `2` means a configuration, connection, request or readiness issue remains. A successful `--status` checks connectivity; `--bop` additionally requires complete validated values.
+The CLI prints JSON and never saves RFQ data. `--discover` also saves a local evidence report. Exit code `0` means the selected diagnostic succeeded; `2` means a configuration, connection, request or readiness issue remains. A successful `--status` checks connectivity; `--bop` additionally requires complete validated values. For `--discover`, success means every diagnostic request received a final response, which can include rejected fields; it does not mean a valid mapping was found.
 
 ## 3. Fetch, review and save
 

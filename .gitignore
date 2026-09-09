@@ -41,6 +41,7 @@ skills-lock.json
 config/ovml_coords.json
 config/bop_harvest_latest.json
 config/bloomberg.json
+data/bloomberg-diagnostics/
 
 # Local SQLite Database & runtime session storage
 data/*.db

@@ -55,6 +55,8 @@ Open `http://localhost:8080`. The application does not modify the original refer
 
 The Bloomberg tab supports **fetch → preview → review → save**, with explicit paste input as a separate workflow. Install the optional SDK on the Terminal PC, validate the local BOP field map, and run the read-only diagnostic CLI before using live benchmarks. Follow the [Bloomberg setup and operating guide](docs/bloomberg-integration-setup.md). The example field map remains unverified until compared with your Terminal valuations.
 
+For missing or rejected BOP fields, use the [self-service field discovery command](docs/bloomberg-field-discovery.md). It searches the field catalogue, probes candidates and saves a local evidence report without changing the mapping or approved benchmarks.
+
 ## Deployment Procedure
 
 The frontend and backend must be deployed and restarted together. The dashboard checks `/api/version` at startup and shows a warning banner when the browser and loaded server are not from the same deployment.

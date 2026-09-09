@@ -167,14 +167,14 @@ class BloombergClient:
                 if kind in failures:
                     raise ConnectionError(f"{kind}: {_error_text(self._payload(message))}")
 
-    def _connect(self, session, deadline):
+    def _connect(self, session, deadline, service="//blp/refdata"):
         stage_deadline = min(deadline, self.clock() + self.config["connect_timeout_ms"] / 1000)
         if not session.startAsync():
             raise ConnectionError("Bloomberg session could not start. Ensure Terminal is logged in.")
         self._wait_status(session, stage_deadline, "SessionStarted", {"SessionStartupFailure"})
         stage_deadline = min(deadline, self.clock() + self.config["service_timeout_ms"] / 1000)
         service_id = self.sdk.CorrelationId(1)
-        session.openServiceAsync("//blp/refdata", correlationId=service_id)
+        session.openServiceAsync(service, correlationId=service_id)
         self._wait_status(session, stage_deadline, "ServiceOpened", {"ServiceOpenFailure"}, service_id)
 
     @staticmethod
@@ -202,14 +202,14 @@ class BloombergClient:
             self._close(session, result["warnings"])
         return result
 
-    def reference_data(self, securities, fields, overrides=None):
-        result = {"securities": {}, "errors": [], "warnings": [], "complete": False,
+    def reference_data(self, securities, fields, overrides=None, *, timeout_ms=None):
+        result = {"securities": {}, "errors": [], "error_details": [], "warnings": [], "complete": False, "response_received": False,
                   "retrieved_at": "", "request_id": 2}
         session = None
         try:
             if not securities or not fields:
                 raise ValueError("At least one security and one field are required.")
-            deadline = self.clock() + self.config["total_timeout_ms"] / 1000
+            deadline = self._deadline(timeout_ms)
             session = self._session()
             self._connect(session, deadline)
             request = session.getService("//blp/refdata").createRequest("ReferenceDataRequest")
@@ -235,30 +235,122 @@ class BloombergClient:
                         continue
                     payload = self._payload(message)
                     if event.eventType() == self.sdk.Event.REQUEST_STATUS:
+                        result["error_details"].append({"kind": kind, "response": json_value(payload)})
                         raise RuntimeError(f"Bloomberg {kind}: {_error_text(payload)}")
                     if event.eventType() not in (self.sdk.Event.RESPONSE, self.sdk.Event.PARTIAL_RESPONSE):
                         continue
                     final_response |= event.eventType() == self.sdk.Event.RESPONSE
                     if payload.get("responseError"):
+                        result["error_details"].append({"kind": "responseError", "response": json_value(payload["responseError"])})
                         result["errors"].append(f"Bloomberg response error: {_error_text(payload['responseError'])}")
                     for security in payload.get("securityData", []):
                         name = str(security.get("security", ""))
                         row = result["securities"].setdefault(name, {"fields": {}, "field_errors": {}, "security_error": ""})
                         if security.get("securityError"):
+                            result["error_details"].append({"security": name, "kind": "securityError",
+                                                            "response": json_value(security["securityError"])})
                             row["security_error"] = _error_text(security["securityError"])
                             result["errors"].append(f"{name}: {row['security_error']}")
                         row["fields"].update(json_value(security.get("fieldData") or {}))
                         for exception in security.get("fieldExceptions", []):
                             field = str(exception.get("fieldId", "unknown field"))
                             reason = _error_text(exception.get("errorInfo", exception))
+                            result["error_details"].append({"security": name, "kind": "fieldException",
+                                                            "response": json_value(exception)})
                             row["field_errors"][field] = reason
                             result["errors"].append(f"{name} / {field}: {reason}")
                 if final_response:
+                    result["response_received"] = True
                     result["complete"] = not result["errors"]
                     break
         except Exception as exc:
             result["errors"].append(str(exc))
         finally:
+            result["retrieved_at"] = datetime.now(timezone.utc).isoformat()
+            self._close(session, result["warnings"])
+        return result
+
+    def _deadline(self, timeout_ms=None):
+        budget = self.config["total_timeout_ms"]
+        if timeout_ms is not None:
+            if type(timeout_ms) is not int or timeout_ms <= 0:
+                raise ValueError("timeout_ms must be a positive integer.")
+            budget = min(budget, timeout_ms)
+        return self.clock() + budget / 1000
+
+    def field_search(self, query, *, max_results=50, timeout_ms=None):
+        """Search Bloomberg's catalogue; a match does not establish BOP applicability."""
+        return self._field_request("FieldSearchRequest", query, max_results, timeout_ms)
+
+    def field_info(self, fields, *, timeout_ms=None):
+        """Read Bloomberg field definitions, types, documentation and overrides."""
+        return self._field_request("FieldInfoRequest", fields, 100, timeout_ms)
+
+    def _field_request(self, operation, values, max_results, timeout_ms):
+        result = {"service": "//blp/apiflds", "operation": operation,
+                  "fields": [], "errors": [], "error_details": [], "warnings": [], "complete": False,
+                  "truncated": False, "received_count": 0, "retrieved_at": "", "response_received": False}
+        session = None
+        try:
+            if type(max_results) is not int or not 1 <= max_results <= 100:
+                raise ValueError("max_results must be between 1 and 100.")
+            if operation == "FieldSearchRequest":
+                if not isinstance(values, str) or not values.strip() or len(values) > 128:
+                    raise ValueError("Search text must contain 1–128 characters.")
+            elif (not isinstance(values, (list, tuple)) or not 1 <= len(values) <= 100
+                  or any(not isinstance(v, str) or not re.fullmatch(r"[A-Za-z0-9_]+", v) for v in values)):
+                raise ValueError("Supply 1–100 field IDs or mnemonics.")
+            deadline = self._deadline(timeout_ms)
+            session = self._session()
+            self._connect(session, deadline, "//blp/apiflds")
+            request = session.getService("//blp/apiflds").createRequest(operation)
+            request.set("returnFieldDocumentation", True)
+            if operation == "FieldSearchRequest":
+                request.set("searchSpec", values.strip())
+            else:
+                for field in dict.fromkeys(values):
+                    request.append("id", field)
+            correlation = self.sdk.CorrelationId(2)
+            session.sendRequest(request, correlationId=correlation)
+            deadline = min(deadline, self.clock() + self.config["request_timeout_ms"] / 1000)
+            while True:
+                event = self._next_event(session, deadline, "field discovery request")
+                final = False
+                for message in event:
+                    kind = str(message.messageType())
+                    if kind in ("SessionStartupFailure", "SessionTerminated", "SessionConnectionDown"):
+                        raise ConnectionError(f"{kind}: {_error_text(self._payload(message))}")
+                    if correlation not in message.correlationIds():
+                        continue
+                    payload = self._payload(message)
+                    if event.eventType() == self.sdk.Event.REQUEST_STATUS:
+                        result["error_details"].append({"kind": kind, "response": json_value(payload)})
+                        raise RuntimeError(f"Bloomberg {kind}: {_error_text(payload)}")
+                    if event.eventType() not in (self.sdk.Event.RESPONSE, self.sdk.Event.PARTIAL_RESPONSE):
+                        continue
+                    final |= event.eventType() == self.sdk.Event.RESPONSE
+                    for error_key in ("responseError", "error", "fieldSearchError"):
+                        if payload.get(error_key):
+                            result["error_details"].append({"kind": error_key, "response": json_value(payload[error_key])})
+                            result["errors"].append(_error_text(payload[error_key]))
+                    for row in payload.get("fieldData", []):
+                        result["received_count"] += 1
+                        if row.get("fieldError") and len(result["errors"]) < 100:
+                            result["error_details"].append({"kind": "fieldError", "response": json_value(row)})
+                            result["errors"].append(f"{row.get('id')}: {_error_text(row['fieldError'])}")
+                        if len(result["fields"]) < max_results:
+                            result["fields"].append(json_value(row))
+                        else:
+                            result["truncated"] = True
+                if final:
+                    result["response_received"] = True
+                    result["complete"] = not result["errors"]
+                    break
+        except Exception as exc:
+            result["errors"].append(str(exc))
+        finally:
+            if result["truncated"]:
+                result["warnings"].append("Catalogue results were capped; narrow the search to inspect other matches.")
             result["retrieved_at"] = datetime.now(timezone.utc).isoformat()
             self._close(session, result["warnings"])
         return result
