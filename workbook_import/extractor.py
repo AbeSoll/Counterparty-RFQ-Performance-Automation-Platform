@@ -6,7 +6,7 @@ import re
 import zipfile
 import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_EVEN, ROUND_HALF_UP
 from pathlib import Path, PurePosixPath
 
 from rfq_platform.domain.rules import CANONICAL_CPS, canonical_cp_name
@@ -134,6 +134,15 @@ def decimal_text(value):
     number = Decimal(str(value))
     if not number.is_finite():
         raise InvalidOperation()
+    # Excel stores numeric cells with at most 15 significant decimal digits.
+    # Formula caches may nevertheless contain IEEE-754 tails such as
+    # 2.5499999999999998 or 74.180000000000007. Canonicalise only values that
+    # exceed Excel's precision contract so legitimate values such as 2.45001
+    # remain untouched while binary noise does not enter staging or SQLite.
+    significant_digits = len(number.as_tuple().digits)
+    if significant_digits > 15 and number:
+        quantum = Decimal(1).scaleb(number.adjusted() - 14)
+        number = number.quantize(quantum, rounding=ROUND_HALF_EVEN)
     result = format(number, "f")
     return (result.rstrip("0").rstrip(".") if "." in result else result) if number else "0"
 

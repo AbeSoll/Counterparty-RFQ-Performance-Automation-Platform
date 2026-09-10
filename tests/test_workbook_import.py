@@ -13,10 +13,16 @@ from unittest.mock import patch
 from xml.sax.saxutils import escape
 
 from business_rules import CANONICAL_CPS
-from workbook_import.extractor import HEADERS, extract_workbook, validate_package
+from workbook_import.extractor import HEADERS, decimal_text, extract_workbook, validate_package
 from workbook_import.models import ImportFailure, Limits
 from workbook_import.service import WorkbookImportService
 from workbook_import.storage import SourceStore, file_hash
+
+
+def test_excel_decimal_noise_is_canonicalised_without_losing_supplied_precision():
+    assert decimal_text('2.5499999999999998') == '2.55'
+    assert decimal_text('74.180000000000007') == '74.18'
+    assert decimal_text('2.45001') == '2.45001'
 
 
 def known_cells():

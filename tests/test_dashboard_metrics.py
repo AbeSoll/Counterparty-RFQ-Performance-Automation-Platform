@@ -17,9 +17,15 @@ def test_strike_matching_and_midnight():
     assert row['delta']==-0.1 and row['seconds']==300
     assert result['method']['mode'] == 'current_rfq'
     assert result['quality']['matched_direct_quotes'] == 1
+    p['approved_cps']['ANZ']['quotes'][0]['atm_strike']='80.0000000001'
+    p['approved_cps']['ANZ']['quotes'][0]['lower_strike']='75.0000000001'
+    row=next(r for r in comparison(p,'Jan27','-5')['rows'] if r['cp']=='ANZ')
+    assert row['comparable'] and row['comparison_reason'] == 'matched'
     p['approved_cps']['ANZ']['quotes'][0]['atm_strike']=81
     row=next(r for r in comparison(p,'Jan27','-5')['rows'] if r['cp']=='ANZ')
     assert row['delta'] is None and row['premium']==2.5
+    assert row['comparison_reason'] == 'strike_mismatch'
+    assert row['status'] == 'Different strikes; comparison excluded'
 
 
 def test_calculated_missing_and_unrequested():
@@ -40,6 +46,21 @@ def test_equal_rfq_weight_and_scope():
     assert result['rfqs']==2 and row['samples']==2 and row['delta']==-0.2
     assert row['median_seconds']==300 and row['p90_seconds']==300
     assert history({'one':p},'Q127','-5')['rfqs']==0
+
+
+def test_history_keeps_direct_premiums_when_strikes_are_not_comparable():
+    p = fixture()
+    p['approved_cps']['ANZ']['quotes'][0]['atm_strike'] = 79.5
+    p['approved_cps']['ANZ']['quotes'][0]['lower_strike'] = 74.5
+    result = history({'one': p}, 'Jan27', '-5')
+    row = next(item for item in result['rows'] if item['cp'] == 'ANZ')
+    observation = next(item for item in result['observations'] if item['cp'] == 'ANZ')
+    assert row['delta'] is None
+    assert row['mean_premium'] == 2.5
+    assert row['premium_samples'] == 1
+    assert observation['premium'] == 2.5
+    assert not observation['comparable']
+    assert result['quality']['priced_direct_quotes'] == 1
 
 
 def test_package_keeps_widths_and_quarterly_separate():
@@ -82,10 +103,14 @@ def test_combined_history_averages_within_rfq_then_across_rfqs():
     assert row['matched_observations'] == 4
     assert row['requested_observations'] == 4
     assert row['coverage'] == 1.0
+    assert row['mean_premium'] == 2.85
+    assert row['premium_samples'] == 2
+    assert row['responses'] == 2
     assert row['delta'] == 0.05
     assert result['method']['weighting'] == 'equal_per_rfq_after_equal_per_structure'
     assert result['quality']['requested_observations'] == 60
     assert result['quality']['matched_observations'] == 4
+
 
 
 def test_cp_disposition_and_panel_engagement():
@@ -125,4 +150,3 @@ def test_delta_best_metrics():
     h_bnp = next(r for r in hist['rows'] if r['cp'] == 'BNP')
     assert h_anz['delta_best'] == 0.0 and h_anz['best_wins'] == 1
     assert h_bnp['delta_best'] == 0.05 and h_bnp['best_wins'] == 0
-

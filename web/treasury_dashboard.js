@@ -29,10 +29,22 @@
   function destroy() { charts.forEach(c=>c.destroy()); charts=[]; }
 
   const CP_PALETTE = [
-    brandPrimary(), '#10b981', '#f59e0b', '#8b5cf6', '#ec4899',
-    '#06b6d4', '#f97316', '#14b8a6', '#6366f1', '#a855f7',
-    '#ef4444', '#84cc16', '#3b82f6', '#d946ef', '#64748b'
+    brandPrimary(), '#2563eb', '#d97706', '#7c3aed', '#db2777',
+    '#0891b2', '#ea580c', '#0f766e', '#4f46e5', '#9333ea',
+    '#e11d48', '#ca8a04', '#0284c7', '#c026d3', '#9f1239'
   ];
+  const CP_COLOR_ORDER = [
+    'ANZ', 'BNP', 'CIMB/I', 'CITI', 'ENGIE', 'ICBC', 'JPM', 'MACQ',
+    'MERC', 'MLIL', 'MSCG', 'NATIXIS', 'SCBB/S', 'SUMI', 'TOTSA'
+  ];
+  function cpColor(cp) {
+    const name = String(cp || '').trim().toUpperCase();
+    const knownIndex = CP_COLOR_ORDER.indexOf(name);
+    if (knownIndex >= 0) return CP_PALETTE[knownIndex % CP_PALETTE.length];
+    const hash = [...name].reduce((total, char) => ((total * 31) + char.charCodeAt(0)) >>> 0, 0);
+    return CP_PALETTE[hash % CP_PALETTE.length];
+  }
+  const cpLabel = cp => `<span class="pbi-cp-indicator" style="background-color:${cpColor(cp)}" aria-hidden="true"></span><span class="pbi-cp-name">${esc(cp)}</span>`;
 
   const CP_ISDA_MAP = {
     'ANZ': 'ISDA',
@@ -297,10 +309,11 @@
             <select id="tdBand" class="pbi-select"></select>
           </div>
           <div class="pbi-slicer-field">
-            <label class="pbi-slicer-label">Benchmark Metric</label>
+            <label class="pbi-slicer-label">Analysis Metric</label>
             <div class="pbi-metric-slicer" id="tdMetricSlicer">
               <button type="button" class="pbi-metric-btn is-active" data-metric="bbg" id="tdMetricBbg" title="Compare against Bloomberg benchmark (Savings = negative)">Δ vs BBG</button>
               <button type="button" class="pbi-metric-btn" data-metric="best" id="tdMetricBest" title="Compare against winning quote in session (0.000 = Winner)">Δ vs Best</button>
+              <button type="button" class="pbi-metric-btn" data-metric="premium" id="tdMetricPremium" title="Show direct quoted premiums even when strikes are not comparable">Quoted Premium</button>
             </div>
           </div>
           <div class="pbi-slicer-field td-period" hidden>
@@ -357,7 +370,7 @@
     if (urlParams.view && ['daily','history'].includes(urlParams.view)) {
       el('tdScope').value = urlParams.view;
     }
-    if (urlParams.metric && ['bbg','best'].includes(urlParams.metric)) {
+    if (urlParams.metric && ['bbg','best','premium'].includes(urlParams.metric)) {
       activeMetric = urlParams.metric;
     }
     updateMetricUI();
@@ -369,6 +382,7 @@
       if (lastData) {
         if (lastView === 'history') historical(lastData);
         else daily(lastData);
+        renderMethodDetails(lastData);
       }
     });
 
@@ -379,6 +393,18 @@
       if (lastData) {
         if (lastView === 'history') historical(lastData);
         else daily(lastData);
+        renderMethodDetails(lastData);
+      }
+    });
+
+    el('tdMetricPremium')?.addEventListener('click', () => {
+      if (activeMetric === 'premium') return;
+      activeMetric = 'premium';
+      updateMetricUI();
+      if (lastData) {
+        if (lastView === 'history') historical(lastData);
+        else daily(lastData);
+        renderMethodDetails(lastData);
       }
     });
 
@@ -404,6 +430,7 @@
   function updateMetricUI() {
     el('tdMetricBbg')?.classList.toggle('is-active', activeMetric === 'bbg');
     el('tdMetricBest')?.classList.toggle('is-active', activeMetric === 'best');
+    el('tdMetricPremium')?.classList.toggle('is-active', activeMetric === 'premium');
   }
 
   function selectOptions(id, values, preferVal) {
@@ -462,6 +489,9 @@
     if(!body) return;
     const method=data?.method && typeof data.method === 'object' ? data.method : {};
     const quality=data?.quality || {};
+    const eligibility = activeMetric === 'premium'
+      ? 'Direct positive quoted premium; strike matching not implied'
+      : (method.eligibility || 'Direct BBG-matched');
     const hasAuditRecords = (quality.explicit_declines > 0 || quality.uninvited_counterparties > 0);
 
     body.innerHTML=`
@@ -471,7 +501,7 @@
       </div>
       <div class="pbi-audit-grid">
         <div class="pbi-audit-item"><span>Calculation Version</span><strong>${esc(data?.calculation_version || method.calculation_version || '2026.09.07.1')}</strong></div>
-        <div class="pbi-audit-item"><span>Eligibility Rule</span><strong>${esc(method.eligibility || 'Direct BBG-matched')}</strong></div>
+        <div class="pbi-audit-item"><span>Eligibility Rule</span><strong>${esc(eligibility)}</strong></div>
         <div class="pbi-audit-item"><span>Weighting Basis</span><strong>${esc(method.weighting || 'Equal per RFQ')}</strong></div>
         <div class="pbi-audit-item"><span>Explicit Declines (Pass)</span><strong>${quality.explicit_declines ?? 0} CPs</strong></div>
         <div class="pbi-audit-item"><span>Uninvited / Excluded</span><strong>${quality.uninvited_counterparties ?? 0} CPs</strong></div>
@@ -570,7 +600,9 @@
     const light=document.documentElement.getAttribute('data-theme')==='light';
     const color=light?'#475569':'#94a3b8';
     const gridColor=light?'#e2e8f0':'#1e293b';
-    const axisTitle = metric === 'best' ? 'Spread to Best (USD/bbl)' : 'Δ vs BBG (USD/bbl)';
+    const axisTitle = metric === 'premium'
+      ? 'Quoted Premium (USD/bbl)'
+      : metric === 'best' ? 'Spread to Best (USD/bbl)' : 'Δ vs BBG (USD/bbl)';
     return {
       indexAxis:'y',
       plugins:{legend:{display:false}},
@@ -582,23 +614,33 @@
   }
 
   function daily(data) {
-    const matched=data.rows.filter(r=>r.comparable), direct=data.rows.filter(r=>r.source==='Quoted'), best=matched[0];
-    const spread=matched.length>1?Math.max(...matched.map(r=>Number(r.premium)))-Math.min(...matched.map(r=>Number(r.premium))):null;
+    const matched=data.rows.filter(r=>r.comparable);
+    const direct=data.rows.filter(r=>r.source==='Quoted');
+    const quoted=direct.filter(r=>Number.isFinite(Number(r.premium)) && Number(r.premium)>0);
+    const isPremiumMetric = activeMetric === 'premium';
+    const plotted = isPremiumMetric ? quoted : matched;
+    const best=matched.length ? matched.reduce((winner,row)=>Number(row.premium)<Number(winner.premium)?row:winner) : null;
+    const lowestQuoted=quoted.length ? quoted.reduce((winner,row)=>Number(row.premium)<Number(winner.premium)?row:winner) : null;
+    const spread=plotted.length>1?Math.max(...plotted.map(r=>Number(r.premium)))-Math.min(...plotted.map(r=>Number(r.premium))):null;
     const q=data.quality || {};
     const responseRateText = q.official_response_rate != null ? `${Math.round(q.official_response_rate*100)}% (${q.panel_participating}/${q.panel_invited})` : `${direct.length} / ${data.rows.length}`;
 
     const isBestMetric = activeMetric === 'best';
-    const metricTitle = isBestMetric ? 'Best Execution Leaderboard (Spread to Best)' : 'Best Execution Leaderboard (Δ vs BBG)';
-    const metricSub = isBestMetric ? 'USD/bbl above lowest market quote · 0.000 = Session Winner (green = winning quote)' : 'USD/bbl vs Bloomberg benchmark · Lower is cheaper (green = savings)';
-    const metricColHeader = isBestMetric ? 'Δ vs Best' : 'Δ vs BBG';
+    const metricTitle = isPremiumMetric ? 'Direct Quoted Premiums by Counterparty' : isBestMetric ? 'Best Execution Leaderboard (Spread to Best)' : 'Best Execution Leaderboard (Δ vs BBG)';
+    const metricSub = isPremiumMetric ? 'Imported direct premiums · Bar colours identify counterparties' : isBestMetric ? 'USD/bbl above lowest comparable quote · 0.000 = Session Winner · Bar colours identify counterparties' : 'USD/bbl vs Bloomberg benchmark · Lower is cheaper · Bar colours identify counterparties';
+    const metricColHeader = isPremiumMetric ? 'Quoted Premium' : isBestMetric ? 'Δ vs Best' : 'Δ vs BBG';
 
     const worst = matched.length > 1 ? matched[matched.length - 1] : null;
     const spreadToWorst = (worst && best) ? (Number(worst.premium) - Number(best.premium)) : null;
-    const kpi2Title = isBestMetric ? 'Best-to-Worst Spread' : 'Difference vs BBG';
-    const kpi2Val = isBestMetric
+    const kpi2Title = isPremiumMetric ? 'Quoted Premium Range' : isBestMetric ? 'Best-to-Worst Spread' : 'Difference vs BBG';
+    const kpi2Val = isPremiumMetric
+      ? (spread != null ? `${num(spread)} USD/bbl` : 'Unavailable')
+      : isBestMetric
       ? (spreadToWorst != null ? `${num(spreadToWorst)} USD/bbl` : 'Unavailable')
       : (best ? `${signed(best.delta)} USD/bbl` : 'Unavailable');
-    const kpi2Sub = isBestMetric
+    const kpi2Sub = isPremiumMetric
+      ? `${quoted.length} direct premium${quoted.length===1?'':'s'} · no strike inference`
+      : isBestMetric
       ? (worst && best ? `${best.cp} → ${worst.cp} · Winner gap` : 'Need ≥2 quotes')
       : 'CP premium − benchmark; indicative';
     const kpi2Theme = isBestMetric ? 'cyan' : 'cyan';
@@ -607,19 +649,23 @@
       ${printHeaderHtml(window.TreasuryDashboard.session, data, `RFQ Comparison · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
       
       <!-- Power BI Uniform KPI Scorecards Row -->
-      ${!matched.length ? '<div class="deployment-warning" role="status">No eligible price comparisons. CP strikes must be supplied and match the benchmark. Imported premiums and response times may have no CP strikes. Review the quote details or parse the original CP responses.</div>' : ''}
+      ${!isPremiumMetric && !matched.length ? `<div class="deployment-warning" role="status"><span><strong>${quoted.length} direct premium${quoted.length===1?' was':'s were'} imported</strong>, but none are eligible for ${isBestMetric?'best-quote':'Bloomberg'} comparison because the CP strikes differ or are unavailable.</span>${quoted.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
       <div class="pbi-kpi-row">
-        ${card('Lowest Matched Premium', best?`${num(best.premium)} USD/bbl`:'Unavailable', best?`${best.cp} (Best execution)`:'Matching strikes required', 'emerald')}
+        ${isPremiumMetric
+          ? card('Lowest Direct Premium', lowestQuoted?`${num(lowestQuoted.premium)} USD/bbl`:'Unavailable', lowestQuoted?`${lowestQuoted.cp} · comparison not implied`:'No direct premium imported', 'blue')
+          : card('Lowest Matched Premium', best?`${num(best.premium)} USD/bbl`:'Unavailable', best?`${best.cp} · comparable quote`:'Matching strikes required', 'emerald')}
         ${card(kpi2Title, kpi2Val, kpi2Sub, kpi2Theme)}
         ${card('Panel Response Rate', responseRateText, q.explicit_declines ? `${q.explicit_declines} explicit pass recorded` : 'Direct quotes / invited panel', 'indigo')}
-        ${card('Matched Quote Dispersion', spread==null?'Unavailable':`${num(spread)} USD/bbl`, `${matched.length} quotes with BBG strikes`, 'amber')}
+        ${isPremiumMetric
+          ? card('Direct Premium Coverage', `${quoted.length} / ${q.panel_invited ?? data.rows.length}`, 'Imported direct prices / invited panel', 'amber')
+          : card('Matched Quote Dispersion', spread==null?'Unavailable':`${num(spread)} USD/bbl`, `${matched.length} quotes with BBG strikes`, 'amber')}
       </div>
 
       <!-- Power BI 2-Column Cockpit Layout: Left Stacked Visuals, Right Execution Matrix Table -->
       <div class="pbi-cockpit-layout">
         <div class="pbi-cockpit-charts">
           ${panel(metricTitle, 'tdPrices', metricSub)}
-          ${panel('Response Duration vs Price Delta', 'tdLatency', `Minutes from RFQ blast vs ${metricColHeader} · Fast & aggressive execution`)}
+          ${panel(isPremiumMetric?'Response Duration vs Quoted Premium':'Response Duration vs Price Delta', 'tdLatency', isPremiumMetric?'Minutes from RFQ blast vs direct premium · Descriptive only':`Minutes from RFQ blast vs ${metricColHeader} · Fast & aggressive execution`)}
         </div>
 
         <!-- Power BI Quote Matrix Table Visual (Right-Hand Execution Matrix) -->
@@ -649,9 +695,13 @@
               </thead>
               <tbody>
                 ${data.rows.map(r=>{
-                  const isNonQuoted = ['Unavailable', 'Declined', 'Uninvited'].includes(r.source);
-                  let metricPill = '—';
-                  if (isBestMetric) {
+                   const isNonQuoted = ['Unavailable', 'Declined', 'Uninvited'].includes(r.source);
+                   let metricPill = '—';
+                   if (isPremiumMetric) {
+                     if (r.source === 'Quoted' && Number.isFinite(Number(r.premium)) && Number(r.premium) > 0) {
+                       metricPill = `<span class="pbi-pill pbi-premium-value">${num(r.premium)}</span>`;
+                     }
+                   } else if (isBestMetric) {
                     if (r.delta_best != null) {
                       const isWin = r.delta_best <= 0.0001;
                       const isTight = r.delta_best <= 0.02;
@@ -672,7 +722,7 @@
                     </select>
                   ` : '';
                   return `<tr data-cp="${esc(r.cp)}">
-                    <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span> ${isdaBadge(r.cp, true)}</th>
+                    <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)} ${isdaBadge(r.cp, true)}</th>
                     <td>${num(r.upper)} / ${num(r.lower)}</td>
                     <td>${num(r.swap)}</td>
                     <td class="pbi-val-cell"><strong>${num(r.premium)}</strong></td>
@@ -691,25 +741,34 @@
       ${signoffHtml()}
     `;
 
-    const barData = isBestMetric
+    const barData = isPremiumMetric
+      ? plotted.map(r => Number(r.premium))
+      : isBestMetric
       ? matched.map(r => r.delta_best)
       : matched.map(r => r.delta);
-    const barColors = isBestMetric
-      ? matched.map(r => (r.delta_best != null && r.delta_best <= 0.0001) ? '#10b981' : (r.delta_best <= 0.02 ? brandPrimary() : '#64748b'))
-      : matched.map(r => r.delta < 0 ? '#10b981' : '#64748b');
+    const barColors = plotted.map(r => cpColor(r.cp));
 
-    chart('tdPrices','bar',matched.map(r=>r.cp),[{label:isBestMetric?'Spread to Best (USD/bbl)':'Δ vs BBG (USD/bbl)',data:barData,backgroundColor:barColors,borderRadius:3}],barOptions(activeMetric));
-    const points=matched.filter(r=>r.seconds!=null).map(r=>({x:r.seconds/60,y:isBestMetric ? (r.delta_best ?? 0) : r.delta,cp:r.cp}));
-    chart('tdLatency','scatter',[],[{label:`Response minutes / ${metricColHeader}`,data:points,backgroundColor:'#0284c7',pointRadius:5,pointHoverRadius:7}],{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.cp}: ${num(c.raw.x,1)} min · ${isBestMetric ? '+'+num(c.raw.y) : signed(c.raw.y)} USD/bbl`}}},scales:{x:{title:{display:true,text:'Response duration (minutes)', font:{size:11, weight:'600'}},beginAtZero:true},y:{title:{display:true,text:`${metricColHeader} (USD/bbl)`, font:{size:11, weight:'600'}}}}});
-    if(!matched.length) el('tdPrices').parentElement.insertAdjacentHTML('beforeend','<p class="td-empty">No quotes with matching benchmark strikes.</p>');
-    if(!points.length) el('tdLatency').parentElement.insertAdjacentHTML('beforeend','<p class="td-empty">No comparable quotes with valid response times.</p>');
+    chart('tdPrices','bar',plotted.map(r=>r.cp),[{label:isPremiumMetric?'Quoted Premium (USD/bbl)':isBestMetric?'Spread to Best (USD/bbl)':'Δ vs BBG (USD/bbl)',data:barData,backgroundColor:barColors,borderColor:barColors,borderWidth:1,borderRadius:3}],barOptions(activeMetric));
+    const points=plotted.filter(r=>r.seconds!=null).map(r=>({x:r.seconds/60,y:isPremiumMetric?Number(r.premium):isBestMetric?(r.delta_best??0):r.delta,cp:r.cp}));
+    chart('tdLatency','scatter',[],[{label:`Response minutes / ${metricColHeader}`,data:points,backgroundColor:points.map(p=>cpColor(p.cp)),pointRadius:5,pointHoverRadius:7}],{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.cp}: ${num(c.raw.x,1)} min · ${isPremiumMetric?num(c.raw.y):isBestMetric?'+'+num(c.raw.y):signed(c.raw.y)} USD/bbl`}}},scales:{x:{title:{display:true,text:'Response duration (minutes)', font:{size:11, weight:'600'}},beginAtZero:true},y:{title:{display:true,text:`${metricColHeader} (USD/bbl)`, font:{size:11, weight:'600'}}}}});
+    if(!plotted.length) el('tdPrices').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">${isPremiumMetric?'No direct premiums were imported.':'No quotes with matching benchmark strikes.'}</p>`);
+    if(!points.length) el('tdLatency').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">No ${isPremiumMetric?'direct':'comparable'} quotes with valid response times.</p>`);
+    el('tdResults').querySelector('[data-switch-metric="premium"]')?.addEventListener('click',()=>el('tdMetricPremium')?.click());
     bindTableEvents();
     syncUrlParams('daily', window.TreasuryDashboard.session);
   }
 
   function historical(data) {
     const isBestMetric = activeMetric === 'best';
-    const matched=data.rows.filter(r=>r.delta!=null), observations=data.observations.filter(r=>r.comparable);
+    const isPremiumMetric = activeMetric === 'premium';
+    const quotedObservations=data.observations.filter(r=>r.source==='Quoted' && Number.isFinite(Number(r.premium)) && Number(r.premium)>0);
+    const observations=isPremiumMetric
+      ? quotedObservations
+      : data.observations.filter(r=>r.comparable || r.delta!=null);
+    const matched=isPremiumMetric
+      ? data.rows.filter(r=>r.mean_premium!=null)
+      : isBestMetric ? data.rows.filter(r=>r.delta_best!=null) : data.rows.filter(r=>r.delta!=null);
+    const sampleCount = r => isPremiumMetric ? (r.premium_samples ?? 0) : (r.samples ?? 0);
     const urlParams = readUrlParams();
     let activeCps = new Set(urlParams.cps && urlParams.cps.length ? urlParams.cps : matched.map(r=>r.cp));
 
@@ -717,22 +776,26 @@
     const nonIsdaMatched = matched.filter(r => getCpClassification(r.cp) === 'Non-ISDA');
 
     const cpColorMap = {};
-    matched.forEach((r, i) => {
-      cpColorMap[r.cp] = CP_PALETTE[i % CP_PALETTE.length];
+    matched.forEach(r => {
+      cpColorMap[r.cp] = cpColor(r.cp);
     });
 
-    const metricTitle = isBestMetric ? 'Mean Spread to Best Quote (USD/bbl)' : 'Mean Difference vs BBG (USD/bbl)';
-    const metricSub = isBestMetric ? 'Distance from session winning quote · 0.000 = Best execution' : 'Each RFQ has equal weight · Sample count indicated';
-    const metricColHeader = isBestMetric ? 'Mean Δ vs Best' : 'Mean Δ vs BBG';
-    const obsColHeader = isBestMetric ? 'Δ vs Best (USD/bbl)' : 'Δ vs BBG (USD/bbl)';
-    const trendTitle = isBestMetric ? 'Spread to Best Quote Trend by RFQ' : 'Pricing Difference Trend by RFQ';
-    const trendSub = isBestMetric ? 'Dashed line is Winning Quote (0.00) · Multi-line indicator filter on right' : 'Dashed line is BBG (0.00) · Multi-line indicator filter on right';
-    const baselineLabel = isBestMetric ? 'Winning quote baseline (0.00)' : 'Bloomberg reference (0.00)';
+    const metricTitle = isPremiumMetric ? 'Mean Direct Quoted Premium (USD/bbl)' : isBestMetric ? 'Mean Spread to Best Quote (USD/bbl)' : 'Mean Difference vs BBG (USD/bbl)';
+    const metricSub = isPremiumMetric ? 'Direct imported premiums · Bar colours identify counterparties' : isBestMetric ? 'Distance from session winning quote · 0.000 = Best execution · Bar colours identify counterparties' : 'Each RFQ has equal weight · Sample count indicated · Bar colours identify counterparties';
+    const metricColHeader = isPremiumMetric ? 'Mean Premium' : isBestMetric ? 'Mean Δ vs Best' : 'Mean Δ vs BBG';
+    const obsColHeader = isPremiumMetric ? 'Quoted Premium (USD/bbl)' : isBestMetric ? 'Δ vs Best (USD/bbl)' : 'Δ vs BBG (USD/bbl)';
+    const trendTitle = isPremiumMetric ? 'Direct Premium Trend by RFQ' : isBestMetric ? 'Spread to Best Quote Trend by RFQ' : 'Pricing Difference Trend by RFQ';
+    const trendSub = isPremiumMetric ? 'Imported direct prices · CP colours remain stable across views' : isBestMetric ? 'Dashed line is Winning Quote (0.00) · Multi-line indicator filter on right' : 'Dashed line is BBG (0.00) · Multi-line indicator filter on right';
+    const baselineLabel = isPremiumMetric ? null : isBestMetric ? 'Winning quote baseline (0.00)' : 'Bloomberg reference (0.00)';
 
-    const sortedRows = isBestMetric
+    const sortedRows = isPremiumMetric
+      ? [...data.rows].sort((a,b) => (a.mean_premium ?? 999999) - (b.mean_premium ?? 999999))
+      : isBestMetric
       ? [...data.rows].sort((a,b) => (a.delta_best ?? 999) - (b.delta_best ?? 999))
       : data.rows;
-    const sortedMatched = isBestMetric
+    const sortedMatched = isPremiumMetric
+      ? [...matched].sort((a,b) => a.mean_premium - b.mean_premium)
+      : isBestMetric
       ? [...matched].sort((a,b) => (a.delta_best ?? 999) - (b.delta_best ?? 999))
       : matched;
 
@@ -741,11 +804,13 @@
       
       <div class="pbi-kpi-row">
         ${card('RFQs in Scope', data.rfqs, 'Selected tenor and width', 'cyan')}
-        ${card('Matched Observations', observations.length, 'BBG-matched strikes', 'blue')}
-        ${card('Compared Counterparties', matched.length, 'At least 1 observation', 'indigo')}
+        ${isPremiumMetric
+          ? card('Direct Premium Observations', observations.length, 'Imported direct prices', 'blue')
+          : card('Matched Observations', observations.length, 'BBG-matched strikes', 'blue')}
+        ${card(isPremiumMetric?'Quoted Counterparties':'Compared Counterparties', matched.length, 'At least 1 observation', 'indigo')}
         ${card('Equal RFQ Weighting', '1.0 / RFQ', 'Tenors kept unblended', 'amber')}
       </div>
-      ${!observations.length ? '<div class="deployment-warning" role="status">No eligible price observations in this date range and structure. Check CP strikes and benchmark coverage. Workbook imports can supply premiums and response times without CP strikes; those quotes cannot enter the matched-price charts.</div>' : ''}
+      ${!observations.length ? `<div class="deployment-warning" role="status"><span>${!isPremiumMetric&&quotedObservations.length?`<strong>${quotedObservations.length} direct premiums are available</strong>, but none have eligible matching strikes for this comparison.`:isPremiumMetric?'No direct premium observations are available in this date range and structure.':'No eligible price observations are available. Check CP strikes and benchmark coverage.'}</span>${!isPremiumMetric&&quotedObservations.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
 
       <!-- Block 1: Bar Chart (Left) + Breakdown Table (Right) -->
       <div class="pbi-history-pair pbi-history-pair--overall">
@@ -775,7 +840,7 @@
                   <th>Counterparty</th>
                   <th>Class</th>
                   <th>${metricColHeader}</th>
-                  <th>Matched RFQs</th>
+                  <th>${isPremiumMetric?'Quoted RFQs':'Matched RFQs'}</th>
                   <th>Direct Responses</th>
                   <th>Median</th>
                   <th>P90</th>
@@ -784,7 +849,9 @@
               <tbody>
                 ${sortedRows.map(r=>{
                   let pill = '—';
-                  if (isBestMetric) {
+                  if (isPremiumMetric) {
+                    if (r.mean_premium != null) pill = `<span class="pbi-pill pbi-premium-value">${num(r.mean_premium)}</span>`;
+                  } else if (isBestMetric) {
                     if (r.delta_best != null) {
                       const isWin = r.delta_best <= 0.0001;
                       const isTight = r.delta_best <= 0.02;
@@ -798,10 +865,10 @@
                     }
                   }
                   return `<tr data-cp="${esc(r.cp)}">
-                    <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
+                    <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)}</th>
                     <td>${isdaBadge(r.cp)}</td>
                     <td>${pill}</td>
-                    <td>${r.samples} / ${data.rfqs}</td>
+                    <td>${sampleCount(r)} / ${data.rfqs}</td>
                     <td>${r.responses}</td>
                     <td>${minutes(r.median_seconds)}</td>
                     <td>${minutes(r.p90_seconds)}</td>
@@ -856,15 +923,16 @@
 
       ${signoffHtml()}
     `;
+    el('tdResults').querySelector('[data-switch-metric="premium"]')?.addEventListener('click',()=>el('tdMetricPremium')?.click());
 
-    const barData = isBestMetric
+    const barData = isPremiumMetric
+      ? sortedMatched.map(r => r.mean_premium)
+      : isBestMetric
       ? sortedMatched.map(r => r.delta_best)
       : sortedMatched.map(r => r.delta);
-    const barColors = isBestMetric
-      ? sortedMatched.map(r => (r.delta_best != null && r.delta_best <= 0.0001) ? '#10b981' : (r.delta_best <= 0.02 ? brandPrimary() : '#64748b'))
-      : sortedMatched.map(r => r.delta < 0 ? '#10b981' : '#64748b');
+    const barColors = sortedMatched.map(r => cpColor(r.cp));
 
-    chart('tdPrices','bar',sortedMatched.map(r=>`${r.cp} (n=${r.samples})`),[{label:metricColHeader,data:barData,backgroundColor:barColors,borderRadius:3}],barOptions(activeMetric));
+    chart('tdPrices','bar',sortedMatched.map(r=>`${r.cp} (n=${sampleCount(r)})`),[{label:metricColHeader,data:barData,backgroundColor:barColors,borderColor:barColors,borderWidth:1,borderRadius:3}],barOptions(activeMetric));
 
     function updateCatBtnState() {
       const allBtn = el('tdCatBtnAll');
@@ -886,12 +954,12 @@
       if (!railList) return;
       railList.innerHTML = matched.map(r => {
         const isActive = activeCps.has(r.cp);
-        const col = cpColorMap[r.cp] || '#64748b';
+        const col = cpColorMap[r.cp] || cpColor(r.cp);
         return `<button type="button" class="pbi-rail-item ${isActive ? 'is-active' : 'is-muted'}" data-cp="${esc(r.cp)}" title="Toggle ${esc(r.cp)} (${getCpClassification(r.cp)})">
           <span class="pbi-rail-dot" style="background-color: ${col};"></span>
           <span class="pbi-rail-name">${esc(r.cp)}</span>
           ${isdaBadge(r.cp, true)}
-          <span class="pbi-rail-n">n=${r.samples}</span>
+          <span class="pbi-rail-n">n=${sampleCount(r)}</span>
           <span class="pbi-rail-check">${isActive ? '●' : '○'}</span>
         </button>`;
       }).join('');
@@ -962,7 +1030,9 @@
           data: sessionIds.map(sid => {
             const row = observations.find(r => r.cp === cp && r.session_id === sid);
             if (!row) return null;
-            return isBestMetric
+            return isPremiumMetric
+              ? Number(row.raw_premium ?? row.premium)
+              : isBestMetric
               ? (row.raw_delta_best != null ? Number(row.raw_delta_best) : Number(row.delta_best))
               : Number(row.raw_delta ?? row.delta);
           }),
@@ -973,14 +1043,16 @@
           spanGaps: false
         };
       });
-      datasets.push({
-        label: baselineLabel,
-        data: sessionIds.map(() => 0),
-        borderColor: '#64748b',
-        borderDash: [5, 4],
-        pointRadius: 0,
-        borderWidth: 1.5
-      });
+      if (baselineLabel) {
+        datasets.push({
+          label: baselineLabel,
+          data: sessionIds.map(() => 0),
+          borderColor: '#64748b',
+          borderDash: [5, 4],
+          pointRadius: 0,
+          borderWidth: 1.5
+        });
+      }
 
       const light = document.documentElement.getAttribute('data-theme') === 'light';
       const textColor = light ? '#475569' : '#94a3b8';
@@ -1002,7 +1074,7 @@
                 if (val === null || val === undefined) return '';
                 const cp = context.dataset.label;
                 if (cp === baselineLabel) return `${baselineLabel}: 0.000 USD/bbl`;
-                const sign = val > 0 ? '+' : '';
+                const sign = !isPremiumMetric && val > 0 ? '+' : '';
                 return `${cp}: ${sign}${num(val)} USD/bbl`;
               }
             }
@@ -1024,7 +1096,7 @@
             grid: { color: gridColor },
             title: {
               display: true,
-              text: isBestMetric ? 'Spread to Best (USD/bbl)' : 'Δ vs BBG (USD/bbl)',
+              text: isPremiumMetric ? 'Quoted Premium (USD/bbl)' : isBestMetric ? 'Spread to Best (USD/bbl)' : 'Δ vs BBG (USD/bbl)',
               color: textColor,
               font: { size: 11, weight: '600' }
             }
@@ -1039,7 +1111,10 @@
           <tbody>
             ${selected.map(r => {
               let pill = '—';
-              if (isBestMetric) {
+              if (isPremiumMetric) {
+                const val = r.raw_premium ?? r.premium;
+                if (val != null) pill = `<span class="pbi-pill pbi-premium-value">${num(val)}</span>`;
+              } else if (isBestMetric) {
                 const val = r.raw_delta_best != null ? Number(r.raw_delta_best) : r.delta_best;
                 if (val != null) {
                   const isWin = val <= 0.0001;
@@ -1057,7 +1132,7 @@
               return `<tr data-cp="${esc(r.cp)}">
                 <td>${esc(r.session_id)}</td>
                 <td>${esc(formatDate(r.date))}</td>
-                <th scope="row" class="pbi-cp-cell"><span class="pbi-cp-name">${esc(r.cp)}</span></th>
+                <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)}</th>
                 <td>${isdaBadge(r.cp, true)}</td>
                 <td>${pill}</td>
               </tr>`;
@@ -1104,7 +1179,7 @@
         configureScopeControls(session, initialView, validTenor, !initialParamsApplied ? urlParams.band : null);
         el('tdFrom').value = (!initialParamsApplied && urlParams.from) ? urlParams.from : ((session.date || new Date().toISOString().slice(0,7)).slice(0,7)+'-01');
         el('tdTo').value = (!initialParamsApplied && urlParams.to) ? urlParams.to : (session.date || new Date().toISOString().slice(0,10));
-        if (!initialParamsApplied && urlParams.metric && ['bbg', 'best'].includes(urlParams.metric)) {
+        if (!initialParamsApplied && urlParams.metric && ['bbg', 'best', 'premium'].includes(urlParams.metric)) {
           activeMetric = urlParams.metric;
         }
         updateMetricUI();

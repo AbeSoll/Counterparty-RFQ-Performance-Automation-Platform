@@ -21,6 +21,11 @@
     if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KiB`;
     return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`;
   }
+  function formatMarketValue(value, digits = 3) {
+    if (value === null || value === undefined || value === '') return null;
+    const number = Number(value);
+    return Number.isFinite(number) ? number.toFixed(digits) : value;
+  }
   function updateSelectedFile() {
     const input = byId('workbookFile');
     const name = byId('selectedFileName');
@@ -101,14 +106,43 @@
       details.append(element('summary', summaryParts.join(' · ')));
       const adapterMeta = candidate.adapter_id ? `Adapter: ${candidate.adapter_id} (v${candidate.adapter_version || '1.0'}) · ` : '';
       details.append(element('p', `${adapterMeta}${payload.structures.length} structure(s), ${payload.responses.length} responding CP(s). Sent time: ${RFQDates.dateTime(payload.sent_at.value)}.`));
-      details.append(table(['Tenor', 'Band', 'Benchmark premium', 'Benchmark time'], payload.benchmarks.map(b => [b.tenor, b.band, b.premium, RFQDates.dateTime(b.valuation_at)])));
-      const quotes = payload.responses.flatMap(cp => cp.quotes.map(q => [cp.cp, q.tenor, q.band, q.premium, q.swap_ref, RFQDates.dateTime(cp.arrival_at.value), q.is_synthetic ? 'Synthetic' : 'Supplied']));
+      details.append(table(
+        ['Tenor', 'Band', 'Upper / lower strike', 'BBG premium', 'BBG swap ref', 'Benchmark time'],
+        payload.benchmarks.map(b => [
+          b.tenor,
+          b.band,
+          `${formatMarketValue(b.atm_strike) ?? 'Missing'} / ${formatMarketValue(b.lower_strike) ?? 'Missing'}`,
+          formatMarketValue(b.premium),
+          formatMarketValue(b.swap_ref),
+          RFQDates.dateTime(b.valuation_at)
+        ])
+      ));
+      const quotes = payload.responses.flatMap(cp => cp.quotes.map(q => [
+        cp.cp,
+        q.tenor,
+        q.band,
+        formatMarketValue(q.premium),
+        formatMarketValue(q.swap_ref),
+        RFQDates.dateTime(cp.arrival_at.value),
+        q.is_synthetic ? 'Synthetic' : 'Supplied'
+      ]));
       details.append(table(['CP', 'Tenor', 'Band', 'Premium', 'Swap reference', 'Arrival', 'Origin'], quotes));
       const findings = element('details'); findings.append(element('summary', 'Validation and review findings'));
       findings.append(table(['Severity', 'Field / cell', 'Finding'], candidate.findings.map(f => [f.severity, f.range || 'Worksheet', f.message])));
       details.append(findings);
       const provenance = element('details'); provenance.append(element('summary', 'Original cell values and formula evidence'));
-      provenance.append(table(['Cell', 'Original value', 'Formula', 'Value origin', 'Corrected value', 'Reason'], Object.values(candidate.provenance).map(p => [p.range, p.raw_value, p.formula || 'Literal', p.kind, p.corrected_value, p.correction?.reason])));
+      provenance.append(table(
+        ['Cell', 'Original XML value (audit only)', 'Normalized import value', 'Formula', 'Value origin', 'Corrected value', 'Reason'],
+        Object.values(candidate.provenance).map(p => [
+          p.range,
+          p.raw_value,
+          typeof p.normalized_value === 'object' ? JSON.stringify(p.normalized_value) : p.normalized_value,
+          p.formula || 'Literal',
+          p.kind,
+          p.corrected_value,
+          p.correction?.reason
+        ])
+      ));
       details.append(provenance);
       renderDecision(candidate, details);
       results.append(details);

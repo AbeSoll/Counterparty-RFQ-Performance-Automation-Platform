@@ -1451,6 +1451,8 @@ textarea:focus-visible {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .bbg-automation {
@@ -4126,6 +4128,16 @@ th.group-header-nonisda,
   font-weight: 700;
 }
 
+.pbi-cp-indicator {
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  border-radius: 50%;
+  display: inline-block;
+  height: 8px;
+  margin-right: 6px;
+  vertical-align: 1px;
+  width: 8px;
+}
+
 .pbi-cp-name {
   font-family: var(--font-display), var(--font-body);
   font-size: 12px;
@@ -4143,6 +4155,12 @@ th.group-header-nonisda,
   font-size: 11px;
   font-weight: 600;
   font-family: var(--font-mono);
+}
+
+.pbi-premium-value {
+  background: var(--bg-hover);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
 }
 
 .pbi-delta--better {
