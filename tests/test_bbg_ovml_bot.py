@@ -1,0 +1,314 @@
+"""GUI-free regression tests for the Bloomberg OVML screen adapter."""
+from __future__ import annotations
+
+import json
+import hashlib
+import io
+import tempfile
+import unittest
+from pathlib import Path
+from contextlib import redirect_stdout
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import bbg_ovml_bot as bot
+from rfq_platform.application.screen_automation import validate_screen_automation_result
+
+
+def job_payload(*, tenor="Jan27", band="-10", width=10.0):
+    return {
+        "schema_version": 1,
+        "job_id": "bbg-screen-" + ("a" * 32),
+        "job_token": "safe_job_token_1234567890",
+        "source": "SCREEN_AUTOMATION",
+        "generated_at": "2026-09-10T01:00:00Z",
+        "context": {
+            "session_id": "20260910-01",
+            "rfq_date": "2026-09-10",
+            "expected_revision_id": "rev-1",
+            "expected_row_version": 4,
+        },
+        "revision_tokens": {
+            "session_id": "20260910-01",
+            "expected_revision_id": "rev-1",
+            "expected_row_version": 4,
+        },
+        "tenor_band_pairs": [{"tenor": tenor, "band": band}],
+        "tenors": [tenor],
+        "bands": [band],
+        "structures": [{"key": f"{tenor}|{band}", "tenor": tenor, "band": band, "width": width}],
+    }
+
+
+def coordinates():
+    return {
+        "strip_date_start": [1, 1],
+        "strip_date_end": [2, 2],
+        "upper_strike": [3, 3],
+        "lower_strike": [4, 4],
+        "spread_width": [5, 5],
+        "calc_button": [6, 6],
+        "avg_price_premium": [7, 7],
+        "swap_price_value": [8, 8],
+        "valuation_time": [9, 9],
+        "save_tab": [10, 10],
+        "save_deal_button": [11, 11],
+        "bop_id_field": [12, 12],
+        "close_save_dialog": [13, 13],
+    }
+
+
+class FakeController:
+    def __init__(self, values=None, failures=None, screenshot_bytes=None):
+        self.values = values or {}
+        self.failures = set(failures or ())
+        self.typed = []
+        self.clicked = []
+        self.waited = []
+        self.screenshots = []
+        self.screenshot_bytes = screenshot_bytes
+        self.hotkey_installed = False
+        self.hotkey_removed = False
+
+    def install_stop_hotkey(self):
+        self.hotkey_installed = True
+
+    def remove_stop_hotkey(self):
+        self.hotkey_removed = True
+
+    def type_field(self, coord, value):
+        self.typed.append((tuple(coord), value))
+
+    def click(self, coord, **_kwargs):
+        self.clicked.append(tuple(coord))
+
+    def wait(self, seconds):
+        self.waited.append(seconds)
+
+    def copy_field(self, coord, **_kwargs):
+        key = tuple(coord)
+        if key in self.failures:
+            raise bot.CaptureError("stale clipboard")
+        return self.values[key]
+
+    def screenshot(self, path):
+        path = Path(path)
+        self.screenshots.append(path)
+        if self.screenshot_bytes is not None:
+            path.write_bytes(self.screenshot_bytes)
+
+
+class JobValidationTests(unittest.TestCase):
+    def test_standard_tenors_become_explicit_screen_dates(self):
+        self.assertEqual(bot.tenor_to_screen_dates("Jan27"), ("010127", "013127"))
+        self.assertEqual(bot.tenor_to_screen_dates("Feb28"), ("020128", "022928"))
+        self.assertEqual(bot.tenor_to_screen_dates("Q227"), ("040127", "063027"))
+
+    def test_unknown_tenor_and_inconsistent_width_are_rejected(self):
+        with self.assertRaisesRegex(bot.JobValidationError, "Unsupported tenor"):
+            bot.validate_job(job_payload(tenor="Summer27"))
+        with self.assertRaisesRegex(bot.JobValidationError, "width does not match"):
+            bot.validate_job(job_payload(width=5.0))
+
+    def test_downloaded_job_requires_server_token(self):
+        payload = job_payload()
+        payload["job_token"] = ""
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "job.json"
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            with self.assertRaisesRegex(bot.JobValidationError, "job_token is required"):
+                bot.load_job(path)
+
+    def test_failed_numeric_parse_is_missing_while_real_zero_is_retained(self):
+        self.assertIsNone(bot.extract_number(""))
+        self.assertIsNone(bot.extract_number("N/A"))
+        self.assertEqual(bot.extract_number("0.000 P"), 0.0)
+        self.assertEqual(bot.extract_number("(1,234.50)"), -1234.5)
+
+
+class JobExecutionTests(unittest.TestCase):
+    def test_run_job_dry_run_cli_needs_no_gui(self):
+        payload = job_payload()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            job_path = root / "job.json"
+            job_path.write_text(json.dumps(payload), encoding="utf-8")
+            with redirect_stdout(io.StringIO()):
+                code = bot.main([
+                    "run-job", str(job_path), "--dry-run", "--output-root", str(root / "out")
+                ])
+            results = list((root / "out").glob("*/result.json"))
+        self.assertEqual(code, 0)
+        self.assertEqual(len(results), 1)
+
+    def test_dry_run_writes_unique_non_market_results_without_gui(self):
+        payload = job_payload()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            job_path = root / "job.json"
+            job_path.write_text(json.dumps(payload), encoding="utf-8")
+            first = bot.execute_job(payload, job_path=job_path, dry_run=True, output_root=root / "out")
+            second = bot.execute_job(payload, job_path=job_path, dry_run=True, output_root=root / "out")
+
+            self.assertNotEqual(first["result_path"], second["result_path"])
+            self.assertEqual(first["source"], "SCREEN_AUTOMATION")
+            self.assertEqual(first["execution_mode"], "DRY_RUN")
+            self.assertFalse(first["market_data_captured"])
+            self.assertEqual(first["job_token"], payload["job_token"])
+            row = first["rows"][0]
+            self.assertEqual(row["status"], "dry_run")
+            self.assertIsNone(row["premium"])
+            self.assertEqual(row["bop_id"], "")
+            self.assertEqual(row["screenshots"], {})
+            saved = json.loads(Path(first["result_path"]).read_text(encoding="utf-8"))
+            self.assertEqual(saved, first)
+            self.assertEqual(list((root / "out").rglob("*.tmp")), [])
+
+    def test_live_fake_produces_contract_compatible_evidence(self):
+        payload = job_payload()
+        payload["save_deal"] = True
+        coords = coordinates()
+        screenshot_bytes = b"synthetic screenshot evidence"
+        controller = FakeController(
+            {
+                (3, 3): "87.036",
+                (4, 4): "77.036",
+                (7, 7): "3.430837 P",
+                (8, 8): "87.036",
+                (9, 9): "Valuation 09:30:00",
+                (12, 12): "Saved as BOP002GNQJH",
+            },
+            screenshot_bytes=screenshot_bytes,
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = bot.execute_job(
+                payload,
+                job_path=root / "job.json",
+                coords=coords,
+                controller=controller,
+                output_root=root / "out",
+            )
+
+        self.assertEqual(result["status"], "completed")
+        self.assertTrue(result["market_data_captured"])
+        self.assertEqual(result["job_id"], payload["job_id"])
+        self.assertEqual(result["revision_tokens"], payload["revision_tokens"])
+        row = result["rows"][0]
+        self.assertEqual(row["status"], "ok")
+        self.assertEqual(row["valuation_time"], "09:30:00")
+        self.assertEqual(row["bop_id"], "BOP002GNQJH")
+        self.assertEqual(row["screenshot"], "001-Jan27_-10-after.png")
+        self.assertEqual(set(row["screenshots"]), {"before", "after"})
+        expected_hash = hashlib.sha256(screenshot_bytes).hexdigest()
+        self.assertEqual(
+            row["raw_values"]["screenshot_sha256"],
+            {"before": expected_hash, "after": expected_hash},
+        )
+        self.assertIn(((1, 1), "010127"), controller.typed)
+        self.assertIn(((2, 2), "013127"), controller.typed)
+        self.assertIn(((5, 5), "10"), controller.typed)
+        self.assertTrue(controller.hotkey_installed)
+        self.assertTrue(controller.hotkey_removed)
+        validated = validate_screen_automation_result(payload, result)
+        self.assertEqual(validated["validation_status"], "validated_for_preview")
+
+    def test_downloaded_job_defaults_to_capture_only(self):
+        payload = job_payload()
+        coords = coordinates()
+        controller = FakeController(
+            {
+                (3, 3): "87.036", (4, 4): "77.036", (7, 7): "3.430837 P",
+                (8, 8): "87.036", (9, 9): "09:30:00",
+            }
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = bot.execute_job(
+                payload, job_path=root / "job.json", coords=coords,
+                controller=controller, output_root=root / "out",
+            )
+        row = result["rows"][0]
+        self.assertEqual(row["status"], "ok")
+        self.assertEqual(row["bop_id"], "")
+        self.assertFalse(result["save_deal"])
+        self.assertNotIn((10, 10), controller.clicked)
+        self.assertNotIn((11, 11), controller.clicked)
+
+    def test_failed_clipboard_read_stays_missing_and_prevents_save(self):
+        payload = job_payload()
+        payload["save_deal"] = True
+        coords = coordinates()
+        controller = FakeController(
+            {
+                (3, 3): "87.036",
+                (4, 4): "77.036",
+                (8, 8): "87.036",
+                (9, 9): "09:30:00",
+            },
+            failures={(7, 7)},
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = bot.execute_job(
+                payload,
+                job_path=root / "job.json",
+                coords=coords,
+                controller=controller,
+                output_root=root / "out",
+            )
+        row = result["rows"][0]
+        self.assertEqual(row["status"], "partial")
+        self.assertIsNone(row["premium"])
+        self.assertEqual(row["bop_id"], "")
+        self.assertIn("save_deal skipped", " ".join(row["errors"]))
+        self.assertNotIn((10, 10), controller.clicked)
+        self.assertNotIn((11, 11), controller.clicked)
+
+    def test_error_captures_error_screenshot_and_preserves_result(self):
+        payload = job_payload()
+        coords = coordinates()
+        coords["spread_width"] = [0, 0]
+        controller = FakeController()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = bot.execute_job(
+                payload,
+                job_path=root / "job.json",
+                coords=coords,
+                controller=controller,
+                output_root=root / "out",
+            )
+            self.assertTrue(Path(result["result_path"]).exists())
+        row = result["rows"][0]
+        self.assertEqual(row["status"], "error")
+        self.assertEqual(set(row["screenshots"]), {"before", "error"})
+        self.assertIsNone(row["premium"])
+
+
+class ClipboardFreshnessTests(unittest.TestCase):
+    def test_desktop_controller_rejects_unchanged_sentinel(self):
+        clipboard = SimpleNamespace(value="")
+        fake_clipboard = SimpleNamespace(
+            copy=lambda value: setattr(clipboard, "value", value),
+            paste=lambda: clipboard.value,
+        )
+        fake_gui = SimpleNamespace(
+            moveTo=lambda *_args, **_kwargs: None,
+            doubleClick=lambda: None,
+            click=lambda: None,
+            hotkey=lambda *_args: None,
+        )
+        fake_keyboard = SimpleNamespace(add_hotkey=lambda *_args: 1, remove_hotkey=lambda *_args: None)
+        with (
+            patch.object(bot, "pyperclip", fake_clipboard),
+            patch.object(bot, "pyautogui", fake_gui),
+            patch.object(bot, "keyboard", fake_keyboard),
+        ):
+            controller = bot.DesktopController(sleep=lambda _seconds: None)
+            with self.assertRaisesRegex(bot.CaptureError, "fresh value"):
+                controller.copy_field([10, 20])
+
+
+if __name__ == "__main__":
+    unittest.main()

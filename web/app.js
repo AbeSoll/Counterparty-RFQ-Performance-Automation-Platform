@@ -905,6 +905,9 @@ async function init() {
   saveBbgBtn?.addEventListener('click', handleSaveBbgBenchmarks);
   $('#fetchBopBtn')?.addEventListener('click', () => handleFetchBop('api'));
   $('#parseBopBtn')?.addEventListener('click', () => handleFetchBop('paste'));
+  $('#downloadBbgAutomationJobBtn')?.addEventListener('click', handleDownloadBbgAutomationJob);
+  $('#importBbgAutomationResultBtn')?.addEventListener('click', () => $('#bbgAutomationResultFile')?.click());
+  $('#bbgAutomationResultFile')?.addEventListener('change', handleImportBbgAutomationResult);
   $('#applyBbgPreviewBtn')?.addEventListener('click', handleApplyBbgPreview);
   $('#dismissBbgPreviewBtn')?.addEventListener('click', () => { bbgPreview = null; renderBbgPreview(); });
   $('#refreshBbgStatusBtn')?.addEventListener('click', checkBbgApiStatus);
@@ -1966,6 +1969,7 @@ function bbgRowStatus(item) {
   if (item.source === 'BOP_ID_ASSIGNED') return 'ID assigned · values required';
   if (item.source === 'MANUAL_EDIT') return 'Manual edit · review';
   if (item.source === 'BLPAPI') return item.validation_status === 'ready' ? 'Terminal · verified mapping' : 'Terminal · needs validation';
+  if (item.source === 'SCREEN_AUTOMATION') return item.validation_status === 'ready' ? 'Screen capture · review' : 'Screen capture · incomplete';
   if (item.source === 'PASTE' || item.source === 'TABLE_PASTE') return 'Pasted · review';
   return BloombergReview.valueText(item.premium).trim() ? 'Manual entry' : '—';
 }
@@ -2119,9 +2123,15 @@ function renderBbgPreview() {
   const rows = Object.entries(bbgPreview.benchmarks || {});
   const ready = rows.filter(([, item]) => item.validation_status === 'ready').length;
   const idMapping = BloombergReview.isIdentifierPreview(bbgPreview);
+  const sourceLabel = {
+    BLPAPI: 'Terminal API',
+    SCREEN_AUTOMATION: 'Screen automation',
+    TABLE_PASTE: 'Pasted text',
+    PASTE: 'Pasted text',
+  }[bbgPreview.source] || 'Pasted text';
   $('#bbgPreviewSummary').textContent = idMapping
     ? `Review ${rows.length} BOP identifiers against the structures below. Assign IDs in the order shown; prices and valuation times stay blank until fetched or entered. Existing values for the mapped rows will be cleared in the draft. Other rows remain unchanged.`
-    : `${bbgPreview.source === 'BLPAPI' ? 'Terminal' : 'Pasted text'} preview: ${ready}/${rows.length} returned rows ready. ${bbgPreview.complete ? 'Complete.' : 'Incomplete — resolve the details below and fetch again.'} Saved benchmarks have not changed.`;
+    : `${sourceLabel} preview: ${ready}/${rows.length} returned rows ready. ${bbgPreview.complete ? 'Complete.' : 'Incomplete — resolve the details below and capture again.'} Saved benchmarks have not changed.`;
   const messages = [...(bbgPreview.errors || []), ...(bbgPreview.warnings || [])];
   if (!idMapping && !bbgPreview.complete && !messages.length) messages.push('Some expected structures or required values are missing.');
   $('#bbgPreviewMessages').innerHTML = messages.map(message => `<li>${escHtml(String(message))}</li>`).join('');
@@ -2132,7 +2142,8 @@ function renderBbgPreview() {
     const provenance = item.provenance || {};
     const retrieved = provenance.retrieved_at ? `Retrieved: ${RFQDates.dateTime(provenance.retrieved_at)}` : '';
     const valuation = provenance.valuation_at ? `Valuation: ${RFQDates.dateTime(provenance.valuation_at)}` : '';
-    return `<tr><td>${escHtml(key.replace('|', ' '))}</td><td>${escHtml(item.bop_id || '')}</td>${cells}<td>${escHtml(item.validation_status || 'incomplete')}<div class="text-muted">${escHtml([details, valuation, retrieved].filter(Boolean).join(' · '))}</div></td></tr>`;
+    const evidence = provenance.screenshot ? `Evidence: ${provenance.screenshot}` : '';
+    return `<tr><td>${escHtml(key.replace('|', ' '))}</td><td>${escHtml(item.bop_id || '')}</td>${cells}<td>${escHtml(item.validation_status || 'incomplete')}<div class="text-muted">${escHtml([details, valuation, retrieved, evidence].filter(Boolean).join(' · '))}</div></td></tr>`;
   }).join('');
   $('#applyBbgPreviewBtn').textContent = idMapping ? 'Apply ID mapping' : 'I reviewed these values — apply to draft';
   $('#bbgPreviewHelp').textContent = idMapping
@@ -2158,6 +2169,104 @@ function handleApplyBbgPreview() {
     showToast(idMapping ? 'BOP identifiers assigned. Fetch from Terminal or enter values before saving.' : 'Reviewed values applied to the draft. Save Benchmark to commit them.', 'info');
   } catch (error) {
     showToast(error.message, 'error');
+  }
+}
+
+async function handleDownloadBbgAutomationJob() {
+  if (bbgSaveInFlight) return;
+  const draft = ensureBbgDraft();
+  if (!BloombergReview.sameContext(draft.context, bbgCurrentContext())) {
+    showToast('The RFQ changed. Reload before creating an automation job.', 'warning');
+    return;
+  }
+  const button = $('#downloadBbgAutomationJobBtn');
+  const status = $('#bbgAutomationStatus');
+  button?.classList.add('loading');
+  if (button) button.disabled = true;
+  try {
+    const context = { ...draft.context };
+    const res = await window.fetch('/api/bbg-screen-job', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(context),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) throw new Error(data.detail || data.error || `Job creation failed (${res.status})`);
+    if (!BloombergReview.sameContext(context, data.job?.context)) {
+      throw new Error('The downloaded job does not match the current RFQ revision.');
+    }
+    const blob = new Blob([JSON.stringify(data.job, null, 2) + '\n'], { type: 'application/json' });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(blob);
+    link.download = data.filename || `bbg-screen-job-${context.session_id}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(link.href);
+    if (status) status.textContent = `Job ${data.job.job_id} downloaded for ${data.job.structures.length} structures. Run it on the Bloomberg laptop.`;
+    showToast('Automation job downloaded. Run it on the logged-in Bloomberg laptop.', 'success');
+  } catch (error) {
+    if (status) status.textContent = `Job not created: ${error.message}`;
+    showToast('Failed to create automation job: ' + error.message, 'error');
+  } finally {
+    button?.classList.remove('loading');
+    if (button) button.disabled = false;
+  }
+}
+
+async function handleImportBbgAutomationResult(event) {
+  const input = event?.currentTarget || $('#bbgAutomationResultFile');
+  const file = input?.files?.[0];
+  if (!file || bbgSaveInFlight) return;
+  const status = $('#bbgAutomationStatus');
+  const button = $('#importBbgAutomationResultBtn');
+  try {
+    if (file.size > 1024 * 1024) throw new Error('Result file exceeds the 1 MB limit.');
+    let result;
+    try {
+      result = JSON.parse(await file.text());
+    } catch (_) {
+      throw new Error('Select the JSON result created by bbg_ovml_bot.py.');
+    }
+    if (!result || Array.isArray(result) || typeof result !== 'object') {
+      throw new Error('Automation result must be one JSON object.');
+    }
+    const draft = ensureBbgDraft();
+    captureBbgDraft();
+    const context = { ...draft.context };
+    const resultContext = result.revision_tokens || result.context;
+    if (!BloombergReview.sameContext(context, resultContext)) {
+      throw new Error('This result belongs to another RFQ revision. Download and run a current job.');
+    }
+    const tableVersion = bbgTableVersion;
+    const serial = ++bbgRequestSerial;
+    button?.classList.add('loading');
+    if (button) button.disabled = true;
+    if (status) status.textContent = `Validating ${file.name} against the current RFQ…`;
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const res = await window.fetch('/api/bbg-screen-result', { method: 'POST', body: form });
+    const data = await res.json();
+    if (serial !== bbgRequestSerial || tableVersion !== bbgTableVersion ||
+        !BloombergReview.sameContext(context, bbgCurrentContext())) {
+      showToast('Discarded the automation result because the RFQ or benchmark inputs changed.', 'info');
+      return;
+    }
+    if (!res.ok || data.error) throw new Error(data.detail || data.error || `Result import failed (${res.status})`);
+    if (!BloombergReview.sameContext(context, BloombergReview.context(data.revision_tokens || data, data.session_id))) {
+      throw new Error('The automation result does not match this RFQ revision.');
+    }
+    bbgPreview = { ...data, context, tableVersion };
+    renderBbgPreview();
+    if (status) status.textContent = `${file.name} loaded into review preview. No benchmark has been saved.`;
+    showToast('Automation result loaded. Review every structure before applying it.', 'success');
+  } catch (error) {
+    if (status) status.textContent = `Result not loaded: ${error.message}`;
+    showToast('Failed to import automation result: ' + error.message, 'error');
+  } finally {
+    button?.classList.remove('loading');
+    if (button) button.disabled = false;
+    if (input) input.value = '';
   }
 }
 

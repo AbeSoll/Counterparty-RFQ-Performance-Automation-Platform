@@ -508,8 +508,8 @@
             <button id="refreshBbgStatusBtn" class="btn btn-xs btn-secondary" type="button">Check connection</button>
           </div>
 
-        <!-- ⚡ Quick BOP / OVML Bulk Extraction Panel -->
-        <div
+        <!-- BOP / OVML capture and review panel -->
+        <div class="bbg-capture-panel"
           style="background:var(--surface-sunken, rgba(0,0,0,0.15)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08)); border-radius:10px; padding:14px; margin-bottom:18px;">
           <div
             style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
@@ -517,11 +517,11 @@
               style="font-weight:700; font-size:13px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
                 <span>Bloomberg BOP valuation preview</span>
             </div>
-            <div style="display:flex; gap:8px;">
-              <button id="fetchBopBtn" class="btn btn-sm btn-primary" type="button"
+            <div class="bbg-capture-actions">
+              <button id="fetchBopBtn" class="btn btn-sm btn-secondary" type="button"
                 style="padding:6px 14px; font-weight:600;">
                 <span class="spinner"></span>
-                  <span class="btn-text">Fetch from Terminal</span>
+                  <span class="btn-text">API fetch (optional)</span>
                 </button>
                 <button id="parseBopBtn" class="btn btn-sm btn-secondary" type="button">
                   <span class="spinner"></span>
@@ -531,12 +531,27 @@
                 style="padding:6px 12px;">Clear</button>
             </div>
           </div>
+          <section class="bbg-automation" aria-labelledby="bbgAutomationHeading">
+            <div class="bbg-automation__copy">
+              <h3 id="bbgAutomationHeading">Screen automation hand-off</h3>
+              <p>Download this RFQ job, run it on the logged-in Bloomberg laptop, then import the generated result for review.</p>
+              <code>python bbg_ovml_bot.py run-job &lt;job.json&gt;</code>
+              <p class="bbg-automation__calibration">First use on each screen layout: <code>python bbg_ovml_bot.py calibrate</code></p>
+            </div>
+            <div class="bbg-automation__actions">
+              <button id="downloadBbgAutomationJobBtn" class="btn btn-sm btn-primary" type="button">
+                <span class="spinner"></span><span class="btn-text">1. Download job</span>
+              </button>
+              <button id="importBbgAutomationResultBtn" class="btn btn-sm btn-secondary" type="button">2. Import result</button>
+              <input id="bbgAutomationResultFile" type="file" accept="application/json,.json" hidden>
+            </div>
+            <p id="bbgAutomationStatus" class="bbg-automation__status" role="status" aria-live="polite">No automation result loaded.</p>
+          </section>
            <textarea id="bopPasteArea" class="paste-area" aria-label="BOP identifiers or pasted OVML valuation table"
             style="min-height:55px; height:60px; font-size:12px; padding:8px 12px; font-family:'JetBrains Mono',monospace;"
             placeholder="Paste BOP deal codes (e.g. BOP1001, BOP1002, BOP1003...) or copy/paste formatted table from OVML here..."></textarea>
           <div style="font-size:11px; color:var(--text-muted); margin-top:5px;">
-              For Terminal retrieval, enter each BOP identifier in its matching row, or parse an ID list and review the assignment. Use Parse pasted text for copied OVML values.
-              API requests show connection or field errors here; pasted values are always identified separately.
+              Screen-automation results and pasted values always enter a review preview. Nothing is saved until you apply the preview and select Save Benchmark.
             </div>
           </div>
 

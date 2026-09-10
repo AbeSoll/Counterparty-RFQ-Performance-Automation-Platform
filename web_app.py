@@ -58,6 +58,12 @@ from session_manager import SessionManager
 from bbg_extractor import BloombergBOPExtractor
 from rfq_platform.domain.benchmark import reviewed_benchmarks
 from rfq_platform.application import BenchmarkRequestError, BenchmarkWorkflow, ParseDraftStore
+from rfq_platform.application.screen_automation import (
+    ScreenAutomationValidationError,
+    create_screen_automation_job,
+    screen_result_to_benchmark_result,
+    validate_screen_automation_result,
+)
 from workbook_import.service import WorkbookImportService
 from workbook_import.models import ImportFailure, Limits
 from workbook_import.http import upload_part, json_body
@@ -109,6 +115,7 @@ def _parse_draft_ttl() -> int:
 
 parse_drafts = ParseDraftStore(_parse_draft_ttl())
 bbg_previews = ParseDraftStore(900, max_entries=64)
+bbg_screen_jobs = ParseDraftStore(4 * 60 * 60, max_entries=64)
 bbg_request_slot = BoundedSemaphore(1)
 benchmark_workflow = None
 
@@ -219,7 +226,8 @@ def synchronized(method):
         # Bloomberg retrieval never mutates the RFQ. Its handlers capture and
         # recheck revision context under the lock, then wait for the SDK outside it.
         if (method.__name__, path) in {
-            ('do_GET', '/api/bbg-status'), ('do_POST', '/api/bbg-bop-extract')
+            ('do_GET', '/api/bbg-status'), ('do_POST', '/api/bbg-bop-extract'),
+            ('do_POST', '/api/bbg-screen-job'), ('do_POST', '/api/bbg-screen-result'),
         }:
             handler._cached_body = None
             try:
@@ -843,6 +851,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/bbg-bop-extract":
             return self._handle_bbg_bop_extract()
 
+        if path == "/api/bbg-screen-job":
+            return self._handle_bbg_screen_job()
+
+        if path == "/api/bbg-screen-result":
+            return self._handle_bbg_screen_result()
+
         if path == "/api/parse":
             return self._handle_parse()
 
@@ -1226,8 +1240,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             context = self._bbg_context(body)[0]
             if draft['context'] != context:
                 raise ImportFailure('RFQ_CONFLICT', 'The RFQ changed after the Bloomberg preview. Fetch and review again.', 409)
-            if draft.get('source') == 'BLPAPI' and draft.get('complete') is not True:
-                raise ImportFailure('BBG_PREVIEW_INCOMPLETE', 'The Bloomberg preview is incomplete or unverified. Resolve its diagnostics and fetch again.', 422)
+            preview_rows = draft.get('benchmarks') or {}
+            if draft.get('source') != 'BOP_ID_LIST' and (
+                draft.get('complete') is not True
+                or not preview_rows
+                or any(row.get('validation_status') != 'ready' for row in preview_rows.values())
+            ):
+                raise ImportFailure('BBG_PREVIEW_INCOMPLETE', 'The benchmark preview is incomplete or unverified. Resolve its diagnostics and capture again.', 422)
             preview = draft['benchmarks']
         try:
             benchmarks = reviewed_benchmarks(
@@ -1306,6 +1325,62 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self._bbg_context(context)
             res = get_benchmark_workflow().bind_preview(res, context)
         return self._json_response(res)
+
+    def _handle_bbg_screen_job(self):
+        """Create a bounded, revision-bound work order for the local cursor bot."""
+        body = json_body(self)
+        with state_lock:
+            context, session = self._bbg_context(body)
+            job = create_screen_automation_job(
+                session_id=context['session_id'], rfq_date=session.date,
+                expected_revision_id=context['expected_revision_id'],
+                expected_row_version=context['expected_row_version'],
+                tenor_band_pairs=session.tenor_band_pairs,
+            )
+            # The draft-store key is the server-owned hand-off token. Keep the
+            # immutable job separately, then include that token in the download.
+            job_token = bbg_screen_jobs.put({'job': job})
+        downloadable = json.loads(json.dumps(job, default=str))
+        downloadable['job_token'] = job_token
+        filename = f"bbg-screen-job-{session.session_id}-{downloadable['job_id'][-8:]}.json"
+        return self._json_response({'job': downloadable, 'filename': filename})
+
+    def _handle_bbg_screen_result(self):
+        """Validate one bot result file and stage it in the existing review preview."""
+        stream, supplied_name = upload_part(self, 1024 * 1024)
+        filename = Path(str(supplied_name or '')).name
+        if not filename.lower().endswith('.json') or not filename or len(filename) > 200:
+            raise ImportFailure('INVALID_REQUEST', 'Upload the JSON result created by bbg_ovml_bot.py.', 400)
+        raw = stream.read()
+        try:
+            payload = json.loads(raw.decode('utf-8-sig'))
+        except (UnicodeError, ValueError) as exc:
+            raise ImportFailure('INVALID_REQUEST', 'The automation result must be valid UTF-8 JSON.', 400) from exc
+        if not isinstance(payload, dict):
+            raise ImportFailure('INVALID_REQUEST', 'The automation result must be one JSON object.', 400)
+        job_token = payload.get('job_token')
+        if not isinstance(job_token, str):
+            raise ImportFailure('BBG_SCREEN_JOB_UNKNOWN', 'The automation job token is missing.', 409)
+        stored = bbg_screen_jobs.get(job_token)
+        if not stored:
+            raise ImportFailure('BBG_SCREEN_JOB_EXPIRED', 'The automation job is unknown or expired. Download and run a current job.', 409)
+        expected_job = json.loads(json.dumps(stored['job'], default=str))
+        expected_job['job_token'] = job_token
+        try:
+            with state_lock:
+                context, session = self._bbg_context(expected_job['revision_tokens'])
+            validated = validate_screen_automation_result(expected_job, payload)
+            result = screen_result_to_benchmark_result(validated)
+        except ScreenAutomationValidationError as exc:
+            raise ImportFailure('INVALID_BBG_SCREEN_RESULT', str(exc), 422) from exc
+        file_hash = hashlib.sha256(raw).hexdigest()
+        for row in result['benchmarks'].values():
+            row['provenance']['result_file'] = filename
+            row['provenance']['result_file_sha256'] = file_hash
+        with state_lock:
+            self._bbg_context(context)
+            result = get_benchmark_workflow().bind_preview(result, context)
+        return self._json_response(result)
 
     def _handle_parse(self):
         """POST /api/parse — parse raw CP text with dynamic expected count."""
@@ -1902,7 +1977,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return {}
 
     def _json_response(self, data: dict, status: int = 200):
-        if isinstance(data,dict) and status<400 and not urlparse(self.path).path.startswith(('/api/workbook-','/api/import-', '/api/bbg-status', '/api/bbg-bop-extract')):
+        if isinstance(data,dict) and status<400 and not urlparse(self.path).path.startswith(('/api/workbook-','/api/import-', '/api/bbg-status', '/api/bbg-bop-extract', '/api/bbg-screen-')):
             stored=session_manager.load_session(current_session.session_id)
             data={**data,'revision_tokens':{'session_id':current_session.session_id,'expected_revision_id':(stored or {}).get('active_revision_id'),'expected_row_version':(stored or {}).get('row_version',0)}}
         body = json.dumps(data, indent=2, default=str).encode("utf-8")

@@ -159,6 +159,59 @@ const handler = app.slice(app.indexOf('async function handleSaveBbgBenchmarks()'
 })().catch(error=>{console.error(error);process.exit(1);});
 """)
 
+    def test_screen_automation_result_uses_file_upload_and_existing_preview_state(self):
+        self.run_js(r"""
+const fs = require('fs');
+const vm = require('vm');
+const app = fs.readFileSync('./web/app.js','utf8');
+const handlers = app.slice(
+  app.indexOf('async function handleDownloadBbgAutomationJob()'),
+  app.indexOf('async function handleFetchBop(mode)')
+);
+(async()=>{
+  const context=b.context({session_id:'rfq-a',expected_revision_id:'r1',expected_row_version:1});
+  const result={source:'SCREEN_AUTOMATION',job_id:'job-1',job_token:'token-12345678901234567890',
+    context:{...context,rfq_date:'2026-09-10'},revision_tokens:{...context},rows:[]};
+  const file={name:'result.json',size:100,text:async()=>JSON.stringify(result)};
+  let request;
+  class FakeFormData { constructor(){this.items=[];} append(...args){this.items.push(args);} }
+  const button={disabled:false,classList:{add(){},remove(){}}};
+  const status={textContent:''};
+  const input={files:[file],value:'selected'};
+  const sandbox={BloombergReview:b,FormData:FakeFormData,bbgSaveInFlight:false,
+    bbgDraft:{context,rows:{}},bbgTableVersion:4,bbgRequestSerial:2,bbgPreview:null,
+    ensureBbgDraft:()=>sandbox.bbgDraft,captureBbgDraft:()=>{},bbgCurrentContext:()=>context,
+    renderBbgPreview:()=>{},showToast:()=>{},
+    $:selector=>selector==='#bbgAutomationStatus'?status:selector==='#importBbgAutomationResultBtn'?button:input,
+    window:{fetch:async(url,options)=>{request={url,options};return {ok:true,json:async()=>({
+      source:'SCREEN_AUTOMATION',complete:true,preview_id:'preview-1',benchmarks:{},revision_tokens:context
+    })};}}
+  };
+  vm.createContext(sandbox);vm.runInContext(handlers,sandbox);
+  await sandbox.handleImportBbgAutomationResult({currentTarget:input});
+  assert.strictEqual(request.url,'/api/bbg-screen-result');
+  assert.strictEqual(request.options.method,'POST');
+  assert.strictEqual(request.options.headers,undefined);
+  assert.strictEqual(request.options.body.items[0][0],'file');
+  assert.strictEqual(request.options.body.items[0][1],file);
+  assert.strictEqual(sandbox.bbgPreview.source,'SCREEN_AUTOMATION');
+  assert.strictEqual(sandbox.bbgPreview.preview_id,'preview-1');
+  assert.strictEqual(input.value,'');
+  assert.match(status.textContent,/review preview/);
+})().catch(error=>{console.error(error);process.exit(1);});
+""")
+
+    def test_screen_automation_controls_and_review_language_are_present(self):
+        html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        app = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        for identifier in ('downloadBbgAutomationJobBtn', 'importBbgAutomationResultBtn',
+                           'bbgAutomationResultFile', 'bbgAutomationStatus'):
+            self.assertIn(f'id="{identifier}"', html)
+        self.assertIn('python bbg_ovml_bot.py run-job', html)
+        self.assertIn('/api/bbg-screen-job', app)
+        self.assertIn('/api/bbg-screen-result', app)
+        self.assertIn('No benchmark has been saved.', app)
+
 
 if __name__ == "__main__":
     unittest.main()

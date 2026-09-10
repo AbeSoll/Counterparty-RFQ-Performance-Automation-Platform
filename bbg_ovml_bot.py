@@ -1,71 +1,77 @@
-"""
-bbg_ovml_bot.py — Bloomberg OVML BOP Deal Harvester
-====================================================
-Automates the Bloomberg {OVML <GO>} screen to:
-  1. Configure each APO Put Spread structure (tenor × band)
-  2. Click Calc, then Save Deal
-  3. Copy the generated BOP Deal ID from the Save dialog
-  4. Collect all BOP IDs across 8 structures
-  5. Output a ready-to-paste string for the RFQ Automation Platform
+"""Bloomberg OVML screen harvester.
 
-Usage:
-  Step 1 — Calibrate:   python bbg_ovml_bot.py calibrate
-  Step 2 — Run:         python bbg_ovml_bot.py run
-  Step 3 — Paste BOP IDs into the platform (Tab 2 → Auto-Populate from BOP Deals)
+The bot drives a calibrated Bloomberg OVML screen, captures displayed values,
+and writes an evidence result for later human review/import. It is not a
+pricing engine and never substitutes zero when a screen read fails.
 
-Requirements:
-  pip install pyautogui pyperclip keyboard
+Commands kept for compatibility::
 
-Safety:
-  Press ESC at ANY time to immediately stop all cursor movement.
+    python bbg_ovml_bot.py calibrate
+    python bbg_ovml_bot.py structures
+    python bbg_ovml_bot.py run
+    python bbg_ovml_bot.py dry-run
+    python bbg_ovml_bot.py status
+
+Job-driven execution::
+
+    python bbg_ovml_bot.py run-job path/to/job.json
+    python bbg_ovml_bot.py run-job path/to/job.json --dry-run
 """
 from __future__ import annotations
 
+import argparse
+import calendar
+import hashlib
 import json
+import math
 import os
 import re
 import sys
 import time
-from datetime import datetime
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+
+try:  # These dependencies exist only on the Bloomberg desktop workstation.
+    import pyautogui  # type: ignore
+except ImportError:  # pragma: no cover - host dependent
+    pyautogui = None
 
 try:
-    import pyautogui
-    import pyperclip
-    import keyboard
-except ImportError:
-    print("\n[ERROR] Missing dependencies. Install them with:")
-    print("    pip install pyautogui pyperclip keyboard\n")
-    sys.exit(1)
+    import pyperclip  # type: ignore
+except ImportError:  # pragma: no cover - host dependent
+    pyperclip = None
+
+try:
+    import keyboard  # type: ignore
+except ImportError:  # pragma: no cover - host dependent
+    keyboard = None
 
 
-# ---------------------------------------------------------------------------
-# Paths & Config
-# ---------------------------------------------------------------------------
 CONFIG_DIR = Path(__file__).resolve().parent / "config"
 CONFIG_DIR.mkdir(exist_ok=True)
-
 COORDS_FILE = CONFIG_DIR / "ovml_coords.json"
 STRUCTURES_FILE = CONFIG_DIR / "ovml_structures.json"
 BOP_OUTPUT_FILE = CONFIG_DIR / "bop_harvest_latest.json"
+RESULTS_DIR = CONFIG_DIR / "ovml-results"
 
-# Safety: pyautogui pause between actions
-pyautogui.PAUSE = 0.3
-pyautogui.FAILSAFE = True  # Move mouse to top-left corner to abort
+if pyautogui is not None:  # pragma: no branch - depends on workstation
+    pyautogui.PAUSE = 0.3
+    pyautogui.FAILSAFE = True
 
 
-# ---------------------------------------------------------------------------
-# Default coordinate template (user MUST calibrate first)
-# ---------------------------------------------------------------------------
-DEFAULT_COORDS = {
-    "_description": "Screen coordinates (x, y) for Bloomberg OVML fields. Run 'calibrate' to set these.",
+DEFAULT_COORDS: Dict[str, Any] = {
+    "_description": "Bloomberg OVML screen coordinates. Run 'calibrate' on this laptop.",
     "strip_date_start": [0, 0],
     "strip_date_end": [0, 0],
     "upper_strike": [0, 0],
+    "lower_strike": [0, 0],
+    "spread_width": [0, 0],
     "calc_button": [0, 0],
     "avg_price_premium": [0, 0],
     "swap_price_value": [0, 0],
+    "valuation_time": [0, 0],
     "save_tab": [0, 0],
     "save_deal_button": [0, 0],
     "bop_id_field": [0, 0],
@@ -74,501 +80,821 @@ DEFAULT_COORDS = {
 }
 
 COORD_LABELS = {
-    "strip_date_start": "📅 Strip Start Date (e.g. 05/01/26)",
-    "strip_date_end": "📅 Strip End Date (e.g. 05/31/26)",
-    "upper_strike": "💰 Avg Strike / Upper Strike input field (e.g. 51.000)",
-    "calc_button": "🔢 Calc button (Tab 1 / '1) Calc')",
-    "avg_price_premium": "📊 Avg Price / Premium result (the orange cell, e.g. 0.049 P)",
-    "swap_price_value": "📈 Swap Price / Forward curve value (e.g. 96.874)",
-    "save_tab": "💾 Save tab (Tab 3 / '3) Save')",
-    "save_deal_button": "✅ Save Deal button (inside Save panel)",
-    "bop_id_field": "🏷️  BOP ID field (where BOP code appears after save)",
-    "save_confirm": "✅ Confirm / OK button on save dialog (if any)",
-    "close_save_dialog": "❌ Close / back button after save (to return to pricing)",
+    "strip_date_start": "Strip start date",
+    "strip_date_end": "Strip end date",
+    "upper_strike": "Upper / ATM strike",
+    "lower_strike": "Lower strike result",
+    "spread_width": "Spread width input",
+    "calc_button": "Calc button",
+    "avg_price_premium": "Premium result",
+    "swap_price_value": "Swap / forward reference",
+    "valuation_time": "Source valuation date/time (required for import)",
+    "save_tab": "Save tab",
+    "save_deal_button": "Save Deal button",
+    "bop_id_field": "BOP ID field",
+    "save_confirm": "Confirm / OK button (optional)",
+    "close_save_dialog": "Close save dialog / return to pricing",
 }
 
-
-# ---------------------------------------------------------------------------
-# Default structure definitions for 4 tenors × 2 bands
-# ---------------------------------------------------------------------------
-def build_default_structures(tenors: Optional[List[str]] = None,
-                              bands: Optional[List[str]] = None) -> List[Dict[str, Any]]:
-    """Build the 8 APO Put Spread structures matching the RFQ session."""
-    tenors = tenors or ["Jan27", "Feb27", "Mar27", "Q127"]
-    bands = bands or ["-5", "-10"]
-
-    # Month start/end date mappings (MMDDYY format for Bloomberg OVML)
-    tenor_dates = {
-        "Jan27": ("010127", "013127"),
-        "Feb27": ("020127", "022827"),
-        "Mar27": ("030127", "033127"),
-        "Q127":  ("010127", "033127"),
-        "Apr27": ("040127", "043027"),
-        "May27": ("050127", "053127"),
-        "Jun27": ("060127", "063027"),
-        "Q227":  ("040127", "063027"),
-    }
-
-    structures = []
-    for tenor in tenors:
-        dates = tenor_dates.get(tenor)
-        if not dates:
-            print(f"⚠️  No date mapping for tenor '{tenor}'. Skipping.")
-            continue
-        for band in bands:
-            width = abs(int(band))
-            structures.append({
-                "key": f"{tenor}|{band}",
-                "tenor": tenor,
-                "band": band,
-                "width": width,
-                "date_start": dates[0],
-                "date_end": dates[1],
-                "description": f"{tenor} ATM{band} Put Spread",
-            })
-
-    return structures
-
-
-# ---------------------------------------------------------------------------
-# Kill Switch
-# ---------------------------------------------------------------------------
 _SHOULD_STOP = False
+_JOB_ID = re.compile(r"^bbg-screen-[0-9a-f]{32}$")
+_STRUCTURE_KEY = re.compile(r"^[A-Za-z0-9_.:|+\-]{1,100}$")
+_TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,128}$")
+_DATE_VALUE = re.compile(r"^(?:\d{6}|\d{8}|\d{2}/\d{2}/(?:\d{2}|\d{4}))$")
 
 
-def _on_esc():
+class JobValidationError(ValueError):
+    """Raised when an unattended job cannot be executed safely."""
+
+
+class CaptureError(RuntimeError):
+    """Raised when the screen or clipboard does not provide fresh evidence."""
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+def _on_esc() -> None:
     global _SHOULD_STOP
     _SHOULD_STOP = True
-    print("\n" + "=" * 60)
-    print("🛑  ESC pressed — stopping bot immediately...")
-    print("=" * 60)
+    print("\nESC pressed - stopping after preserving completed results.")
 
 
-def _check_stop() -> bool:
+def _check_stop() -> None:
     if _SHOULD_STOP:
         raise KeyboardInterrupt("Bot stopped by user (ESC)")
-    return False
 
 
-# ---------------------------------------------------------------------------
-# Coordinate Calibration
-# ---------------------------------------------------------------------------
-def calibrate():
-    """Interactive calibration: user hovers over each field and presses SPACE."""
-    print("\n" + "=" * 70)
-    print("  🎯  BLOOMBERG OVML COORDINATE CALIBRATION")
-    print("=" * 70)
-    print("""
-  Instructions:
-  1. Open Bloomberg Terminal and navigate to {OVML <GO>}
-  2. Make sure the OVML window is visible on screen
-  3. For each field below, move your mouse cursor to the CENTER
-     of the target field, then press SPACE to capture coordinates
-  4. Press ESC at any time to skip remaining fields
+def require_gui() -> None:
+    missing = [
+        name
+        for name, module in (("pyautogui", pyautogui), ("pyperclip", pyperclip), ("keyboard", keyboard))
+        if module is None
+    ]
+    if missing:
+        raise RuntimeError(
+            "Missing desktop dependencies: " + ", ".join(missing)
+            + ". Install on the Bloomberg laptop with: pip install pyautogui pyperclip keyboard"
+        )
 
-  💡 TIP: Use your second monitor if Bloomberg is on monitor 2.
-          Coordinates are absolute across all monitors.
-    """)
 
-    coords = {}
-    if COORDS_FILE.exists():
-        try:
-            coords = json.loads(COORDS_FILE.read_text(encoding="utf-8"))
-            print(f"  ℹ️  Loaded existing calibration from {COORDS_FILE.name}")
-            print(f"     (Previously calibrated fields will be shown as defaults)\n")
-        except Exception:
-            pass
+def is_coordinate(value: Any) -> bool:
+    return (
+        isinstance(value, list)
+        and len(value) == 2
+        and all(isinstance(item, int) and not isinstance(item, bool) for item in value)
+        and value != [0, 0]
+    )
 
-    for field_key, label in COORD_LABELS.items():
-        existing = coords.get(field_key, [0, 0])
-        print(f"\n  → {label}")
-        if existing != [0, 0]:
-            print(f"    (Current: {existing[0]}, {existing[1]})")
-        print(f"    Hover over the target and press SPACE to capture...")
 
-        try:
-            keyboard.wait("space")
-            x, y = pyautogui.position()
-            coords[field_key] = [x, y]
-            print(f"    ✅ Captured: ({x}, {y})")
-            time.sleep(0.3)
-        except KeyboardInterrupt:
-            print(f"\n    ⏭️  Skipped remaining fields.")
-            break
-
-    # Save
-    COORDS_FILE.write_text(json.dumps(coords, indent=2), encoding="utf-8")
-    print(f"\n✅  Coordinates saved to: {COORDS_FILE}")
-    print(f"    You can edit this JSON file manually if needed.\n")
-
-    # Also create default structures if not existing
-    if not STRUCTURES_FILE.exists():
-        structures = build_default_structures()
-        STRUCTURES_FILE.write_text(json.dumps(structures, indent=2), encoding="utf-8")
-        print(f"✅  Default structures (8) saved to: {STRUCTURES_FILE}")
-    else:
-        print(f"ℹ️  Structures file already exists: {STRUCTURES_FILE}")
-
+def load_coordinates(path: Path = COORDS_FILE) -> Dict[str, Any]:
+    if not path.exists():
+        raise JobValidationError(f"Coordinate calibration not found: {path}")
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise JobValidationError(f"Cannot read coordinate calibration: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise JobValidationError("Coordinate calibration must be a JSON object")
+    coords = dict(DEFAULT_COORDS)
+    coords.update(raw)
+    # Accept a calibration created by the first prototype.
+    if not is_coordinate(coords.get("valuation_time")) and is_coordinate(raw.get("valuation_at")):
+        coords["valuation_time"] = raw["valuation_at"]
+    invalid = [name for name in COORD_LABELS if name in raw and raw[name] != [0, 0] and not is_coordinate(raw[name])]
+    if invalid:
+        raise JobValidationError("Invalid coordinate(s): " + ", ".join(invalid))
     return coords
 
 
-# ---------------------------------------------------------------------------
-# Safe Helpers
-# ---------------------------------------------------------------------------
-def safe_click(coords: List[int], duration: float = 0.4):
-    """Move to coordinates and click."""
-    _check_stop()
-    pyautogui.moveTo(coords[0], coords[1], duration=duration)
-    time.sleep(0.15)
-    pyautogui.click()
-    time.sleep(0.3)
+def calibrate() -> Dict[str, Any]:
+    """Capture coordinates interactively on the Bloomberg workstation."""
+    require_gui()
+    print("\nBLOOMBERG OVML COORDINATE CALIBRATION")
+    print("Open OVML, hover over each field, then press SPACE. Press ESC to stop.")
+    coords: Dict[str, Any] = dict(DEFAULT_COORDS)
+    if COORDS_FILE.exists():
+        try:
+            saved = json.loads(COORDS_FILE.read_text(encoding="utf-8"))
+            if isinstance(saved, dict):
+                coords.update(saved)
+        except (OSError, json.JSONDecodeError):
+            pass
+    stopped = False
+    for field_key, label in COORD_LABELS.items():
+        existing = coords.get(field_key, [0, 0])
+        print(f"\n  {label}; current={existing}. Hover and press SPACE...")
+        try:
+            while True:
+                pressed = keyboard.read_key(suppress=False)
+                if pressed == "esc":
+                    stopped = True
+                    break
+                if pressed == "space":
+                    break
+            if stopped:
+                break
+            x, y = pyautogui.position()
+            coords[field_key] = [x, y]
+            print(f"  captured ({x}, {y})")
+            time.sleep(0.3)
+        except KeyboardInterrupt:
+            break
+    _atomic_write_json(COORDS_FILE, coords)
+    print(f"Coordinates saved to {COORDS_FILE}")
+    if not STRUCTURES_FILE.exists():
+        _atomic_write_json(STRUCTURES_FILE, build_default_structures())
+    return coords
 
 
-def safe_click_and_type(coords: List[int], text: str, duration: float = 0.4,
-                         select_all: bool = True):
-    """Click a field, optionally select-all, then type new text."""
-    _check_stop()
-    pyautogui.moveTo(coords[0], coords[1], duration=duration)
-    time.sleep(0.1)
-    pyautogui.click()
-    time.sleep(0.2)
-    if select_all:
-        pyautogui.hotkey("ctrl", "a")
-        time.sleep(0.15)
-    pyautogui.typewrite(text, interval=0.03)
-    time.sleep(0.2)
+def build_default_structures(
+    tenors: Optional[List[str]] = None, bands: Optional[List[str]] = None
+) -> List[Dict[str, Any]]:
+    """Build the legacy structure list; dates are explicit screen input values."""
+    tenors = tenors or ["Jan27", "Feb27", "Mar27", "Q127"]
+    bands = bands or ["-5", "-10"]
+    tenor_dates = {
+        "Jan27": ("010127", "013127"), "Feb27": ("020127", "022827"),
+        "Mar27": ("030127", "033127"), "Q127": ("010127", "033127"),
+        "Apr27": ("040127", "043027"), "May27": ("050127", "053127"),
+        "Jun27": ("060127", "063027"), "Q227": ("040127", "063027"),
+    }
+    structures: List[Dict[str, Any]] = []
+    for tenor in tenors:
+        dates = tenor_dates.get(tenor)
+        if not dates:
+            print(f"No date mapping for tenor '{tenor}'; skipped.")
+            continue
+        for band in bands:
+            try:
+                width = abs(float(band))
+            except (TypeError, ValueError):
+                print(f"Invalid band '{band}'; skipped.")
+                continue
+            structures.append({
+                "key": f"{tenor}|{band}", "tenor": tenor, "band": str(band),
+                "width": width, "date_start": dates[0], "date_end": dates[1],
+                "description": f"{tenor} ATM{band} Put Spread",
+            })
+    return structures
 
 
-def safe_copy_field(coords: List[int], double_click: bool = True) -> str:
-    """Click (optionally double-click) a field and Ctrl+C, then read clipboard."""
-    _check_stop()
-    pyautogui.moveTo(coords[0], coords[1], duration=0.4)
-    time.sleep(0.15)
-    if double_click:
-        pyautogui.doubleClick()
+def _finite_number(value: Any, name: str, *, positive: bool = False) -> Optional[float]:
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise JobValidationError(f"{name} must be a JSON number")
+    number = float(value)
+    if not math.isfinite(number) or (positive and number <= 0):
+        qualifier = "positive and finite" if positive else "finite"
+        raise JobValidationError(f"{name} must be {qualifier}")
+    return number
+
+
+def tenor_to_screen_dates(tenor: str) -> tuple[str, str]:
+    """Convert a standard MMMYY or QnYY tenor to Bloomberg MMDDYY inputs."""
+    compact = re.sub(r"[\s_-]", "", tenor).title()
+    month_names = {calendar.month_abbr[number].casefold(): number for number in range(1, 13)}
+    month_match = re.fullmatch(r"([A-Za-z]{3})(\d{2}|\d{4})", compact)
+    quarter_match = re.fullmatch(r"Q([1-4])(\d{2}|\d{4})", compact, re.IGNORECASE)
+    if month_match:
+        month = month_names.get(month_match.group(1).casefold())
+        year_text = month_match.group(2)
+        if month is None:
+            raise JobValidationError(f"Unsupported monthly tenor: {tenor}")
+        year = 2000 + int(year_text) if len(year_text) == 2 else int(year_text)
+        start_month, end_month = month, month
+    elif quarter_match:
+        quarter, year_text = int(quarter_match.group(1)), quarter_match.group(2)
+        year = 2000 + int(year_text) if len(year_text) == 2 else int(year_text)
+        start_month, end_month = 1 + ((quarter - 1) * 3), quarter * 3
     else:
-        pyautogui.click()
-    time.sleep(0.3)
-    pyautogui.hotkey("ctrl", "c")
-    time.sleep(0.4)
-    return pyperclip.paste().strip()
+        raise JobValidationError(
+            f"Unsupported tenor '{tenor}'. Screen jobs require MMMYY or QnYY, for example Jan27 or Q127."
+        )
+    if not 2000 <= year <= 2099:
+        raise JobValidationError(f"Unsupported tenor year in '{tenor}'")
+    end_day = calendar.monthrange(year, end_month)[1]
+    return f"{start_month:02d}01{year % 100:02d}", f"{end_month:02d}{end_day:02d}{year % 100:02d}"
 
 
-def extract_number(text: str) -> float:
-    """Extract a floating-point number from clipboard text."""
-    if not text:
-        return 0.0
-    cleaned = re.sub(r"[^\d.\-]", "", text)
-    match = re.search(r"-?\d+\.?\d*", cleaned)
-    return float(match.group(0)) if match else 0.0
+def _timestamp(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise JobValidationError(f"{name} must be an ISO timestamp with a UTC offset")
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise JobValidationError(f"{name} must be an ISO timestamp with a UTC offset")
+    return value.strip()
+
+
+def validate_job(raw: Any, *, require_token: bool = False) -> Dict[str, Any]:
+    """Validate and normalize a screen automation job without touching the GUI."""
+    if not isinstance(raw, dict):
+        raise JobValidationError("Job must be a JSON object")
+    if raw.get("schema_version") != 1:
+        raise JobValidationError("schema_version must be 1")
+    if raw.get("source") != "SCREEN_AUTOMATION":
+        raise JobValidationError("Job source must be SCREEN_AUTOMATION")
+    job_id = raw.get("job_id")
+    if not isinstance(job_id, str) or not _JOB_ID.fullmatch(job_id):
+        raise JobValidationError("job_id is invalid")
+    job_token = raw.get("job_token", "")
+    if not isinstance(job_token, str) or (job_token and not _TOKEN.fullmatch(job_token)):
+        raise JobValidationError("job_token must be 20-128 URL-safe characters")
+    if require_token and not job_token:
+        raise JobValidationError("job_token is required for run-job imports")
+    generated_at = _timestamp(raw.get("generated_at"), "generated_at")
+    context = raw.get("context", {})
+    revision_tokens = raw.get("revision_tokens", {})
+    if not isinstance(context, dict) or not isinstance(revision_tokens, dict):
+        raise JobValidationError("context must be a JSON object")
+    try:
+        json.dumps({"context": context, "revision_tokens": revision_tokens}, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise JobValidationError(f"Job context must contain JSON-safe values: {exc}") from exc
+    structures = raw.get("structures")
+    if not isinstance(structures, list) or not 1 <= len(structures) <= 100:
+        raise JobValidationError("structures must contain between 1 and 100 rows")
+    pairs = raw.get("tenor_band_pairs")
+    if not isinstance(pairs, list) or len(pairs) != len(structures):
+        raise JobValidationError("tenor_band_pairs must match structures")
+
+    normalized: List[Dict[str, Any]] = []
+    seen = set()
+    normalized_pairs: List[Dict[str, str]] = []
+    for index, (item, pair) in enumerate(zip(structures, pairs)):
+        location = f"structures[{index}]"
+        if not isinstance(item, dict) or not isinstance(pair, dict):
+            raise JobValidationError(f"{location} and its tenor_band_pair must be objects")
+        key = item.get("key")
+        if not isinstance(key, str) or not _STRUCTURE_KEY.fullmatch(key.strip()):
+            raise JobValidationError(f"{location}.key is invalid")
+        key = key.strip()
+        if key in seen:
+            raise JobValidationError(f"Duplicate structure key: {key}")
+        seen.add(key)
+        tenor, band = item.get("tenor"), item.get("band")
+        if not isinstance(tenor, str) or not tenor.strip():
+            raise JobValidationError(f"{location}.tenor is required")
+        if band is not None and not isinstance(band, (str, int, float)):
+            raise JobValidationError(f"{location}.band must be a string or number")
+        band_text = "" if band is None else str(band)
+        expected_key = f"{tenor.strip()}|{band_text}"
+        if key != expected_key or pair.get("tenor") != tenor or str(pair.get("band")) != band_text:
+            raise JobValidationError(f"{location} identity does not match tenor_band_pairs")
+        try:
+            band_width = abs(float(band_text))
+        except ValueError:
+            raise JobValidationError(f"{location}.band must be numeric") from None
+        if not math.isfinite(band_width) or band_width <= 0:
+            raise JobValidationError(f"{location}.band must have a positive width")
+        date_start, date_end = tenor_to_screen_dates(tenor.strip())
+        upper = _finite_number(item.get("upper_strike"), f"{location}.upper_strike", positive=True)
+        lower = _finite_number(item.get("lower_strike"), f"{location}.lower_strike", positive=True)
+        width = _finite_number(item.get("width"), f"{location}.width", positive=True)
+        if width is None or abs(width - band_width) > 1e-6:
+            raise JobValidationError(f"{location}.width does not match band")
+        if upper is not None and lower is not None and upper <= lower:
+            raise JobValidationError(f"{location}: upper_strike must exceed lower_strike")
+        if upper is not None and lower is not None and width is not None:
+            tolerance = max(1e-6, width * 1e-6)
+            if abs((upper - lower) - width) > tolerance:
+                raise JobValidationError(f"{location}: strikes and width are inconsistent")
+        normalized.append({
+            "key": key, "tenor": tenor.strip(), "band": band_text,
+            "description": str(item.get("description") or key), "date_start": date_start,
+            "date_end": date_end, "upper_strike": upper, "lower_strike": lower, "width": width,
+        })
+        normalized_pairs.append({"tenor": tenor.strip(), "band": band_text})
+
+    expected_tenors = list(dict.fromkeys(pair["tenor"] for pair in normalized_pairs))
+    expected_bands = list(dict.fromkeys(pair["band"] for pair in normalized_pairs))
+    if raw.get("tenors") != expected_tenors or raw.get("bands") != expected_bands:
+        raise JobValidationError("Job tenor/band metadata is inconsistent")
+    revision_fields = ("session_id", "expected_revision_id", "expected_row_version")
+    if any(context.get(name) != revision_tokens.get(name) for name in revision_fields):
+        raise JobValidationError("Job revision context is inconsistent")
+
+    # Server-downloaded jobs omit this flag and are capture-only. Creating a
+    # Bloomberg deal is an external write and therefore must be explicit.
+    save_deal = raw.get("save_deal", False)
+    if not isinstance(save_deal, bool):
+        raise JobValidationError("save_deal must be true or false")
+    wait_seconds = raw.get("calc_wait_seconds", 3.0)
+    save_wait_seconds = raw.get("save_wait_seconds", 3.0)
+    for name, value in (("calc_wait_seconds", wait_seconds), ("save_wait_seconds", save_wait_seconds)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= float(value) <= 30:
+            raise JobValidationError(f"{name} must be a number between 0 and 30")
+    return {
+        "schema_version": 1, "source": "SCREEN_AUTOMATION", "job_id": job_id,
+        "job_token": job_token, "generated_at": generated_at, "context": context,
+        "revision_tokens": revision_tokens, "tenor_band_pairs": normalized_pairs,
+        "tenors": expected_tenors, "bands": expected_bands,
+        "save_deal": save_deal,
+        "calc_wait_seconds": float(wait_seconds), "save_wait_seconds": float(save_wait_seconds),
+        "structures": normalized,
+    }
+
+
+def load_job(path: Path) -> Dict[str, Any]:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise JobValidationError(f"Cannot read job file {path}: {exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise JobValidationError(f"Job file is not valid JSON: {exc}") from exc
+    return validate_job(raw, require_token=True)
+
+
+def extract_number(text: str) -> Optional[float]:
+    """Return a displayed number, or ``None`` when no number was captured."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    candidate = text.strip().replace(",", "")
+    parenthesized = candidate.startswith("(") and candidate.endswith(")")
+    match = re.search(r"[-+]?\d+(?:\.\d+)?", candidate)
+    if not match:
+        return None
+    try:
+        value = float(match.group(0))
+    except ValueError:
+        return None
+    if parenthesized and value > 0:
+        value = -value
+    return value if math.isfinite(value) else None
 
 
 def extract_bop_id(text: str) -> str:
-    """Extract a BOP deal ID (e.g. BOP1234567) from text."""
+    if not isinstance(text, str):
+        return ""
     match = re.search(r"\b(BOP[A-Za-z0-9]+)\b", text, re.IGNORECASE)
     return match.group(1).upper() if match else ""
 
 
-# ---------------------------------------------------------------------------
-# Main Harvest Loop
-# ---------------------------------------------------------------------------
-def run_harvest(dry_run: bool = False):
-    """
-    Main automation loop:
-    For each of the 8 structures, navigate OVML, set strike, calc, save, copy BOP ID.
-    """
+def extract_valuation_time(text: str) -> str:
+    """Extract only a server-supported clock or ISO date/time from screen text."""
+    if not isinstance(text, str):
+        return ""
+    match = re.search(
+        r"(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?"
+        r"|\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)",
+        text.strip(),
+    )
+    return match.group(0) if match else ""
+
+
+class DesktopController:
+    """Thin adapter around desktop packages, replaceable by tests."""
+
+    def __init__(self, *, sleep: Callable[[float], None] = time.sleep):
+        require_gui()
+        self.sleep = sleep
+        self._hotkey = None
+
+    def install_stop_hotkey(self) -> None:
+        self._hotkey = keyboard.add_hotkey("esc", _on_esc)
+
+    def remove_stop_hotkey(self) -> None:
+        if self._hotkey is not None:
+            try:
+                keyboard.remove_hotkey(self._hotkey)
+            finally:
+                self._hotkey = None
+
+    def click(self, coord: Sequence[int], *, double: bool = False) -> None:
+        _check_stop()
+        pyautogui.moveTo(coord[0], coord[1], duration=0.4)
+        self.sleep(0.1)
+        pyautogui.doubleClick() if double else pyautogui.click()
+        self.sleep(0.2)
+
+    def type_field(self, coord: Sequence[int], value: str) -> None:
+        self.click(coord)
+        pyautogui.hotkey("ctrl", "a")
+        self.sleep(0.1)
+        pyautogui.typewrite(value, interval=0.03)
+        self.sleep(0.2)
+
+    def copy_field(self, coord: Sequence[int], *, double: bool = True) -> str:
+        """Copy fresh clipboard evidence and reject a stale clipboard."""
+        sentinel = f"__RFQ_CAPTURE_{uuid.uuid4().hex}__"
+        pyperclip.copy(sentinel)
+        self.click(coord, double=double)
+        pyautogui.hotkey("ctrl", "c")
+        self.sleep(0.4)
+        value = str(pyperclip.paste()).strip()
+        if not value or value == sentinel:
+            raise CaptureError("Clipboard did not receive a fresh value from Bloomberg")
+        return value
+
+    def screenshot(self, path: Path) -> None:
+        _check_stop()
+        pyautogui.screenshot(str(path))
+
+    def wait(self, seconds: float) -> None:
+        _check_stop()
+        self.sleep(seconds)
+
+
+# Small compatibility wrappers for users of the original module.
+def safe_click(coords: List[int], duration: float = 0.4) -> None:
+    del duration
+    DesktopController().click(coords)
+
+
+def safe_click_and_type(
+    coords: List[int], text: str, duration: float = 0.4, select_all: bool = True
+) -> None:
+    del duration, select_all
+    DesktopController().type_field(coords, text)
+
+
+def safe_copy_field(coords: List[int], double_click: bool = True) -> str:
+    return DesktopController().copy_field(coords, double=double_click)
+
+
+def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        temporary.write_text(
+            json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(temporary, path)
+    finally:
+        try:
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def _safe_name(value: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_.-]+", "_", value).strip("._")
+    return cleaned[:80] or "job"
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def create_output_directory(job_path: Path, job_id: str, output_root: Optional[Path] = None) -> Path:
+    root = output_root or (job_path.resolve().parent / "ovml-job-results")
+    root.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+    directory = root / f"{_safe_name(job_id)}-{timestamp}-{uuid.uuid4().hex[:8]}"
+    directory.mkdir()
+    return directory
+
+
+def _coord(coords: Mapping[str, Any], name: str, *, required: bool = True) -> Optional[List[int]]:
+    value = coords.get(name, [0, 0])
+    if is_coordinate(value):
+        return list(value)
+    if required:
+        raise CaptureError(f"Coordinate '{name}' is not calibrated")
+    return None
+
+
+def _record_screenshot(
+    controller: Any, output_dir: Path, row: Dict[str, Any], index: int, stage: str,
+) -> None:
+    filename = f"{index + 1:03d}-{_safe_name(row['key'])}-{stage}.png"
+    try:
+        screenshot_path = output_dir / filename
+        controller.screenshot(screenshot_path)
+        row["screenshots"][stage] = filename
+        row["raw_values"]["screenshots"] = dict(row["screenshots"])
+        if screenshot_path.is_file():
+            hashes = row["raw_values"].setdefault("screenshot_sha256", {})
+            hashes[stage] = _sha256_file(screenshot_path)
+        if stage in ("after", "error") or not row["screenshot"]:
+            row["screenshot"] = filename
+    except Exception as exc:
+        row["evidence_errors"].append(f"{stage} screenshot failed: {exc}")
+
+
+def _read_numeric(
+    controller: Any, coords: Mapping[str, Any], field: str, row: Dict[str, Any]
+) -> Optional[float]:
+    try:
+        raw = controller.copy_field(_coord(coords, field))
+    except Exception as exc:
+        row["errors"].append(f"{field}: {exc}")
+        return None
+    row["raw_values"][field] = raw
+    value = extract_number(raw)
+    if value is None:
+        row["errors"].append(f"{field}: clipboard value was not numeric")
+    return value
+
+
+def _format_input(value: float) -> str:
+    return format(value, ".12g")
+
+
+def _empty_row(structure: Mapping[str, Any], *, dry_run: bool = False) -> Dict[str, Any]:
+    return {
+        "key": structure["key"], "tenor": structure["tenor"], "band": structure["band"],
+        "width": structure["width"],
+        "input": {
+            "date_start": structure["date_start"], "date_end": structure["date_end"],
+            "upper_strike": structure["upper_strike"], "lower_strike": structure["lower_strike"],
+            "width": structure["width"],
+        },
+        "source": "SCREEN_AUTOMATION",
+        "upper_strike": None, "lower_strike": None, "premium": None, "swap_ref": None,
+        "bop_id": "", "valuation_time": "", "captured_at": None, "raw_values": {},
+        "screenshot": "", "screenshots": {}, "evidence_errors": [],
+        "errors": ["Dry run: no Bloomberg screen was read"] if dry_run else [],
+        "status": "dry_run" if dry_run else "pending",
+    }
+
+
+def _process_structure(
+    structure: Mapping[str, Any], index: int, job: Mapping[str, Any],
+    coords: Mapping[str, Any], controller: Any, output_dir: Path,
+) -> Dict[str, Any]:
+    row = _empty_row(structure)
+    _record_screenshot(controller, output_dir, row, index, "before")
+    try:
+        controller.type_field(_coord(coords, "strip_date_start"), structure["date_start"])
+        controller.type_field(_coord(coords, "strip_date_end"), structure["date_end"])
+        upper_input, lower_input, width_input = (
+            structure.get("upper_strike"), structure.get("lower_strike"), structure.get("width")
+        )
+        if upper_input is not None:
+            controller.type_field(_coord(coords, "upper_strike"), _format_input(upper_input))
+        if lower_input is not None:
+            controller.type_field(_coord(coords, "lower_strike"), _format_input(lower_input))
+        elif width_input is not None:
+            controller.type_field(_coord(coords, "spread_width"), _format_input(width_input))
+        controller.click(_coord(coords, "calc_button"))
+        controller.wait(job["calc_wait_seconds"])
+
+        row["upper_strike"] = _read_numeric(controller, coords, "upper_strike", row)
+        row["lower_strike"] = _read_numeric(controller, coords, "lower_strike", row)
+        row["premium"] = _read_numeric(controller, coords, "avg_price_premium", row)
+        row["swap_ref"] = _read_numeric(controller, coords, "swap_price_value", row)
+        valuation_coord = _coord(coords, "valuation_time", required=False)
+        if valuation_coord is not None:
+            try:
+                valuation_raw = controller.copy_field(valuation_coord)
+                row["raw_values"]["valuation_time"] = valuation_raw
+                row["valuation_time"] = extract_valuation_time(valuation_raw)
+                if not row["valuation_time"]:
+                    row["errors"].append("valuation_time: screen value was not a supported time")
+            except Exception as exc:
+                row["errors"].append(f"valuation_time: {exc}")
+
+        numeric_fields = ("upper_strike", "lower_strike", "premium", "swap_ref")
+        capture_ready = all(row[name] is not None and row[name] > 0 for name in numeric_fields)
+        if capture_ready:
+            observed_width = row["upper_strike"] - row["lower_strike"]
+            if observed_width <= 0 or abs(observed_width - structure["width"]) > 0.001:
+                capture_ready = False
+                row["errors"].append(
+                    f"strike width mismatch: expected {structure['width']}, captured {observed_width:g}"
+                )
+        if not row["valuation_time"]:
+            capture_ready = False
+            if valuation_coord is None:
+                row["errors"].append("valuation_time: coordinate is not calibrated")
+
+        if job["save_deal"] and capture_ready:
+            controller.click(_coord(coords, "save_tab"))
+            controller.wait(1.0)
+            controller.click(_coord(coords, "save_deal_button"))
+            controller.wait(job["save_wait_seconds"])
+            try:
+                bop_raw = controller.copy_field(_coord(coords, "bop_id_field"))
+                row["raw_values"]["bop_id"] = bop_raw
+                row["bop_id"] = extract_bop_id(bop_raw)
+                if not row["bop_id"]:
+                    row["errors"].append("bop_id: clipboard value did not contain a BOP identifier")
+            except Exception as exc:
+                row["errors"].append(f"bop_id: {exc}")
+            close_coord = _coord(coords, "close_save_dialog", required=False)
+            if close_coord is not None:
+                controller.click(close_coord)
+        elif job["save_deal"]:
+            row["errors"].append("save_deal skipped because captured evidence was incomplete or inconsistent")
+
+        row["captured_at"] = utc_now()
+        complete = capture_ready
+        if job["save_deal"]:
+            complete = complete and bool(row["bop_id"])
+        row["status"] = "ok" if complete and not row["errors"] else "partial"
+        _record_screenshot(controller, output_dir, row, index, "after")
+    except KeyboardInterrupt:
+        row["captured_at"] = utc_now()
+        row["status"] = "stopped"
+        row["errors"].append("Stopped by user")
+        _record_screenshot(controller, output_dir, row, index, "error")
+    except Exception as exc:
+        row["captured_at"] = utc_now()
+        row["status"] = "stopped" if exc.__class__.__name__ == "FailSafeException" else "error"
+        row["errors"].append(str(exc))
+        _record_screenshot(controller, output_dir, row, index, "error")
+    return row
+
+
+def execute_job(
+    job: Mapping[str, Any], *, job_path: Path, coords: Optional[Mapping[str, Any]] = None,
+    controller: Optional[Any] = None, dry_run: bool = False, output_root: Optional[Path] = None,
+) -> Dict[str, Any]:
+    """Execute one validated job and preserve a result after every row."""
     global _SHOULD_STOP
     _SHOULD_STOP = False
+    normalized = validate_job(dict(job))
+    output_dir = create_output_directory(job_path, normalized["job_id"], output_root)
+    result_path = output_dir / "result.json"
+    result: Dict[str, Any] = {
+        "schema_version": 1, "source": "SCREEN_AUTOMATION",
+        "job_id": normalized["job_id"], "job_token": normalized["job_token"],
+        "context": normalized["context"], "revision_tokens": normalized["revision_tokens"],
+        "execution_mode": "DRY_RUN" if dry_run else "LIVE_SCREEN", "market_data_captured": False,
+        "job_generated_at": normalized["generated_at"], "save_deal": normalized["save_deal"],
+        "started_at": utc_now(), "completed_at": None,
+        "status": "dry_run" if dry_run else "running", "rows": [], "errors": [],
+        "result_path": str(result_path.resolve()),
+    }
+    _atomic_write_json(result_path, result)
 
-    # Load coordinates
-    if not COORDS_FILE.exists():
-        print("❌  No coordinate calibration found.")
-        print("   Run:  python bbg_ovml_bot.py calibrate")
-        return
+    if dry_run:
+        result["rows"] = [_empty_row(structure, dry_run=True) for structure in normalized["structures"]]
+        result["completed_at"] = utc_now()
+        _atomic_write_json(result_path, result)
+        return result
 
-    coords = json.loads(COORDS_FILE.read_text(encoding="utf-8"))
+    controller = controller or DesktopController()
+    coords = coords or load_coordinates()
+    try:
+        controller.install_stop_hotkey()
+    except Exception as exc:
+        result["status"] = "error"
+        result["errors"].append(f"ESC kill switch could not be installed: {exc}")
+        result["completed_at"] = utc_now()
+        _atomic_write_json(result_path, result)
+        return result
+    try:
+        for index, structure in enumerate(normalized["structures"]):
+            row = _process_structure(structure, index, normalized, coords, controller, output_dir)
+            result["rows"].append(row)
+            _atomic_write_json(result_path, result)
+            if row["status"] == "stopped":
+                break
+    finally:
+        try:
+            controller.remove_stop_hotkey()
+        except Exception as exc:
+            result["errors"].append(f"ESC kill switch cleanup failed: {exc}")
 
-    # Validate coordinates are non-zero
-    zero_fields = [k for k, v in coords.items() if v == [0, 0] and k != "_description"]
-    if zero_fields:
-        print(f"⚠️  The following fields have zero coordinates (not calibrated):")
-        for f in zero_fields:
-            print(f"   - {f}: {COORD_LABELS.get(f, f)}")
-        print(f"\n   Run 'calibrate' again to fix, or edit {COORDS_FILE} manually.")
+    result["completed_at"] = utc_now()
+    statuses = [row["status"] for row in result["rows"]]
+    result["market_data_captured"] = any(
+        any(row.get(field) is not None for field in ("upper_strike", "lower_strike", "premium", "swap_ref"))
+        for row in result["rows"]
+    )
+    if "stopped" in statuses:
+        result["status"] = "stopped"
+    elif statuses and all(status == "ok" for status in statuses) and not result["errors"]:
+        result["status"] = "completed"
+    else:
+        result["status"] = "partial"
+    _atomic_write_json(result_path, result)
+    return result
 
-    # Load structures
+
+def _legacy_job(structures: Sequence[Mapping[str, Any]]) -> Dict[str, Any]:
+    pairs = [{"tenor": str(item["tenor"]), "band": str(item["band"])} for item in structures]
+    return {
+        "schema_version": 1, "source": "SCREEN_AUTOMATION",
+        "job_id": "bbg-screen-00000000000000000000000000000000", "job_token": "",
+        "generated_at": utc_now(), "context": {"workflow": "legacy-cli"},
+        "revision_tokens": {}, "tenor_band_pairs": pairs,
+        "tenors": list(dict.fromkeys(pair["tenor"] for pair in pairs)),
+        "bands": list(dict.fromkeys(pair["band"] for pair in pairs)), "save_deal": True,
+        "structures": [dict(item) for item in structures],
+    }
+
+
+def _print_results(result: Mapping[str, Any]) -> None:
+    print("\nHARVEST RESULTS")
+    print(f"Status: {result['status']} | mode: {result['execution_mode']}")
+    for row in result["rows"]:
+        print(
+            f"  {row['key']}: {row['status']} | BOP={row.get('bop_id') or '-'} "
+            f"| premium={row.get('premium')} | swap={row.get('swap_ref')}"
+        )
+    print(f"Result: {result['result_path']}")
+
+
+def run_job_file(path: Path, *, dry_run: bool = False, output_root: Optional[Path] = None) -> Dict[str, Any]:
+    job = load_job(path)
+    coords = None if dry_run else load_coordinates()
+    result = execute_job(job, job_path=path, coords=coords, dry_run=dry_run, output_root=output_root)
+    _print_results(result)
+    return result
+
+
+def run_harvest(dry_run: bool = False) -> Dict[str, Any]:
+    """Run the original configured structures through the safer job executor."""
     if STRUCTURES_FILE.exists():
         structures = json.loads(STRUCTURES_FILE.read_text(encoding="utf-8"))
     else:
         structures = build_default_structures()
-        STRUCTURES_FILE.write_text(json.dumps(structures, indent=2), encoding="utf-8")
-
-    print("\n" + "=" * 70)
-    print("  ⚡  BLOOMBERG OVML BOP DEAL HARVESTER")
-    print("=" * 70)
-    print(f"  Structures to process: {len(structures)}")
-    print(f"  Coordinates file: {COORDS_FILE}")
-    print(f"  Kill switch: Press ESC at any time to abort\n")
-
-    for i, s in enumerate(structures):
-        print(f"  [{i+1}] {s['description']}  ({s['key']})")
-    print()
-
-    # Register ESC kill switch
-    keyboard.add_hotkey("esc", _on_esc)
-
-    if not dry_run:
-        print("  ⏳ Starting in 5 seconds... Switch to Bloomberg OVML now!")
-        print("     (Press ESC to abort before start)\n")
-        for countdown in range(5, 0, -1):
-            _check_stop()
-            print(f"     {countdown}...")
-            time.sleep(1)
-
-    # Results
-    results: List[Dict[str, Any]] = []
-    bop_ids: List[str] = []
-
-    for idx, structure in enumerate(structures):
-        _check_stop()
-        tenor = structure["tenor"]
-        band = structure["band"]
-        key = structure["key"]
-        width = structure["width"]
-        date_start = structure["date_start"]
-        date_end = structure["date_end"]
-
-        print(f"\n{'─' * 60}")
-        print(f"  [{idx+1}/{len(structures)}]  Processing: {structure['description']}")
-        print(f"  Key: {key} | Date Range: {date_start} → {date_end}")
-        print(f"{'─' * 60}")
-
-        if dry_run:
-            print(f"  [DRY RUN] Would set dates, strike, calc, save, copy BOP")
-            bop_id = f"BOP_DRY_{idx+1:04d}"
-            results.append({
-                "key": key,
-                "tenor": tenor,
-                "band": band,
-                "bop_id": bop_id,
-                "premium": 0.0,
-                "swap_ref": 0.0,
-                "timestamp": datetime.now().strftime("%H:%M:%S"),
-                "status": "dry_run",
-            })
-            bop_ids.append(bop_id)
-            continue
-
-        try:
-            # Step 1: Set strip date range
-            print("  → Step 1: Setting strip dates...")
-            safe_click_and_type(coords["strip_date_start"], date_start)
-            time.sleep(0.3)
-            pyautogui.press("tab")
-            time.sleep(0.2)
-            safe_click_and_type(coords["strip_date_end"], date_end)
-            time.sleep(0.5)
-
-            # Step 2: Set strike (Upper ATM = swap ref, this is typically auto from fwd)
-            # For put spread, the strike is ATM. User can adjust if needed.
-            print("  → Step 2: Strike field ready (using current OVML strike)...")
-            # Note: In many OVML workflows the strike is already set to ATM by the solver.
-            # If you need to type a specific strike, uncomment:
-            # safe_click_and_type(coords["upper_strike"], str(strike_value))
-
-            # Step 3: Click Calc
-            print("  → Step 3: Calculating...")
-            safe_click(coords["calc_button"])
-            time.sleep(3)  # Bloomberg needs time to compute
-
-            # Step 4: Copy Premium (Avg Price)
-            print("  → Step 4: Copying premium...")
-            premium_text = safe_copy_field(coords["avg_price_premium"])
-            premium_val = extract_number(premium_text)
-            print(f"     Premium: {premium_val} (raw: '{premium_text}')")
-
-            # Step 5: Copy Swap Ref (Forward curve)
-            print("  → Step 5: Copying swap reference...")
-            swap_text = safe_copy_field(coords["swap_price_value"])
-            swap_val = extract_number(swap_text)
-            print(f"     Swap Ref: {swap_val} (raw: '{swap_text}')")
-
-            # Step 6: Save Deal to generate BOP ID
-            print("  → Step 6: Saving deal...")
-            safe_click(coords["save_tab"])
-            time.sleep(1.5)
-            safe_click(coords["save_deal_button"])
-            time.sleep(3)  # Wait for Bloomberg to process save
-
-            # Step 7: Copy BOP ID from the save dialog / confirmation
-            print("  → Step 7: Copying BOP Deal ID...")
-            bop_text = safe_copy_field(coords["bop_id_field"], double_click=True)
-            bop_id = extract_bop_id(bop_text) or bop_text.strip()
-
-            if not bop_id:
-                print("  ⚠️  Could not auto-detect BOP ID. Please check the save dialog.")
-                bop_id = input("     Type the BOP ID manually (or press Enter to skip): ").strip()
-
-            print(f"     ✅ BOP ID: {bop_id}")
-
-            # Step 8: Close save dialog / return to pricing tab
-            print("  → Step 8: Returning to pricing view...")
-            if coords.get("close_save_dialog", [0, 0]) != [0, 0]:
-                safe_click(coords["close_save_dialog"])
-            else:
-                safe_click(coords["calc_button"])  # Click Calc tab to go back
-            time.sleep(1)
-
-            timestamp = datetime.now().strftime("%H:%M:%S")
-
-            result = {
-                "key": key,
-                "tenor": tenor,
-                "band": band,
-                "bop_id": bop_id,
-                "premium": premium_val,
-                "swap_ref": swap_val,
-                "timestamp": timestamp,
-                "status": "ok" if bop_id else "missing_bop",
-            }
-            results.append(result)
-            if bop_id:
-                bop_ids.append(bop_id)
-
-            print(f"  ✅ Done: {structure['description']} → {bop_id}")
-
-        except KeyboardInterrupt:
-            print("\n🛑 Bot stopped by user.")
-            break
-        except Exception as e:
-            print(f"  ❌ Error processing {key}: {e}")
-            results.append({
-                "key": key,
-                "tenor": tenor,
-                "band": band,
-                "bop_id": "",
-                "premium": 0.0,
-                "swap_ref": 0.0,
-                "timestamp": datetime.now().strftime("%H:%M:%S"),
-                "status": f"error: {e}",
-            })
-
-    # Unregister ESC
-    try:
-        keyboard.remove_hotkey("esc")
-    except Exception:
-        pass
-
-    # ---- Final Output ----
-    print("\n" + "=" * 70)
-    print("  📋  HARVEST RESULTS")
-    print("=" * 70)
-    print(f"  Processed: {len(results)} / {len(structures)} structures\n")
-
-    for r in results:
-        status_icon = "✅" if r["status"] == "ok" else ("🟡" if r["status"] == "dry_run" else "❌")
-        print(f"  {status_icon}  {r['key']:<15} BOP: {r['bop_id']:<15} Premium: {r['premium']:<10} Swap: {r['swap_ref']}")
-
-    # Build paste-ready string
-    bop_paste_string = ", ".join(bop_ids)
-    print(f"\n{'─' * 70}")
-    print(f"  📋  PASTE THIS INTO RFQ PLATFORM (Tab 2 → Auto-Populate from BOP):")
-    print(f"{'─' * 70}")
-    print(f"\n  {bop_paste_string}\n")
-
-    # Also copy to clipboard automatically
-    if bop_ids:
-        pyperclip.copy(bop_paste_string)
-        print(f"  ✅  Copied to clipboard! Just Ctrl+V into the platform.\n")
-
-    # Save to JSON for audit trail
-    harvest_output = {
-        "harvested_at": datetime.now().isoformat(),
-        "structures_count": len(structures),
-        "results": results,
-        "bop_ids": bop_ids,
-        "bop_paste_string": bop_paste_string,
-    }
-    BOP_OUTPUT_FILE.write_text(json.dumps(harvest_output, indent=2), encoding="utf-8")
-    print(f"  💾  Full results saved to: {BOP_OUTPUT_FILE}\n")
+        _atomic_write_json(STRUCTURES_FILE, structures)
+    result = execute_job(
+        _legacy_job(structures), job_path=STRUCTURES_FILE,
+        coords=None if dry_run else load_coordinates(), dry_run=dry_run, output_root=RESULTS_DIR,
+    )
+    _print_results(result)
+    bop_ids = [row["bop_id"] for row in result["rows"] if row.get("bop_id")]
+    result["bop_ids"] = bop_ids
+    result["bop_paste_string"] = ", ".join(bop_ids)
+    if bop_ids and not dry_run:
+        require_gui()
+        pyperclip.copy(result["bop_paste_string"])
+        print("BOP IDs copied to clipboard for review/import.")
+    _atomic_write_json(BOP_OUTPUT_FILE, result)
+    return result
 
 
-# ---------------------------------------------------------------------------
-# Structures Editor
-# ---------------------------------------------------------------------------
-def edit_structures():
-    """Allow user to customize tenors, bands, and dates."""
-    print("\n" + "=" * 70)
-    print("  ⚙️  STRUCTURE CONFIGURATION")
-    print("=" * 70)
-
-    tenors_input = input("\n  Enter tenors (comma-separated, e.g. Jan27,Feb27,Mar27,Q127): ").strip()
-    bands_input = input("  Enter bands (comma-separated, e.g. -5,-10): ").strip()
-
-    tenors = [t.strip() for t in tenors_input.split(",") if t.strip()] if tenors_input else None
-    bands = [b.strip() for b in bands_input.split(",") if b.strip()] if bands_input else None
-
+def edit_structures() -> None:
+    tenors_input = input("Enter tenors (e.g. Jan27,Feb27,Mar27,Q127): ").strip()
+    bands_input = input("Enter widths/bands (e.g. -5,-10): ").strip()
+    tenors = [value.strip() for value in tenors_input.split(",") if value.strip()] or None
+    bands = [value.strip() for value in bands_input.split(",") if value.strip()] or None
     structures = build_default_structures(tenors, bands)
-
     if not structures:
-        print("  ❌ No valid structures generated. Check tenor names.")
+        print("No valid structures generated.")
         return
-
-    print(f"\n  Generated {len(structures)} structures:")
-    for s in structures:
-        print(f"    {s['key']}: {s['description']} ({s['date_start']} → {s['date_end']})")
-
-    STRUCTURES_FILE.write_text(json.dumps(structures, indent=2), encoding="utf-8")
-    print(f"\n  ✅ Saved to: {STRUCTURES_FILE}\n")
+    _atomic_write_json(STRUCTURES_FILE, structures)
+    print(f"Saved {len(structures)} structures to {STRUCTURES_FILE}")
 
 
-# ---------------------------------------------------------------------------
-# CLI Entry Point
-# ---------------------------------------------------------------------------
-def main():
-    print("""
-╔══════════════════════════════════════════════════════════════════╗
-║          Bloomberg OVML → BOP Deal Harvester v1.0               ║
-║          Counterparty RFQ Performance Automation Platform       ║
-╚══════════════════════════════════════════════════════════════════╝
-    """)
+def _status() -> None:
+    print(f"Coords file:     {COORDS_FILE} {'exists' if COORDS_FILE.exists() else 'missing'}")
+    print(f"Structures file: {STRUCTURES_FILE} {'exists' if STRUCTURES_FILE.exists() else 'missing'}")
+    print(f"Last harvest:    {BOP_OUTPUT_FILE} {'exists' if BOP_OUTPUT_FILE.exists() else 'missing'}")
+    if COORDS_FILE.exists():
+        try:
+            coords = load_coordinates()
+            missing = [name for name in COORD_LABELS if not is_coordinate(coords.get(name))]
+            print("Uncalibrated fields: " + (", ".join(missing) if missing else "none"))
+        except JobValidationError as exc:
+            print(f"Coordinate error: {exc}")
 
-    if len(sys.argv) < 2:
-        print("  Usage:")
-        print("    python bbg_ovml_bot.py calibrate    — Set screen coordinates")
-        print("    python bbg_ovml_bot.py structures   — Edit tenors & bands")
-        print("    python bbg_ovml_bot.py run           — Run the BOP harvester")
-        print("    python bbg_ovml_bot.py dry-run       — Simulate without clicking")
-        print("    python bbg_ovml_bot.py status        — Show current config\n")
-        return
 
-    command = sys.argv[1].lower()
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Bloomberg OVML screen evidence harvester")
+    subparsers = parser.add_subparsers(dest="command")
+    subparsers.add_parser("calibrate", help="Capture screen coordinates")
+    subparsers.add_parser("structures", help="Edit the legacy structure list")
+    subparsers.add_parser("run", help="Run the legacy configured structures")
+    subparsers.add_parser("dry-run", aliases=["dryrun", "test"], help="Validate legacy job without GUI")
+    subparsers.add_parser("status", help="Show calibration and result status")
+    job_parser = subparsers.add_parser("run-job", help="Run a validated JSON job")
+    job_parser.add_argument("job", type=Path)
+    job_parser.add_argument("--dry-run", action="store_true", help="Validate and write placeholders only")
+    job_parser.add_argument("--output-root", type=Path, help="Parent directory for unique results")
+    return parser
 
-    if command == "calibrate":
-        calibrate()
-    elif command == "structures":
-        edit_structures()
-    elif command == "run":
-        run_harvest(dry_run=False)
-    elif command in ("dry-run", "dryrun", "test"):
-        run_harvest(dry_run=True)
-    elif command == "status":
-        print(f"  Coords file:     {COORDS_FILE} {'✅ exists' if COORDS_FILE.exists() else '❌ missing'}")
-        print(f"  Structures file: {STRUCTURES_FILE} {'✅ exists' if STRUCTURES_FILE.exists() else '❌ missing'}")
-        print(f"  Last harvest:    {BOP_OUTPUT_FILE} {'✅ exists' if BOP_OUTPUT_FILE.exists() else '—'}")
-        if STRUCTURES_FILE.exists():
-            structures = json.loads(STRUCTURES_FILE.read_text(encoding="utf-8"))
-            print(f"\n  Configured structures ({len(structures)}):")
-            for s in structures:
-                print(f"    {s['key']}: {s['description']}")
-        if BOP_OUTPUT_FILE.exists():
-            harvest = json.loads(BOP_OUTPUT_FILE.read_text(encoding="utf-8"))
-            print(f"\n  Last harvest: {harvest.get('harvested_at', '?')}")
-            print(f"  BOP IDs: {harvest.get('bop_paste_string', '—')}")
-    else:
-        print(f"  ❌ Unknown command: '{command}'")
-        print("     Try: calibrate, structures, run, dry-run, status")
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = _parser()
+    args = parser.parse_args(argv)
+    if args.command is None:
+        parser.print_help()
+        return 0
+    try:
+        if args.command == "calibrate":
+            calibrate()
+        elif args.command == "structures":
+            edit_structures()
+        elif args.command == "run":
+            run_harvest(False)
+        elif args.command in ("dry-run", "dryrun", "test"):
+            run_harvest(True)
+        elif args.command == "status":
+            _status()
+        elif args.command == "run-job":
+            result = run_job_file(args.job, dry_run=args.dry_run, output_root=args.output_root)
+            return 0 if result["status"] in ("completed", "dry_run") else 2
+    except (JobValidationError, RuntimeError, OSError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        return 2
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
