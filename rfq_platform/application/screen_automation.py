@@ -21,6 +21,7 @@ from rfq_platform.domain.time import normalize_valuation_timestamp
 SCHEMA_VERSION = 1
 SOURCE = "SCREEN_AUTOMATION"
 WIDTH_TOLERANCE = Decimal("0.001")
+ATM_TOLERANCE = Decimal("0.001")
 _JOB_ID = re.compile(r"bbg-screen-[0-9a-f]{32}")
 _JOB_TOKEN = re.compile(r"[A-Za-z0-9_-]{20,128}")
 _BOP_ID = re.compile(r"BOP[A-Za-z0-9_]+", re.IGNORECASE)
@@ -389,6 +390,10 @@ def validate_screen_automation_result(job, payload):
         if observed_width <= 0 or abs(observed_width - expected_structure["width_decimal"]) > WIDTH_TOLERANCE:
             raise ScreenAutomationValidationError(
                 f"{key}: upper and lower strikes must match the requested spread width within 0.001."
+            )
+        if abs(numbers["upper_strike"] - numbers["swap_ref"]) > ATM_TOLERANCE:
+            raise ScreenAutomationValidationError(
+                f"{key}: upper strike must match Wtd Swap Price within 0.001 for an ATM put spread."
             )
         valuation = _valuation_time(row.get("valuation_time"))
         captured_at = _aware_timestamp(row.get("captured_at"), f"{key}.captured_at")

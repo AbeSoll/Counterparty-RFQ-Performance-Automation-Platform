@@ -49,7 +49,7 @@ def make_row(tenor, band, **changes):
         "upper_strike": f"{upper:.3f}",
         "lower_strike": f"{upper - width:.3f}",
         "premium": "2.5400" if tenor == "Jan27" else "3.9100",
-        "swap_ref": f"{upper + 0.125:.3f}",
+        "swap_ref": f"{upper:.3f}",
         "valuation_time": "16:30:00",
         "captured_at": "2026-09-10T08:30:01Z",
         "bop_id": "BOP9901" if tenor == "Jan27" else "BOP9902",
@@ -155,8 +155,8 @@ class ScreenAutomationResultTests(unittest.TestCase):
 
         self.assertEqual(
             table_paste_text(validated),
-            "Jan27\t-5\t75.000\t70.000\t2.5400\t75.125\t16:30:00\tBOP9901\n"
-            "Feb27\t-10\t74.000\t64.000\t3.9100\t74.125\t16:30:00\tBOP9902",
+            "Jan27\t-5\t75.000\t70.000\t2.5400\t75.000\t16:30:00\tBOP9901\n"
+            "Feb27\t-10\t74.000\t64.000\t3.9100\t74.000\t16:30:00\tBOP9902",
         )
 
     def test_json_roundtripped_job_and_payload_validate(self):
@@ -212,6 +212,11 @@ class ScreenAutomationResultTests(unittest.TestCase):
         with self.assertRaisesRegex(ScreenAutomationValidationError, "within 0.001"):
             validate_screen_automation_result(self.job, make_payload(self.job, rejected))
 
+    def test_upper_strike_must_match_final_swap_for_atm_structure(self):
+        rows = [make_row("Jan27", "-5", swap_ref="75.010"), make_row("Feb27", "-10")]
+        with self.assertRaisesRegex(ScreenAutomationValidationError, "upper strike must match"):
+            validate_screen_automation_result(self.job, make_payload(self.job, rows))
+
     def test_unsafe_screenshot_references_are_rejected(self):
         invalid = (
             "../Jan27.png",
@@ -266,7 +271,7 @@ class ScreenAutomationBenchmarkResultTests(unittest.TestCase):
         self.assertEqual(row["atm_strike"], 75.0)
         self.assertEqual(row["lower_strike"], 70.0)
         self.assertEqual(row["premium"], 2.54)
-        self.assertEqual(row["swap_ref"], 75.125)
+        self.assertEqual(row["swap_ref"], 75.0)
         self.assertEqual(row["timestamp"], "16:30:00")
         self.assertEqual(row["valuation_at"], "2026-09-10T16:30:00+08:00")
         self.assertEqual(row["source"], SOURCE)

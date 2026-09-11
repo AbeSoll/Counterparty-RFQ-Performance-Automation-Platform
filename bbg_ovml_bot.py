@@ -55,6 +55,8 @@ COORDS_FILE = CONFIG_DIR / "ovml_coords.json"
 STRUCTURES_FILE = CONFIG_DIR / "ovml_structures.json"
 BOP_OUTPUT_FILE = CONFIG_DIR / "bop_harvest_latest.json"
 RESULTS_DIR = CONFIG_DIR / "ovml-results"
+PRICE_TOLERANCE = 0.001
+COORDINATE_SCHEMA_VERSION = 2
 
 if pyautogui is not None:  # pragma: no branch - depends on workstation
     pyautogui.PAUSE = 0.3
@@ -62,12 +64,12 @@ if pyautogui is not None:  # pragma: no branch - depends on workstation
 
 
 DEFAULT_COORDS: Dict[str, Any] = {
+    "schema_version": COORDINATE_SCHEMA_VERSION,
     "_description": "Bloomberg OVML screen coordinates. Run 'calibrate' on this laptop.",
     "strip_date_start": [0, 0],
     "strip_date_end": [0, 0],
     "upper_strike": [0, 0],
     "lower_strike": [0, 0],
-    "spread_width": [0, 0],
     "calc_button": [0, 0],
     "avg_price_premium": [0, 0],
     "swap_price_value": [0, 0],
@@ -79,22 +81,26 @@ DEFAULT_COORDS: Dict[str, Any] = {
     "close_save_dialog": [0, 0],
 }
 
-COORD_LABELS = {
+CAPTURE_COORD_LABELS = {
     "strip_date_start": "Strip start date",
     "strip_date_end": "Strip end date",
-    "upper_strike": "Upper / ATM strike",
-    "lower_strike": "Lower strike result",
-    "spread_width": "Spread width input",
+    "upper_strike": "Leg 1 Buy Put - Avg Strike input/result",
+    "lower_strike": "Leg 2 Sell Put - Avg Strike input/result",
     "calc_button": "Calc button",
-    "avg_price_premium": "Premium result",
-    "swap_price_value": "Swap / forward reference",
+    "avg_price_premium": "Results - Average Price (put-spread premium)",
+    "swap_price_value": "Market Data - Wtd Swap Price",
     "valuation_time": "Source valuation date/time (required for import)",
+}
+
+SAVE_COORD_LABELS = {
     "save_tab": "Save tab",
     "save_deal_button": "Save Deal button",
     "bop_id_field": "BOP ID field",
     "save_confirm": "Confirm / OK button (optional)",
     "close_save_dialog": "Close save dialog / return to pricing",
 }
+
+COORD_LABELS = {**CAPTURE_COORD_LABELS, **SAVE_COORD_LABELS}
 
 _SHOULD_STOP = False
 _JOB_ID = re.compile(r"^bbg-screen-[0-9a-f]{32}$")
@@ -157,6 +163,11 @@ def load_coordinates(path: Path = COORDS_FILE) -> Dict[str, Any]:
         raise JobValidationError(f"Cannot read coordinate calibration: {exc}") from exc
     if not isinstance(raw, dict):
         raise JobValidationError("Coordinate calibration must be a JSON object")
+    if raw.get("schema_version") != COORDINATE_SCHEMA_VERSION:
+        raise JobValidationError(
+            "Coordinate calibration is from an older screen layout. "
+            "Run 'python bbg_ovml_bot.py calibrate' again."
+        )
     coords = dict(DEFAULT_COORDS)
     coords.update(raw)
     # Accept a calibration created by the first prototype.
@@ -168,7 +179,20 @@ def load_coordinates(path: Path = COORDS_FILE) -> Dict[str, Any]:
     return coords
 
 
-def calibrate() -> Dict[str, Any]:
+def validate_required_coordinates(coords: Mapping[str, Any], *, save_deal: bool = False) -> None:
+    """Fail before moving the cursor when a required screen target is missing."""
+    required = list(CAPTURE_COORD_LABELS)
+    if save_deal:
+        required.extend(("save_tab", "save_deal_button", "bop_id_field"))
+    missing = [name for name in required if not is_coordinate(coords.get(name))]
+    if missing:
+        raise JobValidationError(
+            "Uncalibrated required coordinate(s): " + ", ".join(missing)
+            + ". Run 'python bbg_ovml_bot.py calibrate' again."
+        )
+
+
+def calibrate(*, include_save_deal: bool = False) -> Dict[str, Any]:
     """Capture coordinates interactively on the Bloomberg workstation."""
     require_gui()
     print("\nBLOOMBERG OVML COORDINATE CALIBRATION")
@@ -177,12 +201,15 @@ def calibrate() -> Dict[str, Any]:
     if COORDS_FILE.exists():
         try:
             saved = json.loads(COORDS_FILE.read_text(encoding="utf-8"))
-            if isinstance(saved, dict):
+            if isinstance(saved, dict) and saved.get("schema_version") == COORDINATE_SCHEMA_VERSION:
                 coords.update(saved)
         except (OSError, json.JSONDecodeError):
             pass
     stopped = False
-    for field_key, label in COORD_LABELS.items():
+    labels = dict(CAPTURE_COORD_LABELS)
+    if include_save_deal:
+        labels.update(SAVE_COORD_LABELS)
+    for field_key, label in labels.items():
         existing = coords.get(field_key, [0, 0])
         print(f"\n  {label}; current={existing}. Hover and press SPACE...")
         try:
@@ -361,8 +388,7 @@ def validate_job(raw: Any, *, require_token: bool = False) -> Dict[str, Any]:
         if upper is not None and lower is not None and upper <= lower:
             raise JobValidationError(f"{location}: upper_strike must exceed lower_strike")
         if upper is not None and lower is not None and width is not None:
-            tolerance = max(1e-6, width * 1e-6)
-            if abs((upper - lower) - width) > tolerance:
+            if abs((upper - lower) - width) > PRICE_TOLERANCE:
                 raise JobValidationError(f"{location}: strikes and width are inconsistent")
         normalized.append({
             "key": key, "tenor": tenor.strip(), "band": band_text,
@@ -379,8 +405,8 @@ def validate_job(raw: Any, *, require_token: bool = False) -> Dict[str, Any]:
     if any(context.get(name) != revision_tokens.get(name) for name in revision_fields):
         raise JobValidationError("Job revision context is inconsistent")
 
-    # Server-downloaded jobs omit this flag and are capture-only. Creating a
-    # Bloomberg deal is an external write and therefore must be explicit.
+    # Server-downloaded jobs set this false. Creating a Bloomberg deal is an
+    # external write and therefore must be explicit.
     save_deal = raw.get("save_deal", False)
     if not isinstance(save_deal, bool):
         raise JobValidationError("save_deal must be true or false")
@@ -631,12 +657,30 @@ def _process_structure(
         upper_input, lower_input, width_input = (
             structure.get("upper_strike"), structure.get("lower_strike"), structure.get("width")
         )
-        if upper_input is not None:
-            controller.type_field(_coord(coords, "upper_strike"), _format_input(upper_input))
-        if lower_input is not None:
-            controller.type_field(_coord(coords, "lower_strike"), _format_input(lower_input))
-        elif width_input is not None:
-            controller.type_field(_coord(coords, "spread_width"), _format_input(width_input))
+
+        # OVML's Put Spread layout has no separate width field. For the normal
+        # RFQ job, calculate the dated strip once to obtain Wtd Swap Price,
+        # use it as the ATM upper strike, and derive the sold OTM leg as
+        # upper strike minus the requested USD/bbl width.
+        if upper_input is None:
+            controller.click(_coord(coords, "calc_button"))
+            controller.wait(job["calc_wait_seconds"])
+            initial_swap_raw = controller.copy_field(_coord(coords, "swap_price_value"))
+            row["raw_values"]["initial_swap_price_value"] = initial_swap_raw
+            upper_input = extract_number(initial_swap_raw)
+            if upper_input is None or upper_input <= 0:
+                raise CaptureError("Wtd Swap Price was missing; ATM strike could not be derived")
+        if lower_input is None:
+            lower_input = upper_input - width_input
+        if lower_input <= 0 or upper_input <= lower_input:
+            raise CaptureError("Derived put-spread strikes are not positive and ordered")
+        if abs((upper_input - lower_input) - width_input) > PRICE_TOLERANCE:
+            raise CaptureError("Configured strikes do not match the requested spread width")
+
+        row["input"]["upper_strike"] = upper_input
+        row["input"]["lower_strike"] = lower_input
+        controller.type_field(_coord(coords, "upper_strike"), _format_input(upper_input))
+        controller.type_field(_coord(coords, "lower_strike"), _format_input(lower_input))
         controller.click(_coord(coords, "calc_button"))
         controller.wait(job["calc_wait_seconds"])
 
@@ -659,10 +703,21 @@ def _process_structure(
         capture_ready = all(row[name] is not None and row[name] > 0 for name in numeric_fields)
         if capture_ready:
             observed_width = row["upper_strike"] - row["lower_strike"]
-            if observed_width <= 0 or abs(observed_width - structure["width"]) > 0.001:
+            if observed_width <= 0 or abs(observed_width - structure["width"]) > PRICE_TOLERANCE:
                 capture_ready = False
                 row["errors"].append(
                     f"strike width mismatch: expected {structure['width']}, captured {observed_width:g}"
+                )
+            if (
+                abs(row["upper_strike"] - upper_input) > PRICE_TOLERANCE
+                or abs(row["lower_strike"] - lower_input) > PRICE_TOLERANCE
+            ):
+                capture_ready = False
+                row["errors"].append("strike readback does not match the values entered")
+            if abs(row["upper_strike"] - row["swap_ref"]) > PRICE_TOLERANCE:
+                capture_ready = False
+                row["errors"].append(
+                    "ATM mismatch: Leg 1 strike does not match the final Wtd Swap Price"
                 )
         if not row["valuation_time"]:
             capture_ready = False
@@ -715,6 +770,9 @@ def execute_job(
     global _SHOULD_STOP
     _SHOULD_STOP = False
     normalized = validate_job(dict(job))
+    if not dry_run:
+        coords = load_coordinates() if coords is None else coords
+        validate_required_coordinates(coords, save_deal=normalized["save_deal"])
     output_dir = create_output_directory(job_path, normalized["job_id"], output_root)
     result_path = output_dir / "result.json"
     result: Dict[str, Any] = {
@@ -736,7 +794,6 @@ def execute_job(
         return result
 
     controller = controller or DesktopController()
-    coords = coords or load_coordinates()
     try:
         controller.install_stop_hotkey()
     except Exception as exc:
@@ -849,8 +906,10 @@ def _status() -> None:
     if COORDS_FILE.exists():
         try:
             coords = load_coordinates()
-            missing = [name for name in COORD_LABELS if not is_coordinate(coords.get(name))]
-            print("Uncalibrated fields: " + (", ".join(missing) if missing else "none"))
+            capture_missing = [name for name in CAPTURE_COORD_LABELS if not is_coordinate(coords.get(name))]
+            save_missing = [name for name in SAVE_COORD_LABELS if not is_coordinate(coords.get(name))]
+            print("Uncalibrated capture fields: " + (", ".join(capture_missing) if capture_missing else "none"))
+            print("Uncalibrated optional Save Deal fields: " + (", ".join(save_missing) if save_missing else "none"))
         except JobValidationError as exc:
             print(f"Coordinate error: {exc}")
 
@@ -858,7 +917,11 @@ def _status() -> None:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Bloomberg OVML screen evidence harvester")
     subparsers = parser.add_subparsers(dest="command")
-    subparsers.add_parser("calibrate", help="Capture screen coordinates")
+    calibrate_parser = subparsers.add_parser("calibrate", help="Capture screen coordinates")
+    calibrate_parser.add_argument(
+        "--include-save-deal", action="store_true",
+        help="Also calibrate optional controls that create a Bloomberg BOP deal",
+    )
     subparsers.add_parser("structures", help="Edit the legacy structure list")
     subparsers.add_parser("run", help="Run the legacy configured structures")
     subparsers.add_parser("dry-run", aliases=["dryrun", "test"], help="Validate legacy job without GUI")
@@ -878,7 +941,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
     try:
         if args.command == "calibrate":
-            calibrate()
+            calibrate(include_save_deal=args.include_save_deal)
         elif args.command == "structures":
             edit_structures()
         elif args.command == "run":

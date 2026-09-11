@@ -92,14 +92,14 @@ class TestBloombergScreenAutomationHTTP(unittest.TestCase):
             lower = upper - structure['width']
             raw = {
                 'upper_strike': str(upper), 'lower_strike': str(lower),
-                'premium': str(2.5 + index), 'swap_ref': str(75.25 + index),
+                'premium': str(2.5 + index), 'swap_ref': str(upper),
                 'valuation_time': '16:30:12', 'bop_id': f'BOPTEST{index + 1}',
             }
             rows.append({
                 'tenor': structure['tenor'], 'band': structure['band'], 'status': 'ok',
                 'source': 'SCREEN_AUTOMATION', 'upper_strike': upper,
                 'lower_strike': lower, 'premium': 2.5 + index,
-                'swap_ref': 75.25 + index, 'valuation_time': '16:30:12',
+                'swap_ref': upper, 'valuation_time': '16:30:12',
                 'captured_at': '2026-09-10T08:31:00Z', 'bop_id': f'BOPTEST{index + 1}',
                 'screenshot': f'{index + 1:03d}-{structure["tenor"]}-{structure["band"]}-after.png',
                 'raw_values': raw,

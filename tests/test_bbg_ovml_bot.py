@@ -46,7 +46,6 @@ def coordinates():
         "strip_date_end": [2, 2],
         "upper_strike": [3, 3],
         "lower_strike": [4, 4],
-        "spread_width": [5, 5],
         "calc_button": [6, 6],
         "avg_price_premium": [7, 7],
         "swap_price_value": [8, 8],
@@ -125,8 +124,31 @@ class JobValidationTests(unittest.TestCase):
         self.assertEqual(bot.extract_number("0.000 P"), 0.0)
         self.assertEqual(bot.extract_number("(1,234.50)"), -1234.5)
 
+    def test_old_coordinate_schema_requires_recalibration(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "coords.json"
+            path.write_text(json.dumps({"upper_strike": [10, 10]}), encoding="utf-8")
+            with self.assertRaisesRegex(bot.JobValidationError, "older screen layout"):
+                bot.load_coordinates(path)
+
 
 class JobExecutionTests(unittest.TestCase):
+    def test_live_run_preflights_coordinates_before_installing_hotkey(self):
+        payload = job_payload()
+        coords = coordinates()
+        coords["lower_strike"] = [0, 0]
+        controller = FakeController()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            with self.assertRaisesRegex(bot.JobValidationError, "lower_strike"):
+                bot.execute_job(
+                    payload, job_path=root / "job.json", coords=coords,
+                    controller=controller, output_root=root / "out",
+                )
+        self.assertFalse(controller.hotkey_installed)
+        self.assertEqual(controller.typed, [])
+        self.assertEqual(controller.clicked, [])
+
     def test_run_job_dry_run_cli_needs_no_gui(self):
         payload = job_payload()
         with tempfile.TemporaryDirectory() as temporary:
@@ -207,7 +229,9 @@ class JobExecutionTests(unittest.TestCase):
         )
         self.assertIn(((1, 1), "010127"), controller.typed)
         self.assertIn(((2, 2), "013127"), controller.typed)
-        self.assertIn(((5, 5), "10"), controller.typed)
+        self.assertIn(((3, 3), "87.036"), controller.typed)
+        self.assertIn(((4, 4), "77.036"), controller.typed)
+        self.assertEqual(controller.clicked.count((6, 6)), 2)
         self.assertTrue(controller.hotkey_installed)
         self.assertTrue(controller.hotkey_removed)
         validated = validate_screen_automation_result(payload, result)
@@ -232,6 +256,8 @@ class JobExecutionTests(unittest.TestCase):
         self.assertEqual(row["status"], "ok")
         self.assertEqual(row["bop_id"], "")
         self.assertFalse(result["save_deal"])
+        self.assertIn(((3, 3), "87.036"), controller.typed)
+        self.assertIn(((4, 4), "77.036"), controller.typed)
         self.assertNotIn((10, 10), controller.clicked)
         self.assertNotIn((11, 11), controller.clicked)
 
@@ -265,11 +291,39 @@ class JobExecutionTests(unittest.TestCase):
         self.assertNotIn((10, 10), controller.clicked)
         self.assertNotIn((11, 11), controller.clicked)
 
+    def test_final_swap_move_cannot_be_imported_as_atm(self):
+        payload = job_payload()
+        coords = coordinates()
+
+        class MovingSwapController(FakeController):
+            def __init__(self):
+                super().__init__({
+                    (3, 3): "87.036", (4, 4): "77.036", (7, 7): "3.430837 P",
+                    (9, 9): "09:30:00",
+                })
+                self.swap_reads = iter(("87.036", "87.050"))
+
+            def copy_field(self, coord, **kwargs):
+                if tuple(coord) == (8, 8):
+                    return next(self.swap_reads)
+                return super().copy_field(coord, **kwargs)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = bot.execute_job(
+                payload, job_path=root / "job.json", coords=coords,
+                controller=MovingSwapController(), output_root=root / "out",
+            )
+        row = result["rows"][0]
+        self.assertEqual(row["status"], "partial")
+        self.assertIn("ATM mismatch", " ".join(row["errors"]))
+        with self.assertRaisesRegex(Exception, "status must be ok"):
+            validate_screen_automation_result(payload, result)
+
     def test_error_captures_error_screenshot_and_preserves_result(self):
         payload = job_payload()
         coords = coordinates()
-        coords["spread_width"] = [0, 0]
-        controller = FakeController()
+        controller = FakeController(failures={(8, 8)})
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             result = bot.execute_job(
