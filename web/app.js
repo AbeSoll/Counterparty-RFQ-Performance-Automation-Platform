@@ -1498,7 +1498,7 @@ function getSessionPairs() {
     ? state.session.tenor_band_pairs
     : [];
   const seen = new Set();
-  return pairs.filter(pair => {
+  const valid = pairs.filter(pair => {
     const tenor = String(pair?.tenor || '').trim();
     const band = String(pair?.band || '').trim();
     const key = `${tenor.toLowerCase()}|${band}`;
@@ -1506,6 +1506,9 @@ function getSessionPairs() {
     seen.add(key);
     return true;
   }).map(pair => ({ tenor: String(pair.tenor).trim(), band: String(pair.band).trim() }));
+  return window.RFQStructureSorting
+    ? window.RFQStructureSorting.sortStructuresForDisplay(valid)
+    : valid;
 }
 
 function renderTenorBandPairs() {
@@ -1530,7 +1533,10 @@ function toggleTenorBandPair(tenor, band) {
   const index = pairs.findIndex(pair => pair.tenor === tenor && pair.band === band);
   if (index >= 0) pairs.splice(index, 1);
   else pairs.push({ tenor, band });
-  state.session.tenor_band_pairs = pairs;
+  const sorted = window.RFQStructureSorting
+    ? window.RFQStructureSorting.sortStructuresForDisplay(pairs)
+    : pairs;
+  state.session.tenor_band_pairs = sorted;
   renderTenorBandPairs();
 }
 
@@ -1561,6 +1567,9 @@ function handleAddTenor() {
   const formatted = formatTenorInput(raw);
   if (!state.session.tenors.includes(formatted)) {
     state.session.tenors.push(formatted);
+    if (window.RFQStructureSorting && window.RFQStructureSorting.sortTenors) {
+      state.session.tenors = window.RFQStructureSorting.sortTenors(state.session.tenors);
+    }
     renderTenorTags();
     newTenorInput.value = '';
   } else {
@@ -1592,13 +1601,18 @@ function applyTenorPreset(preset) {
       preset,
       sessionDate.value || state.session.date
     );
+    const sortedTenors = window.RFQStructureSorting && window.RFQStructureSorting.sortTenors
+      ? window.RFQStructureSorting.sortTenors(tenors)
+      : tenors;
     const preservedPairs = window.RFQTenorPresets.preservePairsForTenors(
       getSessionPairs(),
-      tenors
+      sortedTenors
     );
 
-    state.session.tenors = tenors;
-    state.session.tenor_band_pairs = preservedPairs;
+    state.session.tenors = sortedTenors;
+    state.session.tenor_band_pairs = window.RFQStructureSorting
+      ? window.RFQStructureSorting.sortStructuresForDisplay(preservedPairs)
+      : preservedPairs;
     renderTenorTags();
     showToast(`Applied ${preset.toUpperCase()} tenor preset`, 'success');
   } catch (error) {

@@ -15,14 +15,18 @@
 
   function tenorSortKey(tenor) {
     var value = String(tenor || '').trim();
-    var month = value.match(/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(\d{2})$/i);
+    var month = value.match(/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(\d{2}|\d{4})$/i);
     if (month) {
-      return [0, Number(month[2]), 0, MONTH_INDEX[month[1].toLowerCase()], value.toLowerCase()];
+      var yr = Number(month[2]);
+      yr = yr < 100 ? 2000 + yr : yr;
+      return [0, yr, 0, MONTH_INDEX[month[1].toLowerCase()], value.toLowerCase()];
     }
 
-    var quarter = value.match(/^Q([1-4])(\d{2})$/i);
+    var quarter = value.match(/^Q([1-4])(\d{2}|\d{4})$/i);
     if (quarter) {
-      return [0, Number(quarter[2]), 1, Number(quarter[1]), value.toLowerCase()];
+      var yr = Number(quarter[2]);
+      yr = yr < 100 ? 2000 + yr : yr;
+      return [0, yr, 1, Number(quarter[1]), value.toLowerCase()];
     }
 
     return [1, UNKNOWN_VALUE, 0, 0, value.toLowerCase()];
@@ -36,6 +40,10 @@
       if (leftKey[index] > rightKey[index]) return 1;
     }
     return 0;
+  }
+
+  function sortTenors(tenors) {
+    return (tenors || []).slice().sort(compareTenors);
   }
 
   function bandSortValue(band) {
@@ -59,6 +67,12 @@
   }
 
   return {
+    tenorSortKey: tenorSortKey,
+    compareTenors: compareTenors,
+    sortTenors: sortTenors,
+    bandSortValue: bandSortValue,
+    compareStructures: compareStructures,
     sortStructuresForDisplay: sortStructuresForDisplay
   };
 }));
+

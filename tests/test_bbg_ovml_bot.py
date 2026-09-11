@@ -80,6 +80,8 @@ class FakeController:
     def type_field(self, coord, value):
         self.typed.append((tuple(coord), value))
         self.actions.append(("type", tuple(coord), value))
+        self.values[tuple(coord)] = value
+
 
     def click(self, coord, **_kwargs):
         self.clicked.append(tuple(coord))
@@ -117,6 +119,36 @@ class JobValidationTests(unittest.TestCase):
             bot.validate_job(job_payload(tenor="Summer27"))
         with self.assertRaisesRegex(bot.JobValidationError, "width does not match"):
             bot.validate_job(job_payload(width=5.0))
+
+    def test_structures_are_sorted_in_canonical_business_order(self):
+        raw_pairs = [
+            {"tenor": "Jan27", "band": "-5"},
+            {"tenor": "Jan27", "band": "-8"},
+            {"tenor": "Feb27", "band": "-5"},
+            {"tenor": "Mar27", "band": "-5"},
+            {"tenor": "Feb27", "band": "-8"},
+            {"tenor": "Q127", "band": "-8"},
+            {"tenor": "Mar27", "band": "-8"},
+            {"tenor": "Q127", "band": "-5"},
+        ]
+        structures = [
+            {"key": f"{p['tenor']}|{p['band']}", "tenor": p["tenor"], "band": p["band"], "width": abs(float(p["band"]))}
+            for p in raw_pairs
+        ]
+        payload = job_payload()
+        payload["tenor_band_pairs"] = raw_pairs
+        payload["structures"] = structures
+        payload["tenors"] = list(dict.fromkeys(p["tenor"] for p in raw_pairs))
+        payload["bands"] = list(dict.fromkeys(p["band"] for p in raw_pairs))
+
+        validated = bot.validate_job(payload)
+        expected_keys = [
+            "Jan27|-5", "Jan27|-8", "Feb27|-5", "Feb27|-8",
+            "Mar27|-5", "Mar27|-8", "Q127|-5", "Q127|-8",
+        ]
+        self.assertEqual([s["key"] for s in validated["structures"]], expected_keys)
+        self.assertEqual([f"{p['tenor']}|{p['band']}" for p in validated["tenor_band_pairs"]], expected_keys)
+
 
     def test_downloaded_job_requires_server_token(self):
         payload = job_payload()
@@ -179,6 +211,32 @@ class JobExecutionTests(unittest.TestCase):
             results = list((root / "out").glob("*/result.json"))
         self.assertEqual(code, 0)
         self.assertEqual(len(results), 1)
+
+    def test_execute_job_dry_run_rows_are_sorted_canonically(self):
+        raw_pairs = [
+            {"tenor": "Mar27", "band": "-5"},
+            {"tenor": "Jan27", "band": "-8"},
+            {"tenor": "Feb27", "band": "-5"},
+            {"tenor": "Jan27", "band": "-5"},
+        ]
+        structures = [
+            {"key": f"{p['tenor']}|{p['band']}", "tenor": p["tenor"], "band": p["band"], "width": abs(float(p["band"]))}
+            for p in raw_pairs
+        ]
+        payload = job_payload()
+        payload["tenor_band_pairs"] = raw_pairs
+        payload["structures"] = structures
+        payload["tenors"] = list(dict.fromkeys(p["tenor"] for p in raw_pairs))
+        payload["bands"] = list(dict.fromkeys(p["band"] for p in raw_pairs))
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = bot.execute_job(payload, job_path=root / "job.json", dry_run=True, output_root=root / "out")
+            self.assertEqual(
+                [r["key"] for r in result["rows"]],
+                ["Jan27|-5", "Jan27|-8", "Feb27|-5", "Mar27|-5"],
+            )
+
 
     def test_dry_run_writes_unique_non_market_results_without_gui(self):
         payload = job_payload()
@@ -303,6 +361,42 @@ class JobExecutionTests(unittest.TestCase):
         ]
         non_screenshot_actions = [action for action in controller.actions if action[0] != "screenshot"]
         self.assertEqual(non_screenshot_actions[:6], expected_prefix)
+
+    def test_same_tenor_skips_retyping_dates(self):
+        raw_pairs = [
+            {"tenor": "Jan27", "band": "-5"},
+            {"tenor": "Jan27", "band": "-8"},
+            {"tenor": "Feb27", "band": "-5"},
+        ]
+        structures = [
+            {"key": f"{p['tenor']}|{p['band']}", "tenor": p["tenor"], "band": p["band"], "width": abs(float(p["band"]))}
+            for p in raw_pairs
+        ]
+        payload = job_payload()
+        payload["tenor_band_pairs"] = raw_pairs
+        payload["structures"] = structures
+        payload["tenors"] = ["Jan27", "Feb27"]
+        payload["bands"] = ["-5", "-8"]
+
+        coords = coordinates()
+        controller = FakeController({
+            (3, 3): "87.036", (4, 4): "82.036", (7, 7): "2.50 P",
+            (8, 8): "87.036", (9, 9): "09:30:00",
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = bot.execute_job(
+                payload, job_path=root / "job.json", coords=coords,
+                controller=controller, output_root=root / "out",
+            )
+        self.assertEqual(len(result["rows"]), 3)
+        self.assertTrue(all(r["status"] == "ok" for r in result["rows"]))
+
+        # Check typed dates: strip_date_start is coord (1, 1)
+        # Jan27 typed once, Feb27 typed once. Total typed for (1, 1) should be exactly 2, not 3!
+        date_start_types = [val for coord, val in controller.typed if coord == (1, 1)]
+        self.assertEqual(date_start_types, ["010127", "020127"])
+
 
     def test_failed_clipboard_read_stays_missing_and_prevents_save(self):
         payload = job_payload()

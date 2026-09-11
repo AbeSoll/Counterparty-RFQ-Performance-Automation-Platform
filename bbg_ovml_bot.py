@@ -337,6 +337,41 @@ def _timestamp(value: Any, name: str) -> str:
     return value.strip()
 
 
+_MONTH_INDEX = {
+    "jan": 0, "feb": 1, "mar": 2, "apr": 3, "may": 4, "jun": 5,
+    "jul": 6, "aug": 7, "sep": 8, "oct": 9, "nov": 10, "dec": 11,
+}
+
+
+def tenor_sort_key(tenor: object) -> tuple:
+    value = str(tenor or "").strip()
+    month = re.match(r"^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(\d{2}|\d{4})$", value, re.IGNORECASE)
+    if month:
+        yr = int(month.group(2))
+        yr = 2000 + yr if yr < 100 else yr
+        return (0, yr, 0, _MONTH_INDEX[month.group(1).lower()], value.lower())
+
+    quarter = re.match(r"^Q([1-4])(\d{2}|\d{4})$", value, re.IGNORECASE)
+    if quarter:
+        yr = int(quarter.group(2))
+        yr = 2000 + yr if yr < 100 else yr
+        return (0, yr, 1, int(quarter.group(1)), value.lower())
+
+    return (1, 999999, 0, 0, value.lower())
+
+
+def band_sort_value(band: object) -> float:
+    raw = str(band or "").strip()
+    try:
+        return abs(float(raw))
+    except ValueError:
+        return 999999.0
+
+
+def structure_sort_key(item: Mapping[str, Any]) -> tuple:
+    return (tenor_sort_key(item.get("tenor", "")), band_sort_value(item.get("band", "")), str(item.get("band", "")))
+
+
 def validate_job(raw: Any, *, require_token: bool = False) -> Dict[str, Any]:
     """Validate and normalize a screen automation job without touching the GUI."""
     if not isinstance(raw, dict):
@@ -417,10 +452,16 @@ def validate_job(raw: Any, *, require_token: bool = False) -> Dict[str, Any]:
         })
         normalized_pairs.append({"tenor": tenor.strip(), "band": band_text})
 
+    normalized.sort(key=structure_sort_key)
+    normalized_pairs = [{"tenor": s["tenor"], "band": s["band"]} for s in normalized]
     expected_tenors = list(dict.fromkeys(pair["tenor"] for pair in normalized_pairs))
     expected_bands = list(dict.fromkeys(pair["band"] for pair in normalized_pairs))
-    if raw.get("tenors") != expected_tenors or raw.get("bands") != expected_bands:
+    raw_tenors = raw.get("tenors")
+    raw_bands = raw.get("bands")
+    if (raw_tenors != expected_tenors and sorted(raw_tenors or [], key=tenor_sort_key) != expected_tenors) or \
+       (raw_bands != expected_bands and sorted(raw_bands or [], key=band_sort_value) != expected_bands and set(raw_bands or ()) != set(expected_bands)):
         raise JobValidationError("Job tenor/band metadata is inconsistent")
+
     revision_fields = ("session_id", "expected_revision_id", "expected_row_version")
     if any(context.get(name) != revision_tokens.get(name) for name in revision_fields):
         raise JobValidationError("Job revision context is inconsistent")
@@ -695,14 +736,17 @@ def _empty_row(structure: Mapping[str, Any], *, dry_run: bool = False) -> Dict[s
 def _process_structure(
     structure: Mapping[str, Any], index: int, job: Mapping[str, Any],
     coords: Mapping[str, Any], controller: Any, output_dir: Path,
+    previous_tenor: Optional[str] = None,
 ) -> Dict[str, Any]:
     row = _empty_row(structure)
+    same_tenor = bool(previous_tenor and structure.get("tenor") == previous_tenor)
     try:
-        controller.type_field(_coord(coords, "strip_date_start"), structure["date_start"])
-        controller.type_field(
-            _coord(coords, "strip_period_count"), str(structure["strip_period_count"])
-        )
-        controller.type_field(_coord(coords, "strip_date_end"), structure["date_end"])
+        if not same_tenor:
+            controller.type_field(_coord(coords, "strip_date_start"), structure["date_start"])
+            controller.type_field(
+                _coord(coords, "strip_period_count"), str(structure["strip_period_count"])
+            )
+            controller.type_field(_coord(coords, "strip_date_end"), structure["date_end"])
         upper_input, lower_input, width_input = (
             structure.get("upper_strike"), structure.get("lower_strike"), structure.get("width")
         )
@@ -712,11 +756,19 @@ def _process_structure(
         # use it as the ATM upper strike, and derive the sold OTM leg as
         # upper strike minus the requested USD/bbl width.
         if upper_input is None:
-            controller.click(_coord(coords, "calc_button"))
-            controller.wait(job["calc_wait_seconds"])
-            initial_swap_raw = controller.copy_field(_coord(coords, "swap_price_value"))
-            row["raw_values"]["initial_swap_price_value"] = initial_swap_raw
-            upper_input = extract_number(initial_swap_raw)
+            if same_tenor:
+                try:
+                    initial_swap_raw = controller.copy_field(_coord(coords, "swap_price_value"))
+                    row["raw_values"]["initial_swap_price_value"] = initial_swap_raw
+                    upper_input = extract_number(initial_swap_raw)
+                except Exception:
+                    upper_input = None
+            if upper_input is None or upper_input <= 0:
+                controller.click(_coord(coords, "calc_button"))
+                controller.wait(job["calc_wait_seconds"])
+                initial_swap_raw = controller.copy_field(_coord(coords, "swap_price_value"))
+                row["raw_values"]["initial_swap_price_value"] = initial_swap_raw
+                upper_input = extract_number(initial_swap_raw)
             if upper_input is None or upper_input <= 0:
                 raise CaptureError("Wtd Swap Price was missing; ATM strike could not be derived")
         if lower_input is None:
@@ -854,12 +906,17 @@ def execute_job(
         _atomic_write_json(result_path, result)
         return result
     try:
+        previous_tenor: Optional[str] = None
         for index, structure in enumerate(normalized["structures"]):
-            row = _process_structure(structure, index, normalized, coords, controller, output_dir)
+            row = _process_structure(
+                structure, index, normalized, coords, controller, output_dir,
+                previous_tenor=previous_tenor,
+            )
             result["rows"].append(row)
             _atomic_write_json(result_path, result)
             if row["status"] == "stopped":
                 break
+            previous_tenor = structure.get("tenor") if row["status"] in ("ok", "partial") else None
     finally:
         try:
             controller.remove_stop_hotkey()

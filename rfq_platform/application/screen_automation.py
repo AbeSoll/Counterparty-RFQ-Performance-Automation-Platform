@@ -15,6 +15,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Mapping
 from uuid import uuid4
 
+from rfq_platform.domain.rules import structure_sort_key
 from rfq_platform.domain.time import normalize_valuation_timestamp
 
 
@@ -186,7 +187,7 @@ def _normalise_pairs(tenor_band_pairs):
             raise ScreenAutomationValidationError(f"Duplicate requested structure: {tenor}|{band}.")
         identities.add(identity)
         pairs.append({"tenor": tenor, "band": band, "width": width})
-    return pairs
+    return sorted(pairs, key=structure_sort_key)
 
 
 def _revision_context(session_id, rfq_date, expected_revision_id, expected_row_version):
