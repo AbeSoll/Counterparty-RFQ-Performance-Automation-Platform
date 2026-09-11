@@ -43,6 +43,7 @@ def job_payload(*, tenor="Jan27", band="-10", width=10.0):
 def coordinates():
     return {
         "strip_date_start": [1, 1],
+        "strip_period_count": [5, 5],
         "strip_date_end": [2, 2],
         "upper_strike": [3, 3],
         "lower_strike": [4, 4],
@@ -58,7 +59,7 @@ def coordinates():
 
 
 class FakeController:
-    def __init__(self, values=None, failures=None, screenshot_bytes=None):
+    def __init__(self, values=None, failures=None, screenshot_bytes=b"\x89PNG\r\n\x1a\nfake"):
         self.values = values or {}
         self.failures = set(failures or ())
         self.typed = []
@@ -68,6 +69,7 @@ class FakeController:
         self.screenshot_bytes = screenshot_bytes
         self.hotkey_installed = False
         self.hotkey_removed = False
+        self.actions = []
 
     def install_stop_hotkey(self):
         self.hotkey_installed = True
@@ -77,15 +79,19 @@ class FakeController:
 
     def type_field(self, coord, value):
         self.typed.append((tuple(coord), value))
+        self.actions.append(("type", tuple(coord), value))
 
     def click(self, coord, **_kwargs):
         self.clicked.append(tuple(coord))
+        self.actions.append(("click", tuple(coord)))
 
     def wait(self, seconds):
         self.waited.append(seconds)
+        self.actions.append(("wait", seconds))
 
     def copy_field(self, coord, **_kwargs):
         key = tuple(coord)
+        self.actions.append(("copy", key))
         if key in self.failures:
             raise bot.CaptureError("stale clipboard")
         return self.values[key]
@@ -93,6 +99,7 @@ class FakeController:
     def screenshot(self, path):
         path = Path(path)
         self.screenshots.append(path)
+        self.actions.append(("screenshot", path.name))
         if self.screenshot_bytes is not None:
             path.write_bytes(self.screenshot_bytes)
 
@@ -102,6 +109,8 @@ class JobValidationTests(unittest.TestCase):
         self.assertEqual(bot.tenor_to_screen_dates("Jan27"), ("010127", "013127"))
         self.assertEqual(bot.tenor_to_screen_dates("Feb28"), ("020128", "022928"))
         self.assertEqual(bot.tenor_to_screen_dates("Q227"), ("040127", "063027"))
+        self.assertEqual(bot.tenor_to_screen_inputs("Jan27"), ("010127", 1, "013127"))
+        self.assertEqual(bot.tenor_to_screen_inputs("Q127"), ("010127", 3, "033127"))
 
     def test_unknown_tenor_and_inconsistent_width_are_rejected(self):
         with self.assertRaisesRegex(bot.JobValidationError, "Unsupported tenor"):
@@ -123,6 +132,14 @@ class JobValidationTests(unittest.TestCase):
         self.assertIsNone(bot.extract_number("N/A"))
         self.assertEqual(bot.extract_number("0.000 P"), 0.0)
         self.assertEqual(bot.extract_number("(1,234.50)"), -1234.5)
+
+    def test_extract_valuation_time_supports_hh_mm(self):
+        self.assertEqual(bot.extract_valuation_time("09:37"), "09:37:00")
+        self.assertEqual(bot.extract_valuation_time("17:31"), "17:31:00")
+        self.assertEqual(bot.extract_valuation_time("17:31:45"), "17:31:45")
+        self.assertEqual(bot.extract_valuation_time("Valuation Date: 08/11/26 17:31"), "17:31:00")
+        self.assertEqual(bot.extract_valuation_time("2026-08-11T17:31:00Z"), "2026-08-11T17:31:00Z")
+        self.assertEqual(bot.extract_valuation_time("invalid"), "")
 
     def test_old_coordinate_schema_requires_recalibration(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -228,6 +245,7 @@ class JobExecutionTests(unittest.TestCase):
             {"before": expected_hash, "after": expected_hash},
         )
         self.assertIn(((1, 1), "010127"), controller.typed)
+        self.assertIn(((5, 5), "1"), controller.typed)
         self.assertIn(((2, 2), "013127"), controller.typed)
         self.assertIn(((3, 3), "87.036"), controller.typed)
         self.assertIn(((4, 4), "77.036"), controller.typed)
@@ -260,6 +278,31 @@ class JobExecutionTests(unittest.TestCase):
         self.assertIn(((4, 4), "77.036"), controller.typed)
         self.assertNotIn((10, 10), controller.clicked)
         self.assertNotIn((11, 11), controller.clicked)
+
+    def test_quarter_sets_three_striplets_before_first_calculation(self):
+        payload = job_payload(tenor="Q127")
+        coords = coordinates()
+        controller = FakeController({
+            (3, 3): "87.036", (4, 4): "77.036", (7, 7): "3.430837 P",
+            (8, 8): "87.036", (9, 9): "09:30:00",
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = bot.execute_job(
+                payload, job_path=root / "job.json", coords=coords,
+                controller=controller, output_root=root / "out",
+            )
+        self.assertEqual(result["rows"][0]["status"], "ok")
+        expected_prefix = [
+            ("type", (1, 1), "010127"),
+            ("type", (5, 5), "3"),
+            ("type", (2, 2), "033127"),
+            ("click", (6, 6)),
+            ("wait", 3.0),
+            ("copy", (8, 8)),
+        ]
+        non_screenshot_actions = [action for action in controller.actions if action[0] != "screenshot"]
+        self.assertEqual(non_screenshot_actions[:6], expected_prefix)
 
     def test_failed_clipboard_read_stays_missing_and_prevents_save(self):
         payload = job_payload()

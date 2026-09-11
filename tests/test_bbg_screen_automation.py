@@ -303,6 +303,19 @@ class ScreenAutomationBenchmarkResultTests(unittest.TestCase):
         with self.assertRaisesRegex(ScreenAutomationValidationError, "RFQ date"):
             screen_result_to_benchmark_result(stale)
 
+    def test_hh_mm_valuation_time_is_normalized_to_hh_mm_ss(self):
+        job = make_job()
+        rows = [
+            make_row("Jan27", "-5", valuation_time="09:37"),
+            make_row("Feb27", "-10", valuation_time="17:31"),
+        ]
+        validated = validate_screen_automation_result(job, make_payload(job, rows))
+        self.assertEqual(validated["rows"][0]["valuation_time"], "09:37:00")
+        self.assertEqual(validated["rows"][1]["valuation_time"], "17:31:00")
+        benchmarks = screen_result_to_benchmark_result(validated)["benchmarks"]
+        self.assertEqual(benchmarks["Jan27|-5"]["timestamp"], "09:37:00")
+        self.assertEqual(benchmarks["Jan27|-5"]["valuation_at"], "2026-09-10T09:37:00+08:00")
+
     def test_application_contract_has_no_filesystem_or_web_adapter_imports(self):
         path = Path(__file__).resolve().parents[1] / "rfq_platform" / "application" / "screen_automation.py"
         tree = ast.parse(path.read_text(encoding="utf-8"))

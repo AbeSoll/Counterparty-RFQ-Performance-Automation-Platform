@@ -150,3 +150,25 @@ def test_delta_best_metrics():
     h_bnp = next(r for r in hist['rows'] if r['cp'] == 'BNP')
     assert h_anz['delta_best'] == 0.0 and h_anz['best_wins'] == 1
     assert h_bnp['delta_best'] == 0.05 and h_bnp['best_wins'] == 0
+
+
+def test_delta_best_calculated_when_cp_strikes_differ_from_bbg():
+    p = fixture()
+    # ANZ and BNP both have strikes differing from BBG's (80/75)
+    p['approved_cps']['ANZ']['quotes'][0]['atm_strike'] = 74.5
+    p['approved_cps']['ANZ']['quotes'][0]['lower_strike'] = 69.5
+    p['approved_cps']['BNP'] = dict(
+        rfq_a='00:04:00',
+        quotes=[dict(tenor='Jan27', band='-5', premium=2.56, atm_strike=74.18, lower_strike=69.18)]
+    )
+    res = comparison(p, 'Jan27', '-5')
+    assert res['best_premium'] == 2.5
+    assert res['best_cps'] == ['ANZ']
+    anz = next(r for r in res['rows'] if r['cp'] == 'ANZ')
+    bnp = next(r for r in res['rows'] if r['cp'] == 'BNP')
+    # delta_bbg is None due to strict strike mismatch
+    assert anz['delta'] is None
+    assert bnp['delta'] is None
+    # delta_best is populated against the best counterparty quote!
+    assert anz['delta_best'] == 0.0 and anz['is_best'] is True
+    assert bnp['delta_best'] == 0.06 and bnp['is_best'] is False

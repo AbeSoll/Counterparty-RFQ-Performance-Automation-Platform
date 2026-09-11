@@ -618,32 +618,35 @@
     const direct=data.rows.filter(r=>r.source==='Quoted');
     const quoted=direct.filter(r=>Number.isFinite(Number(r.premium)) && Number(r.premium)>0);
     const isPremiumMetric = activeMetric === 'premium';
-    const plotted = isPremiumMetric ? quoted : matched;
-    const best=matched.length ? matched.reduce((winner,row)=>Number(row.premium)<Number(winner.premium)?row:winner) : null;
-    const lowestQuoted=quoted.length ? quoted.reduce((winner,row)=>Number(row.premium)<Number(winner.premium)?row:winner) : null;
-    const spread=plotted.length>1?Math.max(...plotted.map(r=>Number(r.premium)))-Math.min(...plotted.map(r=>Number(r.premium))):null;
-    const q=data.quality || {};
+    const isBestMetric = activeMetric === 'best';
+    const bestEligible = data.rows.filter(r => r.delta_best != null);
+    const plotted = isPremiumMetric ? quoted : isBestMetric ? (bestEligible.length ? bestEligible : matched) : matched;
+    const bestWinner = data.best_premium != null ? data.rows.find(r => r.is_best) : null;
+    const best = matched.length ? matched.reduce((winner,row)=>Number(row.premium)<Number(winner.premium)?row:winner) : bestWinner;
+    const lowestQuoted = quoted.length ? quoted.reduce((winner,row)=>Number(row.premium)<Number(winner.premium)?row:winner) : null;
+    const spread = plotted.length > 1 ? Math.max(...plotted.map(r=>Number(r.premium))) - Math.min(...plotted.map(r=>Number(r.premium))) : null;
+    const q = data.quality || {};
     const responseRateText = q.official_response_rate != null ? `${Math.round(q.official_response_rate*100)}% (${q.panel_participating}/${q.panel_invited})` : `${direct.length} / ${data.rows.length}`;
 
-    const isBestMetric = activeMetric === 'best';
     const metricTitle = isPremiumMetric ? 'Direct Quoted Premiums by Counterparty' : isBestMetric ? 'Best Execution Leaderboard (Spread to Best)' : 'Best Execution Leaderboard (Δ vs BBG)';
-    const metricSub = isPremiumMetric ? 'Imported direct premiums · Bar colours identify counterparties' : isBestMetric ? 'USD/bbl above lowest comparable quote · 0.000 = Session Winner · Bar colours identify counterparties' : 'USD/bbl vs Bloomberg benchmark · Lower is cheaper · Bar colours identify counterparties';
+    const metricSub = isPremiumMetric ? 'Imported direct premiums · Bar colours identify counterparties' : isBestMetric ? 'USD/bbl above lowest quote · 0.000 = Session Winner · Bar colours identify counterparties' : 'USD/bbl vs Bloomberg benchmark · Lower is cheaper · Bar colours identify counterparties';
     const metricColHeader = isPremiumMetric ? 'Quoted Premium' : isBestMetric ? 'Δ vs Best' : 'Δ vs BBG';
 
+    const worstBestRow = bestEligible.length > 1 ? bestEligible.reduce((loser, row) => Number(row.delta_best) > Number(loser.delta_best) ? row : loser) : null;
+    const spreadToWorst = worstBestRow != null ? Number(worstBestRow.delta_best) : null;
     const worst = matched.length > 1 ? matched[matched.length - 1] : null;
-    const spreadToWorst = (worst && best) ? (Number(worst.premium) - Number(best.premium)) : null;
     const kpi2Title = isPremiumMetric ? 'Quoted Premium Range' : isBestMetric ? 'Best-to-Worst Spread' : 'Difference vs BBG';
     const kpi2Val = isPremiumMetric
       ? (spread != null ? `${num(spread)} USD/bbl` : 'Unavailable')
       : isBestMetric
       ? (spreadToWorst != null ? `${num(spreadToWorst)} USD/bbl` : 'Unavailable')
-      : (best ? `${signed(best.delta)} USD/bbl` : 'Unavailable');
+      : (best && best.delta != null ? `${signed(best.delta)} USD/bbl` : 'Unavailable');
     const kpi2Sub = isPremiumMetric
       ? `${quoted.length} direct premium${quoted.length===1?'':'s'} · no strike inference`
       : isBestMetric
-      ? (worst && best ? `${best.cp} → ${worst.cp} · Winner gap` : 'Need ≥2 quotes')
+      ? (bestWinner && worstBestRow ? `${bestWinner.cp} → ${worstBestRow.cp} · Winner gap` : 'Need ≥2 quotes')
       : 'CP premium − benchmark; indicative';
-    const kpi2Theme = isBestMetric ? 'cyan' : 'cyan';
+    const kpi2Theme = 'cyan';
 
     el('tdResults').innerHTML=`
       ${printHeaderHtml(window.TreasuryDashboard.session, data, `RFQ Comparison · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
@@ -744,15 +747,15 @@
     const barData = isPremiumMetric
       ? plotted.map(r => Number(r.premium))
       : isBestMetric
-      ? matched.map(r => r.delta_best)
+      ? plotted.map(r => r.delta_best)
       : matched.map(r => r.delta);
     const barColors = plotted.map(r => cpColor(r.cp));
 
     chart('tdPrices','bar',plotted.map(r=>r.cp),[{label:isPremiumMetric?'Quoted Premium (USD/bbl)':isBestMetric?'Spread to Best (USD/bbl)':'Δ vs BBG (USD/bbl)',data:barData,backgroundColor:barColors,borderColor:barColors,borderWidth:1,borderRadius:3}],barOptions(activeMetric));
     const points=plotted.filter(r=>r.seconds!=null).map(r=>({x:r.seconds/60,y:isPremiumMetric?Number(r.premium):isBestMetric?(r.delta_best??0):r.delta,cp:r.cp}));
     chart('tdLatency','scatter',[],[{label:`Response minutes / ${metricColHeader}`,data:points,backgroundColor:points.map(p=>cpColor(p.cp)),pointRadius:5,pointHoverRadius:7}],{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.cp}: ${num(c.raw.x,1)} min · ${isPremiumMetric?num(c.raw.y):isBestMetric?'+'+num(c.raw.y):signed(c.raw.y)} USD/bbl`}}},scales:{x:{title:{display:true,text:'Response duration (minutes)', font:{size:11, weight:'600'}},beginAtZero:true},y:{title:{display:true,text:`${metricColHeader} (USD/bbl)`, font:{size:11, weight:'600'}}}}});
-    if(!plotted.length) el('tdPrices').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">${isPremiumMetric?'No direct premiums were imported.':'No quotes with matching benchmark strikes.'}</p>`);
-    if(!points.length) el('tdLatency').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">No ${isPremiumMetric?'direct':'comparable'} quotes with valid response times.</p>`);
+    if(!plotted.length) el('tdPrices').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">${isPremiumMetric?'No direct premiums were imported.':isBestMetric?'No quotes available for spread to best.':'No quotes with matching benchmark strikes.'}</p>`);
+    if(!points.length) el('tdLatency').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">No ${isPremiumMetric||isBestMetric?'direct':'comparable'} quotes with valid response times.</p>`);
     el('tdResults').querySelector('[data-switch-metric="premium"]')?.addEventListener('click',()=>el('tdMetricPremium')?.click());
     bindTableEvents();
     syncUrlParams('daily', window.TreasuryDashboard.session);

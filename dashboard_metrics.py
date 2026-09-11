@@ -125,17 +125,19 @@ def comparison(payload, tenor, band):
             arrival=obj.get('rfq_a')))
 
     comparable_rows = [r for r in rows if r['comparable'] and r['premium'] is not None]
-    if comparable_rows:
-        best_prem_dec = min(_decimal(r['premium']) for r in comparable_rows)
+    quoted_rows = [r for r in rows if r.get('source') == 'Quoted' and r['premium'] is not None]
+    candidate_rows = comparable_rows if comparable_rows else quoted_rows
+    if candidate_rows:
+        best_prem_dec = min(_decimal(r['premium']) for r in candidate_rows)
         best_premium = _float(best_prem_dec)
-        best_cps = [r['cp'] for r in comparable_rows if abs(_decimal(r['premium']) - best_prem_dec) <= Decimal('0.0001')]
+        best_cps = [r['cp'] for r in candidate_rows if abs(_decimal(r['premium']) - best_prem_dec) <= Decimal('0.0001')]
     else:
         best_prem_dec = None
         best_premium = None
         best_cps = []
 
     for r in rows:
-        if r['comparable'] and r['premium'] is not None and best_prem_dec is not None:
+        if (r['comparable'] or r.get('source') == 'Quoted') and r['premium'] is not None and best_prem_dec is not None:
             d_best = _decimal(r['premium']) - best_prem_dec
             r['delta_best'] = _float(d_best)
             r['raw_delta_best'] = str(d_best)
@@ -181,12 +183,12 @@ def history(sessions, tenor, band):
         quoted_premiums = [value for value in quoted_premiums if value is not None]
         times = sorted(r['seconds'] for r in group if r['seconds'] is not None)
         deltas = [_decimal(r['raw_delta']) for r in matched]
-        deltas_best = [_decimal(r['raw_delta_best']) for r in matched if r.get('raw_delta_best') is not None]
+        deltas_best = [_decimal(r['raw_delta_best']) for r in group if r.get('raw_delta_best') is not None]
         mean_delta = _float(sum(deltas)/Decimal(len(deltas))) if deltas else None
         mean_delta_best = _float(sum(deltas_best)/Decimal(len(deltas_best))) if deltas_best else None
         mean_premium_decimal = sum(quoted_premiums, Decimal('0')) / Decimal(len(quoted_premiums)) if quoted_premiums else None
         mean_premium = _float(mean_premium_decimal) if mean_premium_decimal is not None else None
-        best_wins = sum(1 for r in matched if r.get('is_best'))
+        best_wins = sum(1 for r in group if r.get('is_best'))
         rows.append(dict(cp=cp,
             delta=mean_delta,
             delta_bbg=mean_delta,

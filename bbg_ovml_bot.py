@@ -48,6 +48,11 @@ try:
 except ImportError:  # pragma: no cover - host dependent
     keyboard = None
 
+try:
+    from PIL import ImageGrab  # type: ignore
+except ImportError:  # pragma: no cover - host dependent
+    ImageGrab = None
+
 
 CONFIG_DIR = Path(__file__).resolve().parent / "config"
 CONFIG_DIR.mkdir(exist_ok=True)
@@ -56,7 +61,7 @@ STRUCTURES_FILE = CONFIG_DIR / "ovml_structures.json"
 BOP_OUTPUT_FILE = CONFIG_DIR / "bop_harvest_latest.json"
 RESULTS_DIR = CONFIG_DIR / "ovml-results"
 PRICE_TOLERANCE = 0.001
-COORDINATE_SCHEMA_VERSION = 2
+COORDINATE_SCHEMA_VERSION = 3
 
 if pyautogui is not None:  # pragma: no branch - depends on workstation
     pyautogui.PAUSE = 0.3
@@ -67,6 +72,7 @@ DEFAULT_COORDS: Dict[str, Any] = {
     "schema_version": COORDINATE_SCHEMA_VERSION,
     "_description": "Bloomberg OVML screen coordinates. Run 'calibrate' on this laptop.",
     "strip_date_start": [0, 0],
+    "strip_period_count": [0, 0],
     "strip_date_end": [0, 0],
     "upper_strike": [0, 0],
     "lower_strike": [0, 0],
@@ -83,6 +89,7 @@ DEFAULT_COORDS: Dict[str, Any] = {
 
 CAPTURE_COORD_LABELS = {
     "strip_date_start": "Strip start date",
+    "strip_period_count": "Strip period / number of monthly striplets",
     "strip_date_end": "Strip end date",
     "upper_strike": "Leg 1 Buy Put - Avg Strike input/result",
     "lower_strike": "Leg 2 Sell Put - Avg Strike input/result",
@@ -279,8 +286,8 @@ def _finite_number(value: Any, name: str, *, positive: bool = False) -> Optional
     return number
 
 
-def tenor_to_screen_dates(tenor: str) -> tuple[str, str]:
-    """Convert a standard MMMYY or QnYY tenor to Bloomberg MMDDYY inputs."""
+def tenor_to_screen_inputs(tenor: str) -> tuple[str, int, str]:
+    """Convert MMMYY or QnYY to start date, striplet count, and end date."""
     compact = re.sub(r"[\s_-]", "", tenor).title()
     month_names = {calendar.month_abbr[number].casefold(): number for number in range(1, 13)}
     month_match = re.fullmatch(r"([A-Za-z]{3})(\d{2}|\d{4})", compact)
@@ -292,10 +299,12 @@ def tenor_to_screen_dates(tenor: str) -> tuple[str, str]:
             raise JobValidationError(f"Unsupported monthly tenor: {tenor}")
         year = 2000 + int(year_text) if len(year_text) == 2 else int(year_text)
         start_month, end_month = month, month
+        period_count = 1
     elif quarter_match:
         quarter, year_text = int(quarter_match.group(1)), quarter_match.group(2)
         year = 2000 + int(year_text) if len(year_text) == 2 else int(year_text)
         start_month, end_month = 1 + ((quarter - 1) * 3), quarter * 3
+        period_count = 3
     else:
         raise JobValidationError(
             f"Unsupported tenor '{tenor}'. Screen jobs require MMMYY or QnYY, for example Jan27 or Q127."
@@ -303,7 +312,17 @@ def tenor_to_screen_dates(tenor: str) -> tuple[str, str]:
     if not 2000 <= year <= 2099:
         raise JobValidationError(f"Unsupported tenor year in '{tenor}'")
     end_day = calendar.monthrange(year, end_month)[1]
-    return f"{start_month:02d}01{year % 100:02d}", f"{end_month:02d}{end_day:02d}{year % 100:02d}"
+    return (
+        f"{start_month:02d}01{year % 100:02d}",
+        period_count,
+        f"{end_month:02d}{end_day:02d}{year % 100:02d}",
+    )
+
+
+def tenor_to_screen_dates(tenor: str) -> tuple[str, str]:
+    """Compatibility helper returning only the two Bloomberg dates."""
+    date_start, _, date_end = tenor_to_screen_inputs(tenor)
+    return date_start, date_end
 
 
 def _timestamp(value: Any, name: str) -> str:
@@ -379,7 +398,7 @@ def validate_job(raw: Any, *, require_token: bool = False) -> Dict[str, Any]:
             raise JobValidationError(f"{location}.band must be numeric") from None
         if not math.isfinite(band_width) or band_width <= 0:
             raise JobValidationError(f"{location}.band must have a positive width")
-        date_start, date_end = tenor_to_screen_dates(tenor.strip())
+        date_start, period_count, date_end = tenor_to_screen_inputs(tenor.strip())
         upper = _finite_number(item.get("upper_strike"), f"{location}.upper_strike", positive=True)
         lower = _finite_number(item.get("lower_strike"), f"{location}.lower_strike", positive=True)
         width = _finite_number(item.get("width"), f"{location}.width", positive=True)
@@ -393,7 +412,8 @@ def validate_job(raw: Any, *, require_token: bool = False) -> Dict[str, Any]:
         normalized.append({
             "key": key, "tenor": tenor.strip(), "band": band_text,
             "description": str(item.get("description") or key), "date_start": date_start,
-            "date_end": date_end, "upper_strike": upper, "lower_strike": lower, "width": width,
+            "strip_period_count": period_count, "date_end": date_end,
+            "upper_strike": upper, "lower_strike": lower, "width": width,
         })
         normalized_pairs.append({"tenor": tenor.strip(), "band": band_text})
 
@@ -462,15 +482,20 @@ def extract_bop_id(text: str) -> str:
 
 
 def extract_valuation_time(text: str) -> str:
-    """Extract only a server-supported clock or ISO date/time from screen text."""
+    """Extract clock or ISO date/time from screen text."""
     if not isinstance(text, str):
         return ""
     match = re.search(
-        r"(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?"
-        r"|\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)",
+        r"(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?"
+        r"|\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?)",
         text.strip(),
     )
-    return match.group(0) if match else ""
+    if not match:
+        return ""
+    val = match.group(0)
+    if re.fullmatch(r"\d{2}:\d{2}", val):
+        return f"{val}:00"
+    return val
 
 
 class DesktopController:
@@ -519,7 +544,23 @@ class DesktopController:
 
     def screenshot(self, path: Path) -> None:
         _check_stop()
-        pyautogui.screenshot(str(path))
+        failures = []
+        if ImageGrab is not None:
+            try:
+                ImageGrab.grab(all_screens=True).save(path, format="PNG")
+            except Exception as exc:  # pragma: no cover - workstation dependent
+                failures.append(f"Pillow ImageGrab: {exc}")
+        if not path.is_file() or path.stat().st_size == 0:
+            try:
+                pyautogui.screenshot(str(path))
+            except Exception as exc:  # pragma: no cover - workstation dependent
+                failures.append(f"PyAutoGUI: {exc}")
+        if not path.is_file() or path.stat().st_size == 0:
+            detail = "; ".join(failures) or "no PNG file was produced"
+            raise CaptureError(
+                "Screen capture produced no image. Reinstall requirements and keep the desktop "
+                f"session unlocked. Details: {detail}"
+            )
 
     def wait(self, seconds: float) -> None:
         _check_stop()
@@ -592,11 +633,13 @@ def _coord(coords: Mapping[str, Any], name: str, *, required: bool = True) -> Op
 
 def _record_screenshot(
     controller: Any, output_dir: Path, row: Dict[str, Any], index: int, stage: str,
-) -> None:
+) -> bool:
     filename = f"{index + 1:03d}-{_safe_name(row['key'])}-{stage}.png"
     try:
         screenshot_path = output_dir / filename
         controller.screenshot(screenshot_path)
+        if not screenshot_path.is_file() or screenshot_path.stat().st_size == 0:
+            raise CaptureError("screenshot method returned without creating a PNG file")
         row["screenshots"][stage] = filename
         row["raw_values"]["screenshots"] = dict(row["screenshots"])
         if screenshot_path.is_file():
@@ -604,8 +647,10 @@ def _record_screenshot(
             hashes[stage] = _sha256_file(screenshot_path)
         if stage in ("after", "error") or not row["screenshot"]:
             row["screenshot"] = filename
+        return True
     except Exception as exc:
         row["evidence_errors"].append(f"{stage} screenshot failed: {exc}")
+        return False
 
 
 def _read_numeric(
@@ -632,7 +677,9 @@ def _empty_row(structure: Mapping[str, Any], *, dry_run: bool = False) -> Dict[s
         "key": structure["key"], "tenor": structure["tenor"], "band": structure["band"],
         "width": structure["width"],
         "input": {
-            "date_start": structure["date_start"], "date_end": structure["date_end"],
+            "date_start": structure["date_start"],
+            "strip_period_count": structure["strip_period_count"],
+            "date_end": structure["date_end"],
             "upper_strike": structure["upper_strike"], "lower_strike": structure["lower_strike"],
             "width": structure["width"],
         },
@@ -650,9 +697,16 @@ def _process_structure(
     coords: Mapping[str, Any], controller: Any, output_dir: Path,
 ) -> Dict[str, Any]:
     row = _empty_row(structure)
-    _record_screenshot(controller, output_dir, row, index, "before")
+    if not _record_screenshot(controller, output_dir, row, index, "before"):
+        row["captured_at"] = utc_now()
+        row["status"] = "error"
+        row["errors"].append("Required pre-capture screenshot evidence is unavailable")
+        return row
     try:
         controller.type_field(_coord(coords, "strip_date_start"), structure["date_start"])
+        controller.type_field(
+            _coord(coords, "strip_period_count"), str(structure["strip_period_count"])
+        )
         controller.type_field(_coord(coords, "strip_date_end"), structure["date_end"])
         upper_input, lower_input, width_input = (
             structure.get("upper_strike"), structure.get("lower_strike"), structure.get("width")
@@ -748,7 +802,9 @@ def _process_structure(
         if job["save_deal"]:
             complete = complete and bool(row["bop_id"])
         row["status"] = "ok" if complete and not row["errors"] else "partial"
-        _record_screenshot(controller, output_dir, row, index, "after")
+        if not _record_screenshot(controller, output_dir, row, index, "after"):
+            row["status"] = "partial"
+            row["errors"].append("Required post-capture screenshot evidence is unavailable")
     except KeyboardInterrupt:
         row["captured_at"] = utc_now()
         row["status"] = "stopped"
@@ -852,6 +908,8 @@ def _print_results(result: Mapping[str, Any]) -> None:
             f"  {row['key']}: {row['status']} | BOP={row.get('bop_id') or '-'} "
             f"| premium={row.get('premium')} | swap={row.get('swap_ref')}"
         )
+        for issue in [*(row.get("errors") or []), *(row.get("evidence_errors") or [])]:
+            print(f"    - {issue}")
     print(f"Result: {result['result_path']}")
 
 

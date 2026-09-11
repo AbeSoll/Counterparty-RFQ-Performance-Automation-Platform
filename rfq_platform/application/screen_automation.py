@@ -25,7 +25,7 @@ ATM_TOLERANCE = Decimal("0.001")
 _JOB_ID = re.compile(r"bbg-screen-[0-9a-f]{32}")
 _JOB_TOKEN = re.compile(r"[A-Za-z0-9_-]{20,128}")
 _BOP_ID = re.compile(r"BOP[A-Za-z0-9_]+", re.IGNORECASE)
-_CLOCK = re.compile(r"\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?")
+_CLOCK = re.compile(r"\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?")
 _NUMBER_FIELDS = ("upper_strike", "lower_strike", "premium", "swap_ref")
 
 
@@ -97,16 +97,18 @@ def _aware_timestamp(value, label):
 
 def _valuation_time(value):
     value = _text(value, "valuation_time", maximum=64, table_safe=True)
+    if re.fullmatch(r"\d{2}:\d{2}", value):
+        value = f"{value}:00"
     try:
         if _CLOCK.fullmatch(value):
             time.fromisoformat(value.replace("Z", "+00:00"))
-        elif re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?", value):
+        elif re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?", value):
             datetime.fromisoformat(value.replace("Z", "+00:00"))
         else:
             raise ValueError
     except ValueError:
         raise ScreenAutomationValidationError(
-            "valuation_time must be HH:MM:SS or an ISO date and time."
+            "valuation_time must be HH:MM, HH:MM:SS or an ISO date and time."
         ) from None
     return value
 
