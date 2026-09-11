@@ -697,11 +697,6 @@ def _process_structure(
     coords: Mapping[str, Any], controller: Any, output_dir: Path,
 ) -> Dict[str, Any]:
     row = _empty_row(structure)
-    if not _record_screenshot(controller, output_dir, row, index, "before"):
-        row["captured_at"] = utc_now()
-        row["status"] = "error"
-        row["errors"].append("Required pre-capture screenshot evidence is unavailable")
-        return row
     try:
         controller.type_field(_coord(coords, "strip_date_start"), structure["date_start"])
         controller.type_field(

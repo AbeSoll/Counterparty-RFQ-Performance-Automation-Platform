@@ -61,10 +61,11 @@ Do not calibrate the orange `3` as a width, and do not use the Leg 1 or Leg 2 in
 On the laptop that has the Bloomberg Terminal logged in:
 
 1. **Python** installed.
-2. Install the 3 required helper tools:
+2. Install the required helper tools:
    ```bash
-   pip install pyautogui pyperclip keyboard
+   pip install pyautogui pyperclip keyboard Pillow
    ```
+   *(or `pip install -r requirements.txt`)*
 3. Open **Bloomberg Terminal** and navigate to your **OVML** (Option Valuation) screen.
 4. Keep the OVML window in a fixed position on your screen (do not minimize it or move it around while the bot runs).
 
@@ -84,15 +85,18 @@ Before the bot can click and copy, it needs to know where the fields are on your
    - Press the **SPACEBAR** on your keyboard.
    - The bot records the `(X, Y)` position and moves to the next field.
 4. Follow the prompts for all required fields:
-   - **Strip start date** (e.g., date start box)
-   - **Strip end date** (e.g., date end box)
+   - **Strip start date** (e.g., start date box `01/04/27`)
+   - **Strip period / number of monthly striplets** (the middle box between dates, e.g. `3` for quarter or `1` for monthly)
+   - **Strip end date** (e.g., end date box `03/31/27`)
    - **Leg 1 Buy Put — Avg Strike**
    - **Leg 2 Sell Put — Avg Strike**
    - **Calc button**
    - **Results — Average Price** (net put-spread premium)
    - **Market Data — Wtd Swap Price**
-   - **Valuation time**
+   - **Valuation time** (e.g., `09:37` or `17:31`)
 5. When finished, coordinates are automatically saved to `config/ovml_coords.json`.
+
+> **Note:** The bot captures clean screenshot evidence **after** each structure is priced, saving the final screen with strikes, swap price, and net premium for auditable proof. Pre-capture ("before") screenshots are omitted to keep the run fast and focused on actual pricing evidence.
 
 > **Note:** You only need to do this **once**. You only repeat calibration if you change your screen resolution or move the Bloomberg window to another monitor.
 
