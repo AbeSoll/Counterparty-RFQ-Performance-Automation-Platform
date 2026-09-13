@@ -157,7 +157,6 @@ const clearBtn = $('#clearBtn');
 const emptyState = $('#emptyState');
 const statsRow = $('#statsRow');
 const statCP = $('#statCP');
-const statSelectedStrategy = $('#statSelectedStrategy');
 const statQuotes = $('#statQuotes');
 const statCoverageBreakdown = $('#statCoverageBreakdown');
 const statConfidence = $('#statConfidence');
@@ -2633,10 +2632,6 @@ function renderParseResults(data) {
 
   // Stats Card
   statCP.textContent = data.cp_name;
-  if (statSelectedStrategy) {
-    const strat = data.selected_strategy || (data.provenance && data.provenance.selected_strategy) || '';
-    statSelectedStrategy.textContent = strat ? strat.replace(/^cp_specific\./, '').replace(/^universal\./, '') : 'v' + (data.parser_version || '2.1.0');
-  }
 
   const coverage = data.coverage || {};
   const directCount = Number(coverage.direct_count ?? data.quotes.filter(q => !quoteIsSynthetic(q)).length);
