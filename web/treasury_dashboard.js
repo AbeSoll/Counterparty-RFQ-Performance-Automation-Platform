@@ -1,6 +1,6 @@
 /* Presentation only: financial aggregates are supplied by /api/dashboard. */
 (function () {
-  let charts = [], sequence = 0, mounted = false, lastData = null, lastView = 'daily', activeMetric = 'bbg', activeHighlightedCp = null, initialParamsApplied = false;
+  let charts = [], sequence = 0, mounted = false, lastData = null, lastView = 'daily', activeMetric = 'bbg', activeHighlightedCp = null, initialParamsApplied = false, activeHistorySubView = 'rankings', activePairwiseMode = 'winrate';
   const esc = v => String(v ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num = (v, digits=3) => {
     if (v == null || !Number.isFinite(Number(v))) return '—';
@@ -26,7 +26,9 @@
     if (mRaw) return `${mRaw[3]}/${mRaw[2]}/${mRaw[1]}`;
     return s;
   };
-  function destroy() { charts.forEach(c=>c.destroy()); charts=[]; }
+  let distributionObserver = null;
+  let selectedPanelCps = null;
+  function destroy() { distributionObserver?.disconnect(); distributionObserver = null; charts.forEach(c=>c.destroy()); charts=[]; }
 
   const CP_PALETTE = [
     brandPrimary(), '#2563eb', '#d97706', '#7c3aed', '#db2777',
@@ -311,8 +313,8 @@
           <div class="pbi-slicer-field">
             <label class="pbi-slicer-label">Analysis Metric</label>
             <div class="pbi-metric-slicer" id="tdMetricSlicer">
-              <button type="button" class="pbi-metric-btn is-active" data-metric="bbg" id="tdMetricBbg" title="Compare against Bloomberg benchmark (Savings = negative)">Δ vs BBG</button>
-              <button type="button" class="pbi-metric-btn" data-metric="best" id="tdMetricBest" title="Compare against winning quote in session (0.000 = Winner)">Δ vs Best</button>
+              <button type="button" class="pbi-metric-btn is-active" data-metric="bbg" id="tdMetricBbg" title="Compare against Bloomberg benchmark (negative = below benchmark; indicative)">Δ vs BBG</button>
+              <button type="button" class="pbi-metric-btn" data-metric="best" id="tdMetricBest" title="Compare against lowest BBG-strike-matched quote in session">Δ vs Best</button>
               <button type="button" class="pbi-metric-btn" data-metric="premium" id="tdMetricPremium" title="Show direct quoted premiums even when strikes are not comparable">Quoted Premium</button>
             </div>
           </div>
@@ -497,7 +499,7 @@
     body.innerHTML=`
       <div class="pbi-audit-banner ${hasAuditRecords ? 'is-verified' : ''}">
         <strong>${hasAuditRecords ? '✅ Audit Governance Verified' : 'ℹ️ Standard RFQ Governance State'}</strong>
-        <p>Official Panel Engagement Rate: <strong>${quality.official_response_rate != null ? Math.round(quality.official_response_rate * 100) + '%' : '100%'}</strong> (${quality.panel_participating ?? quality.direct_quotes} participating / ${quality.panel_invited ?? quality.rows} invited).</p>
+        <p>Recorded panel engagement: <strong>${quality.official_response_rate != null ? Math.round(quality.official_response_rate * 100) + '%' : 'Unavailable'}</strong> (${quality.panel_participating ?? quality.direct_quotes} participating / ${quality.panel_invited ?? 'unknown'} invited).</p>
       </div>
       <div class="pbi-audit-grid">
         <div class="pbi-audit-item"><span>Calculation Version</span><strong>${esc(data?.calculation_version || method.calculation_version || '2026.09.07.1')}</strong></div>
@@ -628,7 +630,7 @@
     const q = data.quality || {};
     const responseRateText = q.official_response_rate != null ? `${Math.round(q.official_response_rate*100)}% (${q.panel_participating}/${q.panel_invited})` : `${direct.length} / ${data.rows.length}`;
 
-    const metricTitle = isPremiumMetric ? 'Direct Quoted Premiums by Counterparty' : isBestMetric ? 'Best Execution Leaderboard (Spread to Best)' : 'Best Execution Leaderboard (Δ vs BBG)';
+    const metricTitle = isPremiumMetric ? 'Direct Quoted Premiums by Counterparty' : isBestMetric ? 'Comparable Quote Leaderboard (Spread to Best)' : 'Comparable Quote Leaderboard (Δ vs BBG)';
     const metricSub = isPremiumMetric ? 'Imported direct premiums · Bar colours identify counterparties' : isBestMetric ? 'USD/bbl above lowest quote · 0.000 = Session Winner · Bar colours identify counterparties' : 'USD/bbl vs Bloomberg benchmark · Lower is cheaper · Bar colours identify counterparties';
     const metricColHeader = isPremiumMetric ? 'Quoted Premium' : isBestMetric ? 'Δ vs Best' : 'Δ vs BBG';
 
@@ -650,7 +652,7 @@
 
     el('tdResults').innerHTML=`
       ${printHeaderHtml(window.TreasuryDashboard.session, data, `RFQ Comparison · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
-      
+
       <!-- Power BI Uniform KPI Scorecards Row -->
       ${!isPremiumMetric && !matched.length ? `<div class="deployment-warning" role="status"><span><strong>${quoted.length} direct premium${quoted.length===1?' was':'s were'} imported</strong>, but none are eligible for ${isBestMetric?'best-quote':'Bloomberg'} comparison because the CP strikes differ or are unavailable.</span>${quoted.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
       <div class="pbi-kpi-row">
@@ -658,9 +660,9 @@
           ? card('Lowest Direct Premium', lowestQuoted?`${num(lowestQuoted.premium)} USD/bbl`:'Unavailable', lowestQuoted?`${lowestQuoted.cp} · comparison not implied`:'No direct premium imported', 'blue')
           : card('Lowest Matched Premium', best?`${num(best.premium)} USD/bbl`:'Unavailable', best?`${best.cp} · comparable quote`:'Matching strikes required', 'emerald')}
         ${card(kpi2Title, kpi2Val, kpi2Sub, kpi2Theme)}
-        ${card('Panel Response Rate', responseRateText, q.explicit_declines ? `${q.explicit_declines} explicit pass recorded` : 'Direct quotes / invited panel', 'indigo')}
+        ${card(q.official_response_rate != null ? 'Recorded Panel Engagement' : 'Direct Quote Coverage', responseRateText, q.official_response_rate != null ? 'Quotes and explicit declines / known invitations' : 'Direct quotes / displayed panel; invitations incomplete', 'indigo')}
         ${isPremiumMetric
-          ? card('Direct Premium Coverage', `${quoted.length} / ${q.panel_invited ?? data.rows.length}`, 'Imported direct prices / invited panel', 'amber')
+          ? card('Direct Premium Coverage', `${quoted.length} / ${q.panel_invited ?? data.rows.length}`, 'Imported direct prices / displayed panel', 'amber')
           : card('Matched Quote Dispersion', spread==null?'Unavailable':`${num(spread)} USD/bbl`, `${matched.length} quotes with BBG strikes`, 'amber')}
       </div>
 
@@ -668,14 +670,14 @@
       <div class="pbi-cockpit-layout">
         <div class="pbi-cockpit-charts">
           ${panel(metricTitle, 'tdPrices', metricSub)}
-          ${panel(isPremiumMetric?'Response Duration vs Quoted Premium':'Response Duration vs Price Delta', 'tdLatency', isPremiumMetric?'Minutes from RFQ blast vs direct premium · Descriptive only':`Minutes from RFQ blast vs ${metricColHeader} · Fast & aggressive execution`)}
+          ${panel(isPremiumMetric?'Response Duration vs Quoted Premium':'Response Duration vs Price Delta', 'tdLatency', isPremiumMetric?'Minutes from RFQ blast vs direct premium · Descriptive only':`Minutes from RFQ blast vs ${metricColHeader} · Timing can reflect market movement`)}
         </div>
 
         <!-- Power BI Quote Matrix Table Visual (Right-Hand Execution Matrix) -->
         <article class="pbi-card pbi-matrix-card pbi-cockpit-table">
           <div class="pbi-visual-header">
             <div>
-              <h3 class="pbi-visual-title">Counterparty Quote Details &amp; Execution Matrix</h3>
+              <h3 class="pbi-visual-title">Counterparty Quote Details</h3>
               <span class="pbi-visual-sub">Tenor: <strong>${esc(el('tdTenor').value)}</strong> · Spread: <strong>${esc(el('tdBand').selectedOptions[0]?.textContent)}</strong> · BBG Net: <strong>${num(data.benchmark.premium)} USD/bbl</strong> (Strikes: ${num(data.benchmark.atm_strike)} / ${num(data.benchmark.lower_strike)} · Valuation: ${esc(data.benchmark.timestamp || 'Active')})</span>
             </div>
             <div class="pbi-visual-actions">
@@ -761,7 +763,435 @@
     syncUrlParams('daily', window.TreasuryDashboard.session);
   }
 
+  function renderBoxPlotCanvas(canvasId, items, isPremiumMetric, isBestMetric) {
+    const canvas = el(canvasId);
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    // Use layout pixels; bounding rectangles include the workspace's CSS zoom.
+    const width = Math.max(canvas.parentElement.clientWidth || 800, 640);
+    const height = 400;
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    canvas.style.width = width + 'px';
+    canvas.style.height = height + 'px';
+    ctx.scale(dpr, dpr);
+
+    const light = document.documentElement.getAttribute('data-theme') === 'light';
+    const textColor = light ? '#475569' : '#94a3b8';
+    const gridColor = light ? '#e2e8f0' : '#1e293b';
+
+    let allPoints = [];
+    const validItems = items.filter(r => {
+      const dist = isPremiumMetric ? r.distribution_premium : (isBestMetric ? r.distribution_best : r.distribution_bbg);
+      return dist && dist.points && dist.points.length;
+    });
+
+    if (!validItems.length) {
+      ctx.fillStyle = textColor;
+      ctx.font = '13px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('No distribution data available for selected scope', width / 2, height / 2);
+      return;
+    }
+
+    validItems.forEach(r => {
+      const dist = isPremiumMetric ? r.distribution_premium : (isBestMetric ? r.distribution_best : r.distribution_bbg);
+      allPoints.push(...dist.points);
+      allPoints.push(dist.min, dist.max, dist.lower_whisker, dist.upper_whisker);
+    });
+    if (!isPremiumMetric) allPoints.push(0);
+
+    const padY = 0.05 * (Math.max(...allPoints) - Math.min(...allPoints) || 0.1);
+    const yMin = Math.min(...allPoints) - padY;
+    const yMax = Math.max(...allPoints) + padY;
+
+    const pad = { top: 32, right: 28, bottom: validItems.length > 8 ? 85 : 60, left: 62 };
+    const plotW = width - pad.left - pad.right;
+    const plotH = height - pad.top - pad.bottom;
+    const yToPx = v => pad.top + ((yMax - v) / (yMax - yMin)) * plotH;
+
+    if (!isPremiumMetric && yMin < 0 && yMax > 0) {
+      const zeroY = yToPx(0);
+      ctx.fillStyle = light ? 'rgba(16, 185, 129, 0.06)' : 'rgba(16, 185, 129, 0.08)';
+      ctx.fillRect(pad.left, zeroY, plotW, pad.top + plotH - zeroY);
+      ctx.fillStyle = light ? 'rgba(239, 68, 68, 0.03)' : 'rgba(239, 68, 68, 0.05)';
+      ctx.fillRect(pad.left, pad.top, plotW, zeroY - pad.top);
+    }
+
+    ctx.strokeStyle = gridColor;
+    ctx.lineWidth = 1;
+    ctx.fillStyle = textColor;
+    ctx.font = '12px JetBrains Mono, monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+
+    const tickCount = 6;
+    for (let i = 0; i <= tickCount; i++) {
+      const val = yMin + (i / tickCount) * (yMax - yMin);
+      const y = yToPx(val);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(pad.left + plotW, y);
+      ctx.stroke();
+      const label = isPremiumMetric ? val.toFixed(3) : (val > 0 ? '+' : '') + val.toFixed(3);
+      ctx.fillText(label, pad.left - 8, y);
+    }
+
+    if (!isPremiumMetric) {
+      const zeroY = yToPx(0);
+      ctx.save();
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(pad.left, zeroY);
+      ctx.lineTo(pad.left + plotW, zeroY);
+      ctx.stroke();
+      ctx.fillStyle = '#64748b';
+      ctx.textAlign = 'left';
+      ctx.fillText(isBestMetric ? 'Lowest comparable quote (0.00)' : 'BBG Benchmark (0.00)', pad.left + 6, zeroY - 7);
+      ctx.restore();
+    }
+
+    const colCount = validItems.length;
+    const colWidth = plotW / colCount;
+    const columnHitBoxes = [];
+
+    validItems.forEach((r, idx) => {
+      const dist = isPremiumMetric ? r.distribution_premium : (isBestMetric ? r.distribution_best : r.distribution_bbg);
+      const cx = pad.left + (idx + 0.5) * colWidth;
+      const color = cpColor(r.cp);
+      const isEligible = dist.is_box_eligible;
+
+      columnHitBoxes.push({
+        x: pad.left + idx * colWidth,
+        width: colWidth,
+        item: r,
+        dist,
+        color
+      });
+
+      if (isEligible) {
+        const boxW = Math.min(colWidth * 0.55, 34);
+        const yQ1 = yToPx(dist.q1);
+        const yQ3 = yToPx(dist.q3);
+        const yMed = yToPx(dist.median);
+        const yLowWhisk = yToPx(dist.lower_whisker);
+        const yUpWhisk = yToPx(dist.upper_whisker);
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, yUpWhisk);
+        ctx.lineTo(cx, Math.min(yQ1, yQ3));
+        ctx.moveTo(cx, Math.max(yQ1, yQ3));
+        ctx.lineTo(cx, yLowWhisk);
+        ctx.moveTo(cx - boxW * 0.35, yUpWhisk);
+        ctx.lineTo(cx + boxW * 0.35, yUpWhisk);
+        ctx.moveTo(cx - boxW * 0.35, yLowWhisk);
+        ctx.lineTo(cx + boxW * 0.35, yLowWhisk);
+        ctx.stroke();
+
+        const boxTop = Math.min(yQ1, yQ3);
+        const boxHeight = Math.max(Math.abs(yQ1 - yQ3), 2);
+        ctx.fillStyle = color + '44';
+        ctx.fillRect(cx - boxW / 2, boxTop, boxW, boxHeight);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(cx - boxW / 2, boxTop, boxW, boxHeight);
+
+        ctx.strokeStyle = light ? '#0f172a' : '#ffffff';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(cx - boxW / 2, yMed);
+        ctx.lineTo(cx + boxW / 2, yMed);
+        ctx.stroke();
+
+        if (dist.outliers && dist.outliers.length) {
+          ctx.fillStyle = '#f59e0b';
+          ctx.strokeStyle = '#d97706';
+          ctx.lineWidth = 1;
+          dist.outliers.forEach(outVal => {
+            const oy = yToPx(outVal);
+            ctx.beginPath();
+            ctx.arc(cx, oy, 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          });
+        }
+
+        ctx.fillStyle = color + '99';
+        dist.points.forEach((pt, pIdx) => {
+          const jitter = ((pIdx % 5) - 2) * (boxW * 0.16);
+          const py = yToPx(pt);
+          ctx.beginPath();
+          ctx.arc(cx + jitter, py, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+      } else {
+        ctx.save();
+        ctx.strokeStyle = color + '66';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(cx, pad.top);
+        ctx.lineTo(cx, pad.top + plotH);
+        ctx.stroke();
+        ctx.restore();
+
+        const yMed = yToPx(dist.median);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx - 12, yMed);
+        ctx.lineTo(cx + 12, yMed);
+        ctx.stroke();
+
+        dist.points.forEach((pt, pIdx) => {
+          const py = yToPx(pt);
+          const jitter = ((pIdx % 3) - 1) * 6;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(cx + jitter, py, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        });
+      }
+
+      ctx.save();
+      ctx.fillStyle = textColor;
+      ctx.font = '12px JetBrains Mono, monospace';
+      if (validItems.length > 8) {
+        ctx.translate(cx, height - pad.bottom + 10);
+        ctx.rotate(-Math.PI / 4);
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(r.cp, 0, 0);
+
+        ctx.font = '11px JetBrains Mono, monospace';
+        ctx.fillStyle = isEligible ? '#64748b' : '#f59e0b';
+        ctx.fillText(isEligible ? `n=${dist.n}` : `n=${dist.n}·Strip`, 0, 11);
+      } else {
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(r.cp, cx, height - pad.bottom + 16);
+
+        ctx.font = '11px JetBrains Mono, monospace';
+        ctx.fillStyle = isEligible ? '#64748b' : '#f59e0b';
+        const nText = isEligible ? `n=${dist.n}` : `n=${dist.n} (Strip)`;
+        ctx.fillText(nText, cx, height - pad.bottom + 30);
+      }
+      ctx.restore();
+    });
+
+    let tooltip = canvas.parentElement.querySelector('.pbi-canvas-tooltip');
+    if (!tooltip) {
+      tooltip = document.createElement('div');
+      tooltip.className = 'pbi-canvas-tooltip';
+      tooltip.style.display = 'none';
+      canvas.parentElement.style.position = 'relative';
+      canvas.parentElement.appendChild(tooltip);
+    }
+
+    canvas.onmousemove = e => {
+      const cRect = canvas.getBoundingClientRect();
+      const mouseX = (e.clientX - cRect.left) * width / cRect.width;
+      const mouseY = (e.clientY - cRect.top) * height / cRect.height;
+
+      const hit = columnHitBoxes.find(b => mouseX >= b.x && mouseX <= b.x + b.width);
+      if (hit) {
+        const d = hit.dist;
+        tooltip.style.display = 'block';
+        tooltip.style.left = Math.min(mouseX + 15, width - 240) + 'px';
+        tooltip.style.top = Math.max(10, mouseY - 50) + 'px';
+        tooltip.innerHTML = `
+          <div style="font-weight:700;color:${hit.color};margin-bottom:4px;display:flex;justify-content:space-between;">
+            <span>${esc(hit.item.cp)}</span>
+            <span style="font-size:9.5px;color:#94a3b8;">${d.is_box_eligible ? 'Box Plot' : 'Strip Plot (n<5)'}</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 8px;font-size:10px;">
+            <span>Samples (n):</span><strong style="text-align:right;">${d.n}</strong>
+            <span>Median:</span><strong style="text-align:right;">${signed(d.median)}</strong>
+            <span>Q1 (25%):</span><strong style="text-align:right;">${signed(d.q1)}</strong>
+            <span>Q3 (75%):</span><strong style="text-align:right;">${signed(d.q3)}</strong>
+            <span>IQR Spread:</span><strong style="text-align:right;">${num(d.iqr)}</strong>
+            <span>Range:</span><strong style="text-align:right;">[${signed(d.min)}, ${signed(d.max)}]</strong>
+            ${d.outliers.length ? `<span>Outliers:</span><strong style="text-align:right;color:#f59e0b;">${d.outliers.length} pt(s)</strong>` : ''}
+          </div>
+          ${!d.is_box_eligible ? '<div style="margin-top:4px;font-size:9px;color:#f59e0b;">Display policy: n &lt; 5 uses points and median; this is not a confidence threshold.</div>' : ''}
+        `;
+      } else {
+        tooltip.style.display = 'none';
+      }
+    };
+
+    canvas.onmouseleave = () => {
+      tooltip.style.display = 'none';
+    };
+  }
+
+  function winRateColour(rate) {
+    const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+    const r = Math.max(0, Math.min(100, Number(rate) || 0));
+
+    let rgb;
+    if (isLight) {
+      // Light Mode: 0% = Crimson Red [190, 24, 24], 50% = Off-White Slate [241, 245, 249], 100% = Royal Blue [29, 78, 216]
+      if (r <= 50) {
+        const t = r / 50;
+        rgb = [
+          Math.round(190 + (241 - 190) * t),
+          Math.round(24 + (245 - 24) * t),
+          Math.round(24 + (249 - 24) * t)
+        ];
+      } else {
+        const t = (r - 50) / 50;
+        rgb = [
+          Math.round(241 + (29 - 241) * t),
+          Math.round(245 + (78 - 245) * t),
+          Math.round(249 + (216 - 249) * t)
+        ];
+      }
+    } else {
+      // Dark Mode: 0% = Deep Crimson [153, 27, 27], 50% = Slate Surface [30, 41, 59], 100% = Royal Blue [29, 78, 216]
+      if (r <= 50) {
+        const t = r / 50;
+        rgb = [
+          Math.round(153 + (30 - 153) * t),
+          Math.round(27 + (41 - 27) * t),
+          Math.round(27 + (59 - 27) * t)
+        ];
+      } else {
+        const t = (r - 50) / 50;
+        rgb = [
+          Math.round(30 + (29 - 30) * t),
+          Math.round(41 + (78 - 41) * t),
+          Math.round(59 + (216 - 59) * t)
+        ];
+      }
+    }
+
+    const linear = rgb.map(v => {
+      const s = v / 255;
+      return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    const luminance = linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+    const isDarkBg = !isLight || luminance < 0.42;
+    const textColor = isDarkBg ? '#ffffff' : '#0f172a';
+    const subtextColor = isDarkBg ? 'rgba(255, 255, 255, 0.82)' : 'rgba(15, 23, 42, 0.75)';
+
+    return `--win-bg:rgb(${rgb.join(',')});--win-text:${textColor};--win-subtext:${subtextColor};`;
+  }
+
+  function pairwiseTableHtml(pairwise, activeCps) {
+    if (!pairwise || !activeCps || !activeCps.length) {
+      return '<p class="td-empty" style="padding:16px;">No pairwise comparison data available for selected scope.</p>';
+    }
+    const cols = activeCps;
+    return `<div class="pbi-win-legend" aria-label="Win-rate diverging heatmap colour scale: Red indicates rarely cheaper, Slate indicates parity, Royal Blue indicates more often cheaper">
+      <div class="pbi-win-legend-main">
+        <div class="pbi-win-legend-title-wrap">
+          <span class="pbi-badge pbi-badge--primary">Diverging Heatmap</span>
+          <strong>Counterparty Head-to-Head Win-Rate</strong>
+          <span class="pbi-win-legend-sub">Row CP cheaper than Column CP in comparable sessions (%)</span>
+        </div>
+        <div class="pbi-win-scale-wrap">
+          <div class="pbi-win-gradient" aria-hidden="true"></div>
+          <div class="pbi-win-ticks">
+            <span>0% (Rarely Cheaper)</span>
+            <span>25%</span>
+            <span>50% (Parity)</span>
+            <span>75%</span>
+            <span>100% (More Often Cheaper)</span>
+          </div>
+        </div>
+      </div>
+      <div class="pbi-win-legend-meta">
+        <span><strong>Governance:</strong> Common sessions and strike-matched structures only. Ties count as non-wins for both CPs.</span>
+        <span><strong>Sample size:</strong> Shown as <code>(n=X)</code>. n &lt; 5 denotes sparse evidence. Click any cell for trade breakdown.</span>
+      </div>
+    </div><div class="pbi-table-wrap pbi-pairwise-wrap">
+      <table class="pbi-pairwise-table">
+        <thead>
+          <tr>
+            <th class="pbi-th-sticky">Counterparty (A ↓ vs B →)</th>
+            ${cols.map(cp => `<th>${cpLabel(cp)}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${cols.map(cpA => `
+            <tr>
+              <th class="pbi-th-sticky" scope="row">${cpLabel(cpA)}</th>
+              ${cols.map(cpB => {
+                if (cpA === cpB) return '<td class="pbi-matrix-cell pbi-cell--diagonal" title="Self comparison">—</td>';
+                const pair = pairwise[cpA]?.[cpB];
+                if (!pair || !pair.shared_sessions) return '<td class="pbi-matrix-cell pbi-cell--empty" title="No shared comparable structure in the same session">—</td>';
+                const winRate = pair.win_rate_pct;
+
+                const advText = pair.median_advantage != null ? `${pair.median_advantage > 0 ? '+' : ''}${pair.median_advantage.toFixed(3)} USD/bbl` : '—';
+                const sampleNote = pair.shared_sessions < 5 ? ' (Sparse sample, n < 5)' : '';
+                const tooltip = `${esc(cpA)} vs ${esc(cpB)}: Met in ${pair.shared_sessions} session(s)${sampleNote}. ${esc(cpA)} cheaper ${pair.wins} times (${winRate.toFixed(1)}%), dearer ${pair.losses} times, ${pair.ties} ties. Median price advantage: ${advText}. Click to view session details.`;
+
+                return `<td class="pbi-matrix-cell pbi-win-heat" style="${winRateColour(winRate)}" title="${tooltip}">
+                  <button type="button" class="pbi-pair-detail" data-pair-a="${esc(cpA)}" data-pair-b="${esc(cpB)}" aria-label="Inspect ${esc(cpA)} versus ${esc(cpB)}: ${pair.wins} wins, ${pair.losses} losses, ${pair.ties} ties in ${pair.shared_sessions} sessions">
+                    <span class="pbi-matrix-win-val">${winRate.toFixed(1)}%</span>
+                    <span class="pbi-matrix-sub">${pair.wins}W · ${pair.losses}L · ${pair.ties}T (n=${pair.shared_sessions})</span>
+                  </button>
+                </td>`;
+              }).join('')}
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>`;
+  }
+
+  function overlapTableHtml(overlapMatrix, activeCps) {
+    if (!overlapMatrix || !activeCps || !activeCps.length) {
+      return '<p class="td-empty" style="padding:16px;">No overlap data available for selected scope.</p>';
+    }
+    const cols = activeCps;
+    return `<div class="pbi-table-wrap pbi-pairwise-wrap">
+      <table class="pbi-pairwise-table">
+        <thead>
+          <tr>
+            <th class="pbi-th-sticky">Counterparty Pair</th>
+            ${cols.map(cp => `<th>${cpLabel(cp)}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>
+          ${cols.map(cpA => `
+            <tr>
+              <th class="pbi-th-sticky" scope="row">${cpLabel(cpA)}</th>
+              ${cols.map(cpB => {
+                if (cpA === cpB) return '<td class="pbi-matrix-cell pbi-cell--diagonal">—</td>';
+                const shared = overlapMatrix[cpA]?.[cpB] ?? 0;
+                if (!shared) return '<td class="pbi-matrix-cell pbi-cell--empty">0</td>';
+                let cellClass = 'pbi-overlap--sparse';
+                let confidence = 'Sparse evidence (n < 5)';
+                if (shared >= 10) { cellClass = 'pbi-overlap--high'; confidence = '10 or more shared sessions; count is not confidence'; }
+                else if (shared >= 5) { cellClass = 'pbi-overlap--mid'; confidence = '5–9 shared sessions; count is not confidence'; }
+                const tooltip = `${esc(cpA)} & ${esc(cpB)}: Shared ${shared} comparison session(s). ${confidence}.`;
+                return `<td class="pbi-matrix-cell ${cellClass}" title="${tooltip}">
+                  <span class="pbi-matrix-win-val">${shared}</span>
+                  <span class="pbi-matrix-sub">RFQs</span>
+                </td>`;
+              }).join('')}
+            </tr>
+          `).join('')}
+        </tbody>
+      </table>
+    </div>`;
+  }
+
   function historical(data) {
+    destroy();
     const isBestMetric = activeMetric === 'best';
     const isPremiumMetric = activeMetric === 'premium';
     const quotedObservations=data.observations.filter(r=>r.source==='Quoted' && Number.isFinite(Number(r.premium)) && Number(r.premium)>0);
@@ -773,7 +1203,7 @@
       : isBestMetric ? data.rows.filter(r=>r.delta_best!=null) : data.rows.filter(r=>r.delta!=null);
     const sampleCount = r => isPremiumMetric ? (r.premium_samples ?? 0) : (r.samples ?? 0);
     const urlParams = readUrlParams();
-    let activeCps = new Set(urlParams.cps && urlParams.cps.length ? urlParams.cps : matched.map(r=>r.cp));
+    let activeCps = new Set(urlParams.cps && urlParams.cps.length ? urlParams.cps : matched.slice(0,4).map(r=>r.cp));
 
     const isdaMatched = matched.filter(r => getCpClassification(r.cp) === 'ISDA');
     const nonIsdaMatched = matched.filter(r => getCpClassification(r.cp) === 'Non-ISDA');
@@ -784,12 +1214,12 @@
     });
 
     const metricTitle = isPremiumMetric ? 'Mean Direct Quoted Premium (USD/bbl)' : isBestMetric ? 'Mean Spread to Best Quote (USD/bbl)' : 'Mean Difference vs BBG (USD/bbl)';
-    const metricSub = isPremiumMetric ? 'Direct imported premiums · Bar colours identify counterparties' : isBestMetric ? 'Distance from session winning quote · 0.000 = Best execution · Bar colours identify counterparties' : 'Each RFQ has equal weight · Sample count indicated · Bar colours identify counterparties';
+    const metricSub = isPremiumMetric ? 'Direct imported premiums · Bar colours identify counterparties' : isBestMetric ? 'Distance from lowest comparable quote in session · 0.000 = Lowest comparable quote · Bar colours identify counterparties' : 'Each RFQ has equal weight · Sample count indicated · Bar colours identify counterparties';
     const metricColHeader = isPremiumMetric ? 'Mean Premium' : isBestMetric ? 'Mean Δ vs Best' : 'Mean Δ vs BBG';
     const obsColHeader = isPremiumMetric ? 'Quoted Premium (USD/bbl)' : isBestMetric ? 'Δ vs Best (USD/bbl)' : 'Δ vs BBG (USD/bbl)';
     const trendTitle = isPremiumMetric ? 'Direct Premium Trend by RFQ' : isBestMetric ? 'Spread to Best Quote Trend by RFQ' : 'Pricing Difference Trend by RFQ';
-    const trendSub = isPremiumMetric ? 'Imported direct prices · CP colours remain stable across views' : isBestMetric ? 'Dashed line is Winning Quote (0.00) · Multi-line indicator filter on right' : 'Dashed line is BBG (0.00) · Multi-line indicator filter on right';
-    const baselineLabel = isPremiumMetric ? null : isBestMetric ? 'Winning quote baseline (0.00)' : 'Bloomberg reference (0.00)';
+    const trendSub = isPremiumMetric ? 'Imported direct prices · CP colours remain stable across views' : isBestMetric ? 'Dashed line is Lowest comparable quote (0.00) · Multi-line indicator filter on right' : 'Dashed line is BBG (0.00) · Multi-line indicator filter on right';
+    const baselineLabel = isPremiumMetric ? null : isBestMetric ? 'Lowest comparable quote baseline (0.00)' : 'Bloomberg reference (0.00)';
 
     const sortedRows = isPremiumMetric
       ? [...data.rows].sort((a,b) => (a.mean_premium ?? 999999) - (b.mean_premium ?? 999999))
@@ -802,19 +1232,7 @@
       ? [...matched].sort((a,b) => (a.delta_best ?? 999) - (b.delta_best ?? 999))
       : matched;
 
-    el('tdResults').innerHTML=`
-      ${printHeaderHtml(window.TreasuryDashboard.session, data, `Historical Performance · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
-      
-      <div class="pbi-kpi-row">
-        ${card('RFQs in Scope', data.rfqs, 'Selected tenor and width', 'cyan')}
-        ${isPremiumMetric
-          ? card('Direct Premium Observations', observations.length, 'Imported direct prices', 'blue')
-          : card('Matched Observations', observations.length, 'BBG-matched strikes', 'blue')}
-        ${card(isPremiumMetric?'Quoted Counterparties':'Compared Counterparties', matched.length, 'At least 1 observation', 'indigo')}
-        ${card('Equal RFQ Weighting', '1.0 / RFQ', 'Tenors kept unblended', 'amber')}
-      </div>
-      ${!observations.length ? `<div class="deployment-warning" role="status"><span>${!isPremiumMetric&&quotedObservations.length?`<strong>${quotedObservations.length} direct premiums are available</strong>, but none have eligible matching strikes for this comparison.`:isPremiumMetric?'No direct premium observations are available in this date range and structure.':'No eligible price observations are available. Check CP strikes and benchmark coverage.'}</span>${!isPremiumMetric&&quotedObservations.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
-
+    const rankingsViewHtml = `
       <!-- Block 1: Bar Chart (Left) + Breakdown Table (Right) -->
       <div class="pbi-history-pair pbi-history-pair--overall">
         <article class="pbi-card pbi-visual-card">
@@ -923,10 +1341,252 @@
           <div id="tdObservations" class="pbi-table-wrap" style="max-height: 290px;"></div>
         </article>
       </div>
+    `;
+
+    const distributionViewHtml = `
+      <div class="pbi-distribution-layout">
+        <article class="pbi-card pbi-visual-card">
+          <div class="pbi-visual-header">
+            <div>
+              <h3 class="pbi-visual-title">Quote distribution · ${obsColHeader}</h3>
+              <span class="pbi-visual-sub">Min · Q1 · Median · Q3 · Max. Box: middle 50%; whiskers: observed values within 1.5 IQR. Points show individual observations.</span>
+            </div>
+            <div class="pbi-visual-actions">
+              <span class="pbi-badge">USD/bbl · Linear quartiles</span>
+            </div>
+          </div>
+          <div class="pbi-chart-container" style="height: 400px; position: relative;">
+            <canvas id="tdBoxPlot" role="img" aria-label="Quote distribution in USD per barrel. Numeric summary follows in the table."></canvas>
+          </div>
+        </article>
+
+        <article class="pbi-card pbi-matrix-card">
+          <div class="pbi-visual-header">
+            <div>
+              <h3 class="pbi-visual-title">Five-Number Summary &amp; Outlier Breakdown</h3>
+              <span class="pbi-visual-sub">Distribution metrics for all active counterparties</span>
+            </div>
+          </div>
+          <div class="pbi-table-wrap" style="max-height: 400px;">
+            <table class="pbi-table">
+              <thead>
+                <tr>
+                  <th>Counterparty</th>
+                  <th>Class</th>
+                  <th>Obs (n)</th>
+                  <th>Mode</th>
+                  <th>Min</th>
+                  <th>Q1</th>
+                  <th>Median</th>
+                  <th>Q3</th>
+                  <th>Max</th>
+                  <th>IQR</th>
+                  <th>Outliers</th>
+                </tr>
+              </thead>
+              <tbody>
+                ${sortedRows.map(r => {
+                  const dist = isPremiumMetric ? r.distribution_premium : (isBestMetric ? r.distribution_best : r.distribution_bbg);
+                  if (!dist) {
+                    return `<tr>
+                      <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)}</th>
+                      <td>${isdaBadge(r.cp)}</td>
+                      <td colspan="9" style="color:var(--text-muted);text-align:center;">No direct observations in scope</td>
+                    </tr>`;
+                  }
+                  const isEligible = dist.is_box_eligible;
+                  const modePill = isEligible
+                    ? '<span class="pbi-pill pbi-isda--yes">Box Plot</span>'
+                    : '<span class="pbi-pill pbi-delta--tight" title="Sample size n < 5; rendered as strip plot to prevent misleading quartile interpretation">Strip Plot (n&lt;5)</span>';
+                  const medPill = isPremiumMetric
+                    ? `<span class="pbi-pill pbi-premium-value">${num(dist.median)}</span>`
+                    : `<span class="pbi-pill ${dist.median < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(dist.median)}</span>`;
+                  return `<tr data-cp="${esc(r.cp)}">
+                    <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)}</th>
+                    <td>${isdaBadge(r.cp)}</td>
+                    <td><strong>${dist.n}</strong></td>
+                    <td>${modePill}</td>
+                    <td>${signed(dist.min)}</td>
+                    <td>${signed(dist.q1)}</td>
+                    <td>${medPill}</td>
+                    <td>${signed(dist.q3)}</td>
+                    <td>${signed(dist.max)}</td>
+                    <td>${num(dist.iqr)}</td>
+                    <td>${dist.outliers.length ? `<span class="pbi-pill pbi-delta--worse">${dist.outliers.length}</span>` : '0'}</td>
+                  </tr>`;
+                }).join('')}
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </div>
+    `;
+
+    const panelCps = data.active_pairwise_cps || sortedMatched.map(r=>r.cp);
+    const activeCpsList = selectedPanelCps == null ? panelCps : panelCps.filter(cp => selectedPanelCps.has(cp));
+
+    const winrateCardHtml = `
+      <article class="pbi-card pbi-matrix-card">
+        <div class="pbi-visual-header">
+          <div>
+            <h3 class="pbi-visual-title">Head-to-Head Pairwise Win-Rate Matrix (Same-session indicative quotes)</h3>
+            <span class="pbi-visual-sub">Wins / all shared comparable sessions (ties included in denominator). W = cheaper, L = dearer, T = tie within 0.001 USD/bbl. Positive advantage means row CP is cheaper.</span>
+          </div>
+          <div class="pbi-visual-actions">
+            <span class="pbi-badge">Pairwise Same-Session Filter</span>
+          </div>
+        </div>
+        ${pairwiseTableHtml(data.pairwise, activeCpsList)}
+      </article>
+    `;
+
+    const overlapCardHtml = `
+      <article class="pbi-card pbi-matrix-card">
+        <div class="pbi-visual-header">
+          <div>
+            <h3 class="pbi-visual-title">Shared comparable sessions</h3>
+            <span class="pbi-visual-sub">Number of shared comparison sessions between rotating counterparty pairs · Sparse evidence (n &lt; 5) highlighted</span>
+          </div>
+          <div class="pbi-visual-actions">
+            <span class="pbi-badge">Counts are not statistical confidence</span>
+          </div>
+        </div>
+        ${overlapTableHtml(data.overlap_matrix, activeCpsList)}
+      </article>
+    `;
+
+    const pairwiseViewHtml = `
+      <details class="pbi-panel-filter">
+        <summary>Choose counterparties (${activeCpsList.length} / ${panelCps.length})</summary>
+        <div class="pbi-panel-options">${panelCps.map(cp => `<label><input type="checkbox" data-panel-cp="${esc(cp)}" ${activeCpsList.includes(cp) ? 'checked' : ''}> ${esc(cp)}</label>`).join('')}</div>
+      </details>
+      <div class="pbi-pairwise-toolbar">
+        <div class="pbi-pairwise-mode-selector" role="group" aria-label="Matrix Display Mode">
+          <button type="button" class="pbi-mode-btn ${activePairwiseMode === 'winrate' ? 'is-active' : ''}" data-pwmode="winrate">
+            <span>⚔️</span> <span>Head-to-Head Win-Rate (%)</span>
+          </button>
+          <button type="button" class="pbi-mode-btn ${activePairwiseMode === 'overlap' ? 'is-active' : ''}" data-pwmode="overlap">
+            <span>🔗</span> <span>Comparison coverage</span>
+          </button>
+          <button type="button" class="pbi-mode-btn ${activePairwiseMode === 'both' ? 'is-active' : ''}" data-pwmode="both">
+            <span>📑</span> <span>View Both Matrices</span>
+          </button>
+        </div>
+        <div class="pbi-pairwise-toolbar-right">
+          <span class="pbi-badge">${activeCpsList.length} CPs with quotes · Includes CPs with no overlap</span>
+        </div>
+      </div>
+
+      <div class="pbi-pairwise-grid">
+        ${activePairwiseMode === 'winrate' ? winrateCardHtml : activePairwiseMode === 'overlap' ? overlapCardHtml : (winrateCardHtml + overlapCardHtml)}
+      </div>
+      <section id="tdPairEvidence" class="pbi-card pbi-pair-evidence" tabindex="-1" aria-live="polite">Select a populated win-rate cell to inspect its sessions and common structures.</section>
+    `;
+
+    el('tdResults').innerHTML=`
+      ${printHeaderHtml(window.TreasuryDashboard.session, data, `Historical Performance · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
+
+      <div class="pbi-kpi-row">
+        ${card('RFQs in Scope', data.rfqs, 'Selected tenor and width', 'cyan')}
+        ${isPremiumMetric
+          ? card('Direct Premium Observations', observations.length, 'Imported direct prices', 'blue')
+          : card('Matched Observations', observations.length, 'BBG-matched strikes', 'blue')}
+        ${card(isPremiumMetric?'Quoted Counterparties':'Compared Counterparties', matched.length, 'At least 1 observation', 'indigo')}
+        ${card('Equal RFQ Weighting', '1.0 / RFQ', 'Tenors kept unblended', 'amber')}
+      </div>
+      ${!observations.length ? `<div class="deployment-warning" role="status"><span>${!isPremiumMetric&&quotedObservations.length?`<strong>${quotedObservations.length} direct premiums are available</strong>, but none have eligible matching strikes for this comparison.`:isPremiumMetric?'No direct premium observations are available in this date range and structure.':'No eligible price observations are available. Check CP strikes and benchmark coverage.'}</span>${!isPremiumMetric&&quotedObservations.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
+
+      <p class="pbi-method-note">Indicative quote analysis · Matching strikes only for benchmark, best-quote and pairwise comparisons. Timing, quote side, size and contract terms require review. Historical averages are descriptive; panel selection and market effects remain.</p>
+      ${data.rfqs < 5 ? '<p class="pbi-method-note">Limited history: fewer than five RFQs. Percentages describe these observations only.</p>' : ''}
+      ${isPremiumMetric ? '<p class="pbi-method-note">Raw premiums may have different strikes or market conditions across sessions. They do not establish relative CP competitiveness. Pairwise matrices always use BBG-strike-matched quotes.</p>' : ''}
+
+      <!-- Sub-view Navigation Bar -->
+      <div class="pbi-subview-bar" role="group" aria-label="Historical Views">
+        <button type="button" class="pbi-subview-btn ${activeHistorySubView === 'rankings' ? 'is-active' : ''}" data-subview="rankings">
+          <span>📊</span> <span>Overview &amp; Rankings</span>
+        </button>
+        <button type="button" class="pbi-subview-btn ${activeHistorySubView === 'distribution' ? 'is-active' : ''}" data-subview="distribution">
+          <span>📦</span> <span>Spread Distribution (Box Plot)</span>
+        </button>
+        <button type="button" class="pbi-subview-btn ${activeHistorySubView === 'pairwise' ? 'is-active' : ''}" data-subview="pairwise">
+          <span>⚔️</span> <span>Head-to-Head Pairwise Matrix</span>
+        </button>
+      </div>
+
+      ${activeHistorySubView === 'rankings' ? rankingsViewHtml : activeHistorySubView === 'distribution' ? distributionViewHtml : pairwiseViewHtml}
 
       ${signoffHtml()}
     `;
     el('tdResults').querySelector('[data-switch-metric="premium"]')?.addEventListener('click',()=>el('tdMetricPremium')?.click());
+
+    el('tdResults').querySelectorAll('[data-subview], [data-pwmode]').forEach(btn => {
+      btn.setAttribute('aria-pressed', String(btn.classList.contains('is-active')));
+    });
+    el('tdResults').querySelectorAll('.pbi-subview-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const sub = btn.dataset.subview;
+        if (sub && sub !== activeHistorySubView) {
+          activeHistorySubView = sub;
+          historical(data);
+          el('tdResults').querySelector('[data-subview="' + sub + '"]')?.focus();
+        }
+      });
+    });
+
+    if (activeHistorySubView === 'distribution') {
+      renderBoxPlotCanvas('tdBoxPlot', sortedMatched, isPremiumMetric, isBestMetric);
+      const canvas = el('tdBoxPlot');
+      let previousWidth = canvas.parentElement.clientWidth;
+      distributionObserver = new ResizeObserver(entries => {
+        const width = canvas.parentElement.clientWidth;
+        if (Math.abs(width - previousWidth) > 1) {
+          previousWidth = width;
+          renderBoxPlotCanvas('tdBoxPlot', sortedMatched, isPremiumMetric, isBestMetric);
+        }
+      });
+      distributionObserver.observe(canvas.parentElement);
+      bindTableEvents();
+      return;
+    }
+
+    if (activeHistorySubView === 'pairwise') {
+      el('tdResults').querySelectorAll('[data-panel-cp]').forEach(input => {
+        input.addEventListener('change', () => {
+          selectedPanelCps = new Set(activeCpsList);
+          if (input.checked) selectedPanelCps.add(input.dataset.panelCp);
+          else selectedPanelCps.delete(input.dataset.panelCp);
+          const cp = input.dataset.panelCp;
+          historical(data);
+          el('tdResults').querySelector('.pbi-panel-filter').open = true;
+          [...el('tdResults').querySelectorAll('[data-panel-cp]')].find(n => n.dataset.panelCp === cp)?.focus();
+        });
+      });
+      el('tdResults').querySelectorAll('[data-pair-a]').forEach(button => {
+        button.addEventListener('click', () => {
+          const a = button.dataset.pairA, b = button.dataset.pairB;
+          const pair = data.pairwise[a][b];
+          const target = el('tdPairEvidence');
+          target.innerHTML = `<h3>${esc(a)} vs ${esc(b)} · Quote evidence</h3>
+            <p>${pair.wins} wins · ${pair.losses} losses · ${pair.ties} ties. Median advantage: ${signed(pair.median_advantage)} USD/bbl. Positive means ${esc(a)} is cheaper.</p>
+            <div class="pbi-table-wrap"><table class="pbi-table"><thead><tr><th>RFQ session</th><th>Common tenor / band</th><th>Advantage (USD/bbl)</th></tr></thead><tbody>
+            ${(pair.evidence || []).map(r => `<tr><td>${esc(r.session_id)}</td><td>${esc(r.structure_keys.join(', '))}</td><td>${signed(r.advantage)}</td></tr>`).join('')}
+            </tbody></table></div>${pair.evidence ? '' : '<p>Session details unavailable from this server version. Restart the application to load the updated analytics.</p>'}`;
+          target.focus();
+        });
+      });
+      el('tdResults').querySelectorAll('.pbi-mode-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.pwmode;
+          if (mode && mode !== activePairwiseMode) {
+            activePairwiseMode = mode;
+            historical(data);
+            el('tdResults').querySelector('[data-pwmode="' + mode + '"]')?.focus();
+          }
+        });
+      });
+      bindTableEvents();
+      return;
+    }
 
     const barData = isPremiumMetric
       ? sortedMatched.map(r => r.mean_premium)
@@ -1025,7 +1685,7 @@
         }
         return m.formatted;
       });
-      
+
       const datasets = activeList.map(cp => {
         const col = cpColorMap[cp] || '#64748b';
         return {
@@ -1195,11 +1855,11 @@
       document.querySelectorAll('.td-period').forEach(n=>n.hidden=!history);
       const token=++sequence; lastView=history?'history':'daily'; lastData=null; destroy(); el('tdResults').replaceChildren(); el('tdExport').disabled=true;
       el('tdStatus').textContent='Loading…';
-      
+
       const contextText = history
         ? `${formatDate(el('tdFrom').value)} to ${formatDate(el('tdTo').value)} · ${el('tdTenor').value}`
         : `RFQ ${session.session_id || 'Active'} · ${formatDate(session.date)} (${RFQDates.time(session.rfq_t, '—')} MYT)`;
-      
+
       el('tdContext').textContent = contextText;
 
       const params=new URLSearchParams({scope:history?'history':'daily',tenor:el('tdTenor').value,band:el('tdBand').value,from:el('tdFrom').value,to:el('tdTo').value});

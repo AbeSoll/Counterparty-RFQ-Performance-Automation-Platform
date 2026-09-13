@@ -44,9 +44,11 @@ def _quality(rows):
     priced_direct = sum(1 for row in rows if row.get('source') == 'Quoted' and _positive_decimal(row.get('premium')) is not None)
 
     panel_total = len(rows)
-    panel_invited = max(0, panel_total - uninvited)
+    invitation_unknown = sum(1 for row in rows if row.get('source') == 'Unavailable'
+                             and row.get('disposition') not in {'no_response', 'invited'})
+    panel_invited = max(0, panel_total - uninvited) if not invitation_unknown else None
     panel_participating = direct + declined  # Actively engaged (quoted or formal decline)
-    response_rate = round(panel_participating / panel_invited, 3) if panel_invited > 0 else None
+    response_rate = round(panel_participating / panel_invited, 3) if panel_invited else None
 
     return {
         'rows': panel_total,
@@ -59,6 +61,7 @@ def _quality(rows):
         'uninvited_counterparties': uninvited,
         'no_approved_response': no_response,
         'panel_invited': panel_invited,
+        'invitation_status_unknown': invitation_unknown,
         'panel_participating': panel_participating,
         'official_response_rate': response_rate,
         'excluded_from_comparison': panel_total - matched,
@@ -68,6 +71,156 @@ def _quality(rows):
 def _is_quarterly(tenor):
     text = str(tenor or '').strip().lower()
     return text.startswith('q') or text.startswith('1q') or text.startswith('2q') or text.startswith('3q') or text.startswith('4q')
+
+
+def _quantile(sorted_vals, q):
+    """Linear interpolation percentile (method='linear', standard in stats)."""
+    if not sorted_vals:
+        return 0.0
+    if len(sorted_vals) == 1:
+        return sorted_vals[0]
+    idx = (len(sorted_vals) - 1) * q
+    low = int(idx)
+    high = min(low + 1, len(sorted_vals) - 1)
+    weight = idx - low
+    return sorted_vals[low] * (1.0 - weight) + sorted_vals[high] * weight
+
+
+def _distribution_stats(raw_values, min_box_samples=5):
+    """Calculate five-number summary, IQR, whiskers, outliers, and raw points.
+
+    If len(raw_values) < min_box_samples, is_box_eligible is False, signaling
+    the UI to render as a strip plot (individual points + median tick) rather
+    than an unrepresentative box plot.
+    """
+    if not raw_values:
+        return None
+    vals = sorted(float(v) for v in raw_values if v is not None and Decimal(str(v)).is_finite())
+    if not vals:
+        return None
+    n = len(vals)
+    min_val = round(vals[0], 4)
+    max_val = round(vals[-1], 4)
+    med = _quantile(vals, 0.5)
+    q1 = _quantile(vals, 0.25)
+    q3 = _quantile(vals, 0.75)
+    iqr = q3 - q1
+    lower_fence, upper_fence = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+    inliers = [v for v in vals if lower_fence <= v <= upper_fence]
+    lower_whisker, upper_whisker = min(inliers), max(inliers)
+    outliers = [round(v, 4) for v in vals if v < lower_fence or v > upper_fence]
+    return {
+        'n': n,
+        'min': min_val,
+        'q1': round(q1, 4),
+        'median': round(med, 4),
+        'q3': round(q3, 4),
+        'max': max_val,
+        'iqr': round(iqr, 4),
+        'lower_whisker': round(lower_whisker, 4),
+        'upper_whisker': round(upper_whisker, 4),
+        'outliers': outliers,
+        'points': [round(v, 4) for v in vals],
+        'is_box_eligible': n >= min_box_samples,
+        'quantile_method': 'linear',
+        'whisker_method': 'observed_extrema_within_1.5_iqr',
+        'min_box_samples': min_box_samples,
+    }
+
+
+def _compute_pairwise_matrix(observations, all_cps):
+    """Compute head-to-head match-up win rates and pairwise overlap for rotating panels.
+
+    Only observations in the same RFQ session with comparable quotes are compared.
+    """
+    session_cp_deltas = {}
+    for r in observations:
+        if not r.get('comparable') or r.get('delta') is None:
+            continue
+        sid = r.get('session_id')
+        cp = r.get('cp')
+        if not sid or not cp:
+            continue
+        if sid not in session_cp_deltas:
+            session_cp_deltas[sid] = {}
+        # Combined records retain structure-level deltas: independently
+        # averaged baskets cannot establish a head-to-head price advantage.
+        values = r.get('structure_deltas')
+        if values is None:
+            values = {r.get('structure_key', 'selected_structure'): r.get('raw_delta', r['delta'])}
+        session_cp_deltas[sid][cp] = {
+            key: Decimal(str(value)) for key, value in values.items()
+            if value is not None and Decimal(str(value)).is_finite()
+        }
+
+    pairwise = {}
+    overlap_matrix = {cp1: {cp2: 0 for cp2 in all_cps} for cp1 in all_cps}
+
+    for cp1 in all_cps:
+        pairwise[cp1] = {}
+        for cp2 in all_cps:
+            if cp1 == cp2:
+                pairwise[cp1][cp2] = {
+                    'shared_sessions': 0,
+                    'wins': 0,
+                    'losses': 0,
+                    'ties': 0,
+                    'win_rate_pct': None,
+                    'median_advantage': None,
+                    'mean_advantage': None,
+                }
+                continue
+
+            shared = 0
+            cp1_wins = 0
+            cp2_wins = 0
+            ties = 0
+            advantages = []  # (delta_cp2 - delta_cp1): positive means cp1 is cheaper by X
+            evidence = []
+
+            for sid, cp_map in session_cp_deltas.items():
+                if cp1 in cp_map and cp2 in cp_map:
+                    d1 = cp_map[cp1]
+                    d2 = cp_map[cp2]
+                    common = sorted(set(d1) & set(d2))
+                    if not common:
+                        continue
+                    shared += 1
+                    diff = sum((d2[key] - d1[key] for key in common), Decimal('0')) / len(common)
+                    advantages.append(diff)
+                    evidence.append({'session_id': sid, 'structure_keys': common,
+                                     'advantage': float(diff)})
+                    if abs(diff) <= Decimal('0.001'):  # tie within 0.1 cent/bbl
+                        ties += 1
+                    elif diff > 0:
+                        cp1_wins += 1
+                    else:
+                        cp2_wins += 1
+
+            overlap_matrix[cp1][cp2] = shared
+            win_rate = round((cp1_wins / shared) * 100.0, 1) if shared > 0 else None
+            med_adv = float(round(median(advantages), 4)) if advantages else None
+            mean_adv = float(round(sum(advantages) / len(advantages), 4)) if advantages else None
+
+            pairwise[cp1][cp2] = {
+                'shared_sessions': shared,
+                'wins': cp1_wins,
+                'losses': cp2_wins,
+                'ties': ties,
+                'win_rate_pct': win_rate,
+                'median_advantage': med_adv,
+                'mean_advantage': mean_adv,
+                'tie_tolerance': 0.001,
+                'evidence': evidence,
+            }
+
+    active_cps = sorted({r['cp'] for r in observations
+                         if r.get('source') == 'Quoted' or r.get('comparable')})
+    return {
+        'matrix': pairwise,
+        'overlap_matrix': overlap_matrix,
+        'active_cps': active_cps,
+    }
 
 
 def comparison(payload, tenor, band):
@@ -117,7 +270,7 @@ def comparison(payload, tenor, band):
                 source = 'Unavailable'
                 status, comparison_reason = 'No approved response', 'no_response'
 
-        rows.append(dict(cp=cp, premium=q.get('premium') if q else None,
+        rows.append(dict(cp=cp, structure_key=f'{tenor}|{band}', premium=q.get('premium') if q else None,
             upper=q.get('atm_strike') if q else None, lower=q.get('lower_strike') if q else None,
             swap=q.get('swap_ref') if q else None, delta=_float(delta), raw_delta=str(delta) if delta is not None else None,
             comparable=bool(same), source=source, status=status, comparison_reason=comparison_reason, disposition=disp,
@@ -126,7 +279,7 @@ def comparison(payload, tenor, band):
 
     comparable_rows = [r for r in rows if r['comparable'] and r['premium'] is not None]
     quoted_rows = [r for r in rows if r.get('source') == 'Quoted' and r['premium'] is not None]
-    candidate_rows = comparable_rows if comparable_rows else quoted_rows
+    candidate_rows = comparable_rows
     if candidate_rows:
         best_prem_dec = min(_decimal(r['premium']) for r in candidate_rows)
         best_premium = _float(best_prem_dec)
@@ -137,7 +290,7 @@ def comparison(payload, tenor, band):
         best_cps = []
 
     for r in rows:
-        if (r['comparable'] or r.get('source') == 'Quoted') and r['premium'] is not None and best_prem_dec is not None:
+        if r['comparable'] and r['premium'] is not None and best_prem_dec is not None:
             d_best = _decimal(r['premium']) - best_prem_dec
             r['delta_best'] = _float(d_best)
             r['raw_delta_best'] = str(d_best)
@@ -189,6 +342,9 @@ def history(sessions, tenor, band):
         mean_premium_decimal = sum(quoted_premiums, Decimal('0')) / Decimal(len(quoted_premiums)) if quoted_premiums else None
         mean_premium = _float(mean_premium_decimal) if mean_premium_decimal is not None else None
         best_wins = sum(1 for r in group if r.get('is_best'))
+        dist_bbg = _distribution_stats(deltas)
+        dist_best = _distribution_stats(deltas_best)
+        dist_prem = _distribution_stats(quoted_premiums)
         rows.append(dict(cp=cp,
             delta=mean_delta,
             delta_bbg=mean_delta,
@@ -202,13 +358,22 @@ def history(sessions, tenor, band):
             best_wins=best_wins,
             samples=len(matched), responses=sum(r['source']=='Quoted' for r in group),
             median_seconds=median(times) if times else None,
-            p90_seconds=times[max(0, (9*len(times)+9)//10-1)] if times else None))
+            p90_seconds=times[max(0, (9*len(times)+9)//10-1)] if times else None,
+            distribution=dist_bbg,
+            distribution_bbg=dist_bbg,
+            distribution_best=dist_best,
+            distribution_premium=dist_prem))
     rows.sort(key=lambda r:(r['delta'] is None, r['delta'] or 0,r['cp']))
+    all_observed_cps = sorted(set(r['cp'] for r in observations))
+    pairwise_info = _compute_pairwise_matrix(observations, all_observed_cps)
     return dict(rows=rows, observations=observations, rfqs=applicable,
         scope={'mode': 'historical', 'tenor': tenor, 'band': band},
         method=_method('historical', 'equal_per_observation', 'one selected tenor and one protection width'),
         method_note='Equal weight per RFQ; direct quotes with matching BBG strikes only. Timing and contract conventions still require review. Response counts use in-scope RFQs, not confirmed invitations.',
         quality=_quality(observations),
+        pairwise=pairwise_info['matrix'],
+        overlap_matrix=pairwise_info['overlap_matrix'],
+        active_pairwise_cps=pairwise_info['active_cps'],
         calculation_version=CALCULATION_VERSION)
 
 
@@ -278,10 +443,11 @@ def history_combined(sessions, tenor_scope, band):
                 'matched_count': len(matched),
                 'quoted_count': len(quoted_premiums),
                 'requested_count': len(structures),
-                'coverage': _float(Decimal(len(matched)) / Decimal(len(structures)), 4),
+                'coverage': _float(Decimal(len(matched)) / Decimal(len(structures)), 4) if structures else None,
                 'response': response_seen,
                 'seconds': seconds,
                 'structure_keys': [f"{pair['tenor']}|{pair['band']}" for pair in structures],
+                'structure_deltas': {row['structure_key']: row['raw_delta'] for row in matched},
             })
 
     rows = []
@@ -292,6 +458,8 @@ def history_combined(sessions, tenor_scope, band):
         matched_observations = sum(record['matched_count'] for record in group)
         requested_for_cp = sum(record['requested_count'] for record in group)
         times = sorted(record['seconds'] for record in group if record['seconds'] is not None)
+        dist_bbg = _distribution_stats(rfq_values)
+        dist_prem = _distribution_stats(rfq_premiums)
         rows.append({
             'cp': cp,
             'delta': _float(sum(rfq_values, Decimal('0')) / Decimal(len(rfq_values))) if rfq_values else None,
@@ -306,11 +474,15 @@ def history_combined(sessions, tenor_scope, band):
             'coverage': _float(Decimal(matched_observations) / Decimal(requested_for_cp), 4) if requested_for_cp else None,
             'median_seconds': median(times) if times else None,
             'p90_seconds': times[max(0, (9 * len(times) + 9) // 10 - 1)] if times else None,
+            'distribution': dist_bbg,
+            'distribution_bbg': dist_bbg,
+            'distribution_premium': dist_prem,
         })
     rows.sort(key=lambda row: (row['delta'] is None, row['delta'] if row['delta'] is not None else 0, row['cp']))
 
     rfq_ids = sorted({record['session_id'] for record in records})
     matched_records = [record for record in records if record['raw_delta'] is not None]
+    pairwise_info = _compute_pairwise_matrix(records, sorted(all_cps))
     return {
         'rows': rows,
         'observations': records,
@@ -326,6 +498,9 @@ def history_combined(sessions, tenor_scope, band):
             'excluded_observations': max(0, requested_observations - sum(record['matched_count'] for record in records)),
             'status_counts': status_counts,
         },
+        'pairwise': pairwise_info['matrix'],
+        'overlap_matrix': pairwise_info['overlap_matrix'],
+        'active_pairwise_cps': pairwise_info['active_cps'],
         'calculation_version': CALCULATION_VERSION,
     }
 

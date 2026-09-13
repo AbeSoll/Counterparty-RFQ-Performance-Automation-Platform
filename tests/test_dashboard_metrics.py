@@ -124,9 +124,9 @@ def test_cp_disposition_and_panel_engagement():
     q = res['quality']
     assert q['explicit_declines'] == 1
     assert q['uninvited_counterparties'] == 1
-    assert q['panel_invited'] == 14  # 15 total CPs - 1 uninvited = 14
+    assert q['panel_invited'] is None  # Unrecorded invitations cannot be inferred.
     assert q['panel_participating'] == 2  # 1 direct quote (ANZ) + 1 explicit decline (JPM)
-    assert q['official_response_rate'] == round(2 / 14, 3)
+    assert q['official_response_rate'] is None
 
 
 def test_delta_best_metrics():
@@ -152,7 +152,7 @@ def test_delta_best_metrics():
     assert h_bnp['delta_best'] == 0.05 and h_bnp['best_wins'] == 0
 
 
-def test_delta_best_calculated_when_cp_strikes_differ_from_bbg():
+def test_delta_best_excludes_different_strikes():
     p = fixture()
     # ANZ and BNP both have strikes differing from BBG's (80/75)
     p['approved_cps']['ANZ']['quotes'][0]['atm_strike'] = 74.5
@@ -162,13 +162,12 @@ def test_delta_best_calculated_when_cp_strikes_differ_from_bbg():
         quotes=[dict(tenor='Jan27', band='-5', premium=2.56, atm_strike=74.18, lower_strike=69.18)]
     )
     res = comparison(p, 'Jan27', '-5')
-    assert res['best_premium'] == 2.5
-    assert res['best_cps'] == ['ANZ']
+    assert res['best_premium'] is None
+    assert res['best_cps'] == []
     anz = next(r for r in res['rows'] if r['cp'] == 'ANZ')
     bnp = next(r for r in res['rows'] if r['cp'] == 'BNP')
-    # delta_bbg is None due to strict strike mismatch
+    # Both benchmark and best-quote analysis require comparable strikes.
     assert anz['delta'] is None
     assert bnp['delta'] is None
-    # delta_best is populated against the best counterparty quote!
-    assert anz['delta_best'] == 0.0 and anz['is_best'] is True
-    assert bnp['delta_best'] == 0.06 and bnp['is_best'] is False
+    assert anz['delta_best'] is None and anz['is_best'] is False
+    assert bnp['delta_best'] is None and bnp['is_best'] is False
