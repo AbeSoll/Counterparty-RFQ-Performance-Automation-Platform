@@ -14,26 +14,27 @@ Pelaksanaan penyatuan skrip pemula kepada satu fail **`start.bat` pintar**, peng
   - **Interactive Handover Menu**: Jika pengendali sebelum ini adalah komputer lain (contohnya `UserA` semasa beliau cuti/offline), terminal memaparkan menu interaktif yang mudah:
     ```text
     ======================================================================
-     [MAKLUMAT PENGENDALI ONEDRIVE]
-     Pengendali aktif sebelum ini: LAPTOP-A (UserA)
-     Masa snapshot terakhir     : 2026-09-13T05:54:10+00:00
+     [ONEDRIVE ENVIRONMENT STATUS]
+     Previous Active Operator : LAPTOP-A (UserA)
+     Current Machine          : LAPTOP-B (UserB)
+     Last Snapshot Timestamp  : 2026-09-13T05:54:10+00:00
     ======================================================================
 
-     Pilih mod operasi untuk laptop ini:
+     Select operating mode for this session:
 
-     [1] Mod Paparan Sahaja (Viewer Mode - Disyorkan untuk semakan)
-         - Buka salinan snapshot terkini daripada OneDrive secara selamat
-         - Lihat Executive Analytics, data CP, benchmark, dan laporan
-         - Tiada risiko pertindihan data dengan pengendali utama
+     [1] Read-Only Viewer Mode (Recommended for review)
+         - Open latest OneDrive snapshot replica safely
+         - Review Executive Analytics, CP quotes, benchmarks, and exports
+         - Zero risk of data conflict with primary operator
 
-     [2] Ambil Alih Sebagai Pengendali (Takeover as Operator)
-         - Gunakan ini jika pengendali sebelum ini offline / cuti
-         - Muat turun data terkini dan jadikan laptop ini Operator baharu
+     [2] Take Over as Active Operator
+         - Use this if previous operator is offline or on leave
+         - Syncs latest data and registers this machine as the new Operator
 
-     [3] Mod Tempatan Luar Talian (Local Offline Mode)
-         - Buka database komputer ini sahaja tanpa sambungan OneDrive
+     [3] Local Offline Mode
+         - Run local machine database only without OneDrive connection
     ======================================================================
-    Pilihan anda [1/2/3] (Tekan Enter untuk pilihan 1):
+    Your choice [1/2/3] (Press Enter for [1] Viewer Mode):
     ```
 - **Pembersihan Fail**: Fail lama `start-onedrive-local.bat` dan `handover-onedrive-writer.bat` telah dipadamkan sepenuhnya bagi mengelakkan sebarang kekeliruan. Hanya [start.bat](file:///c:/Users/soleh/Documents/GitHub/Counterparty-RFQ-Performance-Automation-Platform/start.bat) yang tinggal.
 

@@ -4,98 +4,157 @@ title Counterparty RFQ Performance Automation Platform - GCEM Crude Oil Brent He
 
 echo ======================================================================
 echo    Counterparty RFQ Performance Automation Platform
-echo    Group Corporate Treasury & Tax (GCEM) - Brent Hedging Desk
+echo    Group Corporate Treasury and Tax (GCEM) - Brent Hedging Desk
 echo ======================================================================
 echo.
 
-:: 1. Semakan pemasangan Python
+:: 1. Verify Python installation
 python --version >nul 2>&1
 if errorlevel 1 (
-    echo [ERROR] Python tidak dijumpai dalam sistem PATH.
-    echo Sila pasang Python 3.10+ dari https://www.python.org atau Microsoft Store.
+    echo [ERROR] Python was not found in your system PATH.
+    echo Please install Python 3.10+ from https://www.python.org or the Microsoft Store.
     echo.
     pause
     exit /b 1
 )
 
-:: 2. Semakan kebergantungan Python (Dependencies)
-echo [1/3] Menyemak kebergantungan sistem...
+:: 2. Verify Python dependencies
+echo [1/3] Checking system dependencies...
 pip install -r "%~dp0requirements.txt" --quiet
 if errorlevel 1 (
-    echo [AMARAN] Pemeriksaan modul pip ada amaran. Memulakan pelayan...
+    echo [WARNING] Pip dependency check reported warnings. Launching server anyway...
 ) else (
-    echo [OK] Semua modul disahkan.
+    echo [OK] All dependencies verified.
 )
 
-:: 3. Semakan status OneDrive dan peranan pengendali
+:: 3. Check OneDrive environment and operator role
 echo.
-echo [2/3] Menyemak persekitaran OneDrive & status pangkalan data...
+echo [2/3] Checking OneDrive environment and database status...
 for /f "delims=" %%A in ('python "%~dp0onedrive_state.py" launcher-env') do %%A
 
 if not defined LOCALAPPDATA set "LOCALAPPDATA=%USERPROFILE%\AppData\Local"
 set "RFQ_LOCAL_DATA_DIR=%LOCALAPPDATA%\PETRONAS\RFQPlatform"
 set "RFQ_SESSION_BACKUP_DIR=%RFQ_LOCAL_DATA_DIR%\sessions"
 
-if "%RFQ_LAUNCH_STATUS%"=="no_onedrive" goto mode_no_onedrive
-if "%RFQ_LAUNCH_STATUS%"=="remote_writer" goto mode_remote_writer
-goto mode_operator
+if "%RFQ_LAUNCH_STATUS%"=="no_onedrive" goto menu_no_onedrive
+if "%RFQ_LAUNCH_STATUS%"=="remote_writer" goto menu_remote_writer
+goto menu_same_writer
 
 :: ----------------------------------------------------------------------
-:: MOD 1: Pengendali Utama (Operator Mode)
+:: MENU A: Current machine is the registered Operator (or first setup)
 :: ----------------------------------------------------------------------
-:mode_operator
-echo [OK] OneDrive dikesan. Anda adalah Pengendali Berdaftar (%RFQ_CURRENT_WRITER%).
-echo Menjalankan dalam Mod Pengendali (Pangkalan data langsung + Sandaran automatik).
+:menu_same_writer
 echo.
+echo ======================================================================
+echo  [ONEDRIVE ENVIRONMENT STATUS]
+echo  Registered Operator : %RFQ_CURRENT_WRITER%
+echo  Current Machine     : %RFQ_CURRENT_WRITER% (Primary Operator)
+echo ======================================================================
+echo.
+echo  Select operating mode for this session:
+echo.
+echo  [1] Operator Mode (Recommended for daily operations)
+echo      - Full access: Create RFQs, parse CP quotes, and approve trades
+echo      - Automatic snapshot backups to OneDrive every 30 seconds
+echo.
+echo  [2] Read-Only Viewer Mode
+echo      - Open snapshot replica to review Executive Analytics and reports
+echo      - Safe mode: No modifications are saved or pushed to OneDrive
+echo.
+echo  [3] Local Offline Mode
+echo      - Run local machine database only without OneDrive connection
+echo.
+echo ======================================================================
+set "RFQ_CHOICE=1"
+set /p "RFQ_CHOICE=Your choice [1/2/3] (Press Enter for [1] Operator Mode): "
 
+if "%RFQ_CHOICE%"=="2" goto do_viewer_mode
+if "%RFQ_CHOICE%"=="3" goto mode_no_onedrive
+goto do_operator_mode
+
+:: ----------------------------------------------------------------------
+:: MENU B: Another machine is registered as Operator (Remote Writer Active)
+:: ----------------------------------------------------------------------
+:menu_remote_writer
+echo.
+echo ======================================================================
+echo  [ONEDRIVE ENVIRONMENT STATUS]
+echo  Previous Active Operator : %RFQ_REMOTE_WRITER%
+echo  Current Machine          : %RFQ_CURRENT_WRITER%
+echo  Last Snapshot Timestamp  : %RFQ_SNAPSHOT_TIME%
+echo ======================================================================
+echo.
+echo  Select operating mode for this session:
+echo.
+echo  [1] Read-Only Viewer Mode (Recommended for review)
+echo      - Open latest OneDrive snapshot replica safely
+echo      - Review Executive Analytics, CP quotes, benchmarks, and exports
+echo      - Zero risk of data conflict with primary operator (%RFQ_REMOTE_WRITER%)
+echo.
+echo  [2] Take Over as Active Operator
+echo      - Use this if previous operator (%RFQ_REMOTE_WRITER%) is offline or on leave
+echo      - Syncs latest data and registers this machine as the new Operator
+echo.
+echo  [3] Local Offline Mode
+echo      - Run local machine database only without OneDrive connection
+echo.
+echo ======================================================================
+set "RFQ_CHOICE=1"
+set /p "RFQ_CHOICE=Your choice [1/2/3] (Press Enter for [1] Viewer Mode): "
+
+if "%RFQ_CHOICE%"=="2" goto do_takeover
+if "%RFQ_CHOICE%"=="3" goto mode_no_onedrive
+goto do_viewer_mode
+
+:: ----------------------------------------------------------------------
+:: EXECUTION: Operator Mode
+:: ----------------------------------------------------------------------
+:do_operator_mode
+echo.
+echo [INFO] Launching in Operator Mode...
 set "RFQ_DB_PATH=%RFQ_LOCAL_DATA_DIR%\rfq_platform.db"
 set "RFQ_ONEDRIVE_PUBLISH=1"
 set "RFQ_VIEWER_MODE=0"
 if not defined RFQ_ONEDRIVE_SNAPSHOT_SECONDS set "RFQ_ONEDRIVE_SNAPSHOT_SECONDS=30"
 
-echo [Langkah 1] Menyediakan pangkalan data tempatan...
+echo [Step 1/2] Preparing local operational database...
 python "%~dp0onedrive_state.py" bootstrap --db "%RFQ_DB_PATH%" --shared-dir "%RFQ_ONEDRIVE_STATE_DIR%" --fallback-db "%~dp0data\rfq_platform.db"
 if errorlevel 1 goto error_bootstrap
 
-echo [Langkah 2] Menerbitkan snapshot permulaan ke OneDrive...
+echo [Step 2/2] Publishing startup snapshot to OneDrive...
 python "%~dp0onedrive_state.py" publish --db "%RFQ_DB_PATH%" --shared-dir "%RFQ_ONEDRIVE_STATE_DIR%"
 if errorlevel 1 goto error_publish
 goto start_server
 
 :: ----------------------------------------------------------------------
-:: MOD 2: Dikesan Pengendali Lain (Remote Writer Active)
+:: EXECUTION: Takeover as Operator
 :: ----------------------------------------------------------------------
-:mode_remote_writer
-echo ======================================================================
-echo  [MAKLUMAT PENGENDALI ONEDRIVE]
-echo  Pengendali aktif sebelum ini: %RFQ_REMOTE_WRITER%
-echo  Masa snapshot terakhir     : %RFQ_SNAPSHOT_TIME%
-echo ======================================================================
+:do_takeover
 echo.
-echo  Pilih mod operasi untuk laptop ini:
-echo.
-echo  [1] Mod Paparan Sahaja (Viewer Mode - Disyorkan untuk semakan)
-echo      - Buka salinan snapshot terkini daripada OneDrive secara selamat
-echo      - Lihat Executive Analytics, data CP, benchmark, dan laporan
-echo      - Tiada risiko pertindihan data dengan pengendali utama
-echo.
-echo  [2] Ambil Alih Sebagai Pengendali (Takeover as Operator)
-echo      - Gunakan ini jika pengendali sebelum ini (%RFQ_REMOTE_WRITER%) offline / cuti
-echo      - Muat turun data terkini dan jadikan laptop ini Operator baharu
-echo.
-echo  [3] Mod Tempatan Luar Talian (Local Offline Mode)
-echo      - Buka database komputer ini sahaja tanpa sambungan OneDrive
-echo.
-echo ======================================================================
-set "RFQ_CHOICE=1"
-set /p "RFQ_CHOICE=Pilihan anda [1/2/3] (Tekan Enter untuk pilihan 1): "
+echo [INFO] Taking over Operator role from %RFQ_REMOTE_WRITER%...
+set "RFQ_DB_PATH=%RFQ_LOCAL_DATA_DIR%\rfq_platform.db"
+set "RFQ_ONEDRIVE_ALLOW_TAKEOVER=1"
+set "RFQ_ONEDRIVE_PUBLISH=1"
+set "RFQ_VIEWER_MODE=0"
+if not defined RFQ_ONEDRIVE_SNAPSHOT_SECONDS set "RFQ_ONEDRIVE_SNAPSHOT_SECONDS=30"
 
-if "%RFQ_CHOICE%"=="2" goto do_takeover
-if "%RFQ_CHOICE%"=="3" goto mode_no_onedrive
+echo [Step 1/2] Syncing and restoring latest data from OneDrive...
+python "%~dp0onedrive_state.py" bootstrap --db "%RFQ_DB_PATH%" --shared-dir "%RFQ_ONEDRIVE_STATE_DIR%" --fallback-db "%~dp0data\rfq_platform.db"
+if errorlevel 1 goto error_bootstrap
 
-:: Default / Choice 1: Viewer Mode
+echo [Step 2/2] Registering this machine as the new Operator...
+python "%~dp0onedrive_state.py" publish --db "%RFQ_DB_PATH%" --shared-dir "%RFQ_ONEDRIVE_STATE_DIR%"
+if errorlevel 1 goto error_publish
+
+set "RFQ_ONEDRIVE_ALLOW_TAKEOVER="
+goto start_server
+
+:: ----------------------------------------------------------------------
+:: EXECUTION: Read-Only Viewer Mode
+:: ----------------------------------------------------------------------
+:do_viewer_mode
 echo.
-echo [INFO] Menyelaras snapshot terkini daripada OneDrive untuk Mod Paparan...
+echo [INFO] Syncing latest snapshot from OneDrive for Read-Only Viewer Mode...
 set "RFQ_DB_PATH=%RFQ_LOCAL_DATA_DIR%\rfq_viewer.db"
 set "RFQ_VIEWER_MODE=1"
 set "RFQ_ONEDRIVE_PUBLISH=0"
@@ -104,47 +163,29 @@ python "%~dp0onedrive_state.py" viewer-bootstrap --db "%RFQ_DB_PATH%" --shared-d
 if errorlevel 1 goto error_bootstrap
 goto start_server
 
-:do_takeover
-echo.
-echo [INFO] Mengambil alih peranan Operator daripada %RFQ_REMOTE_WRITER%...
-set "RFQ_DB_PATH=%RFQ_LOCAL_DATA_DIR%\rfq_platform.db"
-set "RFQ_ONEDRIVE_ALLOW_TAKEOVER=1"
-set "RFQ_ONEDRIVE_PUBLISH=1"
-set "RFQ_VIEWER_MODE=0"
-if not defined RFQ_ONEDRIVE_SNAPSHOT_SECONDS set "RFQ_ONEDRIVE_SNAPSHOT_SECONDS=30"
-
-python "%~dp0onedrive_state.py" bootstrap --db "%RFQ_DB_PATH%" --shared-dir "%RFQ_ONEDRIVE_STATE_DIR%" --fallback-db "%~dp0data\rfq_platform.db"
-if errorlevel 1 goto error_bootstrap
-
-python "%~dp0onedrive_state.py" publish --db "%RFQ_DB_PATH%" --shared-dir "%RFQ_ONEDRIVE_STATE_DIR%"
-if errorlevel 1 goto error_publish
-
-set "RFQ_ONEDRIVE_ALLOW_TAKEOVER="
-goto start_server
-
 :: ----------------------------------------------------------------------
-:: MOD 3: Tiada OneDrive / Mod Luar Talian (Local Offline Mode)
+:: EXECUTION: Local Offline Mode
 :: ----------------------------------------------------------------------
+:menu_no_onedrive
 :mode_no_onedrive
 echo.
-echo [INFO] Folder OneDrive korporat tidak dikesan / Mod Luar Talian dipilih.
-echo Menjalankan dalam Mod Pembangunan Tempatan.
-echo.
+echo [INFO] Local Offline Mode active (OneDrive connection disabled).
 set "RFQ_VIEWER_MODE=0"
 set "RFQ_ONEDRIVE_PUBLISH=0"
+set "RFQ_DB_PATH=%~dp0data\rfq_platform.db"
 goto start_server
 
 :: ----------------------------------------------------------------------
-:: Pelancaran Pelayan & Pelayar Web
+:: Server and Browser Launch
 :: ----------------------------------------------------------------------
 :start_server
 echo.
-echo [3/3] Memulakan Pelayan RFQ Automation...
-echo Pangkalan data: %RFQ_DB_PATH%
+echo [3/3] Starting RFQ Automation Server...
+echo Database path  : %RFQ_DB_PATH%
 if "%RFQ_VIEWER_MODE%"=="1" (
-    echo Status mod    : MOD PAPARAN (READ-ONLY VIEWER)
+    echo Operating role : READ-ONLY VIEWER MODE
 ) else (
-    echo Status mod    : MOD PENGENDALI (OPERATOR / WRITER)
+    echo Operating role : OPERATOR MODE (ACTIVE WRITER)
 )
 echo.
 
@@ -155,19 +196,19 @@ python web_app.py
 
 if errorlevel 1 (
     echo.
-    echo [ERROR] Pelayan berhenti secara tidak dijangka.
+    echo [ERROR] The server stopped unexpectedly.
     pause
 )
 exit /b 0
 
 :error_bootstrap
 echo.
-echo [ERROR] Gagal menyediakan pangkalan data tempatan daripada OneDrive.
+echo [ERROR] Failed to prepare local database from OneDrive.
 pause
 exit /b 1
 
 :error_publish
 echo.
-echo [ERROR] Gagal mengesahkan peranan Operator atau menerbitkan snapshot OneDrive.
+echo [ERROR] Failed to validate Operator role or publish OneDrive snapshot.
 pause
 exit /b 1
