@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.07.1';
+const FRONTEND_VERSION = '2026.09.13.1';
 let revisionTokens = null;
 let parseRevisionTokens = null;
 let bbgDraft = null;
@@ -26,7 +26,7 @@ async function rfqFetch(url, options = {}) {
     options = {...options, headers: {...options.headers, 'Content-Type': 'application/json'}, body: JSON.stringify({...binding, ...body})};
   }
   const response = await window.fetch(url, options);
-  if (response.ok && (path === '/api/session' || path === '/api/sessions/load' || path === '/api/sessions/new' || revisionMutations.has(path) || path === '/api/parse' || path === '/api/ingest-master-excel')) {
+  if (response.ok && (path === '/api/session' || path === '/api/sessions/load' || path === '/api/sessions/new' || revisionMutations.has(path) || path === '/api/parse')) {
     const data = await response.clone().json();
     if (path === '/api/parse') parseRevisionTokens = data.revision_tokens;
     else if (data.revision_tokens) revisionTokens = data.revision_tokens;
@@ -885,11 +885,7 @@ async function init() {
     masterSyncBadge.addEventListener('click', handleSyncMasterExcel);
   }
 
-  // 6. Ingest from Excel Trigger
-  $('#btnIngestExcel')?.addEventListener('click', handleIngestMasterExcel);
-  $('#btnIngestExcelQuick')?.addEventListener('click', handleIngestMasterExcel);
-
-  // 7. Theme Toggle (Day / Night Mode)
+  // 6. Theme Toggle (Day / Night Mode)
   initTheme();
   $('#themeToggleBtn')?.addEventListener('click', toggleTheme);
 
@@ -4640,44 +4636,6 @@ async function renderAnalyticsDashboard() {
 
 function renderAnalyticsChartsOnly() {
   if ($('#analyticsTab')?.classList.contains('active')) window.TreasuryDashboard.render(state.session);
-}
-
-async function handleIngestMasterExcel() {
-  const btn1 = $('#btnIngestExcel');
-  const btn2 = $('#btnIngestExcelQuick');
-  if (btn1) btn1.textContent = '📥 Ingesting...';
-  if (btn2) btn2.textContent = '📥 Ingesting...';
-
-  try {
-    const res = await rfqFetch('/api/ingest-master-excel', { method: 'POST' });
-    const data = await res.json();
-    if (data.error) {
-      showToast('Ingest error: ' + data.error, 'error');
-      return;
-    }
-    if (data.status === 'review_required' && data.review_url) {
-      showToast('Master workbook staged. Directing to review workflow...', 'info');
-      window.location.href = data.review_url;
-      return;
-    }
-
-    await loadSessionList();
-    await loadSessionData();
-    closeSessionModalFn();
-
-    const sheetNames = (data.sheets || []).map(s => s.sheet_name).join(', ');
-    const ingestSummary = [
-      `${data.created_count || 0} created`,
-      `${data.updated_count || 0} updated`,
-      `${data.restored_count || 0} restored`,
-    ].join(' · ');
-    showToast(`Excel processed ${data.processed_count || 0} sheet(s): ${ingestSummary}. ${sheetNames}`, 'success');
-  } catch (err) {
-    showToast('Failed to ingest from Master Excel: ' + err.message, 'error');
-  } finally {
-    if (btn1) btn1.textContent = '📥 Ingest from Excel';
-    if (btn2) btn2.textContent = '📥 Ingest';
-  }
 }
 
 function showToast(message, type = 'success') {

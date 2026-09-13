@@ -51,6 +51,13 @@ python web_app.py
 
 Open `http://localhost:8080`. The application does not modify the original reference workbook. Master sync is an explicit operation that stages a separate working workbook, validates it, creates a backup when replacing an existing copy, and then publishes it atomically.
 
+The current Front Office workflow does not expose workbook upload or historical
+ingestion. New RFQs are created and reviewed in the application, while SQLite
+revisions feed the dashboards and Excel sync/export. The review-first importer
+is retained only for controlled recovery; an administrator must temporarily set
+`RFQ_ENABLE_WORKBOOK_IMPORT=1`, restart the server, and open `/import.html`
+directly.
+
 For the temporary OneDrive deployment, use `start-onedrive-local.bat`. It keeps
 the live SQLite database in `%LOCALAPPDATA%` and publishes checksum-verified,
 immutable snapshots to OneDrive for one designated writer. Do not open a live
@@ -88,7 +95,7 @@ Tests cover golden daily results, selected monthly combinations, synthetic quote
 
 - SQLite revisions are the operational source of truth; Excel remains an import/export and review artifact.
 - Dealer/Column B is outside the platform data model. Excel ingest uses Bloomberg benchmark fields and CP quote/arrival fields only, while export leaves Column B untouched.
-- Excel ingest is immutable and review-first. The source file is stored by content hash and decisions are committed as revisions.
+- The disabled-by-default recovery importer is immutable and review-first. When explicitly enabled, the source file is stored by content hash and decisions are committed as revisions.
 - The original sheet names, styles, number formats, formulas, merges, widths and validations are preserved during round-trip writes.
 - The workbook is marked for full formula recalculation when opened in Excel.
 - Monthly export uses the RFQ dates selected in the dashboard.

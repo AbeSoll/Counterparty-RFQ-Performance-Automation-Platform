@@ -61,14 +61,6 @@
           <span class="nav-tab__label">Executive Analytics</span>
         </button>
 
-        <div class="sidebar-divider" role="presentation"></div>
-
-        <a class="nav-tab nav-tab--utility" href="/import.html" title="Workbook upload">
-          <span class="nav-tab__icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" role="img"><path d="M5 15.5V19h14v-3.5M12 4v10m0-10 4 4m-4-4-4 4"></path></svg>
-          </span>
-          <span class="nav-tab__label">Workbook upload</span>
-        </a>
       </nav>
 
       <div class="sidebar-footer">
@@ -156,9 +148,6 @@
         <select id="sessionSelect" class="session-select" aria-hidden="true" tabindex="-1"></select>
         <button id="btnNewSession" class="btn btn-xs btn-primary" title="Create the next RFQ session for a date">+ New
           RFQ</button>
-        <button id="btnIngestExcelQuick" class="btn btn-xs btn-primary"
-          style="border-color:var(--brand-primary); color:var(--brand-primary);"
-          title="Scan & Ingest historical sheets from Master Excel">📥 Ingest</button>
         <button id="btnSessionHistory" class="btn btn-xs btn-secondary"
           style="border-color:var(--brand-primary); color:var(--brand-primary);"
           title="View RFQ Revision History & Snapshots">📜 History</button>
@@ -304,8 +293,6 @@
       <div class="modal-footer config-modal__footer">
         <div class="config-modal__primary-actions">
         <button id="saveSessionConfigBtn" class="btn btn-primary">Apply &amp; Save Configuration</button>
-        <button id="btnIngestExcel" class="btn btn-primary"
-          title="Import historical sheets directly from Master Excel">📥 Ingest from Excel</button>
         </div>
         <div class="config-modal__secondary-actions">
         <button id="resetSessionBtn" class="btn btn-secondary"
@@ -1046,7 +1033,7 @@
     <script src="vendor/chart.umd.min.js"></script>
     <script src="analytics.js?v=3"></script>
     <script src="treasury_dashboard.js?v=9"></script>
-  <script src="app.js?v=39"></script>
+  <script src="app.js?v=40"></script>
 </body>
 
 </html>

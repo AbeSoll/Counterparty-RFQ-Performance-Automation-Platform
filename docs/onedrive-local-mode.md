@@ -15,6 +15,19 @@ central server or PostgreSQL instance.
 
 This mode supports one writer. It is not a multi-user merge mechanism.
 
+## Current Front Office workflow
+
+Workbook upload and historical ingestion are not part of normal operation. The
+operator creates the current RFQ in the application, records reviewed Bloomberg
+benchmarks, parses and approves counterparty responses, and then uses Excel
+sync/export as the reporting output. OneDrive carries the revision database to
+the next designated laptop, so a workbook is not re-imported during startup.
+
+The historical importer remains disabled for controlled recovery only. An
+administrator can temporarily set `RFQ_ENABLE_WORKBOOK_IMPORT=1`, restart the
+server, and open `http://localhost:8080/import.html` directly. Disable the flag
+again after the reviewed recovery is complete.
+
 ## First setup on the designated operator laptop
 
 1. Confirm OneDrive has finished syncing and the approved shared folder is
