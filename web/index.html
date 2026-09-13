@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20260910_pricing_1">
+  <link rel="stylesheet" href="styles.css?v=20260913_smart_launcher_1">
 </head>
 
 <body class="rfq-app">
@@ -155,6 +155,12 @@
       <button id="sessionConfigBtn" class="btn btn-sm btn-secondary">
         ⚙️ <span id="sessionSummaryPill">Aug 18 · 4 Tenors (8 Quotes)</span>
       </button>
+      <div id="runtimeRoleBadge" class="status-badge status-badge--role"
+        style="display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-weight: 600; font-size: 11px;"
+        title="Checking runtime role...">
+        <div id="runtimeRoleDot" class="dot" style="background:#00A29C;"></div>
+        <span id="runtimeRoleText">Operator</span>
+      </div>
       <div id="masterSyncBadge" class="status-badge"
         style="cursor: pointer; display: flex; align-items: center; gap: 6px;"
         title="Click to sync saved RFQs for the active month to the working workbook; the original template stays unchanged">
@@ -1033,7 +1039,7 @@
     <script src="vendor/chart.umd.min.js"></script>
     <script src="analytics.js?v=3"></script>
     <script src="treasury_dashboard.js?v=9"></script>
-  <script src="app.js?v=40"></script>
+  <script src="app.js?v=41"></script>
 </body>
 
 </html>

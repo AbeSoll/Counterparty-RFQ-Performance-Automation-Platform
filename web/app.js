@@ -1062,6 +1062,7 @@ async function checkBackendVersion() {
       throw new Error(`version endpoint returned ${res.status}`);
     }
     const data = await res.json();
+    applyRuntimeRole(data);
     const backendVersion = String(data.backend_version || 'unknown');
     if (backendVersion !== FRONTEND_VERSION) {
       console.warn(
@@ -1077,6 +1078,64 @@ async function checkBackendVersion() {
     showDeploymentWarning(
       `Backend version could not be verified. Restart the backend, then refresh this browser. (${error.message})`
     );
+  }
+}
+
+function applyRuntimeRole(versionData) {
+  const roleBadge = $('#runtimeRoleBadge');
+  const roleDot = $('#runtimeRoleDot');
+  const roleText = $('#runtimeRoleText');
+  if (!roleBadge || !versionData) return;
+
+  const isViewer = versionData.runtime_role === 'viewer' || versionData.is_read_only;
+  if (isViewer) {
+    if (roleDot) roleDot.style.background = '#0093D0';
+    if (roleText) roleText.textContent = 'Viewer (Read-Only)';
+    const writerName = versionData.writer_id || 'Another operator';
+    roleBadge.title = `Read-Only Viewer Mode. Active Operator is ${writerName}. Modifications are disabled.`;
+    roleBadge.classList.add('status-badge--viewer');
+
+    const btnNew = $('#btnNewSession');
+    if (btnNew) {
+      btnNew.disabled = true;
+      btnNew.title = 'New RFQ creation is disabled in Read-Only Viewer Mode.';
+    }
+    const parse = $('#parseBtn');
+    if (parse) {
+      parse.disabled = true;
+      parse.title = 'Quote parsing is disabled in Read-Only Viewer Mode.';
+    }
+    const clear = $('#clearBtn');
+    if (clear) {
+      clear.disabled = true;
+      clear.title = 'Quote clearing is disabled in Read-Only Viewer Mode.';
+    }
+    const approve = $('#approveBtn');
+    if (approve) {
+      approve.disabled = true;
+      approve.title = 'Approval is disabled in Read-Only Viewer Mode.';
+    }
+    const saveCfg = $('#saveSessionConfigBtn');
+    if (saveCfg) {
+      saveCfg.disabled = true;
+      saveCfg.title = 'Configuration saving is disabled in Read-Only Viewer Mode.';
+    }
+    const delSess = $('#deleteSessionBtn');
+    if (delSess) {
+      delSess.disabled = true;
+      delSess.title = 'Session deletion is disabled in Read-Only Viewer Mode.';
+    }
+    const rstSess = $('#resetSessionBtn');
+    if (rstSess) {
+      rstSess.disabled = true;
+      rstSess.title = 'Session resetting is disabled in Read-Only Viewer Mode.';
+    }
+  } else {
+    if (roleDot) roleDot.style.background = '#00A29C';
+    const writerName = versionData.writer_id || 'Local Operator';
+    if (roleText) roleText.textContent = `Operator: ${writerName}`;
+    roleBadge.title = `Operator Mode (Full Write Access). Publishing snapshots to OneDrive.`;
+    roleBadge.classList.remove('status-badge--viewer');
   }
 }
 

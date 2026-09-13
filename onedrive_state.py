@@ -323,7 +323,150 @@ def bootstrap_local_database(
     }
 
 
+def preflight_check(
+    local_db: Path | None = None,
+    shared_dir: Path | None = None,
+) -> dict[str, Any]:
+    """Inspect OneDrive state and identify whether this machine is writer or remote."""
+    current_writer = writer_id()
+    try:
+        shared = (shared_dir or default_shared_directory()).resolve()
+    except OneDriveStateError:
+        return {
+            "status": "no_onedrive",
+            "writer_id": current_writer,
+            "message": "OneDrive environment or shared state directory was not detected.",
+        }
+
+    manifest = _load_manifest(shared)
+    if manifest is None:
+        return {
+            "status": "no_snapshot",
+            "writer_id": current_writer,
+            "shared_directory": str(shared),
+            "message": "OneDrive is available, but no previous snapshot exists.",
+        }
+
+    registered_writer = manifest.get("writer_id", "")
+    if registered_writer == current_writer:
+        return {
+            "status": "same_writer",
+            "writer_id": current_writer,
+            "shared_directory": str(shared),
+            "manifest": manifest,
+        }
+
+    return {
+        "status": "remote_writer",
+        "writer_id": current_writer,
+        "remote_writer_id": registered_writer,
+        "created_at_utc": manifest.get("created_at_utc", ""),
+        "shared_directory": str(shared),
+        "manifest": manifest,
+    }
+
+
+def launcher_env(shared_dir: Path | None = None) -> None:
+    """Output key=value pairs for Windows batch script environment consumption."""
+    current_writer = writer_id()
+    try:
+        shared = (shared_dir or default_shared_directory()).resolve()
+        print(f'SET "RFQ_ONEDRIVE_STATE_DIR={shared}"')
+    except OneDriveStateError:
+        print('SET "RFQ_LAUNCH_STATUS=no_onedrive"')
+        print(f'SET "RFQ_CURRENT_WRITER={current_writer}"')
+        return
+
+    manifest = _load_manifest(shared)
+    if manifest is None:
+        print('SET "RFQ_LAUNCH_STATUS=no_snapshot"')
+        print(f'SET "RFQ_CURRENT_WRITER={current_writer}"')
+        return
+
+    registered_writer = manifest.get("writer_id", "")
+    created_at = manifest.get("created_at_utc", "")
+    if registered_writer == current_writer:
+        print('SET "RFQ_LAUNCH_STATUS=same_writer"')
+        print(f'SET "RFQ_CURRENT_WRITER={current_writer}"')
+        print(f'SET "RFQ_SNAPSHOT_TIME={created_at}"')
+    else:
+        print('SET "RFQ_LAUNCH_STATUS=remote_writer"')
+        print(f'SET "RFQ_CURRENT_WRITER={current_writer}"')
+        print(f'SET "RFQ_REMOTE_WRITER={registered_writer}"')
+        print(f'SET "RFQ_SNAPSHOT_TIME={created_at}"')
+
+
+def bootstrap_viewer_database(
+    local_db: Path,
+    shared_dir: Path,
+    *,
+    fallback_db: Path | None = None,
+) -> dict[str, Any]:
+    """Prepare local state as an unentangled replica of the latest OneDrive snapshot."""
+    local_db = Path(local_db).resolve()
+    shared_dir = Path(shared_dir).resolve()
+    local_db.parent.mkdir(parents=True, exist_ok=True)
+
+    manifest = _load_manifest(shared_dir)
+    if manifest is not None:
+        source = _manifest_snapshot(shared_dir, manifest)
+        # If local DB already matches the snapshot checksum, keep it as is
+        if local_db.is_file() and local_db.stat().st_size > 0:
+            try:
+                if _sha256(local_db) == manifest.get("sha256"):
+                    return {
+                        "status": "viewer_up_to_date",
+                        "database": validate_database(local_db),
+                        "manifest": manifest,
+                    }
+            except Exception:
+                pass
+        partial = local_db.with_name(f".{local_db.name}.{uuid4().hex}.viewer")
+        try:
+            _atomic_copy(source, partial)
+            validate_database(partial, immutable=True)
+            _checkpoint_before_replace(local_db)
+            for suffix in ("-wal", "-shm", "-journal"):
+                Path(f"{local_db}{suffix}").unlink(missing_ok=True)
+            os.replace(partial, local_db)
+        finally:
+            _unlink_sqlite_family(partial)
+        return {
+            "status": "restored_viewer_snapshot",
+            "database": validate_database(local_db),
+            "manifest": manifest,
+        }
+
+    if local_db.exists():
+        return {
+            "status": "existing_local_viewer",
+            "database": validate_database(local_db),
+        }
+
+    fallback = Path(fallback_db).resolve() if fallback_db is not None else None
+    if fallback is not None and fallback.is_file():
+        partial = local_db.with_name(f".{local_db.name}.{uuid4().hex}.viewer-migration")
+        try:
+            _sqlite_backup(fallback, partial)
+            validate_database(partial, immutable=True)
+            os.replace(partial, local_db)
+        finally:
+            _unlink_sqlite_family(partial)
+        return {
+            "status": "migrated_fallback_viewer",
+            "database": validate_database(local_db),
+            "source": str(fallback),
+        }
+
+    return {
+        "status": "empty_viewer_database",
+        "database_path": str(local_db),
+        "message": "No snapshot or fallback was found; local viewer database is empty.",
+    }
+
+
 @dataclass
+
 class OneDriveSnapshotPublisher:
     db_path: Path
     shared_dir: Path
@@ -487,23 +630,35 @@ def _status(local_db: Path, shared_dir: Path) -> dict[str, Any]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Safe local RFQ database snapshots for OneDrive.")
-    parser.add_argument("command", choices=("bootstrap", "publish", "status"))
+    parser.add_argument("command", choices=("bootstrap", "publish", "status", "preflight", "viewer-bootstrap", "launcher-env"))
     parser.add_argument("--db", type=Path, default=None)
     parser.add_argument("--shared-dir", type=Path, default=None)
     parser.add_argument("--fallback-db", type=Path, default=ROOT / "data" / "rfq_platform.db")
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "launcher-env":
+            launcher_env(args.shared_dir)
+            return 0
+
         local_db = (args.db or default_local_database()).resolve()
+        if args.command == "preflight":
+            result = preflight_check(local_db, args.shared_dir)
+            print(json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True))
+            return 0
+
         shared_dir = (args.shared_dir or default_shared_directory()).resolve()
         if args.command == "bootstrap":
             result = bootstrap_local_database(local_db, shared_dir, fallback_db=args.fallback_db)
+        elif args.command == "viewer-bootstrap":
+            result = bootstrap_viewer_database(local_db, shared_dir, fallback_db=args.fallback_db)
         elif args.command == "publish":
             result = OneDriveSnapshotPublisher(local_db, shared_dir).publish_if_changed(force=True)
         else:
             result = _status(local_db, shared_dir)
         print(json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True))
         return 0
+
     except OneDriveStateError as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 2

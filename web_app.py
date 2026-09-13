@@ -19,6 +19,7 @@ import math
 import os
 import re
 import secrets
+import socket
 import sys
 import time
 import webbrowser
@@ -115,6 +116,23 @@ def is_workbook_import_api(path: str) -> bool:
     )
 
 
+def is_viewer_mode() -> bool:
+    """Check if server is running in read-only viewer mode."""
+    return os.environ.get("RFQ_VIEWER_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def is_mutating_api(path: str) -> bool:
+    """Identify modifying endpoints that are forbidden in viewer mode."""
+    read_only_post_paths = {
+        "/api/sessions/load",
+        "/api/export",
+        "/api/export-excel",
+        "/api/export-monthly-excel",
+        "/api/generate-commentary",
+    }
+    return path.startswith("/api/") and path not in read_only_post_paths
+
+
 class ApprovalValidationError(ValueError):
     """Raised when an approval payload is not financially or structurally valid."""
 
@@ -198,9 +216,14 @@ def get_isda_category(cp_name: str) -> str:
 
 def deployment_version_payload() -> dict[str, object]:
     """Expose the server build and API contract for frontend deployment checks."""
+    viewer = is_viewer_mode()
+    writer = os.environ.get("RFQ_ONEDRIVE_WRITER_ID", "").strip() or socket.gethostname()
     return {
         "backend_version": DEPLOYMENT_VERSION,
         "api_contract_version": API_CONTRACT_VERSION,
+        "runtime_role": "viewer" if viewer else "operator",
+        "is_read_only": viewer,
+        "writer_id": writer,
         "features": {
             "workbook_import": workbook_import_enabled(),
         },
@@ -872,6 +895,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._json_response({
                 "error": "Historical workbook import is disabled for the current Front Office workflow.",
                 "code": "workbook_import_disabled",
+            }, status=403)
+
+        if is_viewer_mode() and is_mutating_api(path):
+            return self._json_response({
+                "error": "This RFQ platform instance is running in Read-Only Viewer Mode.",
+                "code": "read_only_viewer",
+                "message": "To create sessions, parse quotes, or approve RFQs, launch as Operator.",
             }, status=403)
 
         if path in ("/api/workbook-sources", "/api/workbook-sources/register-current", "/api/import-previews", '/api/import-batches') or re.fullmatch(r"/api/import-previews/[a-f0-9\-]+/decisions", path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/export',path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/rollback-preview',path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/rollback',path):
@@ -2015,7 +2045,11 @@ def main():
             pass
     server = ThreadingHTTPServer((HOST, port), DashboardHandler)
     snapshot_publisher = None
-    if os.environ.get("RFQ_ONEDRIVE_PUBLISH", "").strip() == "1":
+    if is_viewer_mode():
+        print(f"  Operating Mode: READ-ONLY VIEWER")
+        print(f"  Local replica : {session_manager.db_path}")
+        print(f"  Note          : Changes are disabled; safe read-only snapshot mode.")
+    elif os.environ.get("RFQ_ONEDRIVE_PUBLISH", "").strip() == "1":
         try:
             interval = int(os.environ.get("RFQ_ONEDRIVE_SNAPSHOT_SECONDS", "30"))
             snapshot_publisher = OneDriveSnapshotPublisher(
@@ -2025,6 +2059,7 @@ def main():
             )
             first_snapshot = snapshot_publisher.publish_if_changed(force=True)
             snapshot_publisher.start()
+            print(f"  Operating Mode: OPERATOR (Active Writer & Publishing)")
             print(f"  Local database: {session_manager.db_path}")
             print(f"  OneDrive backup: {snapshot_publisher.shared_dir}")
             print(f"  Snapshot status: {first_snapshot.get('status', 'unknown')}")

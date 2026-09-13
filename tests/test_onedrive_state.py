@@ -10,6 +10,8 @@ from onedrive_state import (
     OneDriveSnapshotPublisher,
     OneDriveStateError,
     bootstrap_local_database,
+    bootstrap_viewer_database,
+    preflight_check,
 )
 from session_manager import SessionManager
 
@@ -209,6 +211,65 @@ class TestOneDriveLocalState(unittest.TestCase):
         self.assertEqual(manager.db_path, configured_db.resolve())
         self.assertEqual(manager.storage_dir, configured_sessions.resolve())
 
+    def test_preflight_check_distinguishes_same_and_remote_writer(self):
+        with patch.dict(os.environ, {"RFQ_ONEDRIVE_WRITER_ID": "writer-a"}):
+            self._publisher().publish_if_changed(force=True)
+
+        with patch.dict(os.environ, {"RFQ_ONEDRIVE_WRITER_ID": "writer-a"}):
+            res_same = preflight_check(shared_dir=self.shared_dir)
+            self.assertEqual(res_same["status"], "same_writer")
+            self.assertEqual(res_same["writer_id"], "writer-a")
+
+        with patch.dict(os.environ, {"RFQ_ONEDRIVE_WRITER_ID": "writer-b"}):
+            res_remote = preflight_check(shared_dir=self.shared_dir)
+            self.assertEqual(res_remote["status"], "remote_writer")
+            self.assertEqual(res_remote["writer_id"], "writer-b")
+            self.assertEqual(res_remote["remote_writer_id"], "writer-a")
+
+    def test_bootstrap_viewer_database_restores_replica_without_writer_state(self):
+        with patch.dict(os.environ, {"RFQ_ONEDRIVE_WRITER_ID": "writer-a"}):
+            self._publisher().publish_if_changed(force=True)
+
+        viewer_db = self.temp_dir / "viewer-laptop" / "rfq_platform.db"
+        result = bootstrap_viewer_database(viewer_db, self.shared_dir)
+        self.assertEqual(result["status"], "restored_viewer_snapshot")
+
+        viewer_manager = SessionManager(
+            storage_dir=viewer_db.parent / "sessions",
+            db_path=viewer_db,
+        )
+        self.assertIsNotNone(viewer_manager.load_session("20260824-01"))
+
+        # Verify latest.json writer_id was NOT modified by viewer bootstrap
+        manifest = json.loads((self.shared_dir / "latest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["writer_id"], "writer-a")
+
+        # Second run with identical checksum is up to date
+        result2 = bootstrap_viewer_database(viewer_db, self.shared_dir)
+        self.assertEqual(result2["status"], "viewer_up_to_date")
+
+    def test_viewer_mode_payload_and_mutations(self):
+        from web_app import deployment_version_payload, is_mutating_api, is_viewer_mode
+
+        with patch.dict(os.environ, {"RFQ_VIEWER_MODE": "1", "RFQ_ONEDRIVE_WRITER_ID": "writer-a"}):
+            self.assertTrue(is_viewer_mode())
+            payload = deployment_version_payload()
+            self.assertEqual(payload["runtime_role"], "viewer")
+            self.assertTrue(payload["is_read_only"])
+            self.assertEqual(payload["writer_id"], "writer-a")
+            self.assertTrue(is_mutating_api("/api/approve"))
+            self.assertTrue(is_mutating_api("/api/parse"))
+            self.assertTrue(is_mutating_api("/api/sessions/new"))
+            self.assertFalse(is_mutating_api("/api/sessions/load"))
+            self.assertFalse(is_mutating_api("/api/export-excel"))
+
+        with patch.dict(os.environ, {"RFQ_VIEWER_MODE": "0", "RFQ_ONEDRIVE_WRITER_ID": "writer-a"}):
+            self.assertFalse(is_viewer_mode())
+            payload_op = deployment_version_payload()
+            self.assertEqual(payload_op["runtime_role"], "operator")
+            self.assertFalse(payload_op["is_read_only"])
+
 
 if __name__ == "__main__":
     unittest.main()
+
