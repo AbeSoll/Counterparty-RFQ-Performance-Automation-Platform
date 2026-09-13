@@ -35,7 +35,7 @@ Pelaksanaan penyatuan skrip pemula kepada satu fail **`start.bat` pintar**, peng
     ======================================================================
     Pilihan anda [1/2/3] (Tekan Enter untuk pilihan 1):
     ```
-- **Keserasian Ke Belakang**: [start-onedrive-local.bat](file:///c:/Users/soleh/Documents/GitHub/Counterparty-RFQ-Performance-Automation-Platform/start-onedrive-local.bat) dan [handover-onedrive-writer.bat](file:///c:/Users/soleh/Documents/GitHub/Counterparty-RFQ-Performance-Automation-Platform/handover-onedrive-writer.bat) kini secara automatik mengalihkan pengguna ke `start.bat`.
+- **Pembersihan Fail**: Fail lama `start-onedrive-local.bat` dan `handover-onedrive-writer.bat` telah dipadamkan sepenuhnya bagi mengelakkan sebarang kekeliruan. Hanya [start.bat](file:///c:/Users/soleh/Documents/GitHub/Counterparty-RFQ-Performance-Automation-Platform/start.bat) yang tinggal.
 
 ---
 

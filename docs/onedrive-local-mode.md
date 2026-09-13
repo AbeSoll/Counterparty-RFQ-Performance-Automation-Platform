@@ -33,18 +33,19 @@ again after the reviewed recovery is complete.
 1. Confirm OneDrive has finished syncing and the approved shared folder is
    available locally.
 2. Stop any RFQ server already running.
-3. Double-click `start-onedrive-local.bat`.
+3. Double-click `start.bat`.
 4. On first run, the bootstrap chooses one source without silently merging:
    - restore the checksum-verified OneDrive snapshot when one exists;
    - otherwise migrate the existing project `data\rfq_platform.db` through the
      SQLite backup API;
    - otherwise initialize a new local database.
-5. Continue using `start-onedrive-local.bat` for this operating mode. Do not use
-   `start.bat`, because it points to the project-local development database.
+5. All users and operating modes now launch via `start.bat`. It automatically
+   handles Operator Mode, Viewer Mode, and Handover.
 
 Before opening the browser, the start script validates the designated writer and
-publishes a startup snapshot. If another laptop owns the writer role, startup
-stops before the application server is launched.
+publishes a startup snapshot. If another laptop owns the writer role, `start.bat`
+presents an interactive menu to choose between Read-Only Viewer Mode (option 1),
+Operator Takeover (option 2), or Local Offline Mode (option 3).
 
 The server publishes a consistent snapshot every 30 seconds when the database
 changes and publishes one final snapshot during a normal Ctrl+C shutdown.
@@ -56,7 +57,7 @@ changes and publishes one final snapshot during a normal Ctrl+C shutdown.
 2. Wait until OneDrive reports that `latest.json` and its referenced snapshot are
    fully synced.
 3. On the new laptop, wait for the same files to be locally available.
-4. Double-click `handover-onedrive-writer.bat` and type `TAKEOVER`.
+4. Double-click `start.bat` and select `2` (Takeover as Operator).
 
 The manifest records the new writer machine. A second laptop cannot publish over
 another designated writer without this explicit handover.

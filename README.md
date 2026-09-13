@@ -58,12 +58,11 @@ is retained only for controlled recovery; an administrator must temporarily set
 `RFQ_ENABLE_WORKBOOK_IMPORT=1`, restart the server, and open `/import.html`
 directly.
 
-For the temporary OneDrive deployment, use `start-onedrive-local.bat`. It keeps
-the live SQLite database in `%LOCALAPPDATA%` and publishes checksum-verified,
-immutable snapshots to OneDrive for one designated writer. Do not open a live
-SQLite database directly from a synchronized folder. Follow the
-[OneDrive local operating guide](docs/onedrive-local-mode.md), including the
-explicit writer-handover procedure for moving to another laptop.
+Launch the platform with `start.bat`. For OneDrive deployments, it automatically
+detects your OneDrive environment, keeps the live SQLite database in `%LOCALAPPDATA%`,
+publishes checksum-verified snapshots, and provides an interactive prompt for
+Read-Only Viewer Mode or Operator Takeover. Do not open a live SQLite database directly
+from a synchronized folder. Follow the [OneDrive local operating guide](docs/onedrive-local-mode.md).
 
 ### Bloomberg Desktop API
 
