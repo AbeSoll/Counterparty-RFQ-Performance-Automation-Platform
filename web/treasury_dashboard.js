@@ -492,8 +492,8 @@
     const method=data?.method && typeof data.method === 'object' ? data.method : {};
     const quality=data?.quality || {};
     const eligibility = activeMetric === 'premium'
-      ? 'Direct positive quoted premium; strike matching not implied'
-      : (method.eligibility || 'Direct BBG-matched');
+      ? 'Direct positive quoted premium'
+      : (method.eligibility || 'Direct panel quotes');
     const hasAuditRecords = (quality.explicit_declines > 0 || quality.uninvited_counterparties > 0);
 
     body.innerHTML=`
@@ -644,7 +644,7 @@
       ? (spreadToWorst != null ? `${num(spreadToWorst)} USD/bbl` : 'Unavailable')
       : (best && best.delta != null ? `${signed(best.delta)} USD/bbl` : 'Unavailable');
     const kpi2Sub = isPremiumMetric
-      ? `${quoted.length} direct premium${quoted.length===1?'':'s'} · no strike inference`
+      ? `${quoted.length} quoted premium${quoted.length===1?'':'s'}`
       : isBestMetric
       ? (bestWinner && worstBestRow ? `${bestWinner.cp} → ${worstBestRow.cp} · Winner gap` : 'Need ≥2 quotes')
       : 'CP premium − benchmark; indicative';
@@ -654,16 +654,16 @@
       ${printHeaderHtml(window.TreasuryDashboard.session, data, `RFQ Comparison · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
 
       <!-- Power BI Uniform KPI Scorecards Row -->
-      ${!isPremiumMetric && !matched.length ? `<div class="deployment-warning" role="status"><span><strong>${quoted.length} direct premium${quoted.length===1?' was':'s were'} imported</strong>, but none are eligible for ${isBestMetric?'best-quote':'Bloomberg'} comparison because the CP strikes differ or are unavailable.</span>${quoted.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
+      ${!isPremiumMetric && !matched.length ? `<div class="deployment-warning" role="status"><span><strong>${quoted.length} direct premium${quoted.length===1?' was':'s were'} imported</strong>, but none are eligible for ${isBestMetric?'best-quote':'Bloomberg'} comparison.</span>${quoted.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
       <div class="pbi-kpi-row">
         ${isPremiumMetric
           ? card('Lowest Direct Premium', lowestQuoted?`${num(lowestQuoted.premium)} USD/bbl`:'Unavailable', lowestQuoted?`${lowestQuoted.cp} · comparison not implied`:'No direct premium imported', 'blue')
-          : card('Lowest Matched Premium', best?`${num(best.premium)} USD/bbl`:'Unavailable', best?`${best.cp} · comparable quote`:'Matching strikes required', 'emerald')}
+          : card('Best Execution Premium', best?`${num(best.premium)} USD/bbl`:'Unavailable', best?`${best.cp} · Best Quote`:'No comparable quotes', 'emerald')}
         ${card(kpi2Title, kpi2Val, kpi2Sub, kpi2Theme)}
         ${card(q.official_response_rate != null ? 'Recorded Panel Engagement' : 'Direct Quote Coverage', responseRateText, q.official_response_rate != null ? 'Quotes and explicit declines / known invitations' : 'Direct quotes / displayed panel; invitations incomplete', 'indigo')}
         ${isPremiumMetric
           ? card('Direct Premium Coverage', `${quoted.length} / ${q.panel_invited ?? data.rows.length}`, 'Imported direct prices / displayed panel', 'amber')
-          : card('Matched Quote Dispersion', spread==null?'Unavailable':`${num(spread)} USD/bbl`, `${matched.length} quotes with BBG strikes`, 'amber')}
+          : card('Quote Spread Dispersion', spread==null?'Unavailable':`${num(spread)} USD/bbl`, `${matched.length} panel quotes`, 'amber')}
       </div>
 
       <!-- Power BI 2-Column Cockpit Layout: Left Stacked Visuals, Right Execution Matrix Table -->
@@ -681,7 +681,7 @@
               <span class="pbi-visual-sub">Tenor: <strong>${esc(el('tdTenor').value)}</strong> · Spread: <strong>${esc(el('tdBand').selectedOptions[0]?.textContent)}</strong> · BBG Net: <strong>${num(data.benchmark.premium)} USD/bbl</strong> (Strikes: ${num(data.benchmark.atm_strike)} / ${num(data.benchmark.lower_strike)} · Valuation: ${esc(data.benchmark.timestamp || 'Active')})</span>
             </div>
             <div class="pbi-visual-actions">
-              <span class="pbi-badge">Strict Strike Matching</span>
+              <span class="pbi-badge">Panel RFQ Quotes</span>
             </div>
           </div>
           <div class="pbi-table-wrap">
@@ -756,7 +756,7 @@
     chart('tdPrices','bar',plotted.map(r=>r.cp),[{label:isPremiumMetric?'Quoted Premium (USD/bbl)':isBestMetric?'Spread to Best (USD/bbl)':'Δ vs BBG (USD/bbl)',data:barData,backgroundColor:barColors,borderColor:barColors,borderWidth:1,borderRadius:3}],barOptions(activeMetric));
     const points=plotted.filter(r=>r.seconds!=null).map(r=>({x:r.seconds/60,y:isPremiumMetric?Number(r.premium):isBestMetric?(r.delta_best??0):r.delta,cp:r.cp}));
     chart('tdLatency','scatter',[],[{label:`Response minutes / ${metricColHeader}`,data:points,backgroundColor:points.map(p=>cpColor(p.cp)),pointRadius:5,pointHoverRadius:7}],{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.cp}: ${num(c.raw.x,1)} min · ${isPremiumMetric?num(c.raw.y):isBestMetric?'+'+num(c.raw.y):signed(c.raw.y)} USD/bbl`}}},scales:{x:{title:{display:true,text:'Response duration (minutes)', font:{size:11, weight:'600'}},beginAtZero:true},y:{title:{display:true,text:`${metricColHeader} (USD/bbl)`, font:{size:11, weight:'600'}}}}});
-    if(!plotted.length) el('tdPrices').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">${isPremiumMetric?'No direct premiums were imported.':isBestMetric?'No quotes available for spread to best.':'No quotes with matching benchmark strikes.'}</p>`);
+    if(!plotted.length) el('tdPrices').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">${isPremiumMetric?'No direct premiums were imported.':isBestMetric?'No quotes available for spread to best.':'No comparable quotes available.'}</p>`);
     if(!points.length) el('tdLatency').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">No ${isPremiumMetric||isBestMetric?'direct':'comparable'} quotes with valid response times.</p>`);
     el('tdResults').querySelector('[data-switch-metric="premium"]')?.addEventListener('click',()=>el('tdMetricPremium')?.click());
     bindTableEvents();
@@ -1113,7 +1113,7 @@
         </div>
       </div>
       <div class="pbi-win-legend-meta">
-        <span><strong>Governance:</strong> Common sessions and strike-matched structures only. Ties count as non-wins for both CPs.</span>
+        <span><strong>Governance:</strong> Common RFQ sessions only. Ties count as non-wins for both CPs.</span>
         <span><strong>Sample size:</strong> Shown as <code>(n=X)</code>. n &lt; 5 denotes sparse evidence. Click any cell for trade breakdown.</span>
       </div>
     </div><div class="pbi-table-wrap pbi-pairwise-wrap">
@@ -1490,15 +1490,13 @@
         ${card('RFQs in Scope', data.rfqs, 'Selected tenor and width', 'cyan')}
         ${isPremiumMetric
           ? card('Direct Premium Observations', observations.length, 'Imported direct prices', 'blue')
-          : card('Matched Observations', observations.length, 'BBG-matched strikes', 'blue')}
+          : card('Compared Observations', observations.length, 'Valid panel quotes', 'blue')}
         ${card(isPremiumMetric?'Quoted Counterparties':'Compared Counterparties', matched.length, 'At least 1 observation', 'indigo')}
         ${card('Equal RFQ Weighting', '1.0 / RFQ', 'Tenors kept unblended', 'amber')}
       </div>
-      ${!observations.length ? `<div class="deployment-warning" role="status"><span>${!isPremiumMetric&&quotedObservations.length?`<strong>${quotedObservations.length} direct premiums are available</strong>, but none have eligible matching strikes for this comparison.`:isPremiumMetric?'No direct premium observations are available in this date range and structure.':'No eligible price observations are available. Check CP strikes and benchmark coverage.'}</span>${!isPremiumMetric&&quotedObservations.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
+      ${!observations.length ? `<div class="deployment-warning" role="status"><span>${!isPremiumMetric&&quotedObservations.length?`<strong>${quotedObservations.length} direct premiums are available</strong>, but none are eligible for this comparison.`:isPremiumMetric?'No direct premium observations are available in this date range and structure.':'No eligible price observations are available.'}</span>${!isPremiumMetric&&quotedObservations.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
 
-      <p class="pbi-method-note">Indicative quote analysis · Matching strikes only for benchmark, best-quote and pairwise comparisons. Timing, quote side, size and contract terms require review. Historical averages are descriptive; panel selection and market effects remain.</p>
       ${data.rfqs < 5 ? '<p class="pbi-method-note">Limited history: fewer than five RFQs. Percentages describe these observations only.</p>' : ''}
-      ${isPremiumMetric ? '<p class="pbi-method-note">Raw premiums may have different strikes or market conditions across sessions. They do not establish relative CP competitiveness. Pairwise matrices always use BBG-strike-matched quotes.</p>' : ''}
 
       <!-- Sub-view Navigation Bar -->
       <div class="pbi-subview-bar" role="group" aria-label="Historical Views">

@@ -17,13 +17,23 @@ def test_strike_matching_and_midnight():
     assert row['delta']==-0.1 and row['seconds']==300
     assert result['method']['mode'] == 'current_rfq'
     assert result['quality']['matched_direct_quotes'] == 1
+    assert row['status'] == 'Valid quote'
     p['approved_cps']['ANZ']['quotes'][0]['atm_strike']='80.0000000001'
     p['approved_cps']['ANZ']['quotes'][0]['lower_strike']='75.0000000001'
     row=next(r for r in comparison(p,'Jan27','-5')['rows'] if r['cp']=='ANZ')
     assert row['comparable'] and row['comparison_reason'] == 'matched'
+    assert row['status'] == 'Valid quote'
+    # Width mismatch: 6-wide instead of requested 5-wide
     p['approved_cps']['ANZ']['quotes'][0]['atm_strike']=81
     row=next(r for r in comparison(p,'Jan27','-5')['rows'] if r['cp']=='ANZ')
     assert row['delta'] is None and row['premium']==2.5
+    assert row['comparison_reason'] == 'structure_mismatch'
+    assert row['status'] == 'Structure mismatch; excluded'
+    # Strike drift outside tolerance (> $1.50):
+    p['approved_cps']['ANZ']['quotes'][0]['atm_strike']=83
+    p['approved_cps']['ANZ']['quotes'][0]['lower_strike']=78
+    row=next(r for r in comparison(p,'Jan27','-5')['rows'] if r['cp']=='ANZ')
+    assert row['delta'] is None
     assert row['comparison_reason'] == 'strike_mismatch'
     assert row['status'] == 'Different strikes; comparison excluded'
 
@@ -50,8 +60,9 @@ def test_equal_rfq_weight_and_scope():
 
 def test_history_keeps_direct_premiums_when_strikes_are_not_comparable():
     p = fixture()
-    p['approved_cps']['ANZ']['quotes'][0]['atm_strike'] = 79.5
-    p['approved_cps']['ANZ']['quotes'][0]['lower_strike'] = 74.5
+    # Strike difference of $5.00 exceeds market drift tolerance ($1.50)
+    p['approved_cps']['ANZ']['quotes'][0]['atm_strike'] = 75.0
+    p['approved_cps']['ANZ']['quotes'][0]['lower_strike'] = 70.0
     result = history({'one': p}, 'Jan27', '-5')
     row = next(item for item in result['rows'] if item['cp'] == 'ANZ')
     observation = next(item for item in result['observations'] if item['cp'] == 'ANZ')
@@ -61,6 +72,18 @@ def test_history_keeps_direct_premiums_when_strikes_are_not_comparable():
     assert observation['premium'] == 2.5
     assert not observation['comparable']
     assert result['quality']['priced_direct_quotes'] == 1
+
+
+def test_market_drift_within_tolerance_is_comparable():
+    p = fixture()
+    # Brent spot drifted by $0.40 between blast and CP quote arrival
+    p['approved_cps']['ANZ']['quotes'][0]['atm_strike'] = 80.40
+    p['approved_cps']['ANZ']['quotes'][0]['lower_strike'] = 75.40
+    result = comparison(p, 'Jan27', '-5')
+    row = next(r for r in result['rows'] if r['cp'] == 'ANZ')
+    assert row['comparable']
+    assert row['status'] == 'Valid quote'
+    assert row['delta'] == -0.1
 
 
 def test_package_keeps_widths_and_quarterly_separate():
