@@ -21,11 +21,13 @@ from __future__ import annotations
 
 import argparse
 import calendar
+import getpass
 import hashlib
 import json
 import math
 import os
 import re
+import subprocess
 import sys
 import time
 import uuid
@@ -71,6 +73,7 @@ if pyautogui is not None:  # pragma: no branch - depends on workstation
 DEFAULT_COORDS: Dict[str, Any] = {
     "schema_version": COORDINATE_SCHEMA_VERSION,
     "_description": "Bloomberg OVML screen coordinates. Run 'calibrate' on this laptop.",
+    "delivery": [0, 0],
     "strip_date_start": [0, 0],
     "strip_period_count": [0, 0],
     "strip_date_end": [0, 0],
@@ -85,6 +88,10 @@ DEFAULT_COORDS: Dict[str, Any] = {
     "bop_id_field": [0, 0],
     "save_confirm": [0, 0],
     "close_save_dialog": [0, 0],
+}
+
+SETUP_COORD_LABELS = {
+    "delivery": "Delivery days (initial setup = 14, optional)",
 }
 
 CAPTURE_COORD_LABELS = {
@@ -107,7 +114,8 @@ SAVE_COORD_LABELS = {
     "close_save_dialog": "Close save dialog / return to pricing",
 }
 
-COORD_LABELS = {**CAPTURE_COORD_LABELS, **SAVE_COORD_LABELS}
+COORD_LABELS = {**SETUP_COORD_LABELS, **CAPTURE_COORD_LABELS, **SAVE_COORD_LABELS}
+
 
 _SHOULD_STOP = False
 _JOB_ID = re.compile(r"^bbg-screen-[0-9a-f]{32}$")
@@ -161,11 +169,66 @@ def is_coordinate(value: Any) -> bool:
     )
 
 
-def load_coordinates(path: Path = COORDS_FILE) -> Dict[str, Any]:
-    if not path.exists():
-        raise JobValidationError(f"Coordinate calibration not found: {path}")
+def get_current_user_tag() -> str:
+    """Derive a safe user identifier for per-user coordinate profiles.
+    
+    Extracts the current Windows user, stripping domain prefixes like 'petronas\\'
+    (e.g., 'petronas\\ahmadsolehin.asmadi' -> 'ahmadsolehin.asmadi').
+    """
+    raw_user = os.environ.get("USERNAME", "").strip()
+    if not raw_user:
+        try:
+            raw_user = getpass.getuser().strip()
+        except Exception:
+            raw_user = ""
+    if not raw_user:
+        try:
+            raw_user = subprocess.check_output("whoami", shell=True, text=True).strip()
+        except Exception:
+            raw_user = "default"
+
+    if "\\" in raw_user:
+        raw_user = raw_user.split("\\")[-1]
+    elif "/" in raw_user:
+        raw_user = raw_user.split("/")[-1]
+
+    clean_tag = re.sub(r"[^A-Za-z0-9_.-]+", "_", raw_user).strip("._").lower()
+    return clean_tag or "default"
+
+
+def resolve_coords_file(explicit_path: Optional[Path] = None, *, for_write: bool = False) -> Path:
+    """Resolve the coordinate profile path.
+    
+    If explicit_path is given, use it.
+    When writing (e.g. calibrate):
+      defaults to 'config/ovml_coords_<user>.json' so each user in OneDrive gets their own profile.
+    When reading (e.g. run-job, status):
+      checks 'config/ovml_coords_<user>.json' first.
+      If it doesn't exist yet, falls back to legacy 'config/ovml_coords.json' if that exists.
+      Otherwise returns the per-user profile path.
+    """
+    if explicit_path is not None:
+        return explicit_path
+    user_tag = get_current_user_tag()
+    user_file = CONFIG_DIR / f"ovml_coords_{user_tag}.json"
+    if for_write:
+        return user_file
+    if user_file.exists():
+        return user_file
+    if COORDS_FILE.exists():
+        return COORDS_FILE
+    return user_file
+
+
+def load_coordinates(path: Optional[Path] = None) -> Dict[str, Any]:
+    target_path = resolve_coords_file(path, for_write=False)
+    if not target_path.exists():
+        raise JobValidationError(
+            f"Coordinate calibration not found: {target_path}. "
+            "Run 'python bbg_ovml_bot.py calibrate' on this laptop."
+        )
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(target_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise JobValidationError(f"Cannot read coordinate calibration: {exc}") from exc
     if not isinstance(raw, dict):
@@ -199,13 +262,28 @@ def validate_required_coordinates(coords: Mapping[str, Any], *, save_deal: bool 
         )
 
 
-def calibrate(*, include_save_deal: bool = False) -> Dict[str, Any]:
+def calibrate(
+    *,
+    coords_path: Optional[Path] = None,
+    include_save_deal: bool = False,
+    include_setup: bool = True,
+) -> Dict[str, Any]:
     """Capture coordinates interactively on the Bloomberg workstation."""
     require_gui()
+    target_path = resolve_coords_file(coords_path, for_write=True)
+    user_tag = get_current_user_tag()
     print("\nBLOOMBERG OVML COORDINATE CALIBRATION")
-    print("Open OVML, hover over each field, then press SPACE. Press ESC to stop.")
+    print(f"Profile: {target_path.name} (user: {user_tag})")
+    print("Open OVML, hover over each field, then press SPACE (or 's' to skip). Press ESC to stop.")
     coords: Dict[str, Any] = dict(DEFAULT_COORDS)
-    if COORDS_FILE.exists():
+    if target_path.exists():
+        try:
+            saved = json.loads(target_path.read_text(encoding="utf-8"))
+            if isinstance(saved, dict) and saved.get("schema_version") == COORDINATE_SCHEMA_VERSION:
+                coords.update(saved)
+        except (OSError, json.JSONDecodeError):
+            pass
+    elif COORDS_FILE.exists():
         try:
             saved = json.loads(COORDS_FILE.read_text(encoding="utf-8"))
             if isinstance(saved, dict) and saved.get("schema_version") == COORDINATE_SCHEMA_VERSION:
@@ -213,13 +291,17 @@ def calibrate(*, include_save_deal: bool = False) -> Dict[str, Any]:
         except (OSError, json.JSONDecodeError):
             pass
     stopped = False
-    labels = dict(CAPTURE_COORD_LABELS)
+    labels = {}
+    if include_setup:
+        labels.update(SETUP_COORD_LABELS)
+    labels.update(CAPTURE_COORD_LABELS)
     if include_save_deal:
         labels.update(SAVE_COORD_LABELS)
     for field_key, label in labels.items():
         existing = coords.get(field_key, [0, 0])
-        print(f"\n  {label}; current={existing}. Hover and press SPACE...")
+        print(f"\n  {label}; current={existing}. Hover and press SPACE (or 's' to skip)...")
         try:
+            skip_field = False
             while True:
                 pressed = keyboard.read_key(suppress=False)
                 if pressed == "esc":
@@ -227,19 +309,26 @@ def calibrate(*, include_save_deal: bool = False) -> Dict[str, Any]:
                     break
                 if pressed == "space":
                     break
+                if pressed == "s":
+                    skip_field = True
+                    break
             if stopped:
                 break
+            if skip_field:
+                print(f"  skipped ({label})")
+                continue
             x, y = pyautogui.position()
             coords[field_key] = [x, y]
             print(f"  captured ({x}, {y})")
             time.sleep(0.3)
         except KeyboardInterrupt:
             break
-    _atomic_write_json(COORDS_FILE, coords)
-    print(f"Coordinates saved to {COORDS_FILE}")
+    _atomic_write_json(target_path, coords)
+    print(f"Coordinates saved to {target_path}")
     if not STRUCTURES_FILE.exists():
         _atomic_write_json(STRUCTURES_FILE, build_default_structures())
     return coords
+
 
 
 def build_default_structures(
@@ -906,6 +995,11 @@ def execute_job(
         _atomic_write_json(result_path, result)
         return result
     try:
+        delivery_coord = _coord(coords, "delivery", required=False)
+        if delivery_coord is not None:
+            controller.type_field(delivery_coord, "14")
+            controller.wait(0.5)
+
         previous_tenor: Optional[str] = None
         for index, structure in enumerate(normalized["structures"]):
             row = _process_structure(
@@ -965,15 +1059,21 @@ def _print_results(result: Mapping[str, Any]) -> None:
     print(f"Result: {result['result_path']}")
 
 
-def run_job_file(path: Path, *, dry_run: bool = False, output_root: Optional[Path] = None) -> Dict[str, Any]:
+def run_job_file(
+    path: Path,
+    *,
+    dry_run: bool = False,
+    output_root: Optional[Path] = None,
+    coords_path: Optional[Path] = None,
+) -> Dict[str, Any]:
     job = load_job(path)
-    coords = None if dry_run else load_coordinates()
+    coords = None if dry_run else load_coordinates(coords_path)
     result = execute_job(job, job_path=path, coords=coords, dry_run=dry_run, output_root=output_root)
     _print_results(result)
     return result
 
 
-def run_harvest(dry_run: bool = False) -> Dict[str, Any]:
+def run_harvest(dry_run: bool = False, coords_path: Optional[Path] = None) -> Dict[str, Any]:
     """Run the original configured structures through the safer job executor."""
     if STRUCTURES_FILE.exists():
         structures = json.loads(STRUCTURES_FILE.read_text(encoding="utf-8"))
@@ -982,7 +1082,7 @@ def run_harvest(dry_run: bool = False) -> Dict[str, Any]:
         _atomic_write_json(STRUCTURES_FILE, structures)
     result = execute_job(
         _legacy_job(structures), job_path=STRUCTURES_FILE,
-        coords=None if dry_run else load_coordinates(), dry_run=dry_run, output_root=RESULTS_DIR,
+        coords=None if dry_run else load_coordinates(coords_path), dry_run=dry_run, output_root=RESULTS_DIR,
     )
     _print_results(result)
     bop_ids = [row["bop_id"] for row in result["rows"] if row.get("bop_id")]
@@ -1009,17 +1109,22 @@ def edit_structures() -> None:
     print(f"Saved {len(structures)} structures to {STRUCTURES_FILE}")
 
 
-def _status() -> None:
-    print(f"Coords file:     {COORDS_FILE} {'exists' if COORDS_FILE.exists() else 'missing'}")
-    print(f"Structures file: {STRUCTURES_FILE} {'exists' if STRUCTURES_FILE.exists() else 'missing'}")
-    print(f"Last harvest:    {BOP_OUTPUT_FILE} {'exists' if BOP_OUTPUT_FILE.exists() else 'missing'}")
-    if COORDS_FILE.exists():
+def _status(coords_path: Optional[Path] = None) -> None:
+    target_coords = resolve_coords_file(coords_path, for_write=False)
+    user_tag = get_current_user_tag()
+    print(f"Active user:     {user_tag}")
+    print(f"Coords file:     {target_coords} {'(exists)' if target_coords.exists() else '(missing)'}")
+    print(f"Structures file: {STRUCTURES_FILE} {'(exists)' if STRUCTURES_FILE.exists() else '(missing)'}")
+    print(f"Last harvest:    {BOP_OUTPUT_FILE} {'(exists)' if BOP_OUTPUT_FILE.exists() else '(missing)'}")
+    if target_coords.exists():
         try:
-            coords = load_coordinates()
+            coords = load_coordinates(target_coords)
             capture_missing = [name for name in CAPTURE_COORD_LABELS if not is_coordinate(coords.get(name))]
             save_missing = [name for name in SAVE_COORD_LABELS if not is_coordinate(coords.get(name))]
+            delivery_status = "calibrated (initial setup = 14)" if is_coordinate(coords.get("delivery")) else "not calibrated (optional)"
             print("Uncalibrated capture fields: " + (", ".join(capture_missing) if capture_missing else "none"))
             print("Uncalibrated optional Save Deal fields: " + (", ".join(save_missing) if save_missing else "none"))
+            print(f"Delivery field: {delivery_status}")
         except JobValidationError as exc:
             print(f"Coordinate error: {exc}")
 
@@ -1032,14 +1137,22 @@ def _parser() -> argparse.ArgumentParser:
         "--include-save-deal", action="store_true",
         help="Also calibrate optional controls that create a Bloomberg BOP deal",
     )
+    calibrate_parser.add_argument(
+        "--coords", type=Path, default=None,
+        help="Custom coordinate file path (defaults to config/ovml_coords_<user>.json)",
+    )
     subparsers.add_parser("structures", help="Edit the legacy structure list")
-    subparsers.add_parser("run", help="Run the legacy configured structures")
-    subparsers.add_parser("dry-run", aliases=["dryrun", "test"], help="Validate legacy job without GUI")
-    subparsers.add_parser("status", help="Show calibration and result status")
+    run_parser = subparsers.add_parser("run", help="Run the legacy configured structures")
+    run_parser.add_argument("--coords", type=Path, default=None, help="Custom coordinate file path")
+    dry_run_parser = subparsers.add_parser("dry-run", aliases=["dryrun", "test"], help="Validate legacy job without GUI")
+    dry_run_parser.add_argument("--coords", type=Path, default=None, help="Custom coordinate file path")
+    status_parser = subparsers.add_parser("status", help="Show calibration and result status")
+    status_parser.add_argument("--coords", type=Path, default=None, help="Custom coordinate file path")
     job_parser = subparsers.add_parser("run-job", help="Run a validated JSON job")
     job_parser.add_argument("job", type=Path)
     job_parser.add_argument("--dry-run", action="store_true", help="Validate and write placeholders only")
     job_parser.add_argument("--output-root", type=Path, help="Parent directory for unique results")
+    job_parser.add_argument("--coords", type=Path, default=None, help="Custom coordinate file path")
     return parser
 
 
@@ -1051,17 +1164,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
     try:
         if args.command == "calibrate":
-            calibrate(include_save_deal=args.include_save_deal)
+            calibrate(coords_path=args.coords, include_save_deal=args.include_save_deal)
         elif args.command == "structures":
             edit_structures()
         elif args.command == "run":
-            run_harvest(False)
+            run_harvest(False, coords_path=args.coords)
         elif args.command in ("dry-run", "dryrun", "test"):
-            run_harvest(True)
+            run_harvest(True, coords_path=args.coords)
         elif args.command == "status":
-            _status()
+            _status(coords_path=args.coords)
         elif args.command == "run-job":
-            result = run_job_file(args.job, dry_run=args.dry_run, output_root=args.output_root)
+            result = run_job_file(args.job, dry_run=args.dry_run, output_root=args.output_root, coords_path=args.coords)
             return 0 if result["status"] in ("completed", "dry_run") else 2
     except (JobValidationError, RuntimeError, OSError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

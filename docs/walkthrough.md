@@ -61,7 +61,9 @@ python bbg_ovml_bot.py calibrate
 5. Tekan **ESC** untuk langkau medan yang tidak berkaitan
 
 > [!TIP]
-> Koordinat disimpan dalam `config/ovml_coords.json`. Anda boleh edit fail JSON ini secara manual jika perlu.
+> **Sokongan Multi-User (OneDrive):**
+> Koordinat disimpan secara dinamik mengikut username Windows anda: `config/ovml_coords_<username>.json` (cth: `config/ovml_coords_ahmadsolehin.asmadi.json`).
+> Domain PETRONAS (`petronas\`) dipotong secara automatik supaya koordinat User A dan User B tidak saling menimpa (*overwrite*) walaupun menggunakan folder OneDrive yang sama.
 
 ---
 
@@ -156,7 +158,8 @@ python bbg_ovml_bot.py status
 
 | Fail | Tujuan |
 |---|---|
-| `config/ovml_coords.json` | Koordinat piksel skrin Bloomberg OVML |
+| `config/ovml_coords_<user>.json` | Koordinat piksel skrin Bloomberg per-user (cth: `ovml_coords_ahmadsolehin.asmadi.json`) |
+| `config/ovml_coords.json` | Fail koordinat fallback (jika tiada fail per-user) |
 | `config/ovml_structures.json` | Senarai 8 struktur (tenor × band) |
 | `config/bop_harvest_latest.json` | Hasil terakhir — semua BOP ID & nilai |
 

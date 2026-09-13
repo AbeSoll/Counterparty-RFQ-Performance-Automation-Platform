@@ -46,13 +46,17 @@ For the shown screen, calibrate these values:
 
 | Bot coordinate | OVML field | Example shown |
 |---|---|---:|
+| `delivery` | Delivery days (initial setup = 14, optional) | 14 |
 | `upper_strike` | Striplets → Leg 1 Buy Put → Avg Strike | 80.073 |
 | `lower_strike` | Striplets → Leg 2 Sell Put → Avg Strike | 70.073 |
 | `avg_price_premium` | Results → Average Price | 4.600 P |
 | `swap_price_value` | Market Data → Wtd Swap Price | 80.073 |
 | `valuation_time` | Valuation Date → time | 17:31 |
 
+The bot sets the `delivery` days to `14` once at the very beginning of the run (initial setup). It does not re-enter or touch delivery for subsequent structures, ensuring fast and smooth automation.
+
 Do not calibrate the orange `3` as a width, and do not use the Leg 1 or Leg 2 individual **Avg Price** as the net spread premium.
+
 
 ---
 
@@ -94,13 +98,20 @@ Before the bot can click and copy, it needs to know where the fields are on your
    - **Results — Average Price** (net put-spread premium)
    - **Market Data — Wtd Swap Price**
    - **Valuation time** (e.g., `09:37` or `17:31`)
-5. When finished, coordinates are automatically saved to `config/ovml_coords.json`.
+5. When finished, coordinates are automatically saved to `config/ovml_coords_<username>.json` (e.g., `config/ovml_coords_ahmadsolehin.asmadi.json`).
+
+> **Multi-User / OneDrive Shared Folder Support:**
+> Because the project is shared across team members via OneDrive with differing laptop screen resolutions and DPI scaling, the bot automatically derives your Windows username (stripping corporate domain prefixes like `petronas\ahmadsolehin.asmadi` -> `ahmadsolehin.asmadi`).
+> - Each user's calibration is saved to their own file (`config/ovml_coords_<username>.json`).
+> - When running `run-job` or `run`, the bot automatically loads your personal coordinate profile.
+> - Team members will never overwrite each other's screen calibrations.
+> - You can also explicitly specify a profile using `--coords <path>` (e.g., `python bbg_ovml_bot.py run-job job.json --coords config/ovml_coords_ahmadsolehin.asmadi.json`).
 
 > **Note:** The bot captures clean screenshot evidence **after** each structure is priced, saving the final screen with strikes, swap price, and net premium for auditable proof. Pre-capture ("before") screenshots are omitted to keep the run fast and focused on actual pricing evidence.
 
-> **Note:** You only need to do this **once**. You only repeat calibration if you change your screen resolution or move the Bloomberg window to another monitor.
+> **Note:** You only need to do this **once** on your laptop. You only repeat calibration if you change your screen resolution or move the Bloomberg window to another monitor.
 
-The current coordinate format is version 2. Re-run calibration after upgrading from the earlier prototype; old coordinates are rejected before the bot moves the cursor. Capture-only jobs do not need Save Deal coordinates. The legacy deal-saving mode requires the explicit `calibrate --include-save-deal` command.
+The current coordinate format is version 3. Capture-only jobs do not need Save Deal coordinates. The legacy deal-saving mode requires the explicit `calibrate --include-save-deal` command.
 
 ---
 

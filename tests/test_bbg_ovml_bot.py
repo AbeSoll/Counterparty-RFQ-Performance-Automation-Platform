@@ -4,11 +4,13 @@ from __future__ import annotations
 import json
 import hashlib
 import io
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from contextlib import redirect_stdout
 from types import SimpleNamespace
+from unittest import mock
 from unittest.mock import patch
 
 import bbg_ovml_bot as bot
@@ -179,6 +181,48 @@ class JobValidationTests(unittest.TestCase):
             path.write_text(json.dumps({"upper_strike": [10, 10]}), encoding="utf-8")
             with self.assertRaisesRegex(bot.JobValidationError, "older screen layout"):
                 bot.load_coordinates(path)
+
+    def test_get_current_user_tag_strips_domain_and_sanitizes(self):
+        with mock.patch.dict(os.environ, {"USERNAME": "petronas\\ahmadsolehin.asmadi"}):
+            self.assertEqual(bot.get_current_user_tag(), "ahmadsolehin.asmadi")
+        with mock.patch.dict(os.environ, {"USERNAME": "DOMAIN/john.doe"}):
+            self.assertEqual(bot.get_current_user_tag(), "john.doe")
+        with mock.patch.dict(os.environ, {"USERNAME": "Special User (Test)!"}):
+            self.assertEqual(bot.get_current_user_tag(), "special_user_test")
+
+    def test_resolve_coords_file_per_user_and_fallback(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            temp_config = Path(temporary)
+            original_config = bot.CONFIG_DIR
+            original_coords = bot.COORDS_FILE
+            try:
+                bot.CONFIG_DIR = temp_config
+                bot.COORDS_FILE = temp_config / "ovml_coords.json"
+
+                with mock.patch.dict(os.environ, {"USERNAME": "petronas\\ahmadsolehin.asmadi"}):
+                    # When writing (calibrate), defaults to per-user file
+                    write_path = bot.resolve_coords_file(for_write=True)
+                    self.assertEqual(write_path.name, "ovml_coords_ahmadsolehin.asmadi.json")
+
+                    # When reading and neither user file nor legacy exists, defaults to user file
+                    read_path = bot.resolve_coords_file(for_write=False)
+                    self.assertEqual(read_path.name, "ovml_coords_ahmadsolehin.asmadi.json")
+
+                    # If legacy ovml_coords.json exists, falls back to it
+                    bot.COORDS_FILE.write_text("{}", encoding="utf-8")
+                    self.assertEqual(bot.resolve_coords_file(for_write=False), bot.COORDS_FILE)
+
+                    # Once user-specific file exists, prioritzes user-specific file
+                    user_file = temp_config / "ovml_coords_ahmadsolehin.asmadi.json"
+                    user_file.write_text("{}", encoding="utf-8")
+                    self.assertEqual(bot.resolve_coords_file(for_write=False), user_file)
+
+                    # Explicit path always overrides
+                    custom = temp_config / "custom.json"
+                    self.assertEqual(bot.resolve_coords_file(custom), custom)
+            finally:
+                bot.CONFIG_DIR = original_config
+                bot.COORDS_FILE = original_coords
 
 
 class JobExecutionTests(unittest.TestCase):
@@ -396,6 +440,39 @@ class JobExecutionTests(unittest.TestCase):
         # Jan27 typed once, Feb27 typed once. Total typed for (1, 1) should be exactly 2, not 3!
         date_start_types = [val for coord, val in controller.typed if coord == (1, 1)]
         self.assertEqual(date_start_types, ["010127", "020127"])
+
+    def test_delivery_is_typed_once_at_start_and_not_in_structures(self):
+        raw_pairs = [
+            {"tenor": "Jan27", "band": "-5"},
+            {"tenor": "Jan27", "band": "-8"},
+            {"tenor": "Feb27", "band": "-5"},
+        ]
+        structures = [
+            {"key": f"{p['tenor']}|{p['band']}", "tenor": p["tenor"], "band": p["band"], "width": abs(float(p["band"]))}
+            for p in raw_pairs
+        ]
+        payload = job_payload()
+        payload["tenor_band_pairs"] = raw_pairs
+        payload["structures"] = structures
+        payload["tenors"] = ["Jan27", "Feb27"]
+        payload["bands"] = ["-5", "-8"]
+
+        coords = coordinates()
+        coords["delivery"] = [99, 99]
+        controller = FakeController({
+            (3, 3): "87.036", (4, 4): "82.036", (7, 7): "2.50 P",
+            (8, 8): "87.036", (9, 9): "09:30:00",
+        })
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            result = bot.execute_job(
+                payload, job_path=root / "job.json", coords=coords,
+                controller=controller, output_root=root / "out",
+            )
+        self.assertEqual(len(result["rows"]), 3)
+        delivery_types = [val for coord, val in controller.typed if coord == (99, 99)]
+        self.assertEqual(delivery_types, ["14"], "delivery should be typed exactly once at the beginning")
+
 
 
     def test_failed_clipboard_read_stays_missing_and_prevents_save(self):
