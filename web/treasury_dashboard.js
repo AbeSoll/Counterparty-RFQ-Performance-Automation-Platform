@@ -695,7 +695,6 @@
                   <th>${metricColHeader}</th>
                   <th>Response</th>
                   <th>Arrival</th>
-                  <th>Participation &amp; Status</th>
                 </tr>
               </thead>
               <tbody>
@@ -726,15 +725,17 @@
                       <option value="uninvited" ${r.disposition==='uninvited' ? 'selected' : ''}>Not invited</option>
                     </select>
                   ` : '';
+                  const premiumCell = isNonQuoted
+                    ? (dispSelect || '—')
+                    : `<strong>${num(r.premium)}</strong>`;
                   return `<tr data-cp="${esc(r.cp)}">
                     <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)} ${isdaBadge(r.cp, true)}</th>
                     <td>${num(r.upper)} / ${num(r.lower)}</td>
                     <td>${num(r.swap)}</td>
-                    <td class="pbi-val-cell"><strong>${num(r.premium)}</strong></td>
+                    <td class="pbi-val-cell">${premiumCell}</td>
                     <td>${metricPill}</td>
                     <td>${minutes(r.seconds)}</td>
                     <td>${esc(RFQDates.dateTime(r.arrival, '—'))}</td>
-                    <td><span class="pbi-status-tag pbi-status--${(r.source||'').toLowerCase()}">${esc(r.status)}</span>${dispSelect}</td>
                   </tr>`;
                 }).join('')}
               </tbody>
@@ -1261,8 +1262,7 @@
                   <th>Counterparty</th>
                   <th>Class</th>
                   <th>${metricColHeader}</th>
-                  <th>${isPremiumMetric?'Quoted RFQs':'Matched RFQs'}</th>
-                  <th>Direct Responses</th>
+                  <th>Quoted RFQs</th>
                   <th>Median</th>
                   <th>P90</th>
                 </tr>
@@ -1289,8 +1289,7 @@
                     <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)}</th>
                     <td>${isdaBadge(r.cp)}</td>
                     <td>${pill}</td>
-                    <td>${sampleCount(r)} / ${data.rfqs}</td>
-                    <td>${r.responses}</td>
+                    <td><strong>${sampleCount(r)}</strong> / ${data.rfqs}</td>
                     <td>${minutes(r.median_seconds)}</td>
                     <td>${minutes(r.p90_seconds)}</td>
                   </tr>`;
