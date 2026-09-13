@@ -68,6 +68,7 @@ from workbook_import.service import WorkbookImportService
 from workbook_import.models import ImportFailure, Limits
 from workbook_import.http import upload_part, json_body
 from revision_store import mutation_expected
+from onedrive_state import OneDriveSnapshotPublisher, OneDriveStateError, default_shared_directory
 
 # ---------------------------------------------------------------------------
 # Config & In-Memory State
@@ -2007,6 +2008,24 @@ def main():
         except (IndexError, ValueError):
             pass
     server = ThreadingHTTPServer((HOST, port), DashboardHandler)
+    snapshot_publisher = None
+    if os.environ.get("RFQ_ONEDRIVE_PUBLISH", "").strip() == "1":
+        try:
+            interval = int(os.environ.get("RFQ_ONEDRIVE_SNAPSHOT_SECONDS", "30"))
+            snapshot_publisher = OneDriveSnapshotPublisher(
+                session_manager.db_path,
+                default_shared_directory(),
+                interval_seconds=interval,
+            )
+            first_snapshot = snapshot_publisher.publish_if_changed(force=True)
+            snapshot_publisher.start()
+            print(f"  Local database: {session_manager.db_path}")
+            print(f"  OneDrive backup: {snapshot_publisher.shared_dir}")
+            print(f"  Snapshot status: {first_snapshot.get('status', 'unknown')}")
+        except (OneDriveStateError, OSError, ValueError) as exc:
+            print(f"ERROR: OneDrive snapshot mode could not start: {exc}")
+            server.server_close()
+            sys.exit(2)
     display_host = "localhost" if HOST in {"127.0.0.1", "::1"} else HOST
     url = f"http://{display_host}:{port}"
     print(f"\n{'='*60}")
@@ -2015,21 +2034,29 @@ def main():
     print(f"{'='*60}")
     print(f"  Press Ctrl+C to stop\n")
 
-    while True:
-        try:
-            server.serve_forever(poll_interval=0.5)
-        except KeyboardInterrupt:
-            print("\n  Server stopped.")
+    try:
+        while True:
             try:
-                server.server_close()
-            except Exception:
-                pass
-            break
-        except BaseException as exc:
-            import traceback
-            traceback.print_exc()
-            time.sleep(1)
-            continue
+                server.serve_forever(poll_interval=0.5)
+            except KeyboardInterrupt:
+                print("\n  Server stopped.")
+                break
+            except BaseException as exc:
+                import traceback
+                traceback.print_exc()
+                time.sleep(1)
+                continue
+    finally:
+        try:
+            server.server_close()
+        finally:
+            if snapshot_publisher is not None:
+                try:
+                    final_snapshot = snapshot_publisher.publish_if_changed(force=True)
+                    print(f"  Final OneDrive snapshot: {final_snapshot.get('status', 'unknown')}")
+                except Exception as exc:
+                    print(f"  WARNING: Final OneDrive snapshot failed: {exc}")
+                snapshot_publisher.stop(publish_final=False)
 
 
 if __name__ == "__main__":

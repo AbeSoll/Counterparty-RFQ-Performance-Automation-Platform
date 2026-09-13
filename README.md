@@ -51,6 +51,13 @@ python web_app.py
 
 Open `http://localhost:8080`. The application does not modify the original reference workbook. Master sync is an explicit operation that stages a separate working workbook, validates it, creates a backup when replacing an existing copy, and then publishes it atomically.
 
+For the temporary OneDrive deployment, use `start-onedrive-local.bat`. It keeps
+the live SQLite database in `%LOCALAPPDATA%` and publishes checksum-verified,
+immutable snapshots to OneDrive for one designated writer. Do not open a live
+SQLite database directly from a synchronized folder. Follow the
+[OneDrive local operating guide](docs/onedrive-local-mode.md), including the
+explicit writer-handover procedure for moving to another laptop.
+
 ### Bloomberg Desktop API
 
 The Bloomberg tab supports **fetch → preview → review → save**, with explicit paste input as a separate workflow. Install the optional SDK on the Terminal PC, validate the local BOP field map, and run the read-only diagnostic CLI before using live benchmarks. Follow the [Bloomberg setup and operating guide](docs/bloomberg-integration-setup.md). The example field map remains unverified until compared with your Terminal valuations.

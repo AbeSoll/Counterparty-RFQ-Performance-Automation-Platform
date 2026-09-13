@@ -53,6 +53,7 @@ class TestExcelSyncIngestE2E(unittest.TestCase):
         sync_result = writer.sync_month_to_master(
             "2026-08",
             monthly_sessions,
+            master_path=self.test_master_xlsx,
             insight_scores=insight_scores,
         )
 
