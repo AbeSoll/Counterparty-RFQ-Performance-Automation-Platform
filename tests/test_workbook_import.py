@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -13,10 +14,16 @@ from unittest.mock import patch
 from xml.sax.saxutils import escape
 
 from business_rules import CANONICAL_CPS
-from workbook_import.extractor import HEADERS, extract_workbook, validate_package
+from workbook_import.extractor import HEADERS, decimal_text, extract_workbook, validate_package
 from workbook_import.models import ImportFailure, Limits
 from workbook_import.service import WorkbookImportService
 from workbook_import.storage import SourceStore, file_hash
+
+
+def test_excel_decimal_noise_is_canonicalised_without_losing_supplied_precision():
+    assert decimal_text('2.5499999999999998') == '2.55'
+    assert decimal_text('74.180000000000007') == '74.18'
+    assert decimal_text('2.45001') == '2.45001'
 
 
 def known_cells():
@@ -237,6 +244,11 @@ class TestWorkbookHTTP(unittest.TestCase):
         import threading
         from http.server import ThreadingHTTPServer
         self.web = web_app
+        self.feature_patch = patch.dict(
+            os.environ,
+            {"RFQ_ENABLE_WORKBOOK_IMPORT": "1"},
+        )
+        self.feature_patch.start()
         self.temp = tempfile.TemporaryDirectory()
         self.original = web_app.workbook_import_service
         web_app.workbook_import_service = WorkbookImportService(Path(self.temp.name)/"test.db", Path(self.temp.name)/"sources")
@@ -250,6 +262,7 @@ class TestWorkbookHTTP(unittest.TestCase):
         self.server.shutdown(); self.server.server_close(); self.thread.join(5)
         self.web.workbook_import_service = self.original
         self.temp.cleanup()
+        self.feature_patch.stop()
 
     def request(self, method, path, body=None, headers=None):
         import http.client
@@ -258,6 +271,16 @@ class TestWorkbookHTTP(unittest.TestCase):
             connection.request(method, path, body, headers or {})
             response = connection.getresponse()
             return response.status, json.loads(response.read())
+        finally: connection.close()
+
+    def raw_request(self, method, path):
+        import http.client
+        connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
+        try:
+            connection.request(method, path)
+            response = connection.getresponse()
+            response.read()
+            return response.status, response.getheader("Location")
         finally: connection.close()
 
     def test_upload_preview_read_duplicate_and_active_state_unchanged(self):
@@ -286,6 +309,22 @@ class TestWorkbookHTTP(unittest.TestCase):
         self.assertEqual(self.request("POST", "/api/import-previews", "[]", {"Content-Type":"application/json"})[0], 400)
         self.assertEqual(self.request("POST", "/api/workbook-sources/register-current", "{}", {"Content-Type":"application/json", "Origin":"https://other.example"})[0], 403)
         self.assertEqual(self.request("POST", "/api/workbook-sources/register-current", '{"path":"C:/other.xlsx"}', {"Content-Type":"application/json"})[0], 400)
+
+    def test_workbook_import_api_is_blocked_when_feature_is_disabled(self):
+        with patch.dict(os.environ, {"RFQ_ENABLE_WORKBOOK_IMPORT": "0"}):
+            status, payload = self.request("GET", "/api/workbook-sources")
+            self.assertEqual(status, 403)
+            self.assertEqual(payload["code"], "workbook_import_disabled")
+
+            status, location = self.raw_request("GET", "/import.html")
+            self.assertEqual(status, 303)
+            self.assertEqual(location, "/?tab=parser")
+
+            status, payload = self.request("POST", "/api/ingest-master-excel", "{}", {
+                "Content-Type": "application/json",
+            })
+            self.assertEqual(status, 403)
+            self.assertEqual(payload["code"], "workbook_import_disabled")
 
 
 if __name__ == "__main__":

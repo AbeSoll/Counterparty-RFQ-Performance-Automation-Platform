@@ -22,13 +22,19 @@ class TestButtonStyles(unittest.TestCase):
             "addTenorBtn": "btn-primary",
             "addBandBtn": "btn-primary",
             "saveSessionConfigBtn": "btn-primary",
-            "btnIngestExcel": "btn-primary",
             "resetSessionBtn": "btn-secondary",
             "deleteSessionBtn": "btn-danger",
         }
         for button_id, variant in expected.items():
             marker = f'id="{button_id}" class="btn {variant}'
             self.assertIn(marker, html)
+
+    def test_current_workflow_excludes_historical_import_actions(self):
+        html = (WEB / "index.html").read_text(encoding="utf-8")
+
+        self.assertNotIn('href="/import.html"', html)
+        self.assertNotIn('id="btnIngestExcel"', html)
+        self.assertNotIn('id="btnIngestExcelQuick"', html)
 
 
 if __name__ == "__main__":

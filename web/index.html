@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20260909_parser_6">
+  <link rel="stylesheet" href="styles.css?v=20260913_rdbu_2">
 </head>
 
 <body class="rfq-app">
@@ -61,14 +61,6 @@
           <span class="nav-tab__label">Executive Analytics</span>
         </button>
 
-        <div class="sidebar-divider" role="presentation"></div>
-
-        <a class="nav-tab nav-tab--utility" href="/import.html" title="Workbook upload">
-          <span class="nav-tab__icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" role="img"><path d="M5 15.5V19h14v-3.5M12 4v10m0-10 4 4m-4-4-4 4"></path></svg>
-          </span>
-          <span class="nav-tab__label">Workbook upload</span>
-        </a>
       </nav>
 
       <div class="sidebar-footer">
@@ -156,9 +148,6 @@
         <select id="sessionSelect" class="session-select" aria-hidden="true" tabindex="-1"></select>
         <button id="btnNewSession" class="btn btn-xs btn-primary" title="Create the next RFQ session for a date">+ New
           RFQ</button>
-        <button id="btnIngestExcelQuick" class="btn btn-xs btn-primary"
-          style="border-color:var(--brand-primary); color:var(--brand-primary);"
-          title="Scan & Ingest historical sheets from Master Excel">📥 Ingest</button>
         <button id="btnSessionHistory" class="btn btn-xs btn-secondary"
           style="border-color:var(--brand-primary); color:var(--brand-primary);"
           title="View RFQ Revision History & Snapshots">📜 History</button>
@@ -166,6 +155,12 @@
       <button id="sessionConfigBtn" class="btn btn-sm btn-secondary">
         ⚙️ <span id="sessionSummaryPill">Aug 18 · 4 Tenors (8 Quotes)</span>
       </button>
+      <div id="runtimeRoleBadge" class="status-badge status-badge--role"
+        style="display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-weight: 600; font-size: 11px;"
+        title="Checking runtime role...">
+        <div id="runtimeRoleDot" class="dot" style="background:#00A29C;"></div>
+        <span id="runtimeRoleText">Operator</span>
+      </div>
       <div id="masterSyncBadge" class="status-badge"
         style="cursor: pointer; display: flex; align-items: center; gap: 6px;"
         title="Click to sync saved RFQs for the active month to the working workbook; the original template stays unchanged">
@@ -304,8 +299,6 @@
       <div class="modal-footer config-modal__footer">
         <div class="config-modal__primary-actions">
         <button id="saveSessionConfigBtn" class="btn btn-primary">Apply &amp; Save Configuration</button>
-        <button id="btnIngestExcel" class="btn btn-primary"
-          title="Import historical sheets directly from Master Excel">📥 Ingest from Excel</button>
         </div>
         <div class="config-modal__secondary-actions">
         <button id="resetSessionBtn" class="btn btn-secondary"
@@ -1045,8 +1038,8 @@
     <script src="date_format.js?v=2"></script>
     <script src="vendor/chart.umd.min.js"></script>
     <script src="analytics.js?v=3"></script>
-    <script src="treasury_dashboard.js?v=7"></script>
-  <script src="app.js?v=39"></script>
+    <script src="treasury_dashboard.js?v=20260913_rdbu_2"></script>
+  <script src="app.js?v=41"></script>
 </body>
 
 </html>

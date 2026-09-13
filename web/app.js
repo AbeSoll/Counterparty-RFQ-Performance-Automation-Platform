@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.07.1';
+const FRONTEND_VERSION = '2026.09.13.1';
 let revisionTokens = null;
 let parseRevisionTokens = null;
 let bbgDraft = null;
@@ -26,7 +26,7 @@ async function rfqFetch(url, options = {}) {
     options = {...options, headers: {...options.headers, 'Content-Type': 'application/json'}, body: JSON.stringify({...binding, ...body})};
   }
   const response = await window.fetch(url, options);
-  if (response.ok && (path === '/api/session' || path === '/api/sessions/load' || path === '/api/sessions/new' || revisionMutations.has(path) || path === '/api/parse' || path === '/api/ingest-master-excel')) {
+  if (response.ok && (path === '/api/session' || path === '/api/sessions/load' || path === '/api/sessions/new' || revisionMutations.has(path) || path === '/api/parse')) {
     const data = await response.clone().json();
     if (path === '/api/parse') parseRevisionTokens = data.revision_tokens;
     else if (data.revision_tokens) revisionTokens = data.revision_tokens;
@@ -885,11 +885,7 @@ async function init() {
     masterSyncBadge.addEventListener('click', handleSyncMasterExcel);
   }
 
-  // 6. Ingest from Excel Trigger
-  $('#btnIngestExcel')?.addEventListener('click', handleIngestMasterExcel);
-  $('#btnIngestExcelQuick')?.addEventListener('click', handleIngestMasterExcel);
-
-  // 7. Theme Toggle (Day / Night Mode)
+  // 6. Theme Toggle (Day / Night Mode)
   initTheme();
   $('#themeToggleBtn')?.addEventListener('click', toggleTheme);
 
@@ -1066,6 +1062,7 @@ async function checkBackendVersion() {
       throw new Error(`version endpoint returned ${res.status}`);
     }
     const data = await res.json();
+    applyRuntimeRole(data);
     const backendVersion = String(data.backend_version || 'unknown');
     if (backendVersion !== FRONTEND_VERSION) {
       console.warn(
@@ -1081,6 +1078,64 @@ async function checkBackendVersion() {
     showDeploymentWarning(
       `Backend version could not be verified. Restart the backend, then refresh this browser. (${error.message})`
     );
+  }
+}
+
+function applyRuntimeRole(versionData) {
+  const roleBadge = $('#runtimeRoleBadge');
+  const roleDot = $('#runtimeRoleDot');
+  const roleText = $('#runtimeRoleText');
+  if (!roleBadge || !versionData) return;
+
+  const isViewer = versionData.runtime_role === 'viewer' || versionData.is_read_only;
+  if (isViewer) {
+    if (roleDot) roleDot.style.background = '#0093D0';
+    if (roleText) roleText.textContent = 'Viewer (Read-Only)';
+    const writerName = versionData.writer_id || 'Another operator';
+    roleBadge.title = `Read-Only Viewer Mode. Active Operator is ${writerName}. Modifications are disabled.`;
+    roleBadge.classList.add('status-badge--viewer');
+
+    const btnNew = $('#btnNewSession');
+    if (btnNew) {
+      btnNew.disabled = true;
+      btnNew.title = 'New RFQ creation is disabled in Read-Only Viewer Mode.';
+    }
+    const parse = $('#parseBtn');
+    if (parse) {
+      parse.disabled = true;
+      parse.title = 'Quote parsing is disabled in Read-Only Viewer Mode.';
+    }
+    const clear = $('#clearBtn');
+    if (clear) {
+      clear.disabled = true;
+      clear.title = 'Quote clearing is disabled in Read-Only Viewer Mode.';
+    }
+    const approve = $('#approveBtn');
+    if (approve) {
+      approve.disabled = true;
+      approve.title = 'Approval is disabled in Read-Only Viewer Mode.';
+    }
+    const saveCfg = $('#saveSessionConfigBtn');
+    if (saveCfg) {
+      saveCfg.disabled = true;
+      saveCfg.title = 'Configuration saving is disabled in Read-Only Viewer Mode.';
+    }
+    const delSess = $('#deleteSessionBtn');
+    if (delSess) {
+      delSess.disabled = true;
+      delSess.title = 'Session deletion is disabled in Read-Only Viewer Mode.';
+    }
+    const rstSess = $('#resetSessionBtn');
+    if (rstSess) {
+      rstSess.disabled = true;
+      rstSess.title = 'Session resetting is disabled in Read-Only Viewer Mode.';
+    }
+  } else {
+    if (roleDot) roleDot.style.background = '#00A29C';
+    const writerName = versionData.writer_id || 'Local Operator';
+    if (roleText) roleText.textContent = `Operator: ${writerName}`;
+    roleBadge.title = `Operator Mode (Full Write Access). Publishing snapshots to OneDrive.`;
+    roleBadge.classList.remove('status-badge--viewer');
   }
 }
 
@@ -1498,7 +1553,7 @@ function getSessionPairs() {
     ? state.session.tenor_band_pairs
     : [];
   const seen = new Set();
-  return pairs.filter(pair => {
+  const valid = pairs.filter(pair => {
     const tenor = String(pair?.tenor || '').trim();
     const band = String(pair?.band || '').trim();
     const key = `${tenor.toLowerCase()}|${band}`;
@@ -1506,6 +1561,9 @@ function getSessionPairs() {
     seen.add(key);
     return true;
   }).map(pair => ({ tenor: String(pair.tenor).trim(), band: String(pair.band).trim() }));
+  return window.RFQStructureSorting
+    ? window.RFQStructureSorting.sortStructuresForDisplay(valid)
+    : valid;
 }
 
 function renderTenorBandPairs() {
@@ -1530,7 +1588,10 @@ function toggleTenorBandPair(tenor, band) {
   const index = pairs.findIndex(pair => pair.tenor === tenor && pair.band === band);
   if (index >= 0) pairs.splice(index, 1);
   else pairs.push({ tenor, band });
-  state.session.tenor_band_pairs = pairs;
+  const sorted = window.RFQStructureSorting
+    ? window.RFQStructureSorting.sortStructuresForDisplay(pairs)
+    : pairs;
+  state.session.tenor_band_pairs = sorted;
   renderTenorBandPairs();
 }
 
@@ -1561,6 +1622,9 @@ function handleAddTenor() {
   const formatted = formatTenorInput(raw);
   if (!state.session.tenors.includes(formatted)) {
     state.session.tenors.push(formatted);
+    if (window.RFQStructureSorting && window.RFQStructureSorting.sortTenors) {
+      state.session.tenors = window.RFQStructureSorting.sortTenors(state.session.tenors);
+    }
     renderTenorTags();
     newTenorInput.value = '';
   } else {
@@ -1592,13 +1656,18 @@ function applyTenorPreset(preset) {
       preset,
       sessionDate.value || state.session.date
     );
+    const sortedTenors = window.RFQStructureSorting && window.RFQStructureSorting.sortTenors
+      ? window.RFQStructureSorting.sortTenors(tenors)
+      : tenors;
     const preservedPairs = window.RFQTenorPresets.preservePairsForTenors(
       getSessionPairs(),
-      tenors
+      sortedTenors
     );
 
-    state.session.tenors = tenors;
-    state.session.tenor_band_pairs = preservedPairs;
+    state.session.tenors = sortedTenors;
+    state.session.tenor_band_pairs = window.RFQStructureSorting
+      ? window.RFQStructureSorting.sortStructuresForDisplay(preservedPairs)
+      : preservedPairs;
     renderTenorTags();
     showToast(`Applied ${preset.toUpperCase()} tenor preset`, 'success');
   } catch (error) {
@@ -4626,44 +4695,6 @@ async function renderAnalyticsDashboard() {
 
 function renderAnalyticsChartsOnly() {
   if ($('#analyticsTab')?.classList.contains('active')) window.TreasuryDashboard.render(state.session);
-}
-
-async function handleIngestMasterExcel() {
-  const btn1 = $('#btnIngestExcel');
-  const btn2 = $('#btnIngestExcelQuick');
-  if (btn1) btn1.textContent = '📥 Ingesting...';
-  if (btn2) btn2.textContent = '📥 Ingesting...';
-
-  try {
-    const res = await rfqFetch('/api/ingest-master-excel', { method: 'POST' });
-    const data = await res.json();
-    if (data.error) {
-      showToast('Ingest error: ' + data.error, 'error');
-      return;
-    }
-    if (data.status === 'review_required' && data.review_url) {
-      showToast('Master workbook staged. Directing to review workflow...', 'info');
-      window.location.href = data.review_url;
-      return;
-    }
-
-    await loadSessionList();
-    await loadSessionData();
-    closeSessionModalFn();
-
-    const sheetNames = (data.sheets || []).map(s => s.sheet_name).join(', ');
-    const ingestSummary = [
-      `${data.created_count || 0} created`,
-      `${data.updated_count || 0} updated`,
-      `${data.restored_count || 0} restored`,
-    ].join(' · ');
-    showToast(`Excel processed ${data.processed_count || 0} sheet(s): ${ingestSummary}. ${sheetNames}`, 'success');
-  } catch (err) {
-    showToast('Failed to ingest from Master Excel: ' + err.message, 'error');
-  } finally {
-    if (btn1) btn1.textContent = '📥 Ingest from Excel';
-    if (btn2) btn2.textContent = '📥 Ingest';
-  }
 }
 
 function showToast(message, type = 'success') {

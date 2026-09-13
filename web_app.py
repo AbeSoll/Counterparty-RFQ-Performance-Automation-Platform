@@ -19,6 +19,7 @@ import math
 import os
 import re
 import secrets
+import socket
 import sys
 import time
 import webbrowser
@@ -53,7 +54,6 @@ from cp_parser.models import SessionConfig, ParseContext
 from analytics_engine import calculate_session_summary
 from rfq_platform.domain.rules import get_cp_classification, normalize_tenor_band_pairs, session_tenor_band_pairs
 from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly_to_excel, find_ingest_workbook
-from excel_reader import RFQExcelReader, WorkbookValidationError
 from session_manager import SessionManager
 from bbg_extractor import BloombergBOPExtractor
 from rfq_platform.domain.benchmark import reviewed_benchmarks
@@ -68,6 +68,7 @@ from workbook_import.service import WorkbookImportService
 from workbook_import.models import ImportFailure, Limits
 from workbook_import.http import upload_part, json_body
 from revision_store import mutation_expected
+from onedrive_state import OneDriveSnapshotPublisher, OneDriveStateError, default_shared_directory
 
 # ---------------------------------------------------------------------------
 # Config & In-Memory State
@@ -76,7 +77,7 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.07.1"
+DEPLOYMENT_VERSION = "2026.09.13.1"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -92,6 +93,44 @@ def get_workbook_import_service():
             session_manager.db_path, session_manager.db_path.parent / "workbook_sources", Limits.from_environment()
         )
     return workbook_import_service
+
+
+def workbook_import_enabled() -> bool:
+    """Keep historical workbook import out of the current Front Office workflow."""
+    return os.environ.get("RFQ_ENABLE_WORKBOOK_IMPORT", "").strip().lower() in {
+        "1", "true", "yes", "on",
+    }
+
+
+def is_workbook_import_api(path: str) -> bool:
+    return (
+        path == "/api/ingest-master-excel"
+        or path in {
+            "/api/workbook-sources",
+            "/api/workbook-sources/register-current",
+            "/api/import-previews",
+            "/api/import-batches",
+        }
+        or path.startswith("/api/import-previews/")
+        or path.startswith("/api/import-batches/")
+    )
+
+
+def is_viewer_mode() -> bool:
+    """Check if server is running in read-only viewer mode."""
+    return os.environ.get("RFQ_VIEWER_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def is_mutating_api(path: str) -> bool:
+    """Identify modifying endpoints that are forbidden in viewer mode."""
+    read_only_post_paths = {
+        "/api/sessions/load",
+        "/api/export",
+        "/api/export-excel",
+        "/api/export-monthly-excel",
+        "/api/generate-commentary",
+    }
+    return path.startswith("/api/") and path not in read_only_post_paths
 
 
 class ApprovalValidationError(ValueError):
@@ -134,8 +173,9 @@ def get_benchmark_workflow() -> BenchmarkWorkflow:
         )
     return benchmark_workflow
 
-# Excel ingestion is deliberately explicit via /api/ingest-master-excel.
-# Importing this module must never mutate session data or the master workbook.
+# Historical Excel import is disabled by default and remains an explicit,
+# review-first recovery capability. Importing this module must never mutate
+# session data or the master workbook.
 
 # Load Latest Session or Initialize Fresh
 latest_sessions = session_manager.list_sessions()
@@ -174,11 +214,19 @@ def get_isda_category(cp_name: str) -> str:
     return get_cp_classification(cp_name)
 
 
-def deployment_version_payload() -> dict[str, str]:
+def deployment_version_payload() -> dict[str, object]:
     """Expose the server build and API contract for frontend deployment checks."""
+    viewer = is_viewer_mode()
+    writer = os.environ.get("RFQ_ONEDRIVE_WRITER_ID", "").strip() or socket.gethostname()
     return {
         "backend_version": DEPLOYMENT_VERSION,
         "api_contract_version": API_CONTRACT_VERSION,
+        "runtime_role": "viewer" if viewer else "operator",
+        "is_read_only": viewer,
+        "writer_id": writer,
+        "features": {
+            "workbook_import": workbook_import_enabled(),
+        },
     }
 
 
@@ -738,6 +786,19 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
 
+        if not workbook_import_enabled() and path in {"/import", "/import/", "/import.html"}:
+            self.send_response(303)
+            self.send_header("Location", "/?tab=parser")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            return
+
+        if not workbook_import_enabled() and is_workbook_import_api(path):
+            return self._json_response({
+                "error": "Historical workbook import is disabled for the current Front Office workflow.",
+                "code": "workbook_import_disabled",
+            }, status=403)
+
         if re.fullmatch(r'/api/reports/[a-f0-9]{32}',path):
             with session_manager.repository._connection() as db:
                 row=db.execute('SELECT * FROM report_manifests WHERE report_id=?',(path.rsplit('/',1)[-1],)).fetchone()
@@ -829,6 +890,19 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     @synchronized
     def do_POST(self):
         path = urlparse(self.path).path
+
+        if not workbook_import_enabled() and is_workbook_import_api(path):
+            return self._json_response({
+                "error": "Historical workbook import is disabled for the current Front Office workflow.",
+                "code": "workbook_import_disabled",
+            }, status=403)
+
+        if is_viewer_mode() and is_mutating_api(path):
+            return self._json_response({
+                "error": "This RFQ platform instance is running in Read-Only Viewer Mode.",
+                "code": "read_only_viewer",
+                "message": "To create sessions, parse quotes, or approve RFQs, launch as Operator.",
+            }, status=403)
 
         if path in ("/api/workbook-sources", "/api/workbook-sources/register-current", "/api/import-previews", '/api/import-batches') or re.fullmatch(r"/api/import-previews/[a-f0-9\-]+/decisions", path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/export',path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/rollback-preview',path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/rollback',path):
             return self._handle_workbook_staging(path, "POST")
@@ -1185,48 +1259,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         return self._json_response(sync_res)
 
     def _handle_ingest_master_excel(self):
-        """POST /api/ingest-master-excel — scan master Excel and ingest all dated sheets into session storage."""
+        """Stage the managed workbook for an explicitly enabled recovery review."""
         service=get_workbook_import_service()
         source=service.register_current(find_ingest_workbook())
         preview=service.create_preview(source['source_id'])
         return self._json_response({'status':'review_required','preview_id':preview['preview_id'],'review_url':'/import.html?preview='+preview['preview_id'],'processed_count':0})
-        global current_session, approved_cps
-        try:
-            reader = RFQExcelReader()
-            results = reader.ingest_all_dated_sheets()
-            if results:
-                latest = max(
-                    results,
-                    key=lambda row: (
-                        str(row.get("date") or ""),
-                        int(row.get("exercise_sequence") or 1),
-                    ),
-                )
-                active = session_manager.load_session(latest["session_id"])
-                if active:
-                    current_session = SessionConfig.from_dict(active.get("session", {}))
-                    approved_cps = active.get("approved_cps", {})
-            parse_drafts.clear()
-            action_counts = {
-                action: sum(1 for row in results if row.get("action") == action)
-                for action in ("created", "updated", "restored")
-            }
-            return self._json_response({
-                "status": "ingested",
-                "processed_count": len(results),
-                "created_count": action_counts["created"],
-                "updated_count": action_counts["updated"],
-                "restored_count": action_counts["restored"],
-                "active_session_id": current_session.session_id,
-                "sheets": results,
-            })
-        except WorkbookValidationError as e:
-            return self._json_response(
-                {"error": str(e), "code": "invalid_master_workbook"},
-                status=422,
-            )
-        except Exception as e:
-            return self._json_response({"error": str(e)}, status=500)
 
     def _handle_save_bbg_benchmark(self):
         """POST /api/bbg-benchmark — save Bloomberg benchmark readings."""
@@ -2007,6 +2044,29 @@ def main():
         except (IndexError, ValueError):
             pass
     server = ThreadingHTTPServer((HOST, port), DashboardHandler)
+    snapshot_publisher = None
+    if is_viewer_mode():
+        print(f"  Operating Mode: READ-ONLY VIEWER")
+        print(f"  Local replica : {session_manager.db_path}")
+        print(f"  Note          : Changes are disabled; safe read-only snapshot mode.")
+    elif os.environ.get("RFQ_ONEDRIVE_PUBLISH", "").strip() == "1":
+        try:
+            interval = int(os.environ.get("RFQ_ONEDRIVE_SNAPSHOT_SECONDS", "30"))
+            snapshot_publisher = OneDriveSnapshotPublisher(
+                session_manager.db_path,
+                default_shared_directory(),
+                interval_seconds=interval,
+            )
+            first_snapshot = snapshot_publisher.publish_if_changed(force=True)
+            snapshot_publisher.start()
+            print(f"  Operating Mode: OPERATOR (Active Writer & Publishing)")
+            print(f"  Local database: {session_manager.db_path}")
+            print(f"  OneDrive backup: {snapshot_publisher.shared_dir}")
+            print(f"  Snapshot status: {first_snapshot.get('status', 'unknown')}")
+        except (OneDriveStateError, OSError, ValueError) as exc:
+            print(f"ERROR: OneDrive snapshot mode could not start: {exc}")
+            server.server_close()
+            sys.exit(2)
     display_host = "localhost" if HOST in {"127.0.0.1", "::1"} else HOST
     url = f"http://{display_host}:{port}"
     print(f"\n{'='*60}")
@@ -2015,21 +2075,29 @@ def main():
     print(f"{'='*60}")
     print(f"  Press Ctrl+C to stop\n")
 
-    while True:
-        try:
-            server.serve_forever(poll_interval=0.5)
-        except KeyboardInterrupt:
-            print("\n  Server stopped.")
+    try:
+        while True:
             try:
-                server.server_close()
-            except Exception:
-                pass
-            break
-        except BaseException as exc:
-            import traceback
-            traceback.print_exc()
-            time.sleep(1)
-            continue
+                server.serve_forever(poll_interval=0.5)
+            except KeyboardInterrupt:
+                print("\n  Server stopped.")
+                break
+            except BaseException as exc:
+                import traceback
+                traceback.print_exc()
+                time.sleep(1)
+                continue
+    finally:
+        try:
+            server.server_close()
+        finally:
+            if snapshot_publisher is not None:
+                try:
+                    final_snapshot = snapshot_publisher.publish_if_changed(force=True)
+                    print(f"  Final OneDrive snapshot: {final_snapshot.get('status', 'unknown')}")
+                except Exception as exc:
+                    print(f"  WARNING: Final OneDrive snapshot failed: {exc}")
+                snapshot_publisher.stop(publish_final=False)
 
 
 if __name__ == "__main__":

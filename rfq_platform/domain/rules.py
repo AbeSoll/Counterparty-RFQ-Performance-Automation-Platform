@@ -7,6 +7,7 @@ other way around.
 
 from __future__ import annotations
 
+import re
 from decimal import Decimal
 
 
@@ -51,6 +52,11 @@ EXCLUDE_SYNTHETIC_FROM_OFFICIAL_RANKING = False
 SLOW_RESPONSE_SECONDS = 20 * 60
 CALCULATION_VERSION = "3.0.0"
 
+_MONTH_INDEX = {
+    "jan": 0, "feb": 1, "mar": 2, "apr": 3, "may": 4, "jun": 5,
+    "jul": 6, "aug": 7, "sep": 8, "oct": 9, "nov": 10, "dec": 11,
+}
+
 
 def canonical_cp_name(value: object) -> str:
     key = str(value or "").strip().upper()
@@ -61,8 +67,37 @@ def get_cp_classification(value: object) -> str:
     return CP_CLASSIFICATION.get(canonical_cp_name(value), "Unclassified")
 
 
+def tenor_sort_key(tenor: object) -> tuple:
+    value = str(tenor or "").strip()
+    month = re.match(r"^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(\d{2}|\d{4})$", value, re.IGNORECASE)
+    if month:
+        yr = int(month.group(2))
+        yr = 2000 + yr if yr < 100 else yr
+        return (0, yr, 0, _MONTH_INDEX[month.group(1).lower()], value.lower())
+
+    quarter = re.match(r"^Q([1-4])(\d{2}|\d{4})$", value, re.IGNORECASE)
+    if quarter:
+        yr = int(quarter.group(2))
+        yr = 2000 + yr if yr < 100 else yr
+        return (0, yr, 1, int(quarter.group(1)), value.lower())
+
+    return (1, 999999, 0, 0, value.lower())
+
+
+def band_sort_value(band: object) -> float:
+    raw = str(band or "").strip()
+    try:
+        return abs(float(raw))
+    except ValueError:
+        return 999999.0
+
+
+def structure_sort_key(item: dict) -> tuple:
+    return (tenor_sort_key(item.get("tenor", "")), band_sort_value(item.get("band", "")), str(item.get("band", "")))
+
+
 def normalize_tenor_band_pairs(values) -> list[dict[str, str]]:
-    """Normalize explicit tenor-band pairs while preserving selection order."""
+    """Normalize explicit tenor-band pairs into canonical business order."""
     result: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
     for value in values or []:
@@ -80,7 +115,7 @@ def normalize_tenor_band_pairs(values) -> list[dict[str, str]]:
             continue
         seen.add((tenor.lower(), band))
         result.append({"tenor": tenor, "band": band})
-    return result
+    return sorted(result, key=structure_sort_key)
 
 
 def session_tenor_band_pairs(session) -> list[dict[str, str]]:

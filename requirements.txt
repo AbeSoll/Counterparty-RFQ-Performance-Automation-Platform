@@ -7,6 +7,7 @@ tzdata>=2024.1
 pyautogui>=0.9.54
 pyperclip>=1.11.0
 keyboard>=0.13.5
+Pillow>=10.0.0
 
 # Testing & quality assurance (optional for operators, required for testing)
 pytest>=8.0.0

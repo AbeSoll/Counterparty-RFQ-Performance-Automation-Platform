@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 from calendar import monthrange
 from datetime import datetime
@@ -20,6 +21,13 @@ SESSIONS_DIR = PROJECT_ROOT / "data" / "sessions"
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "rfq_platform.db"
 
 
+def _environment_path(name: str) -> Optional[Path]:
+    value = os.environ.get(name, "").strip()
+    if not value:
+        return None
+    return Path(os.path.expandvars(os.path.expanduser(value))).resolve()
+
+
 class SessionManager:
     """Persist sessions transactionally while retaining JSON compatibility backups."""
 
@@ -30,10 +38,24 @@ class SessionManager:
         *,
         write_json_backup: bool = True,
     ):
-        self.storage_dir = Path(storage_dir or SESSIONS_DIR)
-        self.storage_dir.mkdir(parents=True, exist_ok=True)
         if db_path is None:
-            db_path = DEFAULT_DB_PATH if storage_dir is None else self.storage_dir / "rfq_platform.db"
+            configured_db = _environment_path("RFQ_DB_PATH") if storage_dir is None else None
+            if configured_db is not None:
+                db_path = configured_db
+            elif storage_dir is None:
+                db_path = DEFAULT_DB_PATH
+            else:
+                db_path = Path(storage_dir) / "rfq_platform.db"
+        if storage_dir is None:
+            configured_sessions = _environment_path("RFQ_SESSION_BACKUP_DIR")
+            if configured_sessions is not None:
+                storage_dir = configured_sessions
+            elif _environment_path("RFQ_DB_PATH") is not None:
+                storage_dir = Path(db_path).resolve().parent / "sessions"
+            else:
+                storage_dir = SESSIONS_DIR
+        self.storage_dir = Path(storage_dir)
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
         self.repository = SQLiteSessionRepository(Path(db_path))
         self.write_json_backup = write_json_backup
         # Schema 7 starts exclusively from SQLite. JSON recovery must be reviewed explicitly.

@@ -17,9 +17,15 @@ def test_strike_matching_and_midnight():
     assert row['delta']==-0.1 and row['seconds']==300
     assert result['method']['mode'] == 'current_rfq'
     assert result['quality']['matched_direct_quotes'] == 1
+    p['approved_cps']['ANZ']['quotes'][0]['atm_strike']='80.0000000001'
+    p['approved_cps']['ANZ']['quotes'][0]['lower_strike']='75.0000000001'
+    row=next(r for r in comparison(p,'Jan27','-5')['rows'] if r['cp']=='ANZ')
+    assert row['comparable'] and row['comparison_reason'] == 'matched'
     p['approved_cps']['ANZ']['quotes'][0]['atm_strike']=81
     row=next(r for r in comparison(p,'Jan27','-5')['rows'] if r['cp']=='ANZ')
     assert row['delta'] is None and row['premium']==2.5
+    assert row['comparison_reason'] == 'strike_mismatch'
+    assert row['status'] == 'Different strikes; comparison excluded'
 
 
 def test_calculated_missing_and_unrequested():
@@ -40,6 +46,21 @@ def test_equal_rfq_weight_and_scope():
     assert result['rfqs']==2 and row['samples']==2 and row['delta']==-0.2
     assert row['median_seconds']==300 and row['p90_seconds']==300
     assert history({'one':p},'Q127','-5')['rfqs']==0
+
+
+def test_history_keeps_direct_premiums_when_strikes_are_not_comparable():
+    p = fixture()
+    p['approved_cps']['ANZ']['quotes'][0]['atm_strike'] = 79.5
+    p['approved_cps']['ANZ']['quotes'][0]['lower_strike'] = 74.5
+    result = history({'one': p}, 'Jan27', '-5')
+    row = next(item for item in result['rows'] if item['cp'] == 'ANZ')
+    observation = next(item for item in result['observations'] if item['cp'] == 'ANZ')
+    assert row['delta'] is None
+    assert row['mean_premium'] == 2.5
+    assert row['premium_samples'] == 1
+    assert observation['premium'] == 2.5
+    assert not observation['comparable']
+    assert result['quality']['priced_direct_quotes'] == 1
 
 
 def test_package_keeps_widths_and_quarterly_separate():
@@ -82,10 +103,14 @@ def test_combined_history_averages_within_rfq_then_across_rfqs():
     assert row['matched_observations'] == 4
     assert row['requested_observations'] == 4
     assert row['coverage'] == 1.0
+    assert row['mean_premium'] == 2.85
+    assert row['premium_samples'] == 2
+    assert row['responses'] == 2
     assert row['delta'] == 0.05
     assert result['method']['weighting'] == 'equal_per_rfq_after_equal_per_structure'
     assert result['quality']['requested_observations'] == 60
     assert result['quality']['matched_observations'] == 4
+
 
 
 def test_cp_disposition_and_panel_engagement():
@@ -99,9 +124,9 @@ def test_cp_disposition_and_panel_engagement():
     q = res['quality']
     assert q['explicit_declines'] == 1
     assert q['uninvited_counterparties'] == 1
-    assert q['panel_invited'] == 14  # 15 total CPs - 1 uninvited = 14
+    assert q['panel_invited'] is None  # Unrecorded invitations cannot be inferred.
     assert q['panel_participating'] == 2  # 1 direct quote (ANZ) + 1 explicit decline (JPM)
-    assert q['official_response_rate'] == round(2 / 14, 3)
+    assert q['official_response_rate'] is None
 
 
 def test_delta_best_metrics():
@@ -126,3 +151,23 @@ def test_delta_best_metrics():
     assert h_anz['delta_best'] == 0.0 and h_anz['best_wins'] == 1
     assert h_bnp['delta_best'] == 0.05 and h_bnp['best_wins'] == 0
 
+
+def test_delta_best_excludes_different_strikes():
+    p = fixture()
+    # ANZ and BNP both have strikes differing from BBG's (80/75)
+    p['approved_cps']['ANZ']['quotes'][0]['atm_strike'] = 74.5
+    p['approved_cps']['ANZ']['quotes'][0]['lower_strike'] = 69.5
+    p['approved_cps']['BNP'] = dict(
+        rfq_a='00:04:00',
+        quotes=[dict(tenor='Jan27', band='-5', premium=2.56, atm_strike=74.18, lower_strike=69.18)]
+    )
+    res = comparison(p, 'Jan27', '-5')
+    assert res['best_premium'] is None
+    assert res['best_cps'] == []
+    anz = next(r for r in res['rows'] if r['cp'] == 'ANZ')
+    bnp = next(r for r in res['rows'] if r['cp'] == 'BNP')
+    # Both benchmark and best-quote analysis require comparable strikes.
+    assert anz['delta'] is None
+    assert bnp['delta'] is None
+    assert anz['delta_best'] is None and anz['is_best'] is False
+    assert bnp['delta_best'] is None and bnp['is_best'] is False

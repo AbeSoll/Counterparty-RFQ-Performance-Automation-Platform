@@ -51,6 +51,19 @@ python web_app.py
 
 Open `http://localhost:8080`. The application does not modify the original reference workbook. Master sync is an explicit operation that stages a separate working workbook, validates it, creates a backup when replacing an existing copy, and then publishes it atomically.
 
+The current Front Office workflow does not expose workbook upload or historical
+ingestion. New RFQs are created and reviewed in the application, while SQLite
+revisions feed the dashboards and Excel sync/export. The review-first importer
+is retained only for controlled recovery; an administrator must temporarily set
+`RFQ_ENABLE_WORKBOOK_IMPORT=1`, restart the server, and open `/import.html`
+directly.
+
+Launch the platform with `start.bat`. For OneDrive deployments, it automatically
+detects your OneDrive environment, keeps the live SQLite database in `%LOCALAPPDATA%`,
+publishes checksum-verified snapshots, and provides an interactive prompt for
+Read-Only Viewer Mode or Operator Takeover. Do not open a live SQLite database directly
+from a synchronized folder. Follow the [OneDrive local operating guide](docs/onedrive-local-mode.md).
+
 ### Bloomberg Desktop API
 
 The Bloomberg tab supports **fetch → preview → review → save**, with explicit paste input as a separate workflow. Install the optional SDK on the Terminal PC, validate the local BOP field map, and run the read-only diagnostic CLI before using live benchmarks. Follow the [Bloomberg setup and operating guide](docs/bloomberg-integration-setup.md). The example field map remains unverified until compared with your Terminal valuations.
@@ -81,7 +94,7 @@ Tests cover golden daily results, selected monthly combinations, synthetic quote
 
 - SQLite revisions are the operational source of truth; Excel remains an import/export and review artifact.
 - Dealer/Column B is outside the platform data model. Excel ingest uses Bloomberg benchmark fields and CP quote/arrival fields only, while export leaves Column B untouched.
-- Excel ingest is immutable and review-first. The source file is stored by content hash and decisions are committed as revisions.
+- The disabled-by-default recovery importer is immutable and review-first. When explicitly enabled, the source file is stored by content hash and decisions are committed as revisions.
 - The original sheet names, styles, number formats, formulas, merges, widths and validations are preserved during round-trip writes.
 - The workbook is marked for full formula recalculation when opened in Excel.
 - Monthly export uses the RFQ dates selected in the dashboard.

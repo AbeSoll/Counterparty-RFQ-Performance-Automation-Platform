@@ -15,16 +15,18 @@ from decimal import Decimal, InvalidOperation
 from typing import Mapping
 from uuid import uuid4
 
+from rfq_platform.domain.rules import structure_sort_key
 from rfq_platform.domain.time import normalize_valuation_timestamp
 
 
 SCHEMA_VERSION = 1
 SOURCE = "SCREEN_AUTOMATION"
 WIDTH_TOLERANCE = Decimal("0.001")
+ATM_TOLERANCE = Decimal("0.001")
 _JOB_ID = re.compile(r"bbg-screen-[0-9a-f]{32}")
 _JOB_TOKEN = re.compile(r"[A-Za-z0-9_-]{20,128}")
 _BOP_ID = re.compile(r"BOP[A-Za-z0-9_]+", re.IGNORECASE)
-_CLOCK = re.compile(r"\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?")
+_CLOCK = re.compile(r"\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?")
 _NUMBER_FIELDS = ("upper_strike", "lower_strike", "premium", "swap_ref")
 
 
@@ -96,16 +98,18 @@ def _aware_timestamp(value, label):
 
 def _valuation_time(value):
     value = _text(value, "valuation_time", maximum=64, table_safe=True)
+    if re.fullmatch(r"\d{2}:\d{2}", value):
+        value = f"{value}:00"
     try:
         if _CLOCK.fullmatch(value):
             time.fromisoformat(value.replace("Z", "+00:00"))
-        elif re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?", value):
+        elif re.fullmatch(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})?", value):
             datetime.fromisoformat(value.replace("Z", "+00:00"))
         else:
             raise ValueError
     except ValueError:
         raise ScreenAutomationValidationError(
-            "valuation_time must be HH:MM:SS or an ISO date and time."
+            "valuation_time must be HH:MM, HH:MM:SS or an ISO date and time."
         ) from None
     return value
 
@@ -183,7 +187,7 @@ def _normalise_pairs(tenor_band_pairs):
             raise ScreenAutomationValidationError(f"Duplicate requested structure: {tenor}|{band}.")
         identities.add(identity)
         pairs.append({"tenor": tenor, "band": band, "width": width})
-    return pairs
+    return sorted(pairs, key=structure_sort_key)
 
 
 def _revision_context(session_id, rfq_date, expected_revision_id, expected_row_version):
@@ -389,6 +393,10 @@ def validate_screen_automation_result(job, payload):
         if observed_width <= 0 or abs(observed_width - expected_structure["width_decimal"]) > WIDTH_TOLERANCE:
             raise ScreenAutomationValidationError(
                 f"{key}: upper and lower strikes must match the requested spread width within 0.001."
+            )
+        if abs(numbers["upper_strike"] - numbers["swap_ref"]) > ATM_TOLERANCE:
+            raise ScreenAutomationValidationError(
+                f"{key}: upper strike must match Wtd Swap Price within 0.001 for an ATM put spread."
             )
         valuation = _valuation_time(row.get("valuation_time"))
         captured_at = _aware_timestamp(row.get("captured_at"), f"{key}.captured_at")
