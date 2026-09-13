@@ -899,19 +899,11 @@ async function init() {
 
   // 5. BBG Tab Listeners
   saveBbgBtn?.addEventListener('click', handleSaveBbgBenchmarks);
-  $('#fetchBopBtn')?.addEventListener('click', () => handleFetchBop('api'));
-  $('#parseBopBtn')?.addEventListener('click', () => handleFetchBop('paste'));
   $('#downloadBbgAutomationJobBtn')?.addEventListener('click', handleDownloadBbgAutomationJob);
   $('#importBbgAutomationResultBtn')?.addEventListener('click', () => $('#bbgAutomationResultFile')?.click());
   $('#bbgAutomationResultFile')?.addEventListener('change', handleImportBbgAutomationResult);
   $('#applyBbgPreviewBtn')?.addEventListener('click', handleApplyBbgPreview);
   $('#dismissBbgPreviewBtn')?.addEventListener('click', () => { bbgPreview = null; renderBbgPreview(); });
-  $('#refreshBbgStatusBtn')?.addEventListener('click', checkBbgApiStatus);
-  $('#bopPasteArea')?.addEventListener('input', () => {
-    bbgRequestSerial++;
-    bbgPreview = null;
-    renderBbgPreview();
-  });
   $('#discardBbgDraftBtn')?.addEventListener('click', () => {
     bbgDraft = null;
     bbgPreview = null;
@@ -919,8 +911,6 @@ async function init() {
     renderBbgTable();
     showToast('Restored the saved benchmark values.', 'info');
   });
-  $('#clearBopBtn')?.addEventListener('click', handleClearBop);
-  checkBbgApiStatus();
 
   // 6. Summary Tab Listeners
   refreshSummaryBtn.addEventListener('click', () => {
@@ -2064,7 +2054,6 @@ function renderBbgTable() {
     tr.innerHTML = `
       <td style="font-weight:700; color:var(--text-primary);">${escHtml(t)}</td>
       <td><span class="band-tag ${bandClass}">${escHtml(b)}</span></td>
-      <td><input class="input-field bbg-cell font-mono" style="width:140px;" type="text" data-field="bop_id" value="${value('bop_id')}" placeholder="BOP identifier"></td>
       <td><input class="input-field bbg-cell" style="width:105px;" type="text" inputmode="decimal" data-field="atm_strike" value="${value('atm_strike')}" placeholder="e.g. 74.715"></td>
       <td><input class="input-field bbg-cell" style="width:105px;" type="text" inputmode="decimal" data-field="lower_strike" value="${value('lower_strike')}" placeholder="e.g. 69.715"></td>
       <td><input class="input-field bbg-cell" style="width:105px; font-weight:700; color:var(--accent);" type="text" inputmode="decimal" data-field="premium" value="${value('premium')}" placeholder="e.g. 2.54"></td>
@@ -2161,28 +2150,6 @@ async function handleSaveBbgBenchmarks() {
   }
 }
 
-async function checkBbgApiStatus() {
-  const badge = $('#bbgApiStatusBadge');
-  const detail = $('#bbgApiStatusDetail');
-  if (!badge) return;
-  badge.textContent = 'Desktop API: checking…';
-  try {
-    const res = await rfqFetch('/api/bbg-status');
-    const data = await res.json();
-    if (!res.ok) throw new Error(data.error || 'Status request failed.');
-    badge.textContent = data.connected
-      ? `Desktop API: connected · mapping ${data.mapping_ready ? 'verified' : 'needs verification'}`
-      : `Desktop API: ${data.available ? 'disconnected' : 'SDK unavailable'}`;
-    badge.style.color = data.connected && data.mapping_ready ? 'var(--green)' : 'var(--text-muted)';
-    const messages = [data.reason, ...(data.configuration_errors || [])].filter(Boolean);
-    if (!data.mapping_ready) messages.push('BOP field mapping must be verified in the Terminal configuration before API benchmarks can be applied.');
-    if (detail) detail.textContent = messages.join(' ');
-    badge.title = messages.join(' ');
-  } catch (error) {
-    badge.textContent = 'Desktop API: status unavailable';
-    if (detail) detail.textContent = error.message;
-  }
-}
 
 function renderBbgPreview() {
   const panel = $('#bbgPreviewPanel');
@@ -2339,74 +2306,6 @@ async function handleImportBbgAutomationResult(event) {
   }
 }
 
-async function handleFetchBop(mode) {
-  if (bbgSaveInFlight) return;
-  if (!bbgDraft || !BloombergReview.sameContext(bbgDraft.context, bbgCurrentContext())) {
-    renderBbgTable();
-    showToast('The RFQ revision changed. Review the current structure identifiers before fetching.', 'warning');
-    return;
-  }
-  captureBbgDraft();
-  const rawInput = $('#bopPasteArea')?.value?.trim() || '';
-  const bopMap = {};
-  Object.entries(bbgDraft.rows).forEach(([key, row]) => {
-    if (String(row.bop_id || '').trim()) bopMap[key] = row.bop_id.trim();
-  });
-  if (mode === 'api' && !Object.keys(bopMap).length) {
-    showToast('Enter BOP identifiers against the matching structures before fetching from Terminal.', 'warning');
-    return;
-  }
-  if (mode === 'paste' && !rawInput) {
-    showToast('Paste the OVML valuation table before parsing.', 'warning');
-    return;
-  }
-  const context = { ...bbgDraft.context };
-  const tableVersion = bbgTableVersion;
-  const serial = ++bbgRequestSerial;
-  bbgPreview = null;
-  renderBbgPreview();
-  const button = $(mode === 'api' ? '#fetchBopBtn' : '#parseBopBtn');
-  if (button) button.classList.add('loading');
-  try {
-    const res = await window.fetch('/api/bbg-bop-extract', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...context, mode, raw_input: rawInput, bop_map: bopMap }),
-    });
-    const data = await res.json();
-    if (serial !== bbgRequestSerial || tableVersion !== bbgTableVersion ||
-        !BloombergReview.sameContext(context, bbgCurrentContext())) {
-      showToast('Discarded the Bloomberg response because the RFQ or benchmark inputs changed.', 'info');
-      return;
-    }
-    if (!res.ok) throw new Error(data.detail || data.error || `Bloomberg request failed (${res.status})`);
-    if (!BloombergReview.sameContext(context, BloombergReview.context(data.revision_tokens || data, data.session_id))) {
-      throw new Error('The Bloomberg preview does not match this RFQ revision. Fetch again.');
-    }
-    bbgPreview = { ...data, context, tableVersion };
-    renderBbgPreview();
-    if (!data.success || (!data.complete && !BloombergReview.isIdentifierPreview(bbgPreview))) {
-      showToast('Preview needs attention. Review the connection, mapping or row errors below.', 'warning');
-    }
-  } catch (error) {
-    if (serial === bbgRequestSerial && BloombergReview.sameContext(context, bbgCurrentContext())) {
-      bbgPreview = { context, tableVersion, source: mode === 'api' ? 'BLPAPI' : 'PASTE', complete: false, benchmarks: {}, errors: [error.message] };
-      renderBbgPreview();
-      showToast('Bloomberg request failed: ' + error.message, 'error');
-    }
-  } finally {
-    if (button) button.classList.remove('loading');
-  }
-}
-
-function handleClearBop() {
-  const area = $('#bopPasteArea');
-  if (area) area.value = '';
-  bbgPreview = null;
-  bbgRequestSerial++;
-  renderBbgPreview();
-  showToast('Cleared pasted text and pending preview.', 'info');
-}
 
 function calcLatency(rfqTStr, rfqAStr) {
   if (!rfqTStr || !rfqAStr) return '—';
@@ -2728,7 +2627,7 @@ function renderParseResults(data) {
 
   emptyState.style.display = 'none';
   statsRow.style.display = 'grid';
-  tableContainer.style.display = 'block';
+  tableContainer.style.removeProperty('display');
   approveGroup.style.display = 'flex';
   approveCpName.textContent = data.cp_name;
 

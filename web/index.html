@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20260913_rdbu_2">
+  <link rel="stylesheet" href="styles.css?v=20260913_table_fill">
 </head>
 
 <body class="rfq-app">
@@ -485,23 +485,13 @@
         <div class="card-header">
           <div>
             <div class="card-title">📈 Bloomberg OVML Market Benchmark Entry</div>
-            <div class="card-subtitle">
-                Fetch or enter OVML valuations, review the values, then save a benchmark revision.
-            </div>
           </div>
           <div class="card-actions" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <span id="bbgApiStatusBadge" class="badge-tier" role="status" aria-live="polite"
-              style="font-size:11.5px; padding:5px 10px; background:var(--surface-sunken); border:1px solid var(--border-subtle);">●
-              Desktop API: Checking...</span>
               <button id="saveBbgBtn" class="btn btn-primary btn-sm">💾 Save Benchmark</button>
           </div>
 
           </div>
 
-          <div style="display:flex; gap:10px; align-items:center; margin-bottom:12px;">
-            <p id="bbgApiStatusDetail" role="status" style="font-size:12px; color:var(--text-muted); flex:1; margin:0;"></p>
-            <button id="refreshBbgStatusBtn" class="btn btn-xs btn-secondary" type="button">Check connection</button>
-          </div>
 
         <!-- BOP / OVML capture and review panel -->
         <div class="bbg-capture-panel"
@@ -511,19 +501,6 @@
             <div
               style="font-weight:700; font-size:13px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
                 <span>Bloomberg BOP valuation preview</span>
-            </div>
-            <div class="bbg-capture-actions">
-              <button id="fetchBopBtn" class="btn btn-sm btn-secondary" type="button"
-                style="padding:6px 14px; font-weight:600;">
-                <span class="spinner"></span>
-                  <span class="btn-text">API fetch (optional)</span>
-                </button>
-                <button id="parseBopBtn" class="btn btn-sm btn-secondary" type="button">
-                  <span class="spinner"></span>
-                  <span class="btn-text">Parse pasted text</span>
-              </button>
-              <button id="clearBopBtn" class="btn btn-sm btn-secondary" type="button"
-                style="padding:6px 12px;">Clear</button>
             </div>
           </div>
           <section class="bbg-automation" aria-labelledby="bbgAutomationHeading">
@@ -542,12 +519,6 @@
             </div>
             <p id="bbgAutomationStatus" class="bbg-automation__status" role="status" aria-live="polite">No automation result loaded.</p>
           </section>
-           <textarea id="bopPasteArea" class="paste-area" aria-label="BOP identifiers or pasted OVML valuation table"
-            style="min-height:55px; height:60px; font-size:12px; padding:8px 12px; font-family:'JetBrains Mono',monospace;"
-            placeholder="Paste BOP deal codes (e.g. BOP1001, BOP1002, BOP1003...) or copy/paste formatted table from OVML here..."></textarea>
-          <div style="font-size:11px; color:var(--text-muted); margin-top:5px;">
-              Screen-automation results and pasted values always enter a review preview. Nothing is saved until you apply the preview and select Save Benchmark.
-            </div>
           </div>
 
           <section id="bbgPreviewPanel" hidden aria-labelledby="bbgPreviewHeading"
@@ -579,7 +550,6 @@
               <tr>
                 <th>Tenor</th>
                 <th>Band</th>
-                <th>BOP Deal ID</th>
                 <th>Upper ATM Strike ($)</th>
                 <th>Lower Strike ($)</th>
                 <th>BBG Premium ($/bbl)</th>
@@ -1040,8 +1010,8 @@
     <script src="date_format.js?v=2"></script>
     <script src="vendor/chart.umd.min.js"></script>
     <script src="analytics.js?v=3"></script>
-    <script src="treasury_dashboard.js?v=20260913_rdbu_2"></script>
-  <script src="app.js?v=41"></script>
+    <script src="treasury_dashboard.js?v=20260913_labels_3"></script>
+  <script src="app.js?v=46"></script>
 </body>
 
 </html>

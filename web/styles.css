@@ -1244,6 +1244,7 @@ textarea:focus-visible {
   align-items: stretch;
   flex-direction: column;
   gap: 10px;
+  margin-top: 14px;
 }
 
 .approval-status {
@@ -1776,7 +1777,7 @@ textarea:focus-visible {
 .parser-table-scroll {
   overflow-y: auto;
   overflow-x: auto;
-  max-height: clamp(200px, 38vh, 325px);
+  max-height: 385px;
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
 }
@@ -6364,6 +6365,55 @@ body.rfq-app .brand-logo--lockup {
   body.rfq-app #parserTab #historyList::-webkit-scrollbar-thumb {
     background: var(--border-strong);
     border-radius: 999px;
+  }
+
+  /* Parser results — keep stats and approval button stable, scroll quotes table if height is constrained (e.g. zoom-in) */
+  body.rfq-app #parserTab .panel-results {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow-y: hidden;
+    padding: 12px 24px 12px;
+    gap: 8px;
+  }
+
+  body.rfq-app #parserTab .stats-row {
+    flex: 0 0 auto;
+  }
+
+  body.rfq-app #parserTab #tableContainer {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  body.rfq-app #parserTab #tableContainer .table-header {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  body.rfq-app #parserTab .parser-table-scroll {
+    display: block;
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+    overflow-x: auto;
+    max-height: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  body.rfq-app #parserTab .approval-review-group {
+    flex: 0 0 auto;
+    margin-top: 4px;
+    gap: 6px;
   }
 }
 
