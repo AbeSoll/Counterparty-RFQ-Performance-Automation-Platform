@@ -72,7 +72,9 @@ class LegacySQLiteSessionRepository:
                     band TEXT NOT NULL,
                     premium TEXT,
                     atm_strike TEXT,
+                    upper_avg_vol TEXT,
                     lower_strike TEXT,
+                    lower_avg_vol TEXT,
                     swap_ref TEXT,
                     valuation_at TEXT,
                     source TEXT,
@@ -160,6 +162,10 @@ class LegacySQLiteSessionRepository:
             benchmark_columns = {
                 row["name"] for row in connection.execute("PRAGMA table_info(bbg_benchmarks)")
             }
+            if "upper_avg_vol" not in benchmark_columns:
+                connection.execute("ALTER TABLE bbg_benchmarks ADD COLUMN upper_avg_vol TEXT")
+            if "lower_avg_vol" not in benchmark_columns:
+                connection.execute("ALTER TABLE bbg_benchmarks ADD COLUMN lower_avg_vol TEXT")
             insight_columns = {
                 row["name"] for row in connection.execute("PRAGMA table_info(fo_insight_ratings)")
             }
@@ -433,15 +439,17 @@ class LegacySQLiteSessionRepository:
                     """
                     INSERT INTO bbg_benchmarks(
                         session_id, structure_key, tenor, band, premium, atm_strike,
-                        lower_strike, swap_ref, valuation_at, source, bop_id,
-                        benchmark_json
-                    ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        upper_avg_vol, lower_strike, lower_avg_vol, swap_ref,
+                        valuation_at, source, bop_id, benchmark_json
+                    ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         session_id, structure_key, benchmark.get("tenor") or tenor,
                         benchmark.get("band") or band, self._text(benchmark.get("premium")),
                         self._text(benchmark.get("atm_strike")),
+                        self._text(benchmark.get("upper_avg_vol")),
                         self._text(benchmark.get("lower_strike")),
+                        self._text(benchmark.get("lower_avg_vol")),
                         self._text(benchmark.get("swap_ref")),
                         self._text(benchmark.get("timestamp") or benchmark.get("valuation_at")),
                         self._text(benchmark.get("source")), self._text(benchmark.get("bop_id")),

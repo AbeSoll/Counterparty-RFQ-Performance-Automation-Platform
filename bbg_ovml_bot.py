@@ -63,7 +63,7 @@ STRUCTURES_FILE = CONFIG_DIR / "ovml_structures.json"
 BOP_OUTPUT_FILE = CONFIG_DIR / "bop_harvest_latest.json"
 RESULTS_DIR = CONFIG_DIR / "ovml-results"
 PRICE_TOLERANCE = 0.001
-COORDINATE_SCHEMA_VERSION = 3
+COORDINATE_SCHEMA_VERSION = 4
 
 if pyautogui is not None:  # pragma: no branch - depends on workstation
     pyautogui.PAUSE = 0.3
@@ -78,7 +78,9 @@ DEFAULT_COORDS: Dict[str, Any] = {
     "strip_period_count": [0, 0],
     "strip_date_end": [0, 0],
     "upper_strike": [0, 0],
+    "upper_avg_vol": [0, 0],
     "lower_strike": [0, 0],
+    "lower_avg_vol": [0, 0],
     "calc_button": [0, 0],
     "avg_price_premium": [0, 0],
     "swap_price_value": [0, 0],
@@ -98,7 +100,9 @@ CAPTURE_COORD_LABELS = {
     "strip_date_start": "Strip start date",
     "strip_period_count": "Strip period / number of monthly striplets",
     "upper_strike": "Leg 1 Buy Put - Avg Strike input/result",
+    "upper_avg_vol": "Leg 1 Buy Put - Avg Vol (%)",
     "lower_strike": "Leg 2 Sell Put - Avg Strike input/result",
+    "lower_avg_vol": "Leg 2 Sell Put - Avg Vol (%)",
     "calc_button": "Calc button",
     "avg_price_premium": "Results - Average Price (put-spread premium)",
     "swap_price_value": "Market Data - Wtd Swap Price",
@@ -774,7 +778,8 @@ def _empty_row(structure: Mapping[str, Any], *, dry_run: bool = False) -> Dict[s
             "width": structure["width"],
         },
         "source": "SCREEN_AUTOMATION",
-        "upper_strike": None, "lower_strike": None, "premium": None, "swap_ref": None,
+        "upper_strike": None, "upper_avg_vol": None, "lower_strike": None, "lower_avg_vol": None,
+        "premium": None, "swap_ref": None,
         "bop_id": "", "valuation_time": "", "captured_at": None, "raw_values": {},
         "screenshot": "", "screenshots": {}, "evidence_errors": [],
         "errors": ["Dry run: no Bloomberg screen was read"] if dry_run else [],
@@ -836,7 +841,9 @@ def _process_structure(
         controller.wait(job["calc_wait_seconds"])
 
         row["upper_strike"] = _read_numeric(controller, coords, "upper_strike", row)
+        row["upper_avg_vol"] = _read_numeric(controller, coords, "upper_avg_vol", row)
         row["lower_strike"] = _read_numeric(controller, coords, "lower_strike", row)
+        row["lower_avg_vol"] = _read_numeric(controller, coords, "lower_avg_vol", row)
         row["premium"] = _read_numeric(controller, coords, "avg_price_premium", row)
         row["swap_ref"] = _read_numeric(controller, coords, "swap_price_value", row)
         valuation_coord = _coord(coords, "valuation_time", required=False)
@@ -850,7 +857,9 @@ def _process_structure(
             except Exception as exc:
                 row["errors"].append(f"valuation_time: {exc}")
 
-        numeric_fields = ("upper_strike", "lower_strike", "premium", "swap_ref")
+        numeric_fields = (
+            "upper_strike", "upper_avg_vol", "lower_strike", "lower_avg_vol", "premium", "swap_ref"
+        )
         capture_ready = all(row[name] is not None and row[name] > 0 for name in numeric_fields)
         if capture_ready:
             observed_width = row["upper_strike"] - row["lower_strike"]
@@ -976,7 +985,9 @@ def execute_job(
     result["completed_at"] = utc_now()
     statuses = [row["status"] for row in result["rows"]]
     result["market_data_captured"] = any(
-        any(row.get(field) is not None for field in ("upper_strike", "lower_strike", "premium", "swap_ref"))
+        any(row.get(field) is not None for field in (
+            "upper_strike", "upper_avg_vol", "lower_strike", "lower_avg_vol", "premium", "swap_ref"
+        ))
         for row in result["rows"]
     )
     if "stopped" in statuses:
@@ -1008,7 +1019,8 @@ def _print_results(result: Mapping[str, Any]) -> None:
     for row in result["rows"]:
         print(
             f"  {row['key']}: {row['status']} | BOP={row.get('bop_id') or '-'} "
-            f"| premium={row.get('premium')} | swap={row.get('swap_ref')}"
+            f"| premium={row.get('premium')} | swap={row.get('swap_ref')} "
+            f"| upper_vol={row.get('upper_avg_vol')} | lower_vol={row.get('lower_avg_vol')}"
         )
         for issue in [*(row.get("errors") or []), *(row.get("evidence_errors") or [])]:
             print(f"    - {issue}")

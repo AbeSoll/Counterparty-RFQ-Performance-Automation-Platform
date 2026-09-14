@@ -28,6 +28,7 @@ _JOB_TOKEN = re.compile(r"[A-Za-z0-9_-]{20,128}")
 _BOP_ID = re.compile(r"BOP[A-Za-z0-9_]+", re.IGNORECASE)
 _CLOCK = re.compile(r"\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?")
 _NUMBER_FIELDS = ("upper_strike", "lower_strike", "premium", "swap_ref")
+_OPTIONAL_NUMBER_FIELDS = ("upper_avg_vol", "lower_avg_vol")
 
 
 class ScreenAutomationValidationError(ValueError):
@@ -389,6 +390,12 @@ def validate_screen_automation_result(job, payload):
             field: _decimal(row.get(field), f"{key}.{field}", positive=True)
             for field in _NUMBER_FIELDS
         }
+        for field in _OPTIONAL_NUMBER_FIELDS:
+            val = row.get(field)
+            if val is not None and val != "":
+                numbers[field] = _decimal(val, f"{key}.{field}", positive=True)
+            else:
+                numbers[field] = None
         observed_width = numbers["upper_strike"] - numbers["lower_strike"]
         if observed_width <= 0 or abs(observed_width - expected_structure["width_decimal"]) > WIDTH_TOLERANCE:
             raise ScreenAutomationValidationError(
@@ -409,12 +416,18 @@ def validate_screen_automation_result(job, payload):
             returned_width = _decimal(row["width"], f"{key}.width", positive=True)
             if abs(returned_width - expected_structure["width_decimal"]) > WIDTH_TOLERANCE:
                 raise ScreenAutomationValidationError(f"{key}: returned width does not match the job.")
+        vol_data = {
+            field: copy.deepcopy(row[field])
+            for field in _OPTIONAL_NUMBER_FIELDS
+            if field in row and row[field] is not None
+        }
         supplied[identity] = {
             "tenor": tenor,
             "band": band,
             "status": "ok",
             "source": SOURCE,
             **{field: copy.deepcopy(row[field]) for field in _NUMBER_FIELDS},
+            **vol_data,
             "valuation_time": valuation,
             "captured_at": captured_at,
             "bop_id": bop_id,
@@ -483,7 +496,9 @@ def screen_result_to_benchmark_result(validated):
             "tenor": row["tenor"],
             "band": row["band"],
             "atm_strike": float(_decimal(row["upper_strike"], f"{key}.upper_strike", positive=True)),
+            "upper_avg_vol": float(_decimal(row["upper_avg_vol"], f"{key}.upper_avg_vol", positive=True)) if row.get("upper_avg_vol") is not None else None,
             "lower_strike": float(_decimal(row["lower_strike"], f"{key}.lower_strike", positive=True)),
+            "lower_avg_vol": float(_decimal(row["lower_avg_vol"], f"{key}.lower_avg_vol", positive=True)) if row.get("lower_avg_vol") is not None else None,
             "premium": float(_decimal(row["premium"], f"{key}.premium", positive=True)),
             "swap_ref": float(_decimal(row["swap_ref"], f"{key}.swap_ref", positive=True)),
             "timestamp": row["valuation_time"],

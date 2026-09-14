@@ -47,7 +47,9 @@ def make_row(tenor, band, **changes):
         "status": "ok",
         "source": SOURCE,
         "upper_strike": f"{upper:.3f}",
+        "upper_avg_vol": "32.50",
         "lower_strike": f"{upper - width:.3f}",
+        "lower_avg_vol": "33.10",
         "premium": "2.5400" if tenor == "Jan27" else "3.9100",
         "swap_ref": f"{upper:.3f}",
         "valuation_time": "16:30:00",
@@ -269,7 +271,9 @@ class ScreenAutomationBenchmarkResultTests(unittest.TestCase):
         self.assertEqual(result["revision_tokens"], dict(job["revision_tokens"]))
         row = result["benchmarks"]["Jan27|-5"]
         self.assertEqual(row["atm_strike"], 75.0)
+        self.assertEqual(row["upper_avg_vol"], 32.5)
         self.assertEqual(row["lower_strike"], 70.0)
+        self.assertEqual(row["lower_avg_vol"], 33.1)
         self.assertEqual(row["premium"], 2.54)
         self.assertEqual(row["swap_ref"], 75.0)
         self.assertEqual(row["timestamp"], "16:30:00")

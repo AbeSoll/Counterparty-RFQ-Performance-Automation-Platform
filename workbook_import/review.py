@@ -49,6 +49,7 @@ def legacy_snapshot(session, responses, insights):
         tenor, _, band = key.partition("|")
         benchmarks.append({"tenor": b.get("tenor") or tenor, "band": b.get("band") or band,
                            **{field: b.get(field) for field in ("premium", "atm_strike", "lower_strike", "swap_ref")},
+                           **{field: b[field] for field in ("upper_avg_vol", "lower_avg_vol") if field in b and b[field] is not None},
                            # An API valuation date must not be replaced by the RFQ date
                            # when its compatibility timestamp contains only a clock time.
                            "valuation_at": legacy_timestamp(b.get("valuation_at") or b.get("timestamp"), day)["value"],
