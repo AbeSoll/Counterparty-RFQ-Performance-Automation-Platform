@@ -48,7 +48,9 @@ def coordinates():
         "strip_period_count": [5, 5],
         "strip_date_end": [2, 2],
         "upper_strike": [3, 3],
+        "upper_avg_vol": [14, 14],
         "lower_strike": [4, 4],
+        "lower_avg_vol": [15, 15],
         "calc_button": [6, 6],
         "avg_price_premium": [7, 7],
         "swap_price_value": [8, 8],
@@ -62,7 +64,11 @@ def coordinates():
 
 class FakeController:
     def __init__(self, values=None, failures=None, screenshot_bytes=b"\x89PNG\r\n\x1a\nfake"):
-        self.values = values or {}
+        self.values = {
+            (14, 14): "32.5%",
+            (15, 15): "33.1%",
+            **(values or {}),
+        }
         self.failures = set(failures or ())
         self.typed = []
         self.clicked = []
@@ -337,6 +343,8 @@ class JobExecutionTests(unittest.TestCase):
         self.assertEqual(result["revision_tokens"], payload["revision_tokens"])
         row = result["rows"][0]
         self.assertEqual(row["status"], "ok")
+        self.assertEqual(row["upper_avg_vol"], 32.5)
+        self.assertEqual(row["lower_avg_vol"], 33.1)
         self.assertEqual(row["valuation_time"], "09:30:00")
         self.assertEqual(row["bop_id"], "BOP002GNQJH")
         self.assertEqual(row["screenshot"], "")

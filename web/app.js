@@ -2053,11 +2053,13 @@ function renderBbgTable() {
     tr.innerHTML = `
       <td style="font-weight:700; color:var(--text-primary);">${escHtml(t)}</td>
       <td><span class="band-tag ${bandClass}">${escHtml(b)}</span></td>
-      <td><input class="input-field bbg-cell" style="width:105px;" type="text" inputmode="decimal" data-field="atm_strike" value="${value('atm_strike')}" placeholder="e.g. 74.715"></td>
-      <td><input class="input-field bbg-cell" style="width:105px;" type="text" inputmode="decimal" data-field="lower_strike" value="${value('lower_strike')}" placeholder="e.g. 69.715"></td>
-      <td><input class="input-field bbg-cell" style="width:105px; font-weight:700; color:var(--accent);" type="text" inputmode="decimal" data-field="premium" value="${value('premium')}" placeholder="e.g. 2.54"></td>
-      <td><input class="input-field bbg-cell" style="width:105px;" type="text" inputmode="decimal" data-field="swap_ref" value="${value('swap_ref')}" placeholder="e.g. 74.715"></td>
-      <td><input class="input-field bbg-cell font-mono" style="width:260px;" type="text" data-field="timestamp" value="${escHtml(RFQDates.dateTime(saved.timestamp, '').replace(/ MYT$/, ''))}" title="Malaysia time (UTC+08:00). Enter HH:MM:SS or DD/MM/YYYY HH:MM:SS." placeholder="DD/MM/YYYY HH:MM:SS"></td>
+      <td><input class="input-field bbg-cell" style="width:95px;" type="text" inputmode="decimal" data-field="atm_strike" value="${value('atm_strike')}" placeholder="e.g. 74.715"></td>
+      <td><input class="input-field bbg-cell" style="width:85px;" type="text" inputmode="decimal" data-field="upper_avg_vol" value="${value('upper_avg_vol')}" placeholder="e.g. 32.5%"></td>
+      <td><input class="input-field bbg-cell" style="width:95px;" type="text" inputmode="decimal" data-field="lower_strike" value="${value('lower_strike')}" placeholder="e.g. 69.715"></td>
+      <td><input class="input-field bbg-cell" style="width:85px;" type="text" inputmode="decimal" data-field="lower_avg_vol" value="${value('lower_avg_vol')}" placeholder="e.g. 33.1%"></td>
+      <td><input class="input-field bbg-cell" style="width:95px; font-weight:700; color:var(--accent);" type="text" inputmode="decimal" data-field="premium" value="${value('premium')}" placeholder="e.g. 2.54"></td>
+      <td><input class="input-field bbg-cell" style="width:95px;" type="text" inputmode="decimal" data-field="swap_ref" value="${value('swap_ref')}" placeholder="e.g. 74.715"></td>
+      <td><input class="input-field bbg-cell font-mono" style="width:200px;" type="text" data-field="timestamp" value="${escHtml(RFQDates.dateTime(saved.timestamp, '').replace(/ MYT$/, ''))}" title="Malaysia time (UTC+08:00). Enter HH:MM:SS or DD/MM/YYYY HH:MM:SS." placeholder="DD/MM/YYYY HH:MM:SS"></td>
       <td><span class="status-indicator">${escHtml(bbgRowStatus(saved))}</span></td>
     `;
     tr.querySelectorAll('input').forEach(input => {
@@ -2171,7 +2173,7 @@ function renderBbgPreview() {
   if (!idMapping && !bbgPreview.complete && !messages.length) messages.push('Some expected structures or required values are missing.');
   $('#bbgPreviewMessages').innerHTML = messages.map(message => `<li>${escHtml(String(message))}</li>`).join('');
   $('#bbgPreviewBody').innerHTML = rows.map(([key, item]) => {
-    const cells = ['atm_strike', 'lower_strike', 'premium', 'swap_ref', 'timestamp']
+    const cells = ['atm_strike', 'upper_avg_vol', 'lower_strike', 'lower_avg_vol', 'premium', 'swap_ref', 'timestamp']
       .map(field => `<td class="font-mono">${escHtml(field === 'timestamp' ? RFQDates.dateTime(item[field], '') : BloombergReview.valueText(item[field])) || '—'}</td>`).join('');
     const details = (item.validation_errors || []).join(' ');
     const provenance = item.provenance || {};

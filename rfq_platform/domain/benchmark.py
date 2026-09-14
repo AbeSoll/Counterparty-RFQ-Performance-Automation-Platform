@@ -9,6 +9,7 @@ from decimal import Decimal, InvalidOperation
 from .time import normalize_valuation_timestamp
 
 VALUE_FIELDS = ("premium", "atm_strike", "lower_strike", "swap_ref")
+OPTIONAL_VALUE_FIELDS = ("upper_avg_vol", "lower_avg_vol")
 TEXT_FIELDS = ("timestamp", "bop_id")
 EVIDENCE_FIELDS = ("source", "provenance", "validation_status", "validation_errors", "retrieved_at", "valuation_at")
 
@@ -31,7 +32,7 @@ def same_value(field, left, right):
     """Compare numeric spellings without turning a missing quote into zero."""
     if left in (None, "") or right in (None, ""):
         return left in (None, "") and right in (None, "")
-    if field in VALUE_FIELDS:
+    if field in (*VALUE_FIELDS, *OPTIONAL_VALUE_FIELDS):
         try:
             return Decimal(str(left)) == Decimal(str(right))
         except InvalidOperation:
@@ -56,6 +57,8 @@ def reviewed_benchmarks(submitted, expected_keys, saved, preview=None, *, rfq_da
         row = {"tenor": tenor, "band": band}
         for field in VALUE_FIELDS:
             row[field] = _number(incoming.get(field), f"{key}: {field}")
+        for field in OPTIONAL_VALUE_FIELDS:
+            row[field] = _number(incoming.get(field), f"{key}: {field}")
         for field in TEXT_FIELDS:
             value = incoming.get(field)
             if value is not None and not isinstance(value, str):
@@ -71,7 +74,7 @@ def reviewed_benchmarks(submitted, expected_keys, saved, preview=None, *, rfq_da
             raise ValueError(f"{key}: Bloomberg preview is missing. Fetch and review again.")
         changes = {
             field: {"before": baseline.get(field), "after": row[field]}
-            for field in (*VALUE_FIELDS, *TEXT_FIELDS)
+            for field in (*VALUE_FIELDS, *OPTIONAL_VALUE_FIELDS, *TEXT_FIELDS)
             if not same_value(field, baseline.get(field), row[field])
         }
         validate = bool(changes) or from_preview or not baseline

@@ -65,6 +65,8 @@ class TestSQLitePersistence(unittest.TestCase):
                 row[1] for row in connection.execute("PRAGMA table_info(bbg_benchmarks)")
             }
             self.assertNotIn("dealer_code", benchmark_columns)
+            self.assertIn("upper_avg_vol", benchmark_columns)
+            self.assertIn("lower_avg_vol", benchmark_columns)
             session_json = connection.execute(
                 "SELECT session_json FROM rfq_sessions"
             ).fetchone()[0]

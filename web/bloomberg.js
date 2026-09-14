@@ -4,7 +4,9 @@
   root.BloombergReview = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function createBloombergReview() {
   'use strict';
-  const numericFields = ['atm_strike', 'lower_strike', 'premium', 'swap_ref'];
+  const requiredNumericFields = ['atm_strike', 'lower_strike', 'premium', 'swap_ref'];
+  const optionalNumericFields = ['upper_avg_vol', 'lower_avg_vol'];
+  const numericFields = [...requiredNumericFields, ...optionalNumericFields];
   const fields = ['bop_id', ...numericFields, 'timestamp'];
   const clone = value => JSON.parse(JSON.stringify(value || {}));
   const context = (tokens, sessionId) => ({
@@ -14,9 +16,9 @@
   });
   const sameContext = (left, right) => Boolean(left && right && left.session_id &&
     ['session_id', 'expected_revision_id', 'expected_row_version'].every(key => left[key] === right[key]));
-  const valueText = value => value == null ? '' : String(value);
+  const valueText = value => (value == null || value === 'undefined') ? '' : String(value);
   const number = value => {
-    const text = valueText(value).trim();
+    const text = valueText(value).replace(/%/g, '').trim();
     if (!text) return null;
     return /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text) && Number.isFinite(Number(text)) ? Number(text) : NaN;
   };
@@ -79,10 +81,21 @@
       const output = clone(row);
       const [tenor, band] = key.split('|');
       Object.assign(output, { tenor, band });
-      for (const field of numericFields) {
+      for (const field of requiredNumericFields) {
         output[field] = number(row[field]);
         if (output[field] === null || !Number.isFinite(output[field])) {
           throw new Error(`${tenor} ${band}: ${field.replaceAll('_', ' ')} is required and must be a valid number.`);
+        }
+      }
+      for (const field of optionalNumericFields) {
+        const val = number(row[field]);
+        if (val !== null) {
+          if (!Number.isFinite(val)) {
+            throw new Error(`${tenor} ${band}: ${field.replaceAll('_', ' ')} must be a valid number.`);
+          }
+          output[field] = val;
+        } else {
+          output[field] = null;
         }
       }
       output.timestamp = valueText(row.timestamp).trim();
@@ -95,5 +108,5 @@
     return benchmarks;
   }
 
-  return Object.freeze({ numericFields, fields, clone, context, sameContext, valueText, validTimestamp, editedRow, isIdentifierPreview, canApply, applyPreview, serialize });
+  return Object.freeze({ requiredNumericFields, optionalNumericFields, numericFields, fields, clone, context, sameContext, valueText, validTimestamp, editedRow, isIdentifierPreview, canApply, applyPreview, serialize });
 });
