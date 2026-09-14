@@ -23,6 +23,7 @@ import socket
 import sys
 import time
 import webbrowser
+from operator_identity import account_name
 from functools import wraps
 from threading import BoundedSemaphore, RLock
 from datetime import datetime
@@ -77,7 +78,7 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.13.1"
+DEPLOYMENT_VERSION = "2026.09.14.1"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -224,7 +225,7 @@ def deployment_version_payload() -> dict[str, object]:
         "runtime_role": "viewer" if viewer else "operator",
         "is_read_only": viewer,
         "writer_id": writer,
-        "operator_name": __import__('getpass').getuser(),
+        "operator_name": account_name(),
         "features": {
             "workbook_import": workbook_import_enabled(),
         },
