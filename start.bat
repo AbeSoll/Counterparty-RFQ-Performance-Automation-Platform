@@ -47,14 +47,15 @@ goto menu_same_writer
 echo.
 echo ======================================================================
 echo  [ONEDRIVE ENVIRONMENT STATUS]
-echo  Registered Operator : %RFQ_CURRENT_WRITER%
+echo  Signed-in Account   : %USERDOMAIN%\%USERNAME%
+echo  Registered Machine  : %RFQ_CURRENT_WRITER%
 echo  Current Machine     : %RFQ_CURRENT_WRITER% (Primary Operator)
 echo ======================================================================
 echo.
 echo  Select operating mode for this session:
 echo.
 echo  [1] Operator Mode (Recommended for daily operations)
-echo      - Full access: Create RFQs, parse CP quotes, and approve trades
+echo      - Full access: Create RFQs, parse CP quotes, and approve quotes
 echo      - Automatic snapshot backups to OneDrive every 30 seconds
 echo.
 echo  [2] Read-Only Viewer Mode
@@ -185,7 +186,7 @@ echo Database path  : %RFQ_DB_PATH%
 if "%RFQ_VIEWER_MODE%"=="1" (
     echo Operating role : READ-ONLY VIEWER MODE
 ) else (
-    echo Operating role : OPERATOR MODE (ACTIVE WRITER)
+echo Operating role : OPERATOR MODE ^(ACTIVE WRITER^)
 )
 echo.
 

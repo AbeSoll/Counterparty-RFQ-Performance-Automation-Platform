@@ -224,6 +224,7 @@ def deployment_version_payload() -> dict[str, object]:
         "runtime_role": "viewer" if viewer else "operator",
         "is_read_only": viewer,
         "writer_id": writer,
+        "operator_name": __import__('getpass').getuser(),
         "features": {
             "workbook_import": workbook_import_enabled(),
         },
