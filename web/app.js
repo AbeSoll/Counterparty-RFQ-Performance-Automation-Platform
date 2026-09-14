@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.13.1';
+const FRONTEND_VERSION = '2026.09.14.1';
 let revisionTokens = null;
 let parseRevisionTokens = null;
 let bbgDraft = null;
