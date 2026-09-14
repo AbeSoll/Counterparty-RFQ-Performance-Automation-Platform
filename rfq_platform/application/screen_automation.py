@@ -401,7 +401,7 @@ def validate_screen_automation_result(job, payload):
         valuation = _valuation_time(row.get("valuation_time"))
         captured_at = _aware_timestamp(row.get("captured_at"), f"{key}.captured_at")
         bop_id = _optional_bop_id(row.get("bop_id"), key)
-        screenshot = _screenshot_reference(row.get("screenshot"), key)
+        screenshot = _screenshot_reference(row["screenshot"], key) if row.get("screenshot") else ""
         raw_values = row.get("raw_values")
         if not isinstance(raw_values, Mapping):
             raise ScreenAutomationValidationError(f"{key}.raw_values must be an object.")
@@ -514,7 +514,6 @@ def screen_result_to_benchmark_result(validated):
         "errors": [],
         "warnings": [
             "Screen-automation values require operator review before save.",
-            "Screenshot references are local to the Bloomberg workstation.",
         ],
         "job_id": validated["job_id"],
         "job_token": validated["job_token"],
