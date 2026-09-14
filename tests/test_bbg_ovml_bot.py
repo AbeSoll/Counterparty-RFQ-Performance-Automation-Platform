@@ -348,7 +348,7 @@ class JobExecutionTests(unittest.TestCase):
         )
         self.assertIn(((1, 1), "010127"), controller.typed)
         self.assertIn(((5, 5), "1"), controller.typed)
-        self.assertIn(((2, 2), "013127"), controller.typed)
+        self.assertFalse(any(coord == (2, 2) for coord, _ in controller.typed))
         self.assertIn(((3, 3), "87.036"), controller.typed)
         self.assertIn(((4, 4), "77.036"), controller.typed)
         self.assertEqual(controller.clicked.count((6, 6)), 2)
@@ -384,6 +384,7 @@ class JobExecutionTests(unittest.TestCase):
     def test_quarter_sets_three_striplets_before_first_calculation(self):
         payload = job_payload(tenor="Q127")
         coords = coordinates()
+        coords.pop("strip_date_end")
         controller = FakeController({
             (3, 3): "87.036", (4, 4): "77.036", (7, 7): "3.430837 P",
             (8, 8): "87.036", (9, 9): "09:30:00",
@@ -398,13 +399,13 @@ class JobExecutionTests(unittest.TestCase):
         expected_prefix = [
             ("type", (1, 1), "010127"),
             ("type", (5, 5), "3"),
-            ("type", (2, 2), "033127"),
             ("click", (6, 6)),
             ("wait", 3.0),
             ("copy", (8, 8)),
         ]
         non_screenshot_actions = [action for action in controller.actions if action[0] != "screenshot"]
-        self.assertEqual(non_screenshot_actions[:6], expected_prefix)
+        self.assertEqual(non_screenshot_actions[:5], expected_prefix)
+        self.assertFalse(any(coord == (2, 2) for coord, _ in controller.typed))
 
     def test_same_tenor_skips_retyping_dates(self):
         raw_pairs = [
