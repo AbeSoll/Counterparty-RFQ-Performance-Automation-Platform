@@ -97,7 +97,6 @@ SETUP_COORD_LABELS = {
 CAPTURE_COORD_LABELS = {
     "strip_date_start": "Strip start date",
     "strip_period_count": "Strip period / number of monthly striplets",
-    "strip_date_end": "Strip end date",
     "upper_strike": "Leg 1 Buy Put - Avg Strike input/result",
     "lower_strike": "Leg 2 Sell Put - Avg Strike input/result",
     "calc_button": "Calc button",
@@ -648,8 +647,8 @@ class DesktopController:
 
     def click(self, coord: Sequence[int], *, double: bool = False) -> None:
         _check_stop()
-        pyautogui.moveTo(coord[0], coord[1], duration=0.4)
-        self.sleep(0.1)
+        pyautogui.moveTo(coord[0], coord[1], duration=0.2)
+        self.sleep(0.05)
         pyautogui.doubleClick() if double else pyautogui.click()
         self.sleep(0.2)
 
@@ -657,7 +656,7 @@ class DesktopController:
         self.click(coord)
         pyautogui.hotkey("ctrl", "a")
         self.sleep(0.1)
-        pyautogui.typewrite(value, interval=0.03)
+        pyautogui.typewrite(value, interval=0.015)
         self.sleep(0.2)
 
     def copy_field(self, coord: Sequence[int], *, double: bool = True) -> str:
@@ -835,7 +834,8 @@ def _process_structure(
             controller.type_field(
                 _coord(coords, "strip_period_count"), str(structure["strip_period_count"])
             )
-            controller.type_field(_coord(coords, "strip_date_end"), structure["date_end"])
+            # Bloomberg derives the end date from start date and strip count.
+            # Retain date_end in job metadata, but never overwrite the UI value.
         upper_input, lower_input, width_input = (
             structure.get("upper_strike"), structure.get("lower_strike"), structure.get("width")
         )
