@@ -339,13 +339,9 @@ class JobExecutionTests(unittest.TestCase):
         self.assertEqual(row["status"], "ok")
         self.assertEqual(row["valuation_time"], "09:30:00")
         self.assertEqual(row["bop_id"], "BOP002GNQJH")
-        self.assertEqual(row["screenshot"], "001-Jan27_-10-after.png")
-        self.assertEqual(set(row["screenshots"]), {"after"})
-        expected_hash = hashlib.sha256(screenshot_bytes).hexdigest()
-        self.assertEqual(
-            row["raw_values"]["screenshot_sha256"],
-            {"after": expected_hash},
-        )
+        self.assertEqual(row["screenshot"], "")
+        self.assertEqual(controller.screenshots, [])
+        self.assertNotIn("screenshot_sha256", row["raw_values"])
         self.assertIn(((1, 1), "010127"), controller.typed)
         self.assertIn(((5, 5), "1"), controller.typed)
         self.assertFalse(any(coord == (2, 2) for coord, _ in controller.typed))
@@ -551,7 +547,7 @@ class JobExecutionTests(unittest.TestCase):
             self.assertTrue(Path(result["result_path"]).exists())
         row = result["rows"][0]
         self.assertEqual(row["status"], "error")
-        self.assertEqual(set(row["screenshots"]), {"error"})
+        self.assertEqual(controller.screenshots, [])
         self.assertIsNone(row["premium"])
 
 

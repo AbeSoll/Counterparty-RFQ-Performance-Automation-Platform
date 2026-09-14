@@ -671,25 +671,6 @@ class DesktopController:
             raise CaptureError("Clipboard did not receive a fresh value from Bloomberg")
         return value
 
-    def screenshot(self, path: Path) -> None:
-        _check_stop()
-        failures = []
-        if ImageGrab is not None:
-            try:
-                ImageGrab.grab(all_screens=True).save(path, format="PNG")
-            except Exception as exc:  # pragma: no cover - workstation dependent
-                failures.append(f"Pillow ImageGrab: {exc}")
-        if not path.is_file() or path.stat().st_size == 0:
-            try:
-                pyautogui.screenshot(str(path))
-            except Exception as exc:  # pragma: no cover - workstation dependent
-                failures.append(f"PyAutoGUI: {exc}")
-        if not path.is_file() or path.stat().st_size == 0:
-            detail = "; ".join(failures) or "no PNG file was produced"
-            raise CaptureError(
-                "Screen capture produced no image. Reinstall requirements and keep the desktop "
-                f"session unlocked. Details: {detail}"
-            )
 
     def wait(self, seconds: float) -> None:
         _check_stop()
@@ -760,26 +741,6 @@ def _coord(coords: Mapping[str, Any], name: str, *, required: bool = True) -> Op
     return None
 
 
-def _record_screenshot(
-    controller: Any, output_dir: Path, row: Dict[str, Any], index: int, stage: str,
-) -> bool:
-    filename = f"{index + 1:03d}-{_safe_name(row['key'])}-{stage}.png"
-    try:
-        screenshot_path = output_dir / filename
-        controller.screenshot(screenshot_path)
-        if not screenshot_path.is_file() or screenshot_path.stat().st_size == 0:
-            raise CaptureError("screenshot method returned without creating a PNG file")
-        row["screenshots"][stage] = filename
-        row["raw_values"]["screenshots"] = dict(row["screenshots"])
-        if screenshot_path.is_file():
-            hashes = row["raw_values"].setdefault("screenshot_sha256", {})
-            hashes[stage] = _sha256_file(screenshot_path)
-        if stage in ("after", "error") or not row["screenshot"]:
-            row["screenshot"] = filename
-        return True
-    except Exception as exc:
-        row["evidence_errors"].append(f"{stage} screenshot failed: {exc}")
-        return False
 
 
 def _read_numeric(
@@ -938,19 +899,14 @@ def _process_structure(
         if job["save_deal"]:
             complete = complete and bool(row["bop_id"])
         row["status"] = "ok" if complete and not row["errors"] else "partial"
-        if not _record_screenshot(controller, output_dir, row, index, "after"):
-            row["status"] = "partial"
-            row["errors"].append("Required post-capture screenshot evidence is unavailable")
     except KeyboardInterrupt:
         row["captured_at"] = utc_now()
         row["status"] = "stopped"
         row["errors"].append("Stopped by user")
-        _record_screenshot(controller, output_dir, row, index, "error")
     except Exception as exc:
         row["captured_at"] = utc_now()
         row["status"] = "stopped" if exc.__class__.__name__ == "FailSafeException" else "error"
         row["errors"].append(str(exc))
-        _record_screenshot(controller, output_dir, row, index, "error")
     return row
 
 
