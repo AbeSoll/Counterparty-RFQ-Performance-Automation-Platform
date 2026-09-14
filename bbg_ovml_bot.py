@@ -31,7 +31,7 @@ import subprocess
 import sys
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
@@ -727,13 +727,27 @@ def _sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def create_output_directory(job_path: Path, job_id: str, output_root: Optional[Path] = None) -> Path:
+def create_output_directory(job_path: Path, job_id: str, output_root: Optional[Path] = None,
+                            *, session_id: str = "") -> Path:
     root = output_root or (job_path.resolve().parent / "ovml-job-results")
     root.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    directory = root / f"{_safe_name(job_id)}-{timestamp}-{uuid.uuid4().hex[:8]}"
-    directory.mkdir()
-    return directory
+    timestamp = datetime.now(timezone(timedelta(hours=8))).strftime("%Y%m%dT%H%M%SMYT")
+    match = re.fullmatch(r"(\d{4})(\d{2})(\d{2})-(\d+)", str(session_id))
+    if match:
+        year, month, day, sequence = match.groups()
+        prefix = f"RFQ_{year}-{month}-{day}_{sequence.zfill(2)}"
+    else:
+        prefix = f"RFQ_{_safe_name(session_id)}" if session_id else f"JOB_{_safe_name(job_id)}"
+    base = f"{prefix}_BBG_{timestamp}"
+    # Atomic directory creation preserves separate results even for concurrent runs.
+    attempt = 1
+    while True:
+        directory = root / (base if attempt == 1 else f"{base}_{attempt:02d}")
+        try:
+            directory.mkdir()
+            return directory
+        except FileExistsError:
+            attempt += 1
 
 
 def _coord(coords: Mapping[str, Any], name: str, *, required: bool = True) -> Optional[List[int]]:
@@ -930,7 +944,8 @@ def execute_job(
     if not dry_run:
         coords = load_coordinates() if coords is None else coords
         validate_required_coordinates(coords, save_deal=normalized["save_deal"])
-    output_dir = create_output_directory(job_path, normalized["job_id"], output_root)
+    output_dir = create_output_directory(job_path, normalized["job_id"], output_root,
+                                         session_id=normalized["context"].get("session_id", ""))
     result_path = output_dir / "result.json"
     result: Dict[str, Any] = {
         "schema_version": 1, "source": "SCREEN_AUTOMATION",
