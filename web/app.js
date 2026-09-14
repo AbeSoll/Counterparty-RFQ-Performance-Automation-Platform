@@ -1121,7 +1121,7 @@ function applyRuntimeRole(versionData) {
     }
   } else {
     if (roleDot) roleDot.style.background = '#00A29C';
-    const writerName = versionData.operator_name || versionData.writer_id || 'Local Operator';
+    const writerName = versionData.operator_name || 'Account unavailable — restart server';
     if (roleText) roleText.textContent = `Operator: ${writerName}`;
     roleBadge.title = `Operator Mode (Full Write Access). Publishing snapshots to OneDrive.`;
     roleBadge.classList.remove('status-badge--viewer');
