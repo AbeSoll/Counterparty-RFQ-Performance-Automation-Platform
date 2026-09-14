@@ -8,6 +8,7 @@ access from a synchronized folder.
 from __future__ import annotations
 
 import argparse
+import getpass
 import hashlib
 import json
 import os
@@ -55,6 +56,12 @@ def default_shared_directory() -> Path:
     configured = _configured_path("RFQ_ONEDRIVE_STATE_DIR")
     if configured is not None:
         return configured
+    config = ROOT / "config" / "shared-state-path.txt"
+    if config.is_file():
+        value = config.read_text(encoding="utf-8-sig").strip()
+        if value:
+            path = Path(os.path.expandvars(value))
+            return (path if path.is_absolute() else ROOT / path).resolve()
     for variable in ("OneDriveCommercial", "OneDrive"):
         root = os.environ.get(variable, "").strip()
         if root:
@@ -66,6 +73,11 @@ def default_shared_directory() -> Path:
 
 def writer_id() -> str:
     return os.environ.get("RFQ_ONEDRIVE_WRITER_ID", "").strip() or socket.gethostname()
+
+
+def operator_name() -> str:
+    """Display account name separately from the machine's writer ownership key."""
+    return getpass.getuser()
 
 
 def writer_handover_requested() -> bool:
@@ -234,6 +246,7 @@ def bootstrap_local_database(
     shared_dir: Path,
     *,
     fallback_db: Path | None = None,
+    restore_snapshot: bool = False,
 ) -> dict[str, Any]:
     """Prepare local state without silently replacing an existing database."""
     local_db = Path(local_db).resolve()
@@ -243,10 +256,10 @@ def bootstrap_local_database(
         details = validate_database(local_db)
         manifest = _load_manifest(shared_dir)
         if (
-            writer_handover_requested()
+            (writer_handover_requested() or restore_snapshot)
             and manifest is not None
             and manifest.get("writer_id")
-            and manifest["writer_id"] != writer_id()
+            and (manifest["writer_id"] != writer_id() or restore_snapshot)
         ):
             source = _manifest_snapshot(shared_dir, manifest)
             partial = local_db.with_name(f".{local_db.name}.{uuid4().hex}.handover")
