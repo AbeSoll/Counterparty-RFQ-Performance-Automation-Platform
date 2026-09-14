@@ -883,7 +883,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._handle_export_monthly_excel()
 
         if path == "/api/bbg-status":
-            return self._handle_bbg_status()
+            return self._json_response({"error": "Desktop API workflow has been retired. Use manual benchmark entry or screen automation.", "code": "desktop_api_retired"}, 410)
 
         return super().do_GET()
 
@@ -923,7 +923,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._handle_save_bbg_benchmark()
 
         if path == "/api/bbg-bop-extract":
-            return self._handle_bbg_bop_extract()
+            return self._json_response({"error": "Desktop API and pasted BOP extraction have been retired. Use manual benchmark entry or screen automation.", "code": "desktop_api_retired"}, 410)
 
         if path == "/api/bbg-screen-job":
             return self._handle_bbg_screen_job()

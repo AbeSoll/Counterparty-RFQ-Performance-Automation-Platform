@@ -1244,6 +1244,7 @@ textarea:focus-visible {
   align-items: stretch;
   flex-direction: column;
   gap: 10px;
+  margin-top: 14px;
 }
 
 .approval-status {
@@ -1771,6 +1772,45 @@ textarea:focus-visible {
 .matrix-table-wrap {
   overflow-x: auto;
   scrollbar-width: thin;
+}
+
+.parser-table-scroll {
+  overflow-y: auto;
+  overflow-x: auto;
+  max-height: 385px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.parser-table-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.parser-table-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.parser-table-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+.parser-table-scroll::-webkit-scrollbar-thumb:hover {
+  background: var(--accent);
+}
+
+.parser-table-scroll table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  background: var(--bg-secondary);
+  box-shadow: 0 1px 0 var(--border-subtle);
+}
+
+[data-theme="light"] .parser-table-scroll table thead th {
+  background: #f1f5f9 !important;
+  box-shadow: 0 1px 0 var(--border-subtle);
 }
 
 table {
@@ -5191,7 +5231,7 @@ table.td-table-dimmed tbody tr:not(.td-row-highlight) { opacity: 0.38; }
    ================================================================ */
 .app-shell {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: 272px minmax(0, 1fr);
   min-height: 100dvh;
   transition: grid-template-columns var(--duration-slow) var(--ease);
 }
@@ -5325,8 +5365,8 @@ table.td-table-dimmed tbody tr:not(.td-row-highlight) { opacity: 0.38; }
   justify-content: flex-start;
   width: 100%;
   min-height: 42px;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 8px;
+  padding: 10px 10px;
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
@@ -5404,7 +5444,7 @@ table.td-table-dimmed tbody tr:not(.td-row-highlight) { opacity: 0.38; }
 
 .nav-tab__label {
   min-width: 0;
-  max-width: 190px;
+  max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6326,6 +6366,55 @@ body.rfq-app .brand-logo--lockup {
     background: var(--border-strong);
     border-radius: 999px;
   }
+
+  /* Parser results — keep stats and approval button stable, scroll quotes table if height is constrained (e.g. zoom-in) */
+  body.rfq-app #parserTab .panel-results {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    min-height: 0;
+    overflow-y: hidden;
+    padding: 12px 24px 12px;
+    gap: 8px;
+  }
+
+  body.rfq-app #parserTab .stats-row {
+    flex: 0 0 auto;
+  }
+
+  body.rfq-app #parserTab #tableContainer {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  body.rfq-app #parserTab #tableContainer .table-header {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+  }
+
+  body.rfq-app #parserTab .parser-table-scroll {
+    display: block;
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+    overflow-x: auto;
+    max-height: none;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  body.rfq-app #parserTab .approval-review-group {
+    flex: 0 0 auto;
+    margin-top: 4px;
+    gap: 6px;
+  }
 }
 
 body.rfq-app #parserTab .panel-input > .panel-input__section:first-child > div:first-child {
@@ -6645,3 +6734,22 @@ button[disabled][title*="Viewer Mode"] {
   .pbi-distribution-layout canvas { min-width: 640px; }
   .pbi-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+.pbi-disp-select {
+  padding: 2px 6px;
+  font-size: 11px;
+  font-family: inherit;
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid var(--border-subtle, #cbd5e1);
+  background: var(--bg-card, #ffffff);
+  color: var(--text-secondary, #64748b);
+  cursor: pointer;
+  max-width: 130px;
+}
+
+.pbi-disp-select:hover,
+.pbi-disp-select:focus-visible {
+  border-color: var(--brand-primary, #0078d4);
+  color: var(--text-primary, #0f172a);
+}
+

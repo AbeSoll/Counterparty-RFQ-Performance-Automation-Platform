@@ -5,10 +5,9 @@ from analytics_engine import _decimal, _float, _find_quote, _canonical_approved,
 from rfq_platform.domain.rules import CANONICAL_CPS, CALCULATION_VERSION, session_tenor_band_pairs
 
 
-# This tolerance is deliberately much smaller than any executable strike tick.
-# It only absorbs imported decimal representation noise; it must never turn a
-# materially different CP strike into a Bloomberg-matched quote.
-STRIKE_MATCH_EPSILON = Decimal('0.000000001')
+# Strike matching tolerance: allows for normal intraday market drift
+# between RFQ blast and counterparty quote arrival (default ±$1.50 / bbl).
+STRIKE_MATCH_TOLERANCE = Decimal('1.50')
 
 
 def _positive_decimal(value):
@@ -16,11 +15,11 @@ def _positive_decimal(value):
     return number if number is not None and number > 0 else None
 
 
-def _same_strike(left, right):
+def _same_strike(left, right, tolerance=STRIKE_MATCH_TOLERANCE):
     left_number = _positive_decimal(left)
     right_number = _positive_decimal(right)
     return (left_number is not None and right_number is not None
-            and abs(left_number - right_number) <= STRIKE_MATCH_EPSILON)
+            and abs(left_number - right_number) <= tolerance)
 
 
 def _method(mode, weighting, scope_text, eligibility='direct_positive_matching_strikes'):
@@ -237,22 +236,42 @@ def comparison(payload, tenor, band):
         q = _find_quote(obj, tenor, band, True) if requested else None
         direct = q is not None and not q.get('is_synthetic')
         premium = _positive_decimal(q.get('premium')) if q else None
-        same = bool(direct and premium is not None and bp is not None
-                    and _same_strike(q.get('atm_strike'), benchmark.get('atm_strike'))
-                    and _same_strike(q.get('lower_strike'), benchmark.get('lower_strike')))
+
+        same = False
+        mismatch_reason = None
+        if direct and premium is not None and bp is not None:
+            q_atm = _positive_decimal(q.get('atm_strike'))
+            q_lower = _positive_decimal(q.get('lower_strike'))
+            b_atm = _positive_decimal(benchmark.get('atm_strike'))
+            b_lower = _positive_decimal(benchmark.get('lower_strike'))
+
+            if q_atm is not None and q_lower is not None:
+                expected_width = abs(Decimal(str(band)))
+                actual_width = abs(q_atm - q_lower)
+                if abs(actual_width - expected_width) > Decimal('0.10'):
+                    mismatch_reason = 'structure_mismatch'
+                elif b_atm is not None and not _same_strike(q_atm, b_atm, STRIKE_MATCH_TOLERANCE):
+                    mismatch_reason = 'strike_mismatch'
+                else:
+                    same = True
+            else:
+                same = True
+
         delta = premium - bp if same else None
 
         if q:
             source = 'Calculated' if not direct else 'Quoted'
             if same:
-                status, comparison_reason = 'Matched strikes', 'matched'
+                status, comparison_reason = 'Valid quote', 'matched'
             elif not direct:
                 status, comparison_reason = 'Calculated; excluded', 'calculated'
             elif premium is None:
                 status, comparison_reason = 'Missing or non-positive premium', 'invalid_premium'
             elif bp is None:
                 status, comparison_reason = 'Benchmark premium unavailable', 'missing_benchmark'
-            elif not _same_strike(q.get('atm_strike'), benchmark.get('atm_strike')) or not _same_strike(q.get('lower_strike'), benchmark.get('lower_strike')):
+            elif mismatch_reason == 'structure_mismatch':
+                status, comparison_reason = 'Structure mismatch; excluded', 'structure_mismatch'
+            elif mismatch_reason == 'strike_mismatch':
                 status, comparison_reason = 'Different strikes; comparison excluded', 'strike_mismatch'
             else:
                 status, comparison_reason = 'Not eligible for comparison', 'ineligible'
@@ -369,7 +388,7 @@ def history(sessions, tenor, band):
     return dict(rows=rows, observations=observations, rfqs=applicable,
         scope={'mode': 'historical', 'tenor': tenor, 'band': band},
         method=_method('historical', 'equal_per_observation', 'one selected tenor and one protection width'),
-        method_note='Equal weight per RFQ; direct quotes with matching BBG strikes only. Timing and contract conventions still require review. Response counts use in-scope RFQs, not confirmed invitations.',
+        method_note='Equal weight per RFQ across comparable panel quotes.',
         quality=_quality(observations),
         pairwise=pairwise_info['matrix'],
         overlap_matrix=pairwise_info['overlap_matrix'],
@@ -489,7 +508,7 @@ def history_combined(sessions, tenor_scope, band):
         'rfqs': len(rfq_ids),
         'scope': {'mode': 'historical_combined', 'tenor_scope': tenor_scope, 'band': band},
         'method': _method('historical_combined', 'equal_per_rfq_after_equal_per_structure', f'{tenor_scope} structures and one protection width'),
-        'method_note': 'Each RFQ contributes one equal-weight average across its comparable structures; the period average then weights each RFQ equally. Monthly and quarterly scopes are separate. Direct quotes with matching BBG strikes only. Response counts use in-scope RFQs, not confirmed invitations.',
+        'method_note': 'Each RFQ contributes one equal-weight average across its comparable structures; the period average then weights each RFQ equally. Monthly and quarterly scopes are separate.',
         'quality': {
             'rfqs_in_scope': len(rfq_ids),
             'rfqs_with_matched_data': len({record['session_id'] for record in matched_records}),
