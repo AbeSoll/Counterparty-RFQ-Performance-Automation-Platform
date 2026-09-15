@@ -54,6 +54,10 @@ data/workbook_sources/
 data/workbooks/
 data/workbook-backups/
 
+# Local maintenance evidence and SQLite backups
+exports/maintenance-backups/
+exports/maintenance-reports/
+
 # Temporary / Scratch scripts and Excel locks
 scratch/
 instructions/exports/
