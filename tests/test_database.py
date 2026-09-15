@@ -150,7 +150,7 @@ class TestSQLitePersistence(unittest.TestCase):
             connection.close()
 
         self.assertEqual(rows, [("20260821-01", 1), ("20260821-02", 2)])
-        self.assertEqual(version, "7")
+        self.assertEqual(version, "8")
         self.assertIn("idx_rfq_sessions_date_sequence", indexes)
         self.assertNotIn("idx_rfq_sessions_one_active_date", indexes)
 
@@ -213,7 +213,7 @@ class TestSQLitePersistence(unittest.TestCase):
             }
         finally:
             connection.close()
-        self.assertEqual(version, "7")
+        self.assertEqual(version, "8")
         self.assertTrue(
             {"source_type", "source_session_id", "inherited_at"}.issubset(columns)
         )

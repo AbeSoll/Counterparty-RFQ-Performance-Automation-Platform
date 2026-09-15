@@ -493,6 +493,34 @@ class RFQExcelWriter:
                     new_rel_entries.append(f'<Relationship Id="rId{max_rid_num}" Type="{worksheet_rel_type}" Target="worksheets/sheet{max_sheet_num}.xml"/>')
                     new_content_type_overrides.append(f'<Override PartName="/{target_file}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>')
 
+            # Complete panel evidence (including newly added CPs) is not bounded
+            # by the legacy fifteen-row presentation layout. One sheet per RFQ
+            # preserves other RFQs and their historical categories during sync.
+            from workbook_counterparties import sheet_name as quote_sheet_name, build_sheet
+            exported_quote_sheets = set()
+            for session_data, responses in sessions_to_export:
+                # The original workbook already has the complete legacy CP
+                # panel. Add the normalized evidence sheet only when the
+                # session contains a CP outside that fixed layout; this keeps
+                # a known-panel round-trip byte-compatible while making new
+                # CPs impossible to lose during export.
+                if not any(cp.upper().strip() not in CP_ROW_OFFSETS for cp in responses):
+                    continue
+                name = quote_sheet_name(session_data)
+                exported_quote_sheets.add(name)
+                xml = build_sheet(session_data, responses)
+                if name in sheet_map:
+                    updated_existing_sheets['xl/'+sheet_map[name]] = xml
+                else:
+                    max_sheet_num += 1
+                    max_sheet_id += 1
+                    max_rid_num += 1
+                    target_file = f'xl/worksheets/sheet{max_sheet_num}.xml'
+                    new_sheets_to_add[target_file] = xml
+                    new_sheet_entries.append(f'<sheet name="{name}" sheetId="{max_sheet_id}" r:id="rId{max_rid_num}"/>')
+                    new_rel_entries.append(f'<Relationship Id="rId{max_rid_num}" Type="{worksheet_rel_type}" Target="worksheets/sheet{max_sheet_num}.xml"/>')
+                    new_content_type_overrides.append(f'<Override PartName="/{target_file}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>')
+
             # Identify protected sheets that must remain 100% untouched and byte-for-byte identical to the template
             protected_sheet_files = set()
             protected_sheet_names = {
@@ -521,10 +549,10 @@ class RFQExcelWriter:
                         or "livesummary" in clean_s
                         or clean_s in ("fochecklist", "templatefocomm", "templatebyday", "random", "order")
                     )
-                    if is_protected or s_name in exported_dated_sheets or s_name in exported_monthly_sheets:
+                    if is_protected or s_name in exported_dated_sheets or s_name in exported_monthly_sheets or s_name in exported_quote_sheets:
                         continue
                     # Only recognized dated/monthly business sheets may be pruned.
-                    if not re.fullmatch(r'(?:\d{1,2}[ _])?[A-Za-z]{3}[ _]\d{2}(?:[ _]RFQ\d+)?', s_name):
+                    if not re.fullmatch(r'(?:\d{1,2}[ _])?[A-Za-z]{3}[ _]\d{2}(?:[ _]RFQ\d+)?|Quotes_\d{8}_\d+', s_name):
                         continue
                     target_rel = sheet_map.pop(s_name)
                     target_file = f"xl/{target_rel}"
@@ -693,6 +721,7 @@ class RFQExcelWriter:
         self, base_xml, sheet_name, session_data, approved_cps, shared_strings,
     ):
         from workbook_values import session_inputs, patch_cells, structure_blocks
+        approved_cps = {cp: data for cp, data in approved_cps.items() if cp.upper().strip() in CP_ROW_OFFSETS}
         updates = session_inputs(session_data, approved_cps, structure_blocks(session_data, DEFAULT_STRUCTURE_BLOCKS),
                                  CANONICAL_15_CPS, CP_ROW_OFFSETS,
                                  date1904=getattr(self, '_date1904', False))
@@ -700,6 +729,8 @@ class RFQExcelWriter:
 
     def _populate_monthly_sheet_xml(self, base_xml, month_sheet_name, sorted_sessions, shared_strings):
         from workbook_monthly import populate_monthly
+        sorted_sessions = [(s, {cp: data for cp, data in responses.items() if cp.upper().strip() in CP_ROW_OFFSETS})
+                           for s, responses in sorted_sessions]
         return populate_monthly(base_xml, sorted_sessions, shared_strings, DEFAULT_STRUCTURE_BLOCKS,
                                 CANONICAL_15_CPS, CP_ROW_OFFSETS, date1904=getattr(self, '_date1904', False),
                                 retain_history=getattr(self, '_retain_monthly_history', True))

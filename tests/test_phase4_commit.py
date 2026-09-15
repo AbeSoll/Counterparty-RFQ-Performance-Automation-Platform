@@ -84,13 +84,13 @@ class TestPhase4Commit(unittest.TestCase):
             v = conn.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()[0]
             self.assertEqual(v, "6")
 
-        # Instantiate SQLiteSessionRepository to trigger schema-7 migration
+        # Instantiate SQLiteSessionRepository to trigger schema-8 migration
         repo = SQLiteSessionRepository(v6_path)
 
         with sqlite3.connect(v6_path) as conn:
             conn.row_factory = sqlite3.Row
             v7 = conn.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()[0]
-            self.assertEqual(v7, "7")
+            self.assertEqual(v7, "8")
 
             # Check backup directory created
             backup_files = list((self.temp_dir / "migration-backups").glob("schema-6-*.db"))

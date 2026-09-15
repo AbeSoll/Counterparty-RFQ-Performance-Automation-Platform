@@ -48,34 +48,15 @@
   }
   const cpLabel = cp => `<span class="pbi-cp-indicator" style="background-color:${cpColor(cp)}" aria-hidden="true"></span><span class="pbi-cp-name">${esc(cp)}</span>`;
 
-  const CP_ISDA_MAP = {
-    'ANZ': 'ISDA',
-    'BNP': 'ISDA', 'BNPP': 'ISDA',
-    'CITI': 'ISDA', 'CITIBANK': 'ISDA',
-    'CIMB': 'ISDA', 'CIMB/I': 'ISDA', 'CIMBI': 'ISDA',
-    'JPM': 'ISDA', 'JP MORGAN': 'ISDA', 'JPMORGAN': 'ISDA',
-    'MACQ': 'ISDA', 'MACQUARIE': 'ISDA',
-    'MLIL': 'ISDA', 'BOFA': 'ISDA', 'BAML': 'ISDA', 'MERRILL': 'ISDA',
-    'MSCG': 'ISDA', 'MS': 'ISDA', 'MORGAN STANLEY': 'ISDA', 'PTLCL': 'ISDA',
-    'SCB': 'ISDA', 'SCBB': 'ISDA', 'SCBB/S': 'ISDA', 'SCBBS': 'ISDA', 'SCB/S': 'ISDA', 'STANDARD CHARTERED': 'ISDA',
-    'TOTSA': 'ISDA', 'TOTAL': 'ISDA', 'TOTALENERGIES': 'ISDA',
-    'NATIXIS': 'Non-ISDA',
-    'ENGIE': 'Non-ISDA',
-    'SUMI': 'Non-ISDA', 'SUMITOMO': 'Non-ISDA',
-    'MERC': 'Non-ISDA', 'MERCURIA': 'Non-ISDA',
-    'ICBC': 'Non-ISDA'
-  };
-
   function getCpClassification(cp) {
-    const norm = String(cp || '').trim().toUpperCase();
-    return CP_ISDA_MAP[norm] || 'ISDA';
+    return lastData?.rows?.find(row => row.cp === cp)?.isda_category || 'Unclassified';
   }
 
-  function isdaBadge(cp, mini = false) {
-    const cat = getCpClassification(cp);
+  function isdaBadge(cp, mini = false, category = null) {
+    const cat = category || getCpClassification(cp);
     const isIsda = cat === 'ISDA';
     const cls = isIsda ? 'pbi-isda--yes' : 'pbi-isda--no';
-    const label = isIsda ? 'ISDA' : 'Non-ISDA';
+    const label = cat;
     return `<span class="pbi-isda-badge ${cls} ${mini ? 'pbi-isda-badge--mini' : ''}" title="${esc(cp)} classification: ${label}">${label}</span>`;
   }
 
@@ -721,7 +702,7 @@
                     ? (dispSelect || '—')
                     : `<strong>${num(r.premium)}</strong>`;
                   return `<tr data-cp="${esc(r.cp)}">
-                    <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)} ${isdaBadge(r.cp, true)}</th>
+                    <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)} ${isdaBadge(r.cp, true, r.isda_category)}</th>
                     <td>${num(r.upper)} / ${num(r.lower)}</td>
                     <td>${num(r.swap)}</td>
                     <td class="pbi-val-cell">${premiumCell}</td>
@@ -1281,7 +1262,7 @@
                   }
                   return `<tr data-cp="${esc(r.cp)}">
                     <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)}</th>
-                    <td>${isdaBadge(r.cp)}</td>
+                    <td>${isdaBadge(r.cp, false, r.isda_category)}</td>
                     <td>${pill}</td>
                     <td><strong>${sampleCount(r)}</strong> / ${data.rfqs}</td>
                     <td>${minutes(r.median_seconds)}</td>
@@ -1383,7 +1364,7 @@
                   if (!dist) {
                     return `<tr>
                       <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)}</th>
-                      <td>${isdaBadge(r.cp)}</td>
+                      <td>${isdaBadge(r.cp, false, r.isda_category)}</td>
                       <td colspan="9" style="color:var(--text-muted);text-align:center;">No direct observations in scope</td>
                     </tr>`;
                   }
@@ -1396,7 +1377,7 @@
                     : `<span class="pbi-pill ${dist.median < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(dist.median)}</span>`;
                   return `<tr data-cp="${esc(r.cp)}">
                     <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)}</th>
-                    <td>${isdaBadge(r.cp)}</td>
+                    <td>${isdaBadge(r.cp, false, r.isda_category)}</td>
                     <td><strong>${dist.n}</strong></td>
                     <td>${modePill}</td>
                     <td>${signed(dist.min)}</td>
@@ -1612,7 +1593,7 @@
         return `<button type="button" class="pbi-rail-item ${isActive ? 'is-active' : 'is-muted'}" data-cp="${esc(r.cp)}" title="Toggle ${esc(r.cp)} (${getCpClassification(r.cp)})">
           <span class="pbi-rail-dot" style="background-color: ${col};"></span>
           <span class="pbi-rail-name">${esc(r.cp)}</span>
-          ${isdaBadge(r.cp, true)}
+          ${isdaBadge(r.cp, true, r.isda_category)}
           <span class="pbi-rail-n">n=${sampleCount(r)}</span>
           <span class="pbi-rail-check">${isActive ? '●' : '○'}</span>
         </button>`;
@@ -1787,7 +1768,7 @@
                 <td>${esc(r.session_id)}</td>
                 <td>${esc(formatDate(r.date))}</td>
                 <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)}</th>
-                <td>${isdaBadge(r.cp, true)}</td>
+                <td>${isdaBadge(r.cp, true, r.isda_category)}</td>
                 <td>${pill}</td>
               </tr>`;
             }).join('')}

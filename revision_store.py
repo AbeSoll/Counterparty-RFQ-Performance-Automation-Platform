@@ -11,6 +11,7 @@ from rfq_platform.domain.rules import CANONICAL_CPS, CALCULATION_VERSION
 from workbook_import.fingerprint import content_hash, canonicalize, FINGERPRINT_VERSION
 from workbook_import.models import ImportFailure
 from workbook_import.review import legacy_snapshot
+from counterparty_store import migrate as migrate_counterparties, directory, frozen_directory
 
 mutation_expected = ContextVar('rfq_mutation_expected', default=None)
 
@@ -49,12 +50,25 @@ def revision_payload(db, row):
     if not row or not row['active_revision_id']: return None
     revision = db.execute('SELECT * FROM rfq_revisions WHERE revision_id=? AND session_id=?', (row['active_revision_id'], row['session_id'])).fetchone()
     result = json.loads(revision['snapshot_json'])
+    result['session']['counterparty_snapshot'] = frozen_directory(db, result['session'])
     result.update(saved_at=revision['created_at'], active_revision_id=revision['revision_id'], row_version=row['row_version'])
     return result
 
 
 class RevisionRepositoryMixin:
     def _initialise(self):
+        with self._connection() as db:
+            exists = db.execute("SELECT 1 FROM sqlite_master WHERE name='schema_metadata'").fetchone()
+            row = db.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone() if exists else None
+            version = int(row[0]) if row else 0
+        if version > 8:
+            raise ValueError('Database schema is newer than this application')
+        if version == 8:
+            return
+        self._initialise_revisions()
+        migrate_counterparties(self)
+
+    def _initialise_revisions(self):
         with self._connection() as db:
             exists = db.execute("SELECT 1 FROM sqlite_master WHERE name='schema_metadata'").fetchone()
             version_row = db.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone() if exists else None
@@ -192,6 +206,13 @@ class RevisionRepositoryMixin:
             self._check_expected(row, expected)
             if row and (row['exercise_date'] != session['date'] or row['exercise_sequence'] != session['exercise_sequence']): raise ValueError('RFQ date and sequence are immutable')
             old = revision_payload(db,row)
+            # Directory changes never rewrite the category/panel of an existing RFQ.
+            supplied_snapshot = session.get('counterparty_snapshot')
+            session['counterparty_snapshot'] = (frozen_directory(db, old['session']) if old
+                else supplied_snapshot if isinstance(supplied_snapshot, dict) else directory(db, session['date'], active_only=True))
+            permitted = set(session['counterparty_snapshot']) | set((old or {}).get('approved_cps', {}))
+            if set(approved_cps) - permitted:
+                raise ValueError('Counterparty is not in this RFQ panel; add it to the directory before creating a new RFQ')
             if not row: self._new_identity(db,session)
             ratings = old['insight_ratings'] if old else self._inherit_ratings(db,session) if inherit_insights else {}
             payload = {'session':session,'approved_cps':deepcopy(approved_cps),'insight_ratings':ratings,'business':business_payload(session,approved_cps,ratings)}
@@ -244,7 +265,8 @@ class RevisionRepositoryMixin:
             db.execute("INSERT INTO audit_events(event_type,entity_type,entity_id,payload_json,created_at) VALUES('session_deleted','rfq_session',?,?,?)",(session_id,encode({'prior_revision_id':row['active_revision_id']}),utcnow()))
             return True
 
-    def _inherit_ratings(self, db, session, cp_codes=CANONICAL_CPS):
+    def _inherit_ratings(self, db, session, cp_codes=None):
+        cp_codes = cp_codes if cp_codes is not None else frozen_directory(db, session)
         result={}
         for row in db.execute('SELECT * FROM rfq_sessions WHERE deleted_at IS NULL AND (exercise_date<? OR (exercise_date=? AND exercise_sequence<?)) ORDER BY exercise_date DESC,exercise_sequence DESC',(session['date'],session['date'],session['exercise_sequence'])).fetchall():
             payload=revision_payload(db,row)
@@ -268,7 +290,7 @@ class RevisionRepositoryMixin:
     def save_insight_scores(self, session_id, ratings, *, rated_by='', expected=None):
         def edit(db,payload):
             for cp,value in ratings.items():
-                if cp not in CANONICAL_CPS: raise ValueError('Unsupported counterparty')
+                if cp not in frozen_directory(db, payload['session']): raise ValueError('Counterparty is not in this RFQ panel')
                 score=value.get('score') if isinstance(value,dict) else value
                 if not Decimal(str(score)).is_finite(): raise ValueError('Insight must be finite')
                 prior=payload['insight_ratings'].get(cp,{})
@@ -337,6 +359,7 @@ class RevisionRepositoryMixin:
             rev = db.execute('SELECT * FROM rfq_revisions WHERE session_id=? AND revision_id=?', (session_id, revision_id)).fetchone()
             if not rev: return None
             payload = json.loads(rev['snapshot_json'])
+            payload['session']['counterparty_snapshot'] = frozen_directory(db, payload['session'])
             session = db.execute('SELECT * FROM rfq_sessions WHERE session_id=?', (session_id,)).fetchone()
             payload.update(
                 revision_id=rev['revision_id'],

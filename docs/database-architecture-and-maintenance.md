@@ -15,6 +15,31 @@ a centrally hosted PostgreSQL/Dataverse service with authentication and row
 locking; placing SQLite in a shared OneDrive folder would create split-brain
 and last-writer-wins risk.
 
+## Counterparty directory and historical classification
+
+Counterparties are managed through Settings → Manage Counterparties. The
+directory is an append-only, effective-dated history rather than a
+delete-and-reseed list. Deactivating a CP excludes it from new RFQs, while its
+identity, quotes, comparisons and Excel evidence remain available for prior
+RFQs. Reactivation uses the same stable code.
+
+Each RFQ revision stores a `counterparty_snapshot`. Analytics and exports use
+that snapshot for the RFQ date; they do not look up today's category and
+rewrite old results. A CP can therefore be ISDA in one period and Non-ISDA in
+another. Aggregates spanning both periods are labelled `Mixed`, rather than
+silently using the latest directory value.
+
+The legacy fifteen-row workbook layout remains a compatibility presentation
+layout. Each exported RFQ also has a `Quotes_YYYYMMDD_N` evidence sheet with
+the complete panel, captured category and quote provenance, so adding a CP
+cannot silently drop its data. Existing legacy sheets retain their historical
+CP rows, including a retired CP such as MERC.
+
+The schema-8 migration seeds a baseline from the existing directory and
+records the known panel removal decision. It cannot recover category changes
+that were never stored historically; those legacy baselines are marked as
+inferred migration baselines rather than reconstructed facts.
+
 ## Data layers
 
 | Layer | Current role | Retention rule |
