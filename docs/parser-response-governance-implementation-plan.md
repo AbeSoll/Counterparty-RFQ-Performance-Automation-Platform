@@ -1,9 +1,9 @@
-# Counterparty Parser Response Governance — Implementation Plan
+# Counterparty Parser Response Governance
 
-**Status:** Proposed implementation plan  
+**Status:** Current policy reference
 **Scope:** Counterparty response parsing, tenor/band filtering, duplicate handling, synthetic tenor handling, approval governance, and downstream analytics safety.  
 **Business context:** GCEM · Crude Oil Brent APO Put Spread  
-**Last reviewed:** 9 September 2026
+**Last reviewed:** 15 September 2026
 
 ## 1. Objective
 

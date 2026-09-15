@@ -9,21 +9,18 @@ This guide explains how to automatically capture Bloomberg benchmark prices for 
 Instead of manually typing every strike, swap price, and premium into the system, or trying to connect complex API plugins, you use a simple 3-part workflow:
 
 1. **The Web System** creates a work list (**Job File**) containing all the tenors and spread widths for your active RFQ.
-2. **The Desktop Bot** (`bbg_ovml_bot.py`) runs on your Bloomberg laptop. It enters the dates, reads **Wtd Swap Price**, fills the two put strikes for the requested width, recalculates, copies the results, and takes a screenshot for evidence.
-3. **You upload the Result File** back to the web system. The system shows you a preview table to review before anything is saved.
+2. **The Desktop Bot** (`bbg_ovml_bot.py`) runs on your Bloomberg laptop. It enters the dates, reads **Wtd Swap Price**, fills the two put strikes for the requested width, recalculates, and copies the result values. It does not create screenshots.
+3. **You review the Result File** in the web system. The system shows a preview table before anything is saved.
 
 ```text
 [ Web System ]                                    [ Bloomberg Laptop ]
       │                                                     │
-      ├── 1. Click "Download job" ─────────────────────────►│
-      │                                                     │ 2. Run bot in terminal
-      │                                                     │    (bot types & copies from OVML)
-      │                                                     │
-      │◄── 3. Click "Import result" (select result.json) ───┘
+      ├── 1. Confirm screen ready and click Run Capture ───►│
+      │                                                     │ 2. Five-second countdown
+      │                                                     │ 3. Bot types, reads and saves result.json
+      │◄── 4. Review captured values ───────────────────────┘
       │
-      ├── 4. Review values in the Preview Table
-      │
-      └── 5. Click "Apply" and "Save Benchmark"
+      └── 5. Apply preview and Save Benchmark
 ```
 
 ## Where the spread width appears in OVML
@@ -107,7 +104,7 @@ Before the bot can click and copy, it needs to know where the fields are on your
 > - Team members will never overwrite each other's screen calibrations.
 > - You can also explicitly specify a profile using `--coords <path>` (e.g., `python bbg_ovml_bot.py run-job job.json --coords config/ovml_coords_ahmadsolehin.asmadi.json`).
 
-> **Note:** The bot captures clean screenshot evidence **after** each structure is priced, saving the final screen with strikes, swap price, and net premium for auditable proof. Pre-capture ("before") screenshots are omitted to keep the run fast and focused on actual pricing evidence.
+> **Note:** The bot stores structured `result.json` evidence only. Screenshots are intentionally not generated because they are not required for the current review and import contract.
 
 > **Note:** You only need to do this **once** on your laptop. You only repeat calibration if you change your screen resolution or move the Bloomberg window to another monitor.
 
@@ -144,7 +141,7 @@ The current coordinate format is version 3. Capture-only jobs do not need Save D
 5. **Hands off the keyboard and mouse!**
    - The bot will loop through each structure (e.g., Jan27 USD5, Jan27 USD10, Feb27, etc.).
    - For each structure, it types the dates and performs an initial calculation to read **Wtd Swap Price**.
-   - It enters Leg 1 at that ATM price and Leg 2 at `ATM minus width`, calculates again, copies the final values, and takes a screenshot.
+   - It enters Leg 1 at that ATM price and Leg 2 at `ATM minus width`, calculates again, and copies the final values into `result.json`.
 6. When complete, the terminal displays:
    ```text
    HARVEST RESULTS
@@ -176,7 +173,7 @@ The current coordinate format is version 3. Capture-only jobs do not need Save D
    - **Net Premium**
    - **Swap Reference Price**
    - **Source Valuation Time**
-   - **Evidence link** (name of the screenshot taken)
+   - **Evidence link** (the structured result folder and `result.json`)
 3. Check the numbers against your Bloomberg screen.
 4. When satisfied:
    - Click **"I reviewed these values — apply to draft"**.
@@ -197,7 +194,7 @@ Check your calibration. Run `python bbg_ovml_bot.py calibrate` again and make su
 Keep the Bloomberg window on the same monitor where you calibrated it. If you move Bloomberg to your other screen, re-run `calibrate`.
 
 ### Q4: Does this save anything to the database automatically?
-**No.** The bot only creates a local file and screenshots. Nothing is saved in the platform database until you click **Import result**, review the preview table, and click **Save Benchmark**.
+**No.** The bot creates a local structured result file. Nothing is saved in the platform database until you review the preview and click **Save Benchmark**. A stopped or partial run cannot be imported.
 
 ### Q5: Is this limited to only -5 and -10 spread bands?
 **No, it is completely dynamic.** 

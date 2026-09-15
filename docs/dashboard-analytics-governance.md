@@ -1,6 +1,6 @@
 # Dashboard analytics: definitions and review guide
 
-Updated 13 September 2026.
+Updated 15 September 2026.
 
 ## Purpose
 
@@ -70,21 +70,34 @@ limit conclusions about consistency.
   A missing quote is not a recorded decline. Existing skill wording that says
   otherwise should not be used as a financial definition.
 
+## Decision views
+
+- **Overview & Rankings** answers which counterparties are cheaper or more
+  expensive than the Bloomberg benchmark or the eligible best quote for the
+  selected scope. It is the primary view for the current RFQ decision.
+- **Quote Distribution (Box Plot)** shows the spread, centre, and unusual
+  observations of each counterparty across comparable RFQs. It is useful for
+  judging consistency and dispersion, not for declaring a guaranteed best price.
+- **Head-to-Head Pairwise Matrix** answers how often one counterparty was cheaper
+  than another in the same comparable RFQ structures. It is useful when the
+  counterparties invited in each session are different, because it uses only
+  common sessions and displays `n` plus ties instead of treating missing quotes
+  as losses.
+- Historical summaries use equal-per-RFQ weighting. A day with several RFQs does
+  not automatically dominate a day with fewer RFQs, and changing tenor, band,
+  or invited-counterparty mixes must remain visible in the selected scope.
+
 ## Verification and activation
 
 Regression cases cover disjoint/partial baskets, exact common-structure evidence,
 ties, isolated CPs, observed whiskers, constant samples, non-finite values,
 different-strike best-price exclusions and unknown invitations.
 
-Full repository test run on 13 September: 402 tests and 227 subtests passed,
-using Python 3.14 and pytest with cache disabled. JavaScript syntax validation
-also passed. Visual checks use a separate local server in read-only mode and a
-SQLite backup, without restarting the user's operating server.
-
-Browser verification covered 1366x768 and 720x900 layouts, light and dark
-presentation, keyboard opening of pair evidence, and container resizing.
-No JavaScript errors were recorded during those checks. This is targeted
-interaction testing, not a certification of every accessibility requirement.
+Automated regression and JavaScript syntax checks are part of the release check.
+Browser verification should use a separate local server in read-only mode and a
+SQLite backup, without restarting an operating user server. Re-run the browser
+check after dashboard or calculation changes; it is targeted interaction testing,
+not a certification of every accessibility requirement.
 
 Restart the normal application to load Python changes, then hard refresh the
 browser to load the versioned frontend assets. Refresh alone cannot reload the

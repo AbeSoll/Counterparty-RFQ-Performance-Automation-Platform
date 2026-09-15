@@ -6753,3 +6753,11 @@ button[disabled][title*="Viewer Mode"] {
   color: var(--text-primary, #0f172a);
 }
 
+.bbg-capture-confirm { display: flex; gap: 8px; align-items: flex-start; max-width: 760px; margin: 10px 0; line-height: 1.5; }
+.bbg-capture-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.bbg-capture-help { margin-top: 12px; max-width: 760px; }
+.bbg-capture-help summary { cursor: pointer; font-weight: 600; }
+#bbgCaptureProgress { width: min(100%, 520px); accent-color: var(--accent); }
+.pbi-comparison-note { display: block; font-size: 11px; margin-top: 4px; color: var(--text-secondary); white-space: normal; }
+.pbi-sample-warning { display: block; font-size: 10px; padding-top: 3px; font-weight: 700; }
+.summary-method-note { margin-top: 8px; padding: 7px 10px; border-left: 3px solid var(--accent, #14b8a6); color: var(--text-muted); background: color-mix(in srgb, var(--accent, #14b8a6) 7%, transparent); font-size: 11px; line-height: 1.45; }

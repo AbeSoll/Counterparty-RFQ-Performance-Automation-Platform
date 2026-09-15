@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20260913_table_fill">
+  <link rel="stylesheet" href="styles.css?v=20260915_capture">
 </head>
 
 <body class="rfq-app">
@@ -499,15 +499,25 @@
             style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
             <div
               style="font-weight:700; font-size:13px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
-                <span>Bloomberg BOP valuation preview</span>
+                <span>Bloomberg valuation review</span>
             </div>
           </div>
           <section class="bbg-automation" aria-labelledby="bbgAutomationHeading">
             <div class="bbg-automation__copy">
-              <h3 id="bbgAutomationHeading">Screen automation hand-off</h3>
-              <p>Download this RFQ job, run it on the logged-in Bloomberg laptop, then import the generated result for review.</p>
-              <code>python bbg_ovml_bot.py run-job &lt;job.json&gt;</code>
-              <p class="bbg-automation__calibration">First use on each screen layout: <code>python bbg_ovml_bot.py calibrate</code></p>
+              <h3 id="bbgAutomationHeading">Capture Bloomberg valuations</h3>
+              <p>Run on this Bloomberg laptop, review the captured values, then save your benchmark.</p>
+              <label class="bbg-capture-confirm"><input id="bbgDesktopConfirmed" type="checkbox"> Bloomberg is logged in and its calibrated OVML screen is ready. I will not use the mouse during capture.</label>
+              <p id="bbgLocalCaptureStatus" role="status" aria-live="polite">Capture controls the desktop on this laptop only. Esc stops the bot. No values are saved automatically.</p>
+              <progress id="bbgCaptureProgress" max="1" value="0" hidden aria-label="Bloomberg capture progress"></progress>
+              <div class="bbg-capture-controls">
+                <button id="runBbgCaptureBtn" class="btn btn-sm btn-primary" type="button" disabled>Run Bloomberg Capture</button>
+                <button id="stopBbgCaptureBtn" class="btn btn-sm btn-secondary" type="button" disabled>Stop capture</button>
+                <button id="reviewBbgCaptureBtn" class="btn btn-sm btn-secondary" type="button" hidden>Review captured values</button>
+              </div>
+              <details class="bbg-capture-help"><summary>First-time setup or using another Bloomberg laptop</summary>
+                <p>Calibration is required once per user/screen layout: <code>python bbg_ovml_bot.py calibrate</code>. Existing calibrated users can use Run Capture directly.</p>
+                <p>For a different Bloomberg laptop, download the job below, run <code>python bbg_ovml_bot.py run-job &lt;job.json&gt;</code> there, and import its result here.</p>
+              </details>
             </div>
             <div class="bbg-automation__actions">
               <button id="downloadBbgAutomationJobBtn" class="btn btn-sm btn-primary" type="button">
@@ -527,7 +537,7 @@
             <ul id="bbgPreviewMessages" style="font-size:12px; color:var(--text-secondary);"></ul>
             <div class="table-container">
               <table>
-                <thead><tr><th>Structure</th><th>BOP ID</th><th>Upper strike</th><th>Upper Avg Vol (%)</th><th>Lower strike</th><th>Lower Avg Vol (%)</th><th>Premium ($/bbl)</th><th>Swap ref</th><th>Valuation time</th><th>Validation / source time</th></tr></thead>
+                <thead><tr><th>Structure</th><th>Upper strike</th><th>Upper Avg Vol (%)</th><th>Lower strike</th><th>Lower Avg Vol (%)</th><th>Premium ($/bbl)</th><th>Swap ref</th><th>Valuation time</th><th>Validation / source time</th></tr></thead>
                 <tbody id="bbgPreviewBody"></tbody>
               </table>
             </div>
@@ -582,9 +592,10 @@
           <div>
             <div class="card-title">📊 Live Cross-Counterparty Comparison & Ranking</div>
             <div class="card-subtitle">
-              Consolidated evaluation matrix comparing all approved CP quotes against Bloomberg benchmarks and
-              identifying winning quotes.
+              Indicative RFQ pricing and weighted scoring. Raw price differences here are not adjusted for
+              strike or timing differences; Executive Analytics separately checks matching strikes and direct quotes.
             </div>
+            <div class="summary-method-note">Use this view for the active-session operational ranking. Use Executive Analytics for historical BBG-relative evidence; its deltas require direct quotes with confirmed matching strikes.</div>
           </div>
           <div class="card-actions">
             <button id="refreshSummaryBtn" class="btn btn-outline btn-sm">🔄 Refresh</button>
@@ -1011,8 +1022,8 @@
     <script src="date_format.js?v=2"></script>
     <script src="vendor/chart.umd.min.js"></script>
     <script src="analytics.js?v=3"></script>
-    <script src="treasury_dashboard.js?v=20260913_labels_3"></script>
-  <script src="app.js?v=49"></script>
+    <script src="treasury_dashboard.js?v=20260915_comparison"></script>
+  <script src="app.js?v=20260915_capture"></script>
 </body>
 
 </html>

@@ -1,4 +1,4 @@
-"""Bloomberg preview/save contract; run in an isolated checkout like other HTTP tests."""
+"""Current save contract and retired API boundary; no Bloomberg connection."""
 import copy
 import http.client
 import json
@@ -79,7 +79,11 @@ class TestBloombergHTTP(unittest.TestCase):
             conn.close()
 
     def fetch(self, **extra):
-        return self.request('/api/bbg-bop-extract', {**self.context(), 'mode': 'api', 'bop_map': {KEY: 'BOP1'}, **extra})
+        # Seed server-owned historical evidence for save-contract tests. The
+        # retired HTTP extraction route must not be re-enabled for these tests.
+        workflow = web_app.get_benchmark_workflow()
+        normalized = workflow._normalize_result(copy.deepcopy(self.result), rfq_date='2026-09-07')
+        return 200, workflow.bind_preview(normalized, self.context())
 
     def save(self, benchmarks, preview_id=None, **extra):
         return self.request('/api/bbg-benchmark', {**self.context(), 'benchmarks': benchmarks,
@@ -153,23 +157,24 @@ class TestBloombergHTTP(unittest.TestCase):
 
     def test_api_errors_do_not_silently_parse_paste(self):
         self.extractor.extract_from_api.side_effect = TimeoutError('Diagnostic timeout')
-        status, data = self.fetch(raw_input='Jan27\t-5\t75\t70\t2.5\t75\t16:30:00\tBOP1')
-        self.assertEqual(status, 200)
-        self.assertFalse(data['success'])
-        self.assertIn('Diagnostic timeout', data['error'])
+        status, data = self.request('/api/bbg-bop-extract', {**self.context(), 'mode': 'api'})
+        self.assertEqual(status, 410)
+        self.assertEqual(data['code'], 'desktop_api_retired')
+        self.extractor.extract_from_api.assert_not_called()
         self.extractor.parse_raw_bop_input.assert_not_called()
 
     def test_paste_never_contacts_bloomberg(self):
-        self.fetch(mode='paste', raw_input='BOP1')
+        status, _ = self.request('/api/bbg-bop-extract', {**self.context(), 'mode': 'paste', 'raw_input': 'BOP1'})
+        self.assertEqual(status, 410)
         self.extractor.check_connection.assert_not_called()
         self.extractor.extract_from_api.assert_not_called()
-        self.extractor.parse_raw_bop_input.assert_called_once()
+        self.extractor.parse_raw_bop_input.assert_not_called()
 
     def test_malformed_context_mode_and_structures_are_rejected(self):
-        self.assertEqual(self.fetch(expected_row_version=-1)[0], 409)
-        self.assertEqual(self.fetch(mode='auto')[0], 400)
-        self.assertEqual(self.fetch(bop_map={'Feb27|-10': 'BOP2'})[0], 422)
-        self.assertEqual(self.fetch(bop_map=['BOP1'])[0], 400)
+        for body in ({'expected_row_version': -1}, {'mode': 'auto'},
+                     {'bop_map': {'Feb27|-10': 'BOP2'}}, {'bop_map': ['BOP1']}):
+            with self.subTest(body=body):
+                self.assertEqual(self.request('/api/bbg-bop-extract', body)[0], 410)
 
     def test_invalid_prices_and_structures_do_not_save(self):
         for benchmarks in ({KEY: {'premium': 'NaN'}}, {KEY: {'premium': True}},
@@ -178,26 +183,11 @@ class TestBloombergHTTP(unittest.TestCase):
                 self.assertEqual(self.save(benchmarks)[0], 422)
         self.sync.assert_not_called()
 
-    def test_waiting_for_bloomberg_does_not_lock_session_and_late_result_is_rejected(self):
-        entered, release = threading.Event(), threading.Event()
-        def slow(*args, **kwargs):
-            entered.set()
-            release.wait(4)
-            return copy.deepcopy(self.result)
-        self.extractor.extract_from_api.side_effect = slow
-        replies = []
-        thread = threading.Thread(target=lambda: replies.append(self.fetch()))
-        thread.start()
-        try:
-            self.assertTrue(entered.wait(2))
-            self.assertEqual(self.request('/api/session')[0], 200)
-            self.assertEqual(self.request('/api/bbg-status')[0], 503)
-            self.assertEqual(self.save({KEY: self.manual_reading(1.25)})[0], 200)
-        finally:
-            release.set()
-            thread.join(5)
-        self.assertEqual(replies[0][0], 409)
-        self.assertEqual(replies[0][1]['code'], 'RFQ_CONFLICT')
+    def test_retired_connection_check_does_not_block_manual_workflow(self):
+        self.assertEqual(self.request('/api/bbg-status')[0], 410)
+        self.extractor.check_connection.assert_not_called()
+        self.assertEqual(self.request('/api/session')[0], 200)
+        self.assertEqual(self.save({KEY: self.manual_reading(1.25)})[0], 200)
 
     @staticmethod
     def manual_reading(premium):

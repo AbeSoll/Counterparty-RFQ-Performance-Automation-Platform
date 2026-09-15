@@ -7,7 +7,7 @@ import json
 import sqlite3
 import uuid
 
-from rfq_platform.domain.rules import CANONICAL_CPS
+from rfq_platform.domain.rules import CANONICAL_CPS, CALCULATION_VERSION
 from workbook_import.fingerprint import content_hash, canonicalize, FINGERPRINT_VERSION
 from workbook_import.models import ImportFailure
 from workbook_import.review import legacy_snapshot
@@ -205,10 +205,13 @@ class RevisionRepositoryMixin:
         rid=uuid.uuid4().hex
         # Selection maps one RFQ to one revision; duplicate RFQs cannot enter a manifest.
         with self._connection() as db:
+            db.execute('BEGIN IMMEDIATE')
             for sid,revision in selection.items():
                 if not db.execute('SELECT 1 FROM rfq_revisions WHERE revision_id=? AND session_id=?',(revision,sid)).fetchone(): raise ValueError('Invalid report revision selection')
+            values = (encode(selection), str(result.get('ranking_policy_version') or 'current-policy'),
+                      str(result.get('calculation_version') or CALCULATION_VERSION), encode(scope), encode(result))
             db.execute('INSERT INTO report_manifests(report_id,revision_selection_json,policy_version,calculation_version,scope_json,result_snapshot_json,created_at) VALUES(?,?,?,?,?,?,?)',
-                       (rid,encode(selection),str(result.get('ranking_policy_version') or 'current-policy'), '2026.09.06.2',encode(scope),encode(result),utcnow()))
+                       (rid,*values,utcnow()))
         return rid
 
     def load(self, session_id):

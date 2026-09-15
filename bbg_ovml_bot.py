@@ -936,6 +936,7 @@ def _process_structure(
 def execute_job(
     job: Mapping[str, Any], *, job_path: Path, coords: Optional[Mapping[str, Any]] = None,
     controller: Optional[Any] = None, dry_run: bool = False, output_root: Optional[Path] = None,
+    progress: Optional[Callable[[dict], None]] = None,
 ) -> Dict[str, Any]:
     """Execute one validated job and preserve a result after every row."""
     global _SHOULD_STOP
@@ -982,12 +983,18 @@ def execute_job(
 
         previous_tenor: Optional[str] = None
         for index, structure in enumerate(normalized["structures"]):
+            if progress:
+                progress({'completed': index, 'total': len(normalized['structures']),
+                          'structure': structure['key']})
             row = _process_structure(
                 structure, index, normalized, coords, controller, output_dir,
                 previous_tenor=previous_tenor,
             )
             result["rows"].append(row)
             _atomic_write_json(result_path, result)
+            if progress:
+                progress({'completed': index + 1, 'total': len(normalized['structures']),
+                          'structure': structure['key'], 'row_status': row['status']})
             if row["status"] == "stopped":
                 break
             previous_tenor = structure.get("tenor") if row["status"] in ("ok", "partial") else None
