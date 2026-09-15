@@ -13,7 +13,7 @@ from typing import Any, Dict, Iterable, Optional
 from rfq_platform.domain.rules import CANONICAL_CPS, CP_CLASSIFICATION
 
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 class LegacySQLiteSessionRepository:

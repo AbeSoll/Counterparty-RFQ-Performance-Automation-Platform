@@ -56,6 +56,8 @@ from analytics_engine import calculate_session_summary
 from rfq_platform.domain.rules import get_cp_classification, normalize_tenor_band_pairs, session_tenor_band_pairs
 from excel_writer import RFQExcelWriter, export_session_to_excel, export_monthly_to_excel, find_ingest_workbook
 from session_manager import SessionManager
+from counterparty_store import directory, save_change, today as directory_today
+from rfq_platform.domain.counterparties import session_directory, session_cps
 from bbg_extractor import BloombergBOPExtractor
 from rfq_platform.domain.benchmark import reviewed_benchmarks
 from rfq_platform.application import BenchmarkRequestError, BenchmarkWorkflow, ParseDraftStore
@@ -79,7 +81,7 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.15.1"
+DEPLOYMENT_VERSION = "2026.09.15.2"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -220,6 +222,15 @@ else:
         bbg_benchmarks={},
     )
     approved_cps = {}
+
+def hydrate_unsaved_panel():
+    if current_session.counterparty_snapshot is None:
+        with session_manager.repository._connection() as db:
+            current_session.counterparty_snapshot = directory(db, current_session.date, active_only=True)
+
+
+hydrate_unsaved_panel()
+
 
 def get_isda_category(cp_name: str) -> str:
     """Backward-compatible public helper backed by canonical business rules."""
@@ -838,8 +849,17 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/supported-cps":
             return self._json_response({
-                "cps": factory.supported_cps(),
+                "cps": session_cps(current_session.to_dict(), approved_cps),
             })
+
+        if path == '/api/counterparties':
+            with session_manager.repository._connection() as db:
+                changes = [dict(r) for r in db.execute('SELECT * FROM counterparty_changes ORDER BY id DESC')]
+                latest = {}
+                for change in changes:
+                    latest.setdefault(change['code'], change)
+                return self._json_response({'counterparties': list(directory(db).values()),
+                    'latest': latest, 'history': changes, 'today': directory_today(), 'read_only': is_viewer_mode()})
 
         if path == "/api/version":
             return self._handle_version()
@@ -924,6 +944,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if path in ("/api/workbook-sources", "/api/workbook-sources/register-current", "/api/import-previews", '/api/import-batches') or re.fullmatch(r"/api/import-previews/[a-f0-9\-]+/decisions", path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/export',path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/rollback-preview',path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/rollback',path):
             return self._handle_workbook_staging(path, "POST")
+
+        if path == '/api/counterparties':
+            try:
+                code = save_change(session_manager.repository, self._read_body(), account_name())
+                return self._json_response({'status': 'saved', 'code': code})
+            except ValueError as exc:
+                return self._json_response({'error': str(exc)}, 400)
 
         if path == "/api/sessions/load":
             return self._handle_load_session()
@@ -1146,6 +1173,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             approved_cps,
             inherit_insights=True,
         )
+        current_session = SessionConfig.from_dict(session_manager.load_session(sess_id)['session'])
         parse_drafts.clear()
 
         insight = insight_ratings_payload(session_manager, sess_id)
@@ -1189,6 +1217,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     bbg_benchmarks={},
                 )
                 approved_cps = {}
+
+        hydrate_unsaved_panel()
 
         return self._json_response({
             "status": "deleted",
@@ -1496,6 +1526,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         body = self._read_body()
         raw_cp   = body.get("cp_name", "")
         cp_name  = factory.normalize_cp_name(raw_cp)
+        if cp_name not in session_directory(current_session.to_dict()):
+            return self._json_response({'error': 'Counterparty is not in this RFQ panel. Create a new RFQ after updating the directory.'}, 400)
         raw_text = str(body.get("raw_text") or "")
         rfq_a_str = body.get("rfq_a")
 
@@ -1563,6 +1595,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         cp_name = factory.normalize_cp_name(raw_cp)
         if not cp_name:
             return self._json_response({"error": "Missing cp_name"}, status=400)
+        if cp_name not in session_cps(current_session.to_dict(), approved_cps):
+            return self._json_response({'error': 'Counterparty is not in this RFQ panel'}, 400)
 
         parse_id = str(body.get("parse_id") or "").strip()
         if not parse_id:
@@ -1768,6 +1802,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         raw_cp = str(body.get("cp_name", "") or body.get("cp", "")).strip()
         cp_name = factory.normalize_cp_name(raw_cp)
         status = str(body.get("status", "")).strip().lower()
+        if cp_name not in session_cps(current_session.to_dict(), approved_cps):
+            return self._json_response({"error": "Counterparty is not in this RFQ panel"}, status=400)
         if status not in {"declined", "uninvited", "no_response", ""}:
             return self._json_response({"error": "Invalid status. Must be 'declined', 'uninvited', 'no_response', or empty to clear."}, status=400)
 

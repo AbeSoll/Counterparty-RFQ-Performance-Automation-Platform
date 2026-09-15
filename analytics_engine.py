@@ -1,6 +1,7 @@
 """Pure, auditable calculation engine for daily and cumulative RFQ analytics."""
 
 from __future__ import annotations
+from rfq_platform.domain.counterparties import session_cps, session_category, combined_category
 
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -212,10 +213,10 @@ def calculate_session_summary(
     insight_scores = insight_scores or {}
     summaries = []
     total_structures = len(structures)
-    # Daily comparison screens always retain the canonical 15-CP layout.
+    # Retain the RFQ's frozen panel, including inactive historical counterparties.
     # Counterparties without an eligible response remain visible as inactive
     # rows/columns with placeholder metrics and do not enter the ranking pool.
-    for cp_name in CANONICAL_CPS:
+    for cp_name in session_cps(session, approved):
         cp_data = approved.get(cp_name, {})
         deltas_bbg: list[Decimal] = []
         deltas_best: list[Decimal] = []
@@ -265,7 +266,7 @@ def calculate_session_summary(
         summaries.append(
             {
                 "cp_name": cp_name,
-                "isda_category": get_cp_classification(cp_name),
+                "isda_category": session_category(session, cp_name),
                 "has_activity": eligible_count > 0,
                 "quote_count": eligible_count,
                 "requested_quote_count": total_structures,
@@ -513,8 +514,9 @@ def calculate_monthly_summary(
             "sessions": 0,
             "synthetic_excluded": 0,
             "synthetic_available": 0,
+            "requested": 0,
         }
-        for cp in CANONICAL_CPS
+        for cp in sorted({cp for _, p in chosen for cp in session_cps(p.get('session', {}), p.get('approved_cps', {}))})
     }
     session_rows = []
     requested_per_cp = 0
@@ -530,6 +532,7 @@ def calculate_monthly_summary(
             cp = cp_summary["cp_name"]
             resp_sec = cp_summary.get("responsiveness_sec")
             cp_metrics_map[cp] = {
+                "isda_category": cp_summary["isda_category"],
                 "avg_delta_bbg": cp_summary.get("avg_delta_bbg"),
                 "avg_delta_best": cp_summary.get("avg_delta_best"),
                 "raw_avg_delta_bbg": cp_summary.get("raw_avg_delta_bbg"),
@@ -554,6 +557,7 @@ def calculate_monthly_summary(
             if cp not in accum:
                 continue
             bucket = accum[cp]
+            bucket["requested"] += requested
             if cp_summary["quote_count"]:
                 bucket["sessions"] += 1
             bucket["quotes"] += cp_summary["quote_count"]
@@ -586,7 +590,7 @@ def calculate_monthly_summary(
 
     insight_scores = insight_scores or {}
     rows = []
-    for cp in CANONICAL_CPS:
+    for cp in accum:
         bucket = accum[cp]
         avg_bbg = _average(bucket["delta_bbg"])
         avg_best = _average(bucket["delta_best"])
@@ -597,12 +601,13 @@ def calculate_monthly_summary(
         rows.append(
             {
                 "cp_name": cp,
-                "isda_category": get_cp_classification(cp),
+                "isda_category": combined_category(session_category(p.get('session', {}), cp) for _, p in chosen
+                    if cp in session_cps(p.get('session', {}), p.get('approved_cps', {}))),
                 "has_activity": quotes > 0,
                 "sessions_participated": int(bucket["sessions"]),
                 "total_quotes": quotes,
-                "requested_quotes": requested_per_cp,
-                "coverage_pct": round((quotes / requested_per_cp) * 100, 1) if requested_per_cp else 0.0,
+                "requested_quotes": bucket["requested"],
+                "coverage_pct": round((quotes / bucket["requested"]) * 100, 1) if bucket["requested"] else 0.0,
                 "avg_delta_bbg": _float(avg_bbg),
                 "avg_delta_best": _float(avg_best),
                 "raw_avg_delta_bbg": float(avg_bbg) if avg_bbg is not None else None,
@@ -623,9 +628,9 @@ def calculate_monthly_summary(
 
     ranked_rows, scoring = _apply_weighted_ranking(rows)
 
-    all_price_observations = [value for cp in CANONICAL_CPS for value in accum[cp]["delta_bbg"]]
+    all_price_observations = [value for cp in accum for value in accum[cp]["delta_bbg"]]
     all_response_observations = [
-        value for cp in CANONICAL_CPS for value in accum[cp]["response_minutes"]
+        value for cp in accum for value in accum[cp]["response_minutes"]
     ]
     return {
         "month": month,
@@ -660,7 +665,7 @@ def calculate_monthly_summary(
             "market_delta_observation_count": len(all_price_observations),
             "market_speed_observation_count": len(all_response_observations),
             "synthetic_quote_count": sum(
-                int(accum[cp]["synthetic_available"]) for cp in CANONICAL_CPS
+                int(accum[cp]["synthetic_available"]) for cp in accum
             ),
         },
     }

@@ -6761,3 +6761,19 @@ button[disabled][title*="Viewer Mode"] {
 .pbi-comparison-note { display: block; font-size: 11px; margin-top: 4px; color: var(--text-secondary); white-space: normal; }
 .pbi-sample-warning { display: block; font-size: 10px; padding-top: 3px; font-weight: 700; }
 .summary-method-note { margin-top: 8px; padding: 7px 10px; border-left: 3px solid var(--accent, #14b8a6); color: var(--text-muted); background: color-mix(in srgb, var(--accent, #14b8a6) 7%, transparent); font-size: 11px; line-height: 1.45; }
+/* Counterparty settings use the same operational theme in an accessible dialog. */
+.cp-directory { width: min(1100px, 95vw); max-height: 90dvh; overflow: auto; padding: 24px; color: var(--text-primary); background: var(--bg-primary, #101b2a); border: 1px solid var(--border-subtle); border-radius: 12px; }
+.cp-directory::backdrop { background: #0009; }
+.cp-directory__header, .cp-directory__toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.cp-directory__layout { display: grid; grid-template-columns: minmax(0, 3fr) minmax(250px, 2fr); gap: 24px; }
+.cp-directory__table { max-height: 55dvh; overflow: auto; margin-top: 12px; }
+.cp-directory table { width: 100%; border-collapse: collapse; }
+.cp-directory th, .cp-directory td { padding: 10px 8px; text-align: left; border-bottom: 1px solid var(--border-subtle); }
+.cp-directory form { display: grid; gap: 12px; }
+.cp-directory label { display: grid; gap: 5px; }
+.cp-directory .input-field { width: 100%; box-sizing: border-box; }
+.cp-directory [data-message] { margin: 12px 0; }
+.cp-directory__history-help { color: var(--text-muted); font-size: 0.9em; max-width: 78ch; }
+.cp-directory details { margin-top: 18px; }
+.cp-directory li { margin-bottom: 10px; }
+@media (max-width: 760px) { .cp-directory__layout { grid-template-columns: 1fr; } }

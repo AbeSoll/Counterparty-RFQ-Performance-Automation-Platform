@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.15.1';
+const FRONTEND_VERSION = '2026.09.15.2';
 let revisionTokens = null;
 let parseRevisionTokens = null;
 let bbgDraft = null;
@@ -81,7 +81,7 @@ function syncAllSortGroupButtons() {
   const statusText = $('#monthlySummaryStatusText');
   if (statusText) {
     statusText.textContent = mode === 'isda-first'
-      ? '🏛️ Grouped: ISDA Banks (10) first, then Non-ISDA Merchants (5)'
+      ? '🏛️ Grouped: ISDA counterparties first, then other categories'
       : '⚡ All CPs ranked together';
   }
 }
@@ -1132,6 +1132,17 @@ function applyRuntimeRole(versionData) {
 function setActiveSession(session, source) {
   const sessionChanged = state.session?.session_id && state.session.session_id !== session?.session_id;
   state.session = session;
+  if (session?.counterparty_snapshot) {
+    const selectedCp = cpSelect.value;
+    cpSelect.replaceChildren(new Option('— Select Counterparty —', ''));
+    for (const [code, profile] of Object.entries(session.counterparty_snapshot)) {
+      cpSelect.add(new Option(profile.name === code ? code : `${code} — ${profile.name}`, code));
+    }
+    cpSelect.value = selectedCp;
+    const count = Object.keys(session.counterparty_snapshot).length;
+    document.getElementById('cpPanelLabel').textContent = `Counterparty (${count} CPs)`;
+    document.getElementById('cpPanelCount').textContent = count;
+  }
   if (sessionChanged) {
     state.insightRatings = {};
     state.insightDirtyCPs.clear();
@@ -3282,42 +3293,14 @@ function formatActualNumber(value) {
   return String(cleaned);
 }
 
-const CANONICAL_CPS = ["SCBB/S", "MACQ", "MSCG", "CIMB/I", "JPM", "TOTSA", "CITI", "ANZ", "BNP", "MLIL", "MERC", "SUMI", "ICBC", "NATIXIS", "ENGIE"];
-const NON_ISDA_CPS_SET = new Set(["MERC", "SUMI", "ICBC", "NATIXIS", "ENGIE"]);
+function getPanelSummaries(rawSummaries, totalStructures = 0) {
+  return [...(rawSummaries || [])];
+}
 
+// Compatibility name retained for browser extensions and older UI tests. The
+// function is no longer a fifteen-CP padding operation.
 function getCanonical15Summaries(rawSummaries, totalStructures = 0) {
-  const summaryMap = new Map((rawSummaries || []).map(c => [c.cp_name, c]));
-  return CANONICAL_CPS.map(cpName => {
-    if (summaryMap.has(cpName)) return summaryMap.get(cpName);
-    const isdaCat = NON_ISDA_CPS_SET.has(cpName) ? 'Non-ISDA' : 'ISDA';
-    return {
-      cp_name: cpName,
-      isda_category: isdaCat,
-      has_activity: false,
-      quote_count: 0,
-      requested_quote_count: totalStructures,
-      coverage_pct: 0,
-      avg_delta_bbg: null,
-      avg_delta_best: null,
-      raw_avg_delta_bbg: null,
-      raw_avg_delta_best: null,
-      win_count: 0,
-      best_quote_count: 0,
-      win_rate_pct: 0,
-      responsiveness_sec: null,
-      responsiveness_str: '-',
-      insight_score: null,
-      rank: '-',
-      rank_bbg: '-',
-      rank_best: '-',
-      rank_best_quotes: '-',
-      rank_wins: '-',
-      rank_resp: '-',
-      rank_insight: '-',
-      weighted_score: '-',
-      raw_weighted_score: '-',
-    };
-  });
+  return getPanelSummaries(rawSummaries, totalStructures);
 }
 
 function renderInsightScoreTable(data, isGroupedMode = true) {
@@ -3329,7 +3312,7 @@ function renderInsightScoreTable(data, isGroupedMode = true) {
   }
   insightScoreContainer.style.display = 'block';
 
-  const allSummaries = getCanonical15Summaries(rawSummaries);
+  const allSummaries = getPanelSummaries(rawSummaries);
 
   // Group by ISDA first to match Image 2
   const isdaList = allSummaries.filter(c => c.isda_category === 'ISDA');
@@ -3579,7 +3562,7 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
   const rawSummaries = data.cp_summaries || [];
   const structures = window.RFQStructureSorting.sortStructuresForDisplay(data.structures || []);
   const totalStructures = structures.length;
-  const allSummaries = getCanonical15Summaries(rawSummaries, totalStructures);
+  const allSummaries = getPanelSummaries(rawSummaries, totalStructures);
   const currentFilter = state.currentFilter || 'all';
 
   // ISDA/Non-ISDA switcher controls column ordering (overall rank vs ISDA-first grouping)
@@ -3609,8 +3592,8 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
 
   if (summaryStatusText) {
     summaryStatusText.textContent = isGroupedMode
-      ? '🏛️ Auto-sorted: ISDA Banks first, then Non-ISDA Merchants'
-      : '⚡ Auto-sorted by Best Overall Quotes (Rank #1 to #15)';
+      ? '🏛️ Auto-sorted: ISDA counterparties first, then other categories'
+      : '⚡ Auto-sorted by Best Overall Quotes (lowest rank first)';
   }
 
   if (!operationalOnly) renderDailyScoringTable(data, orderedWeightedSummaries, isGroupedMode, firstNonIsdaWeightedIndex);
@@ -4502,7 +4485,7 @@ function renderMonthlyCumulativeDashboard(data) {
 
   if (statSessions) statSessions.textContent = `${summary.total_sessions || 0} Pricing Days`;
   if (statStructs) statStructs.textContent = `${summary.total_structures || 0} Structures`;
-  if (statCPs) statCPs.textContent = `${summary.active_cps_count || 0} / 15 Active`;
+  if (statCPs) statCPs.textContent = `${summary.active_cps_count || 0} / ${(summary.rankings || []).length} Active`;
 
   if (statAvgDelta) {
     const dVal = summary.avg_market_delta_bbg;
@@ -4625,6 +4608,7 @@ function rfqDropdownLabel(rfq) {
 function classificationMeta(value) {
   if (value === 'ISDA') return { label: 'ISDA', className: 'badge-isda' };
   if (value === 'Non-ISDA') return { label: 'Non-ISDA', className: 'badge-nonisda' };
+  if (value === 'Mixed') return { label: 'Mixed across RFQs', className: 'badge-inactive' };
   return { label: 'Unclassified', className: 'badge-inactive' };
 }
 
@@ -4770,6 +4754,7 @@ function rfqDropdownLabel(rfq) {
 function classificationMeta(value) {
   if (value === 'ISDA') return { label: 'ISDA', className: 'badge-isda' };
   if (value === 'Non-ISDA') return { label: 'Non-ISDA', className: 'badge-nonisda' };
+  if (value === 'Mixed') return { label: 'Mixed across RFQs', className: 'badge-inactive' };
   return { label: 'Unclassified', className: 'badge-inactive' };
 }
 

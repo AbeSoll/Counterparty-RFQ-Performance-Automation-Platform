@@ -14,6 +14,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from analytics_engine import calculate_monthly_summary
 from rfq_platform.domain.rules import CANONICAL_CPS, canonical_cp_name
 from database import SQLiteSessionRepository
+from rfq_platform.domain.counterparties import session_directory
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -139,7 +140,7 @@ class SessionManager:
         if self.write_json_backup:
             path = self._get_path(session_id)
             payload = {
-                "session": session,
+                "session": self.repository.load(session_id)['session'],
                 "approved_cps": clean_cps,
                 "saved_at": datetime.now().isoformat(),
                 "persistence": {"source_of_truth": "sqlite", "database": str(db_path)},
@@ -293,7 +294,7 @@ class SessionManager:
         canonical: Dict[str, Any] = {}
         for raw_cp, value in ratings.items():
             cp = canonical_cp_name(raw_cp)
-            if cp not in CANONICAL_CPS:
+            if cp not in session_directory(self.load_session(session_id)['session']):
                 raise ValueError(f"Unsupported counterparty: {raw_cp}")
             raw_score = value.get("score") if isinstance(value, dict) else value
             try:
@@ -337,7 +338,7 @@ class SessionManager:
         canonical: List[str] = []
         for raw_cp in cp_codes:
             cp = canonical_cp_name(raw_cp)
-            if cp not in CANONICAL_CPS:
+            if cp not in session_directory(self.load_session(session_id)['session']):
                 raise ValueError(f"Unsupported counterparty: {raw_cp}")
             if cp not in canonical:
                 canonical.append(cp)

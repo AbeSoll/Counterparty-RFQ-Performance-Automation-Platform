@@ -21,7 +21,7 @@ def commit_preview(service, preview_id, expected_version, idempotency_key):
     from database import SQLiteSessionRepository
     with service.store.connection() as db:
         version = db.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()
-        if not version or version[0]!='7': raise ImportFailure('REVISION_SCHEMA_REQUIRED','Start the updated application to migrate RFQ revisions.',409)
+        if not version or version[0]!='8': raise ImportFailure('REVISION_SCHEMA_REQUIRED','Start the updated application to migrate RFQ revisions.',409)
         previous=db.execute('SELECT * FROM import_batches WHERE idempotency_key=? OR preview_id=?',(idempotency_key,preview_id)).fetchone()
         if previous:
             if previous['request_hash']!=request_hash: raise ImportFailure('IDEMPOTENCY_CONFLICT','The key or preview already identifies a different commit request.',409)

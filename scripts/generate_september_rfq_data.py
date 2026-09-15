@@ -24,7 +24,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from session_manager import SessionManager, DEFAULT_DB_PATH
-from rfq_platform.domain.rules import CANONICAL_CPS
+from rfq_platform.domain.rules import CANONICAL_CPS, CP_CLASSIFICATION
 
 # Counterparty Tiering for FO Desk Reality
 TIER_1_BEST = ["SCBB/S", "MACQ", "MERC", "NATIXIS", "ICBC"]
@@ -270,6 +270,13 @@ def generate_september_dataset(db_path=None, seed=202609):
             "cp_dispositions": cp_dispositions,
             "source_workbook": "Synthetic_GCEM_Sep2026.xlsx",
             "source_sheet_name": f"RFQ_{curr_date.strftime('%d%b')}_{seq}",
+        }
+        # This generator is a historical fixture, so retain the full panel
+        # snapshot even when the live directory has since retired a CP.
+        session_dict['counterparty_snapshot'] = {
+            cp: {'code': cp, 'name': cp, 'classification': CP_CLASSIFICATION[cp],
+                 'active': True, 'provenance': 'synthetic_fixture'}
+            for cp in CANONICAL_CPS
         }
 
         # Save session transactionally

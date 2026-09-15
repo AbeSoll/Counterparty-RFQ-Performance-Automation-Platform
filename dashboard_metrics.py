@@ -2,6 +2,7 @@
 from decimal import Decimal
 from statistics import median
 from analytics_engine import _decimal, _float, _find_quote, _canonical_approved, response_seconds
+from rfq_platform.domain.counterparties import session_cps, session_category, combined_category
 from rfq_platform.domain.rules import CANONICAL_CPS, CALCULATION_VERSION, session_tenor_band_pairs
 
 
@@ -229,7 +230,7 @@ def comparison(payload, tenor, band):
     benchmark = session.get('bbg_benchmarks', {}).get(f'{tenor}|{band}', {}) if requested else {}
     bp = _positive_decimal(benchmark.get('premium'))
     rows = []
-    for cp in sorted(set(CANONICAL_CPS) | set(approved)):
+    for cp in session_cps(session, approved):
         obj = approved.get(cp, {})
         disp = dispositions.get(cp)
         q = _find_quote(obj, tenor, band, True) if requested else None
@@ -295,7 +296,7 @@ def comparison(payload, tenor, band):
                 source = 'Unavailable'
                 status, comparison_reason = 'No approved response', 'no_response'
 
-        rows.append(dict(cp=cp, structure_key=f'{tenor}|{band}', premium=q.get('premium') if q else None,
+        rows.append(dict(cp=cp, isda_category=session_category(session, cp), structure_key=f'{tenor}|{band}', premium=q.get('premium') if q else None,
             upper=q.get('atm_strike') if q else None, lower=q.get('lower_strike') if q else None,
             swap=q.get('swap_ref') if q else None, delta=_float(delta), raw_delta=str(delta) if delta is not None else None,
             comparable=bool(same), source=source, status=status, comparison_reason=comparison_reason, disposition=disp,
@@ -371,7 +372,7 @@ def history(sessions, tenor, band):
         dist_bbg = _distribution_stats(deltas)
         dist_best = _distribution_stats(deltas_best)
         dist_prem = _distribution_stats(quoted_premiums)
-        rows.append(dict(cp=cp,
+        rows.append(dict(cp=cp, isda_category=combined_category(r['isda_category'] for r in group),
             delta=mean_delta,
             delta_bbg=mean_delta,
             raw_delta=str(mean_delta) if mean_delta is not None else None,
@@ -426,7 +427,7 @@ def history_combined(sessions, tenor_scope, band):
         if not structures:
             continue
         results = [comparison(payload, pair['tenor'], band) for pair in structures]
-        cp_names = set(CANONICAL_CPS) | set(_canonical_approved(payload.get('approved_cps', {})))
+        cp_names = set(session_cps(session, _canonical_approved(payload.get('approved_cps', {}))))
         all_cps.update(cp_names)
         requested_observations += len(structures) * len(cp_names)
         for cp in sorted(cp_names):
@@ -460,6 +461,7 @@ def history_combined(sessions, tenor_scope, band):
                 'session_id': sid,
                 'date': session.get('date'),
                 'cp': cp,
+                'isda_category': session_category(session, cp),
                 'delta': _float(rfq_delta),
                 'raw_delta': str(rfq_delta) if rfq_delta is not None else None,
                 'premium': _float(rfq_premium),
@@ -488,6 +490,7 @@ def history_combined(sessions, tenor_scope, band):
         dist_prem = _distribution_stats(rfq_premiums)
         rows.append({
             'cp': cp,
+            'isda_category': combined_category(r['isda_category'] for r in group),
             'delta': _float(sum(rfq_values, Decimal('0')) / Decimal(len(rfq_values))) if rfq_values else None,
             'mean_premium': _float(sum(rfq_premiums, Decimal('0')) / Decimal(len(rfq_premiums))) if rfq_premiums else None,
             'raw_mean_premium': str(sum(rfq_premiums, Decimal('0')) / Decimal(len(rfq_premiums))) if rfq_premiums else None,
@@ -554,7 +557,7 @@ def package_summary(payload, tenor_scope='monthly', bands=None):
         rows = []
         matrix = []
         structure_keys = [f"{p['tenor']}|{p['band']}" for p in structures]
-        for cp in sorted(set(CANONICAL_CPS) | set(_canonical_approved(payload.get('approved_cps', {})))):
+        for cp in session_cps(session, _canonical_approved(payload.get('approved_cps', {}))):
             cells = []
             for structure, result in zip(structures, observations):
                 row = next((r for r in result['rows'] if r['cp'] == cp), None)
@@ -580,6 +583,7 @@ def package_summary(payload, tenor_scope='monthly', bands=None):
             delta_values = [_decimal(r['delta']) for r in matched]
             row_data = {
                 'cp': cp,
+                'isda_category': session_category(session, cp),
                 'avg_premium': _float(sum(premium_values, Decimal('0')) / Decimal(len(premium_values))) if premium_values else None,
                 'avg_delta': _float(sum(delta_values, Decimal('0')) / Decimal(len(delta_values))) if delta_values else None,
                 'matched_count': len(matched),

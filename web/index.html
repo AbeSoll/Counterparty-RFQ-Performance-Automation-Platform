@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20260915_capture">
+  <link rel="stylesheet" href="styles.css?v=20260915cp2_capture">
 </head>
 
 <body class="rfq-app">
@@ -62,6 +62,12 @@
         </button>
 
       </nav>
+
+      <div class="sidebar-section-label">Settings</div>
+      <button class="nav-tab" id="manageCounterpartiesBtn" type="button" title="Manage Counterparties">
+        <span class="nav-tab__icon" aria-hidden="true">⚙</span>
+        <span class="nav-tab__label">Manage Counterparties</span>
+      </button>
 
       <div class="sidebar-footer">
         <div class="sidebar-footer__line"></div>
@@ -138,8 +144,8 @@
 
             <!-- Institutional Semantic Legend -->
             <div class="session-picker__legend">
-              <span class="legend-item" title="13 to 15 counterparties returned approved quotes"><span class="legend-dot legend-dot--green"></span> Responded (13-15 CPs)</span>
-              <span class="legend-item" title="1 to 12 quotes in progress"><span class="legend-dot legend-dot--amber"></span> Partial (1-12 CPs)</span>
+              <span class="legend-item" title="The number of counterparties with approved quotes"><span class="legend-dot legend-dot--green"></span> Response count</span>
+              <span class="legend-item" title="The number of counterparties with approved quotes"><span class="legend-dot legend-dot--amber"></span> Partial response</span>
               <span class="legend-item" title="0 quotes, draft/empty session"><span class="legend-dot legend-dot--slate"></span> Draft (0 CPs)</span>
               <span class="legend-item" title="Date contains multiple RFQ tranches"><span class="legend-badge">×2</span> Multi-RFQ</span>
             </div>
@@ -328,7 +334,7 @@
           <div class="panel-input__section">
             <div style="display:grid; grid-template-columns: 1.4fr 1fr; gap:10px;">
               <div>
-                <label class="label" for="cpSelect">Counterparty (15 CPs)</label>
+                <label class="label" for="cpSelect" id="cpPanelLabel">Counterparty</label>
                 <div class="cp-selector">
                   <select id="cpSelect">
                     <option value="">— Select Counterparty —</option>
@@ -369,7 +375,7 @@
 
           <!-- Approved List Sidebar -->
           <div class="history-panel" id="historyPanel">
-            <div class="history-panel__title">Approved This RFQ (<span id="approvedSidebarCount">0</span>/15)</div>
+            <div class="history-panel__title">Approved This RFQ (<span id="approvedSidebarCount">0</span>/<span id="cpPanelCount">0</span>)</div>
             <div id="historyList">
               <div class="empty-hint">No counterparties approved yet for this RFQ.</div>
             </div>
@@ -627,8 +633,8 @@
           <!-- Hidden pill group kept in DOM only for JS count updates -->
           <div id="isdaFilterGroup" style="display:none;">
             <button class="pill-btn active" data-filter="all">All Counterparties (<span id="countAll">0</span>)</button>
-            <button class="pill-btn" data-filter="isda">ISDA Banks (<span id="countIsda">0</span>)</button>
-            <button class="pill-btn" data-filter="non-isda">Non-ISDA Merchants (<span
+            <button class="pill-btn" data-filter="isda">ISDA (<span id="countIsda">0</span>)</button>
+            <button class="pill-btn" data-filter="non-isda">Non-ISDA (<span
                 id="countNonIsda">0</span>)</button>
           </div>
 
@@ -1022,8 +1028,9 @@
     <script src="date_format.js?v=2"></script>
     <script src="vendor/chart.umd.min.js"></script>
     <script src="analytics.js?v=3"></script>
-    <script src="treasury_dashboard.js?v=20260915_comparison"></script>
-  <script src="app.js?v=20260915_capture"></script>
+    <script src="treasury_dashboard.js?v=20260915cp2_comparison"></script>
+  <script src="app.js?v=20260915cp2_capture"></script>
+  <script src="counterparties.js?v=20260915cp4_history_wording"></script>
 </body>
 
 </html>
