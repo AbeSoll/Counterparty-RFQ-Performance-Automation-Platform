@@ -9,24 +9,24 @@ central server or PostgreSQL instance.
   `%LOCALAPPDATA%\PETRONAS\RFQPlatform\rfq_platform.db`.
 - OneDrive stores immutable SQLite snapshots and `latest.json` under
   `Counterparty RFQ Platform\Shared State`.
-- Excel remains an import, review, sync, and export artifact. JSON session files
-  remain compatibility material and are not restored automatically.
+- Excel is a sync, review, and export artifact. JSON session files remain
+  compatibility material and are not restored automatically.
 - The SQLite file in OneDrive is never opened as the live application database.
 
 This mode supports one writer. It is not a multi-user merge mechanism.
 
 ## Current Front Office workflow
 
-Workbook upload and historical ingestion are not part of normal operation. The
-operator creates the current RFQ in the application, records reviewed Bloomberg
-benchmarks, parses and approves counterparty responses, and then uses Excel
-sync/export as the reporting output. OneDrive carries the revision database to
-the next designated laptop, so a workbook is not re-imported during startup.
+Workbook upload and historical ingestion are not supported in normal operation.
+The operator creates the current RFQ in the application, records reviewed
+Bloomberg benchmarks, parses and approves counterparty responses, and then uses
+Excel sync/export as the reporting output. OneDrive carries the revision database
+to the next designated laptop, so a workbook is not re-imported during startup.
 
-The historical importer remains disabled for controlled recovery only. An
-administrator can temporarily set `RFQ_ENABLE_WORKBOOK_IMPORT=1`, restart the
-server, and open `http://localhost:8080/import.html` directly. Disable the flag
-again after the reviewed recovery is complete.
+If an existing laptop needs its data restored, use the checksum-verified OneDrive
+snapshot described below. Do not re-import the workbook to reconstruct the
+database. Legacy importer code may remain as a migration compatibility boundary,
+but it is not an operating step and is not exposed in the normal UI.
 
 ## First setup on the designated operator laptop
 
@@ -49,6 +49,33 @@ Operator Takeover (option 2), or Local Offline Mode (option 3).
 
 The server publishes a consistent snapshot every 30 seconds when the database
 changes and publishes one final snapshot during a normal Ctrl+C shutdown.
+
+## Recover an existing database on a new laptop
+
+Use this only when the new laptop does not already have the current local state.
+The shared directory must contain `latest.json` and the snapshot it references.
+
+1. Wait for OneDrive to finish syncing the shared state directory.
+2. Stop any local RFQ server.
+3. From the project directory, preview the snapshot:
+
+   ```powershell
+   python recover_rfq_snapshot.py --shared-dir "<shared-state-directory>"
+   ```
+
+4. Check the printed snapshot path, checksum, schema version, and writer before
+   restoring it:
+
+   ```powershell
+   python recover_rfq_snapshot.py --shared-dir "<shared-state-directory>" --restore
+   ```
+
+5. Start the platform with `start.bat`. The replaced local database is backed up
+   under `%LOCALAPPDATA%\PETRONAS\RFQPlatform\handover-backups`.
+
+The GitHub project files alone do not contain the current operational history.
+The snapshot is the handover source for an existing team state; a fresh empty
+installation is expected when no approved snapshot is available.
 
 ## Move writer responsibility to another laptop
 

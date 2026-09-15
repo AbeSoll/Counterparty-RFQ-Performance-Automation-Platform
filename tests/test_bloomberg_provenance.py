@@ -99,6 +99,15 @@ class TestBloombergProvenance(unittest.TestCase):
         differences = field_diff(initial["business"], latest["business"])
         self.assertTrue(any(row["path"] == "/benchmarks/Jan27|-5/premium" for row in differences))
 
+    def test_report_manifest_uses_result_calculation_version(self):
+        initial = self.save()
+        selection = {self.session['session_id']: initial['active_revision_id']}
+        repository = self.manager.repository
+        result = {'calculation_version': 'test-v1', 'value': 2.75}
+        first = repository.record_report(selection, {'scope': 'daily'}, result)
+        with closing(sqlite3.connect(self.manager.db_path)) as db:
+            self.assertEqual(db.execute('SELECT calculation_version FROM report_manifests WHERE report_id=?', (first,)).fetchone()[0], 'test-v1')
+
     def test_validation_messages_and_raw_field_mappings_are_not_numeric_values(self):
         snapshot = legacy_snapshot(self.session, {}, [])
         incoming = deepcopy(snapshot)

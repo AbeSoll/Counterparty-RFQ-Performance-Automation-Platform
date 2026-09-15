@@ -5,9 +5,8 @@ from analytics_engine import _decimal, _float, _find_quote, _canonical_approved,
 from rfq_platform.domain.rules import CANONICAL_CPS, CALCULATION_VERSION, session_tenor_band_pairs
 
 
-# Strike matching tolerance: allows for normal intraday market drift
-# between RFQ blast and counterparty quote arrival (default ±$1.50 / bbl).
-STRIKE_MATCH_TOLERANCE = Decimal('1.50')
+# Numeric representation tolerance only. Market drift is not a strike match.
+STRIKE_MATCH_TOLERANCE = Decimal('0.0001')
 
 
 def _positive_decimal(value):
@@ -245,17 +244,20 @@ def comparison(payload, tenor, band):
             b_atm = _positive_decimal(benchmark.get('atm_strike'))
             b_lower = _positive_decimal(benchmark.get('lower_strike'))
 
-            if q_atm is not None and q_lower is not None:
+            if None not in (q_atm, q_lower, b_atm, b_lower):
                 expected_width = abs(Decimal(str(band)))
-                actual_width = abs(q_atm - q_lower)
-                if abs(actual_width - expected_width) > Decimal('0.10'):
+                actual_width = q_atm - q_lower
+                if (abs(actual_width - expected_width) > STRIKE_MATCH_TOLERANCE
+                        or abs((b_atm - b_lower) - expected_width) > STRIKE_MATCH_TOLERANCE):
                     mismatch_reason = 'structure_mismatch'
-                elif b_atm is not None and not _same_strike(q_atm, b_atm, STRIKE_MATCH_TOLERANCE):
+                elif not (_same_strike(q_atm, b_atm) and _same_strike(q_lower, b_lower)):
                     mismatch_reason = 'strike_mismatch'
+                elif q.get('strike_source') in {'inferred', 'assumed', 'rfq_context', 'benchmark'}:
+                    mismatch_reason = 'assumed_terms'
                 else:
                     same = True
             else:
-                same = True
+                mismatch_reason = 'missing_strikes'
 
         delta = premium - bp if same else None
 
@@ -273,6 +275,10 @@ def comparison(payload, tenor, band):
                 status, comparison_reason = 'Structure mismatch; excluded', 'structure_mismatch'
             elif mismatch_reason == 'strike_mismatch':
                 status, comparison_reason = 'Different strikes; comparison excluded', 'strike_mismatch'
+            elif mismatch_reason == 'missing_strikes':
+                status, comparison_reason = 'Missing strikes; verify quote', mismatch_reason
+            elif mismatch_reason == 'assumed_terms':
+                status, comparison_reason = 'Assumed RFQ terms; verify strikes', mismatch_reason
             else:
                 status, comparison_reason = 'Not eligible for comparison', 'ineligible'
         else:
@@ -293,6 +299,7 @@ def comparison(payload, tenor, band):
             upper=q.get('atm_strike') if q else None, lower=q.get('lower_strike') if q else None,
             swap=q.get('swap_ref') if q else None, delta=_float(delta), raw_delta=str(delta) if delta is not None else None,
             comparable=bool(same), source=source, status=status, comparison_reason=comparison_reason, disposition=disp,
+            comparison_basis=('confirmed' if same else 'assumed' if mismatch_reason in {'missing_strikes', 'assumed_terms'} else 'not_comparable'),
             seconds=response_seconds(session.get('rfq_t'),obj.get('rfq_a'),session.get('date')) if direct else None,
             arrival=obj.get('rfq_a')))
 

@@ -686,6 +686,7 @@
                   <th>${metricColHeader}</th>
                   <th>Response</th>
                   <th>Arrival</th>
+                  <th>Comparison basis</th>
                 </tr>
               </thead>
               <tbody>
@@ -727,6 +728,7 @@
                     <td>${metricPill}</td>
                     <td>${minutes(r.seconds)}</td>
                     <td>${esc(RFQDates.dateTime(r.arrival, '—'))}</td>
+                    <td class="pbi-comparison-note">${esc(r.comparable ? 'Confirmed comparable' : r.status)}${r.comparison_basis === 'assumed' ? '<br>Re-parse the CP response with explicit strikes; check Bloomberg strikes. Premium is retained.' : ''}</td>
                   </tr>`;
                 }).join('')}
               </tbody>
@@ -1090,7 +1092,7 @@
       <div class="pbi-win-legend-main">
         <div class="pbi-win-legend-title-wrap">
           <span class="pbi-badge pbi-badge--primary">Diverging Heatmap</span>
-          <strong>Counterparty Head-to-Head Win-Rate</strong>
+          <strong>Head-to-Head Cheaper Quote Rate</strong>
           <span class="pbi-win-legend-sub">Row CP cheaper than Column CP in comparable sessions (%)</span>
         </div>
         <div class="pbi-win-scale-wrap">
@@ -1105,7 +1107,7 @@
         </div>
       </div>
       <div class="pbi-win-legend-meta">
-        <span><strong>Governance:</strong> Common RFQ sessions only. Ties count as non-wins for both CPs.</span>
+        <span><strong>Reading this chart:</strong> Common RFQ sessions only. Ties count as non-wins for both CPs. These are indicative quotes, not executed trades.</span>
         <span><strong>Sample size:</strong> Shown as <code>(n=X)</code>. n &lt; 5 denotes sparse evidence. Click a populated cell for quote evidence.</span>
       </div>
     </div><div class="pbi-table-wrap pbi-pairwise-wrap">
@@ -1134,6 +1136,7 @@
                   <button type="button" class="pbi-pair-detail" data-pair-a="${esc(cpA)}" data-pair-b="${esc(cpB)}" aria-label="Inspect ${esc(cpA)} versus ${esc(cpB)}: ${pair.wins} wins, ${pair.losses} losses, ${pair.ties} ties in ${pair.shared_sessions} sessions">
                     <span class="pbi-matrix-win-val">${winRate.toFixed(1)}%</span>
                     <span class="pbi-matrix-sub">${pair.wins}W · ${pair.losses}L · ${pair.ties}T (n=${pair.shared_sessions})</span>
+                    ${pair.shared_sessions < 5 ? '<span class="pbi-sample-warning">Small sample</span>' : ''}
                   </button>
                 </td>`;
               }).join('')}
@@ -1419,7 +1422,7 @@
       <article class="pbi-card pbi-matrix-card">
         <div class="pbi-visual-header">
           <div>
-            <h3 class="pbi-visual-title">Head-to-Head Pairwise Win-Rate Matrix (Same-session indicative quotes)</h3>
+            <h3 class="pbi-visual-title">Head-to-Head Cheaper Quote Rate (%)</h3>
             <span class="pbi-visual-sub">Wins / all shared comparable sessions (ties included in denominator). W = cheaper, L = dearer, T = tie within 0.001 USD/bbl. Positive advantage means row CP is cheaper.</span>
           </div>
           <div class="pbi-visual-actions">
@@ -1453,7 +1456,7 @@
       <div class="pbi-pairwise-toolbar">
         <div class="pbi-pairwise-mode-selector" role="group" aria-label="Matrix Display Mode">
           <button type="button" class="pbi-mode-btn ${activePairwiseMode === 'winrate' ? 'is-active' : ''}" data-pwmode="winrate">
-            <span>⚔️</span> <span>Head-to-Head Win-Rate (%)</span>
+            <span>⚔️</span> <span>Cheaper Quote Rate (%)</span>
           </button>
           <button type="button" class="pbi-mode-btn ${activePairwiseMode === 'overlap' ? 'is-active' : ''}" data-pwmode="overlap">
             <span>🔗</span> <span>Comparison coverage</span>
@@ -1555,7 +1558,7 @@
           const pair = data.pairwise[a][b];
           const target = el('tdPairEvidence');
           target.innerHTML = `<h3>${esc(a)} vs ${esc(b)} · Quote evidence</h3>
-            <p>${pair.wins} wins · ${pair.losses} losses · ${pair.ties} ties. Median advantage: ${signed(pair.median_advantage)} USD/bbl. Positive means ${esc(a)} is cheaper.</p>
+            <p>${pair.wins} times cheaper · ${pair.losses} times dearer · ${pair.ties} ties. <strong>Median price advantage: ${signed(pair.median_advantage)} USD/bbl.</strong> Positive means ${esc(a)} is cheaper. ${pair.shared_sessions < 5 ? 'Small sample — descriptive evidence only.' : ''}</p>
             <div class="pbi-table-wrap"><table class="pbi-table"><thead><tr><th>RFQ session</th><th>Common tenor / band</th><th>Advantage (USD/bbl)</th></tr></thead><tbody>
             ${(pair.evidence || []).map(r => `<tr><td>${esc(r.session_id)}</td><td>${esc(r.structure_keys.join(', '))}</td><td>${signed(r.advantage)}</td></tr>`).join('')}
             </tbody></table></div>${pair.evidence ? '' : '<p>Session details unavailable from this server version. Restart the application to load the updated analytics.</p>'}`;

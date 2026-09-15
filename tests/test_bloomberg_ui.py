@@ -90,27 +90,27 @@ for (const changed of [{premium:''}, {premium:'NaN'}, {swap_ref:null}, {timestam
 }
 """)
 
-    def test_late_fetch_cannot_replace_another_rfqs_draft(self):
+    def test_late_local_capture_cannot_replace_another_rfqs_draft(self):
         self.run_js(r"""
 const fs = require('fs');
 const vm = require('vm');
 const app = fs.readFileSync('./web/app.js','utf8');
-const handler = app.slice(app.indexOf('async function handleFetchBop(mode)'),app.indexOf('function handleClearBop()'));
+const handler = app.slice(app.indexOf('async function reviewLocalCapture()'),app.indexOf('function calcLatency('));
 (async () => {
   for (const change of ['session','revision','inputs']) {
     const context = b.context({session_id:'rfq-a',expected_revision_id:'r1',expected_row_version:1});
     let finish;
-    const sandbox = {BloombergReview:b, bbgSaveInFlight:false, bbgDraft:{context,rows:{'Jan27|-5':{bop_id:'BOP1'}}},
+    const sandbox = {BloombergReview:b, localBbgRun:{context,tableVersion:0,run_id:'run1'}, bbgSaveInFlight:false, bbgDraft:{context,rows:{'Jan27|-5':{bop_id:'BOP1'}}},
       bbgRequestSerial:0, bbgTableVersion:0, bbgPreview:null, current:{...context}, captureBbgDraft:()=>{},
       bbgCurrentContext:()=>sandbox.current, renderBbgPreview:()=>{}, showToast:()=>{},
       $:()=>({value:'', classList:{add(){},remove(){}}}),
-      window:{fetch:()=>new Promise(resolve=>{finish=resolve;})}};
+      localCaptureRequest:()=>new Promise(resolve=>{finish=resolve;})};
     vm.createContext(sandbox); vm.runInContext(handler,sandbox);
-    const pending = sandbox.handleFetchBop('api');
+    const pending = sandbox.reviewLocalCapture();
     if(change==='session') sandbox.current={...context,session_id:'rfq-b'};
     if(change==='revision') sandbox.current={...context,expected_row_version:2};
     if(change==='inputs') sandbox.bbgTableVersion++;
-    finish({ok:true,json:async()=>({...context,success:true,complete:true,preview_id:'p1',benchmarks:{}})});
+    finish({...context,success:true,complete:true,preview_id:'p1',benchmarks:{}});
     await pending;
     assert.strictEqual(sandbox.bbgPreview,null);
   }
@@ -138,7 +138,7 @@ assert.strictEqual(b.validTimestamp('09/07/2026'),false);
 const fs = require('fs');
 const vm = require('vm');
 const app = fs.readFileSync('./web/app.js','utf8');
-const handler = app.slice(app.indexOf('async function handleSaveBbgBenchmarks()'),app.indexOf('async function checkBbgApiStatus()'));
+const handler = app.slice(app.indexOf('async function handleSaveBbgBenchmarks()'),app.indexOf('function renderBbgPreview()'));
 (async()=>{
   const context=b.context({session_id:'rfq-a',expected_revision_id:'r1',expected_row_version:1});
   const row={atm_strike:75,lower_strike:70,premium:0,swap_ref:74.9,timestamp:'16:40:00'};
@@ -166,7 +166,7 @@ const vm = require('vm');
 const app = fs.readFileSync('./web/app.js','utf8');
 const handlers = app.slice(
   app.indexOf('async function handleDownloadBbgAutomationJob()'),
-  app.indexOf('async function handleFetchBop(mode)')
+  app.indexOf('let localBbgRun = null;')
 );
 (async()=>{
   const context=b.context({session_id:'rfq-a',expected_revision_id:'r1',expected_row_version:1});

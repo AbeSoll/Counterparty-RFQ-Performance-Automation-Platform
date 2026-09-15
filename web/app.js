@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.14.1';
+const FRONTEND_VERSION = '2026.09.15.1';
 let revisionTokens = null;
 let parseRevisionTokens = null;
 let bbgDraft = null;
@@ -901,6 +901,7 @@ async function init() {
   $('#downloadBbgAutomationJobBtn')?.addEventListener('click', handleDownloadBbgAutomationJob);
   $('#importBbgAutomationResultBtn')?.addEventListener('click', () => $('#bbgAutomationResultFile')?.click());
   $('#bbgAutomationResultFile')?.addEventListener('change', handleImportBbgAutomationResult);
+  initLocalBloombergCapture();
   $('#applyBbgPreviewBtn')?.addEventListener('click', handleApplyBbgPreview);
   $('#dismissBbgPreviewBtn')?.addEventListener('click', () => { bbgPreview = null; renderBbgPreview(); });
   $('#discardBbgDraftBtn')?.addEventListener('click', () => {
@@ -2024,11 +2025,8 @@ function captureBbgDraft() {
 }
 
 function bbgRowStatus(item) {
-  if (item.source === 'BOP_ID_ASSIGNED') return 'ID assigned · values required';
   if (item.source === 'MANUAL_EDIT') return 'Manual edit · review';
-  if (item.source === 'BLPAPI') return item.validation_status === 'ready' ? 'Terminal · verified mapping' : 'Terminal · needs validation';
   if (item.source === 'SCREEN_AUTOMATION') return item.validation_status === 'ready' ? 'Screen capture · review' : 'Screen capture · incomplete';
-  if (item.source === 'PASTE' || item.source === 'TABLE_PASTE') return 'Pasted · review';
   return BloombergReview.valueText(item.premium).trim() ? 'Manual entry' : '—';
 }
 
@@ -2090,9 +2088,7 @@ function renderBbgTable() {
   bbgBadge.style.color = filledCount === pairs.length ? 'var(--green)' : 'var(--text-muted)';
   const status = $('#bbgDraftStatus');
   if (status) status.textContent = draft.preview_id
-    ? Object.values(draft.rows).some(row => row.source === 'BOP_ID_ASSIGNED')
-      ? 'BOP identifiers assigned to the draft. Fetch or enter valuation values before saving.'
-      : 'Reviewed values applied to draft. Save Benchmark will create a revision.'
+    ? 'Reviewed values applied to draft. Save Benchmark will create a revision.'
     : 'Review benchmark values before saving. Valuation time is entered explicitly.';
   if (saveBbgBtn) saveBbgBtn.disabled = bbgSaveInFlight;
   renderBbgPreview();
@@ -2159,18 +2155,12 @@ function renderBbgPreview() {
   if (!bbgPreview) return;
   const rows = Object.entries(bbgPreview.benchmarks || {});
   const ready = rows.filter(([, item]) => item.validation_status === 'ready').length;
-  const idMapping = BloombergReview.isIdentifierPreview(bbgPreview);
   const sourceLabel = {
-    BLPAPI: 'Terminal API',
     SCREEN_AUTOMATION: 'Screen automation',
-    TABLE_PASTE: 'Pasted text',
-    PASTE: 'Pasted text',
-  }[bbgPreview.source] || 'Pasted text';
-  $('#bbgPreviewSummary').textContent = idMapping
-    ? `Review ${rows.length} BOP identifiers against the structures below. Assign IDs in the order shown; prices and valuation times stay blank until fetched or entered. Existing values for the mapped rows will be cleared in the draft. Other rows remain unchanged.`
-    : `${sourceLabel} preview: ${ready}/${rows.length} returned rows ready. ${bbgPreview.complete ? 'Complete.' : 'Incomplete — resolve the details below and capture again.'} Saved benchmarks have not changed.`;
+  }[bbgPreview.source] || 'Imported result';
+  $('#bbgPreviewSummary').textContent = `${sourceLabel} preview: ${ready}/${rows.length} returned rows ready. ${bbgPreview.complete ? 'Complete.' : 'Incomplete — resolve the details below and capture again.'} Saved benchmarks have not changed.`;
   const messages = [...(bbgPreview.errors || []), ...(bbgPreview.warnings || [])];
-  if (!idMapping && !bbgPreview.complete && !messages.length) messages.push('Some expected structures or required values are missing.');
+  if (!bbgPreview.complete && !messages.length) messages.push('Some expected structures or required values are missing.');
   $('#bbgPreviewMessages').innerHTML = messages.map(message => `<li>${escHtml(String(message))}</li>`).join('');
   $('#bbgPreviewBody').innerHTML = rows.map(([key, item]) => {
     const cells = ['atm_strike', 'upper_avg_vol', 'lower_strike', 'lower_avg_vol', 'premium', 'swap_ref', 'timestamp']
@@ -2179,13 +2169,10 @@ function renderBbgPreview() {
     const provenance = item.provenance || {};
     const retrieved = provenance.retrieved_at ? `Retrieved: ${RFQDates.dateTime(provenance.retrieved_at)}` : '';
     const valuation = provenance.valuation_at ? `Valuation: ${RFQDates.dateTime(provenance.valuation_at)}` : '';
-    const evidence = provenance.screenshot ? `Evidence: ${provenance.screenshot}` : '';
-    return `<tr><td>${escHtml(key.replace('|', ' '))}</td><td>${escHtml(item.bop_id || '')}</td>${cells}<td>${escHtml(item.validation_status || 'incomplete')}<div class="text-muted">${escHtml([details, valuation, retrieved, evidence].filter(Boolean).join(' · '))}</div></td></tr>`;
+    return `<tr><td>${escHtml(key.replace('|', ' '))}</td>${cells}<td>${escHtml(item.validation_status || 'incomplete')}<div class="text-muted">${escHtml([details, valuation, retrieved].filter(Boolean).join(' · '))}</div></td></tr>`;
   }).join('');
-  $('#applyBbgPreviewBtn').textContent = idMapping ? 'Apply ID mapping' : 'I reviewed these values — apply to draft';
-  $('#bbgPreviewHelp').textContent = idMapping
-    ? 'Check each identifier against its structure before applying. The mapped rows will have blank prices and valuation times until you retrieve or enter them.'
-    : 'Check every structure, value and valuation time. Only a complete preview with verified fields can be applied. Applying updates the draft; Save Benchmark commits it.';
+  $('#applyBbgPreviewBtn').textContent = 'I reviewed these values — apply to draft';
+  $('#bbgPreviewHelp').textContent = 'Check every structure, value and valuation time. Only a complete preview with verified fields can be applied. Applying updates the draft; Save Benchmark commits it.';
   $('#applyBbgPreviewBtn').disabled = bbgSaveInFlight || !BloombergReview.canApply(bbgPreview, bbgCurrentContext());
 }
 
@@ -2195,7 +2182,6 @@ function handleApplyBbgPreview() {
     return;
   }
   try {
-    const idMapping = BloombergReview.isIdentifierPreview(bbgPreview);
     const rows = BloombergReview.applyPreview(bbgPreview, bbgCurrentContext(), bbgDraft.rows);
     bbgDraft.rows = rows;
     bbgDraft.baseline = BloombergReview.clone(rows);
@@ -2203,7 +2189,7 @@ function handleApplyBbgPreview() {
     bbgPreview = null;
     bbgTableVersion++;
     renderBbgTable();
-    showToast(idMapping ? 'BOP identifiers assigned. Fetch from Terminal or enter values before saving.' : 'Reviewed values applied to the draft. Save Benchmark to commit them.', 'info');
+    showToast('Reviewed values applied to the draft. Save Benchmark to commit them.', 'info');
   } catch (error) {
     showToast(error.message, 'error');
   }
@@ -2268,6 +2254,10 @@ async function handleImportBbgAutomationResult(event) {
     if (!result || Array.isArray(result) || typeof result !== 'object') {
       throw new Error('Automation result must be one JSON object.');
     }
+    if (result.source === 'BOP_ID_LIST' || Object.values(result.benchmarks || {})
+      .some(row => row && row.source === 'BOP_ID_ASSIGNED')) {
+      throw new Error('Legacy BOP identifier results are retired. Run the current screen automation job or enter benchmark values manually.');
+    }
     const draft = ensureBbgDraft();
     captureBbgDraft();
     const context = { ...draft.context };
@@ -2307,6 +2297,106 @@ async function handleImportBbgAutomationResult(event) {
   }
 }
 
+
+let localBbgRun = null;
+let localBbgPolling = null;
+let localBbgStarting = false;
+
+function initLocalBloombergCapture() {
+  const consent = $('#bbgDesktopConfirmed');
+  consent?.addEventListener('change', () => {
+    $('#runBbgCaptureBtn').disabled = !consent.checked || localBbgStarting || Boolean(localBbgPolling);
+  });
+  $('#runBbgCaptureBtn')?.addEventListener('click', async () => {
+    if (!consent.checked || localBbgStarting || localBbgPolling) return;
+    localBbgStarting = true;
+    $('#runBbgCaptureBtn').disabled = true;
+    $('#reviewBbgCaptureBtn').hidden = true;
+    try {
+      captureBbgDraft();
+      const context = { ...bbgCurrentContext() };
+      const run = await localCaptureRequest('/start', { ...context, desktop_confirmed: true });
+      localBbgRun = { ...run, context, tableVersion: bbgTableVersion };
+      paintLocalCapture(run);
+      pollLocalCapture();
+    } catch (error) {
+      $('#bbgLocalCaptureStatus').textContent = error.message;
+    } finally {
+      localBbgStarting = false;
+      $('#runBbgCaptureBtn').disabled = !consent.checked || Boolean(localBbgPolling);
+    }
+  });
+  $('#stopBbgCaptureBtn')?.addEventListener('click', async () => {
+    if (!localBbgRun) return;
+    try { paintLocalCapture(await localCaptureRequest('/stop', { run_id: localBbgRun.run_id })); }
+    catch (error) { $('#bbgLocalCaptureStatus').textContent = error.message + ' Press Esc on the Bloomberg desktop to stop.'; }
+  });
+  $('#reviewBbgCaptureBtn')?.addEventListener('click', reviewLocalCapture);
+}
+
+async function localCaptureRequest(action, body) {
+  const response = await window.fetch('/api/bbg-capture' + action, {
+    method: body ? 'POST' : 'GET',
+    headers: { 'X-RFQ-Capture': '1', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    ...(body ? { body: JSON.stringify(body) } : {})
+  });
+  const data = await response.json();
+  if (!response.ok || data.error) throw new Error(data.error || 'Capture request failed.');
+  return data;
+}
+
+function paintLocalCapture(run) {
+  const active = ['countdown', 'running', 'stopping'].includes(run.state);
+  $('#stopBbgCaptureBtn').disabled = !active;
+  $('#runBbgCaptureBtn').disabled = active || !$('#bbgDesktopConfirmed').checked;
+  $('#bbgCaptureProgress').hidden = !active && run.state !== 'completed';
+  $('#bbgCaptureProgress').max = Math.max(1, run.total || 1);
+  $('#bbgCaptureProgress').value = run.completed || 0;
+  $('#reviewBbgCaptureBtn').hidden = run.state !== 'completed';
+  const detail = run.state === 'countdown' ? `Starting in ${run.seconds_remaining ?? 5}s. Switch to Bloomberg now. `
+    : run.state === 'running' ? `${run.completed || 0}/${run.total} · ${run.structure || 'Preparing'} · ` : '';
+  $('#bbgLocalCaptureStatus').textContent = detail + (run.message || run.state);
+}
+
+async function pollLocalCapture() {
+  localBbgPolling = true;
+  try {
+    const data = await localCaptureRequest('');
+    const run = data.capture;
+    if (run.run_id !== localBbgRun?.run_id) throw new Error('Capture changed or the server restarted. Existing benchmarks are unchanged.');
+    paintLocalCapture(run);
+    if (['countdown', 'running', 'stopping'].includes(run.state)) {
+      localBbgPolling = setTimeout(pollLocalCapture, 1000);
+      return;
+    }
+    localBbgPolling = null;
+    if (run.state === 'completed') await reviewLocalCapture();
+  } catch (error) {
+    localBbgPolling = null;
+    $('#bbgLocalCaptureStatus').textContent = error.message + ' If the bot is still moving, press Esc.';
+    $('#stopBbgCaptureBtn').disabled = false;
+  }
+}
+
+async function reviewLocalCapture() {
+  if (!localBbgRun) return;
+  const { context, tableVersion } = localBbgRun;
+  const button = $('#reviewBbgCaptureBtn');
+  button.disabled = true;
+  try {
+    if (tableVersion !== bbgTableVersion || !BloombergReview.sameContext(context, bbgCurrentContext())) {
+      throw new Error('RFQ or benchmark draft changed during capture. Result was not applied; run a fresh capture for the selected RFQ.');
+    }
+    const data = await localCaptureRequest('/preview', { ...context, run_id: localBbgRun.run_id });
+    if (tableVersion !== bbgTableVersion || !BloombergReview.sameContext(context, bbgCurrentContext())) {
+      throw new Error('RFQ changed while loading capture. Result was not applied.');
+    }
+    bbgPreview = { ...data, context, tableVersion };
+    renderBbgPreview();
+    $('#bbgLocalCaptureStatus').textContent = 'Values loaded into review. Check every row, apply to draft, then Save Benchmark.';
+  } catch (error) { $('#bbgLocalCaptureStatus').textContent = error.message; }
+  finally { button.disabled = false; }
+}
 
 function calcLatency(rfqTStr, rfqAStr) {
   if (!rfqTStr || !rfqAStr) return '—';

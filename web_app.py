@@ -65,6 +65,7 @@ from rfq_platform.application.screen_automation import (
     screen_result_to_benchmark_result,
     validate_screen_automation_result,
 )
+from rfq_platform.infrastructure.local_capture import LocalCaptureRunner, CaptureBusy
 from workbook_import.service import WorkbookImportService
 from workbook_import.models import ImportFailure, Limits
 from workbook_import.http import upload_part, json_body
@@ -78,13 +79,23 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.14.1"
+DEPLOYMENT_VERSION = "2026.09.15.1"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
 state_lock = RLock()
 # Lazy construction: importing the HTTP module does not migrate the staging schema.
 workbook_import_service = None
+local_capture_runner = None
+
+
+def get_local_capture_runner():
+    global local_capture_runner
+    with state_lock:
+        if local_capture_runner is None:
+            root = Path(os.environ.get('LOCALAPPDATA', str(session_manager.db_path.parent))) / 'PETRONAS' / 'RFQPlatform' / 'bbg-capture'
+            local_capture_runner = LocalCaptureRunner(root)
+        return local_capture_runner
 
 
 def get_workbook_import_service():
@@ -887,6 +898,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/bbg-status":
             return self._json_response({"error": "Desktop API workflow has been retired. Use manual benchmark entry or screen automation.", "code": "desktop_api_retired"}, 410)
 
+        if path == '/api/bbg-capture':
+            self._check_capture_request()
+            runner = get_local_capture_runner()
+            return self._json_response({'capture': runner.snapshot(), 'readiness': runner.readiness()})
+
         return super().do_GET()
 
     @synchronized
@@ -932,6 +948,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/bbg-screen-result":
             return self._handle_bbg_screen_result()
+
+        if path in {'/api/bbg-capture/start', '/api/bbg-capture/stop', '/api/bbg-capture/preview'}:
+            return self._handle_local_capture(path)
 
         if path == "/api/parse":
             return self._handle_parse()
@@ -1279,8 +1298,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             context = self._bbg_context(body)[0]
             if draft['context'] != context:
                 raise ImportFailure('RFQ_CONFLICT', 'The RFQ changed after the Bloomberg preview. Fetch and review again.', 409)
+            if draft.get('source') == 'BOP_ID_LIST':
+                raise ImportFailure('RETIRED_BBG_FLOW', 'BOP identifier previews are retired. Use screen automation or manual benchmark entry.', 410)
             preview_rows = draft.get('benchmarks') or {}
-            if draft.get('source') != 'BOP_ID_LIST' and (
+            if (
                 draft.get('complete') is not True
                 or not preview_rows
                 or any(row.get('validation_status') != 'ready' for row in preview_rows.values())
@@ -1383,6 +1404,55 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         downloadable['job_token'] = job_token
         filename = f"bbg-screen-job-{session.session_id}-{downloadable['job_id'][-8:]}.json"
         return self._json_response({'job': downloadable, 'filename': filename})
+
+    def _check_capture_request(self):
+        """Desktop control is loopback-only, same-origin and explicitly requested."""
+        expected_host = f'{self.server.server_address[0]}:{self.server.server_port}'
+        allowed_hosts = {expected_host, f'localhost:{self.server.server_port}', f'127.0.0.1:{self.server.server_port}'}
+        host = self.headers.get('Host', '')
+        origin = self.headers.get('Origin')
+        if (self.client_address[0] not in {'127.0.0.1', '::1'} or host not in allowed_hosts
+                or self.headers.get('X-RFQ-Capture') != '1'
+                or self.headers.get('Sec-Fetch-Site') == 'cross-site'
+                or (origin and origin not in {f'http://{host}', f'https://{host}'})):
+            raise ImportFailure('CAPTURE_LOCAL_ONLY', 'Open the platform on this Bloomberg laptop to control capture.', 403)
+        if is_viewer_mode():
+            raise ImportFailure('read_only_viewer', 'Capture is available in Operator mode only.', 403)
+
+    def _handle_local_capture(self, path):
+        self._check_capture_request()
+        body = json_body(self)
+        runner = get_local_capture_runner()
+        try:
+            if path.endswith('/stop'):
+                return self._json_response(runner.stop(body.get('run_id')))
+            context, session = self._bbg_context(body)
+            if path.endswith('/start'):
+                if body.get('desktop_confirmed') is not True:
+                    raise ValueError('Confirm Bloomberg is ready and the desktop will not be used during capture.')
+                job = create_screen_automation_job(session_id=context['session_id'], rfq_date=session.date,
+                    expected_revision_id=context['expected_revision_id'], expected_row_version=context['expected_row_version'],
+                    tenor_band_pairs=session.tenor_band_pairs)
+                job = json.loads(json.dumps(job, default=str))
+                token = bbg_screen_jobs.put({'job': copy.deepcopy(job)})
+                job['job_token'] = token
+                return self._json_response(runner.start(job), 202)
+            result = runner.completed_result(body.get('run_id'))
+            stored = bbg_screen_jobs.get(result.get('job_token'))
+            if not stored:
+                raise ValueError('Capture job expired. Run a fresh capture.')
+            expected = copy.deepcopy(stored['job'])
+            expected['job_token'] = result['job_token']
+            self._bbg_context(result['revision_tokens'])
+            validated = validate_screen_automation_result(expected, result)
+            preview = screen_result_to_benchmark_result(validated)
+            return self._json_response(get_benchmark_workflow().bind_preview(preview, context))
+        except CaptureBusy as exc:
+            raise ImportFailure('CAPTURE_BUSY', str(exc), 409) from exc
+        except ImportFailure:
+            raise
+        except (ValueError, RuntimeError) as exc:
+            raise ImportFailure('CAPTURE_NOT_READY', str(exc), 422) from exc
 
     def _handle_bbg_screen_result(self):
         """Validate one bot result file and stage it in the existing review preview."""

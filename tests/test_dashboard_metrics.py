@@ -74,16 +74,38 @@ def test_history_keeps_direct_premiums_when_strikes_are_not_comparable():
     assert result['quality']['priced_direct_quotes'] == 1
 
 
-def test_market_drift_within_tolerance_is_comparable():
+def test_market_drift_does_not_make_different_contractual_strikes_comparable():
     p = fixture()
     # Brent spot drifted by $0.40 between blast and CP quote arrival
     p['approved_cps']['ANZ']['quotes'][0]['atm_strike'] = 80.40
     p['approved_cps']['ANZ']['quotes'][0]['lower_strike'] = 75.40
     result = comparison(p, 'Jan27', '-5')
     row = next(r for r in result['rows'] if r['cp'] == 'ANZ')
-    assert row['comparable']
-    assert row['status'] == 'Valid quote'
-    assert row['delta'] == -0.1
+    assert not row['comparable']
+    assert row['comparison_basis'] == 'not_comparable'
+    assert row['delta'] is None and row['premium'] == 2.5
+
+
+def test_missing_or_assumed_strikes_are_not_confirmed_matches():
+    for target, field in [('cp', 'atm_strike'), ('cp', 'lower_strike'),
+                          ('bbg', 'atm_strike'), ('bbg', 'lower_strike')]:
+        p = fixture()
+        item = p['approved_cps']['ANZ']['quotes'][0] if target == 'cp' else p['session']['bbg_benchmarks']['Jan27|-5']
+        item.pop(field)
+        row = next(r for r in comparison(p, 'Jan27', '-5')['rows'] if r['cp'] == 'ANZ')
+        assert row['comparison_basis'] == 'assumed'
+        assert not row['comparable'] and row['delta'] is None
+        assert row['premium'] == 2.5
+    p = fixture()
+    p['approved_cps']['ANZ']['quotes'][0]['strike_source'] = 'assumed'
+    assert next(r for r in comparison(p, 'Jan27', '-5')['rows'] if r['cp'] == 'ANZ')['comparison_basis'] == 'assumed'
+
+
+def test_swap_reference_drift_does_not_exclude_matching_strikes():
+    p = fixture()
+    p['approved_cps']['ANZ']['quotes'][0]['swap_ref'] = 81.5
+    p['session']['bbg_benchmarks']['Jan27|-5']['swap_ref'] = 80
+    assert next(r for r in comparison(p, 'Jan27', '-5')['rows'] if r['cp'] == 'ANZ')['comparable']
 
 
 def test_package_keeps_widths_and_quarterly_separate():

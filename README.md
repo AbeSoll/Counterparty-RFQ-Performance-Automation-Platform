@@ -12,7 +12,7 @@ The current stack is intentionally small:
 - Vanilla HTML/CSS/JavaScript dashboard
 - SQLite as the transactional source of truth
 - JSON files as compatibility backups only
-- OOXML-based `.xlsx` import/export, with Microsoft Excel used for final workbook recalculation
+- OOXML-based `.xlsx` sync/export, with Microsoft Excel used for final workbook recalculation
 
 SQLite is recommended for the present single-workstation/local-team workflow because it provides transactions, constraints, normalized querying, soft deletion, and audit records without operating a database server. It is not a permanent requirement: move the repository layer to PostgreSQL when the platform becomes a simultaneous multi-user or centrally hosted service. Excel should remain an input/output and review artefact—not the application database.
 
@@ -20,10 +20,11 @@ SQLite is recommended for the present single-workstation/local-team workflow bec
 
 All API and Excel reporting uses [analytics_engine.py](analytics_engine.py) and [business_rules.py](business_rules.py):
 
-- Price delta vs BBG = CP premium minus BBG premium, averaged over valid quote observations.
-- Price delta vs best = CP premium minus the minimum eligible CP premium for the same structure.
+- Live-session price delta vs BBG = CP premium minus BBG premium for the selected `tenor|band` structure; this is an operational indicative metric.
+- Executive historical price delta vs BBG = CP premium minus BBG premium only when the direct quote has confirmed matching upper/lower strikes. Unmatched strikes remain visible as quoted premiums but are excluded from the historical delta.
+- Price delta vs best = CP premium minus the minimum eligible CP premium for the same `tenor|band` structure.
 - Quotes within `0.0001` of the minimum are shared winners.
-- Synthetic/derived quotes are excluded from official results by default.
+- Synthetic/derived quotes are retained and counted explicitly; the current live-summary default includes them in the operational scoring input, while strict historical BBG-relative comparison remains direct-quote and strike-match based.
 - Responsiveness = `RFQ.A - RFQ.T`, once per CP per RFQ date; midnight rollover is supported.
 - Monthly aggregation is quote-weighted for pricing and pricing-day-weighted for response times.
 - Monthly rank weights are 25% vs BBG, 25% vs best, 40% responsiveness, and 10% FO Insight.
@@ -53,10 +54,8 @@ Open `http://localhost:8080`. The application does not modify the original refer
 
 The current Front Office workflow does not expose workbook upload or historical
 ingestion. New RFQs are created and reviewed in the application, while SQLite
-revisions feed the dashboards and Excel sync/export. The review-first importer
-is retained only for controlled recovery; an administrator must temporarily set
-`RFQ_ENABLE_WORKBOOK_IMPORT=1`, restart the server, and open `/import.html`
-directly.
+revisions feed the dashboards and Excel sync/export. Existing team data is handed
+over through the checksum-verified OneDrive snapshot, not by re-importing Excel.
 
 Launch the platform with `start.bat`. For OneDrive deployments, it automatically
 detects your OneDrive environment, keeps the live SQLite database in `%LOCALAPPDATA%`,
@@ -64,11 +63,13 @@ publishes checksum-verified snapshots, and provides an interactive prompt for
 Read-Only Viewer Mode or Operator Takeover. Do not open a live SQLite database directly
 from a synchronized folder. Follow the [OneDrive local operating guide](docs/onedrive-local-mode.md).
 
-### Bloomberg Desktop API
+### Bloomberg benchmark capture
 
-The Bloomberg tab supports **fetch → preview → review → save**, with explicit paste input as a separate workflow. Install the optional SDK on the Terminal PC, validate the local BOP field map, and run the read-only diagnostic CLI before using live benchmarks. Follow the [Bloomberg setup and operating guide](docs/bloomberg-integration-setup.md). The example field map remains unverified until compared with your Terminal valuations.
+The Bloomberg tab uses **desktop capture → review preview → save benchmark**. The web interface starts a bounded, attended run on the Bloomberg laptop after the operator confirms that the terminal is ready. A five-second countdown, progress status, Stop control and Esc kill-switch protect the desktop. Nothing is saved to SQLite until the operator reviews the captured values and applies the preview.
 
-For missing or rejected BOP fields, use the [self-service field discovery command](docs/bloomberg-field-discovery.md). It searches the field catalogue, probes candidates and saves a local evidence report without changing the mapping or approved benchmarks.
+The fallback for a different Bloomberg laptop is still **Download job → run the bot there → Import result**. Result folders use `RFQ_YYYY-MM-DD_NN_BBG_YYYYMMDDTHHMMSSMYT/result.json`; screenshots are not generated or imported. The old Desktop API and pasted BOP extraction endpoints are retired.
+
+Calibration remains a one-time per-screen-layout task. Follow the [Bloomberg screen automation guide](docs/bloomberg-screen-automation-guide.md).
 
 ## Deployment Procedure
 
@@ -92,15 +93,16 @@ Tests cover golden daily results, selected monthly combinations, synthetic quote
 
 ## Excel behaviour
 
-- SQLite revisions are the operational source of truth; Excel remains an import/export and review artifact.
-- Dealer/Column B is outside the platform data model. Excel ingest uses Bloomberg benchmark fields and CP quote/arrival fields only, while export leaves Column B untouched.
-- The disabled-by-default recovery importer is immutable and review-first. When explicitly enabled, the source file is stored by content hash and decisions are committed as revisions.
+- SQLite revisions are the operational source of truth; Excel remains a sync/export and review artifact.
+- Dealer/Column B is outside the platform data model; export leaves Column B untouched.
 - The original sheet names, styles, number formats, formulas, merges, widths and validations are preserved during round-trip writes.
 - The workbook is marked for full formula recalculation when opened in Excel.
 - Monthly export uses the RFQ dates selected in the dashboard.
 
-The detailed value, timestamp, strike and write-safety contract is in
-[Workbook round-trip contract](docs/workbook-roundtrip-contract.md).
+The data ownership, snapshot handover, and maintenance rules are in
+[Database architecture and maintenance](docs/database-architecture-and-maintenance.md).
+
+See the [documentation map](docs/README.md) for the small set of current guides.
 
 ## Security and operations
 
