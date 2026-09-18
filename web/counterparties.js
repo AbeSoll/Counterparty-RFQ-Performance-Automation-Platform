@@ -78,89 +78,109 @@
       </section>
 
       <!-- Right Panel: Add / Edit Form & Audit History -->
-      <section class="cp-panel--form" aria-label="Counterparty configuration">
-        <div class="cp-form-header">
-          <div>
-            <span class="cp-form-eyebrow" data-form-mode>CONFIGURATION</span>
-            <h3 data-form-title class="cp-form-title">Add Counterparty</h3>
+      <section class="cp-panel--detail" aria-label="Counterparty configuration">
+        <!-- Sticky header — never scrolls away -->
+        <div class="cp-detail-header">
+          <div class="cp-form-header">
+            <div>
+              <span class="cp-form-eyebrow" data-form-mode>CONFIGURATION</span>
+              <h3 data-form-title class="cp-form-title">Add Counterparty</h3>
+            </div>
+            <button type="button" class="btn btn-secondary btn-xs" data-btn-new style="display:none;" title="Switch to add new counterparty">
+              + New CP
+            </button>
           </div>
-          <button type="button" class="btn btn-secondary btn-xs" data-btn-new style="display:none;" title="Switch to add new counterparty">
-            + New CP
-          </button>
+
+          <!-- Tab bar -->
+          <div class="cp-detail-tabs" role="tablist" aria-label="Detail panel tabs">
+            <button type="button" class="cp-detail-tab active" data-detail-tab="form" role="tab" aria-selected="true" aria-controls="cpTabForm">Configuration</button>
+            <button type="button" class="cp-detail-tab" data-detail-tab="history" role="tab" aria-selected="false" aria-controls="cpTabHistory">
+              Audit History <span class="cp-tab-count" data-history-count-tab>0</span>
+            </button>
+          </div>
         </div>
 
-        <form class="cp-form">
-          <label class="cp-field">
-            <span class="cp-label-text">
-              Stable CP Code
-              <span class="cp-field-tip">(Primary Key)</span>
-            </span>
-            <div class="cp-input-wrap">
-              <input name="code" class="input-field mono" required maxlength="24" placeholder="e.g. MORGAN" title="Letters, numbers, slash, underscore or hyphen.">
-              <span class="cp-lock-badge" data-lock-badge style="display:none;" title="Code cannot be renamed once created">🔒 Immutable</span>
+        <!-- Scrollable tab content -->
+        <div class="cp-detail-body">
+          <!-- Tab: Configuration Form -->
+          <div class="cp-tab-panel active" id="cpTabForm" data-tab-panel="form" role="tabpanel">
+            <form class="cp-form">
+              <label class="cp-field">
+                <span class="cp-label-text">
+                  Stable CP Code
+                  <span class="cp-field-tip">(Primary Key)</span>
+                </span>
+                <div class="cp-input-wrap">
+                  <input name="code" class="input-field mono" required maxlength="24" placeholder="e.g. MORGAN" title="Letters, numbers, slash, underscore or hyphen.">
+                  <span class="cp-lock-badge" data-lock-badge style="display:none;" title="Code cannot be renamed once created">🔒 Immutable</span>
+                </div>
+                <span class="cp-help-text" data-code-help>Uppercase letters, numbers, _, - or /. Cannot be renamed once created.</span>
+              </label>
+
+              <label class="cp-field">
+                <span class="cp-label-text">Display Name</span>
+                <input name="name" class="input-field" required maxlength="100" placeholder="e.g. Morgan Stanley & Co.">
+              </label>
+
+              <div class="cp-field-row">
+                <label class="cp-field">
+                  <span class="cp-label-text">Legal Category</span>
+                  <select name="classification" class="input-field" required>
+                    <option value="">Select category</option>
+                    <option value="ISDA">ISDA</option>
+                    <option value="Non-ISDA">Non-ISDA</option>
+                  </select>
+                </label>
+
+                <label class="cp-field">
+                  <span class="cp-label-text">Panel Status</span>
+                  <select name="active" class="input-field">
+                    <option value="true">Active (In Panel)</option>
+                    <option value="false">Inactive (Excluded)</option>
+                  </select>
+                </label>
+              </div>
+
+              <label class="cp-field">
+                <span class="cp-label-text">
+                  Effective From
+                  <span class="cp-field-tip">(Today or future)</span>
+                </span>
+                <input name="effective_from" type="date" class="input-field" required>
+                <span class="cp-help-text">Takes effect on or after this date. Historical RFQs are sealed.</span>
+              </label>
+
+              <label class="cp-field">
+                <span class="cp-label-text">
+                  Reason for Change
+                  <span style="color:var(--red); font-weight:bold;">*</span>
+                </span>
+                <textarea name="reason" class="input-field" required maxlength="500" rows="2" placeholder="e.g. Annual ISDA credit review completed / Onboarding approved"></textarea>
+              </label>
+
+              <div class="cp-parser-notice">
+                <span aria-hidden="true">⚡</span>
+                <span>New CPs use adaptive parsing. Always verify extracted quotes before final approval.</span>
+              </div>
+
+              <div class="cp-form-actions">
+                <button class="btn btn-primary" type="submit" data-btn-save>Save Change</button>
+                <button class="btn btn-secondary" type="button" data-btn-cancel style="display:none;">Cancel</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Tab: Audit History -->
+          <div class="cp-tab-panel" id="cpTabHistory" data-tab-panel="history" role="tabpanel" hidden>
+            <div class="cp-history-section">
+              <div class="cp-history-header">
+                <span class="cp-history-title">📜 Audit History & Governance</span>
+                <span class="cp-history-count" data-history-count>0 records</span>
+              </div>
+              <div class="cp-timeline" data-history-timeline>
+                <div class="cp-empty-state">Select a counterparty from the directory to view its change history.</div>
+              </div>
             </div>
-            <span class="cp-help-text" data-code-help>Uppercase letters, numbers, _, - or /. Cannot be renamed once created.</span>
-          </label>
-
-          <label class="cp-field">
-            <span class="cp-label-text">Display Name</span>
-            <input name="name" class="input-field" required maxlength="100" placeholder="e.g. Morgan Stanley & Co.">
-          </label>
-
-          <div class="cp-field-row">
-            <label class="cp-field">
-              <span class="cp-label-text">Legal Category</span>
-              <select name="classification" class="input-field" required>
-                <option value="">Select category</option>
-                <option value="ISDA">ISDA</option>
-                <option value="Non-ISDA">Non-ISDA</option>
-              </select>
-            </label>
-
-            <label class="cp-field">
-              <span class="cp-label-text">Panel Status</span>
-              <select name="active" class="input-field">
-                <option value="true">Active (In Panel)</option>
-                <option value="false">Inactive (Excluded)</option>
-              </select>
-            </label>
-          </div>
-
-          <label class="cp-field">
-            <span class="cp-label-text">
-              Effective From
-              <span class="cp-field-tip">(Today or future)</span>
-            </span>
-            <input name="effective_from" type="date" class="input-field" required>
-            <span class="cp-help-text">Takes effect on or after this date. Historical RFQs are sealed.</span>
-          </label>
-
-          <label class="cp-field">
-            <span class="cp-label-text">
-              Reason for Change
-              <span style="color:var(--red); font-weight:bold;">*</span>
-            </span>
-            <textarea name="reason" class="input-field" required maxlength="500" rows="2" placeholder="e.g. Annual ISDA credit review completed / Onboarding approved"></textarea>
-          </label>
-
-          <div class="cp-parser-notice">
-            <span aria-hidden="true">⚡</span>
-            <span>New CPs use adaptive parsing. Always verify extracted quotes before final approval.</span>
-          </div>
-
-          <div class="cp-form-actions">
-            <button class="btn btn-primary" type="submit" data-btn-save>Save Change</button>
-            <button class="btn btn-secondary" type="button" data-btn-cancel style="display:none;">Cancel</button>
-          </div>
-        </form>
-
-        <div class="cp-history-section">
-          <div class="cp-history-header">
-            <span class="cp-history-title">📜 Audit History & Governance</span>
-            <span class="cp-history-count" data-history-count>0 records</span>
-          </div>
-          <div class="cp-timeline" data-history-timeline>
-            <div class="cp-empty-state">Select a counterparty from the directory to view its change history.</div>
           </div>
         </div>
       </section>
@@ -183,12 +203,16 @@
   const btnCancel = dialog.querySelector('[data-btn-cancel]');
   const historyTimeline = dialog.querySelector('[data-history-timeline]');
   const historyCountEl = dialog.querySelector('[data-history-count]');
+  const historyCountTabEl = dialog.querySelector('[data-history-count-tab]');
+  const detailTabs = dialog.querySelectorAll('[data-detail-tab]');
+  const tabPanels = dialog.querySelectorAll('[data-tab-panel]');
 
   let data = null;
   let editing = null;
   let saving = false;
   let currentFilter = 'all';
   let messageTimeout = null;
+  let activeTab = 'form';
 
   const field = name => form.elements.namedItem(name);
 
@@ -253,6 +277,10 @@
       empty.textContent = 'Select a counterparty from the directory to inspect its immutable audit history.';
       historyTimeline.append(empty);
       historyCountEl.textContent = '0 records';
+      historyCountTabEl.textContent = '0';
+
+      // Reset to form tab when clearing selection
+      switchTab('form');
     }
 
     if (data) {
@@ -266,7 +294,9 @@
   function renderHistory(code) {
     historyTimeline.replaceChildren();
     const records = data && data.history ? data.history.filter(r => r.code === code) : [];
-    historyCountEl.textContent = `${records.length} record${records.length === 1 ? '' : 's'}`;
+    const countText = `${records.length} record${records.length === 1 ? '' : 's'}`;
+    historyCountEl.textContent = countText;
+    historyCountTabEl.textContent = String(records.length);
 
     if (!records.length) {
       const empty = document.createElement('div');
@@ -364,6 +394,8 @@
 
       const tr = document.createElement('tr');
       tr.setAttribute('data-code', code);
+      tr.setAttribute('tabindex', '0');
+      tr.setAttribute('role', 'row');
       if (code === editing) tr.classList.add('cp-row--selected');
 
       const isISDA = category === 'ISDA';
@@ -388,7 +420,7 @@
           </div>
         </td>
         <td style="text-align: right;">
-          <button type="button" class="btn btn-secondary btn-xs" data-edit="${code}">
+          <button type="button" class="btn btn-secondary btn-xs" data-edit="${code}" tabindex="-1">
             ${data.read_only ? 'View' : 'Edit'}
           </button>
         </td>
@@ -396,6 +428,22 @@
 
       tr.addEventListener('click', () => {
         edit(code);
+      });
+
+      // Keyboard: Enter or Space to select row
+      tr.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          edit(code);
+        } else if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          const next = tr.nextElementSibling;
+          if (next && next.hasAttribute('tabindex')) next.focus();
+        } else if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          const prev = tr.previousElementSibling;
+          if (prev && prev.hasAttribute('tabindex')) prev.focus();
+        }
       });
 
       tbody.append(tr);
@@ -486,10 +534,46 @@
   btnNew.addEventListener('click', handleAdd);
   btnCancel.addEventListener('click', () => edit(null));
 
+  // Tab switching
+  function switchTab(tabId) {
+    activeTab = tabId;
+    detailTabs.forEach(t => {
+      const isActive = t.getAttribute('data-detail-tab') === tabId;
+      t.classList.toggle('active', isActive);
+      t.setAttribute('aria-selected', String(isActive));
+    });
+    tabPanels.forEach(p => {
+      const isActive = p.getAttribute('data-tab-panel') === tabId;
+      p.classList.toggle('active', isActive);
+      p.hidden = !isActive;
+    });
+  }
+  detailTabs.forEach(tab => {
+    tab.addEventListener('click', () => switchTab(tab.getAttribute('data-detail-tab')));
+  });
+
+  // Deactivation confirmation
+  function isDeactivation() {
+    if (!editing || !data?.latest?.[editing]) return false;
+    const currentlyActive = !!data.latest[editing].active;
+    const formActive = field('active').value === 'true';
+    return currentlyActive && !formActive;
+  }
+
   // Bind Form Submit
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (saving || !data || data.read_only) return;
+
+    // Guard: confirm deactivation
+    if (isDeactivation()) {
+      const cpCode = editing;
+      const confirmed = confirm(
+        `⚠️ Deactivate ${cpCode}?\n\nThis will remove ${cpCode} from future RFQ panels. Existing RFQs and historical data remain sealed.\n\nYou can reactivate later using the same code.`
+      );
+      if (!confirmed) return;
+    }
+
     saving = true;
     const submitBtn = form.querySelector('[type=submit]');
     submitBtn.disabled = true;

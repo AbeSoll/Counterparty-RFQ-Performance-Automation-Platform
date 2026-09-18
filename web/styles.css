@@ -6923,28 +6923,24 @@ dialog.cp-dialog::backdrop {
 }
 
 /* Custom Sleek Scrollbars */
-.cp-table-container,
-.cp-panel--form {
+.cp-table-container {
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
 }
-.cp-table-container::-webkit-scrollbar,
-.cp-panel--form::-webkit-scrollbar {
+.cp-table-container::-webkit-scrollbar {
   width: 6px;
 }
-.cp-table-container::-webkit-scrollbar-track,
-.cp-panel--form::-webkit-scrollbar-track {
+.cp-table-container::-webkit-scrollbar-track {
   background: transparent;
 }
-.cp-table-container::-webkit-scrollbar-thumb,
-.cp-panel--form::-webkit-scrollbar-thumb {
+.cp-table-container::-webkit-scrollbar-thumb {
   background: rgba(148, 163, 184, 0.25);
   border-radius: 4px;
 }
-.cp-table-container::-webkit-scrollbar-thumb:hover,
-.cp-panel--form::-webkit-scrollbar-thumb:hover {
+.cp-table-container::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.45);
 }
+
 
 /* Header */
 .cp-header {
@@ -7264,23 +7260,29 @@ dialog.cp-dialog::backdrop {
   gap: 4px;
 }
 
-/* Right panel: Form & History */
-.cp-panel--form {
+/* Right panel: Detail (header + tabs + scrollable body) */
+.cp-panel--detail {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow-y: auto;
-  padding: 16px 20px;
+  overflow: hidden;
   background: color-mix(in srgb, var(--bg-card) 92%, black);
 }
-[data-theme="light"] .cp-panel--form {
+[data-theme="light"] .cp-panel--detail {
   background: #f8fafc;
+}
+
+/* Sticky detail header — never scrolls */
+.cp-detail-header {
+  flex-shrink: 0;
+  background: inherit;
+  border-bottom: 1px solid var(--border-subtle);
 }
 .cp-form-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  margin-bottom: 12px;
+  padding: 14px 20px 10px;
   gap: 12px;
 }
 .cp-form-eyebrow {
@@ -7298,6 +7300,91 @@ dialog.cp-dialog::backdrop {
   font-weight: 700;
   color: var(--text-primary);
 }
+
+/* Tab bar */
+.cp-detail-tabs {
+  display: flex;
+  padding: 0 20px;
+  gap: 0;
+}
+.cp-detail-tab {
+  position: relative;
+  background: transparent;
+  border: none;
+  padding: 8px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color var(--duration-fast, 0.15s) var(--ease);
+  white-space: nowrap;
+}
+.cp-detail-tab:hover {
+  color: var(--text-primary);
+}
+.cp-detail-tab.active {
+  color: var(--accent, #00A29C);
+}
+.cp-detail-tab.active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 14px;
+  right: 14px;
+  height: 2px;
+  background: var(--accent, #00A29C);
+  border-radius: 2px 2px 0 0;
+}
+.cp-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--surface-hover, rgba(255, 255, 255, 0.08));
+  color: var(--text-muted);
+  margin-left: 4px;
+}
+.cp-detail-tab.active .cp-tab-count {
+  background: var(--accent-soft, rgba(0, 162, 156, 0.15));
+  color: var(--accent, #00A29C);
+}
+
+/* Scrollable tab body */
+.cp-detail-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.28) transparent;
+}
+.cp-detail-body::-webkit-scrollbar {
+  width: 6px;
+}
+.cp-detail-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+.cp-detail-body::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.25);
+  border-radius: 4px;
+}
+.cp-detail-body::-webkit-scrollbar-thumb:hover {
+  background: rgba(148, 163, 184, 0.45);
+}
+
+/* Tab panels */
+.cp-tab-panel {
+  display: none;
+  padding: 16px 20px;
+}
+.cp-tab-panel.active {
+  display: block;
+}
+
 .cp-form {
   display: flex;
   flex-direction: column;
@@ -7373,9 +7460,7 @@ dialog.cp-dialog::backdrop {
 
 /* History / Audit Timeline */
 .cp-history-section {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border-subtle);
+  /* No margin-top needed since it lives in its own tab now */
 }
 .cp-history-header {
   display: flex;
@@ -7436,6 +7521,17 @@ dialog.cp-dialog::backdrop {
   font-size: 12px;
 }
 
+/* Keyboard focus styles for table rows */
+.cp-table tbody tr:focus {
+  outline: 2px solid var(--accent, #00A29C);
+  outline-offset: -2px;
+  background: var(--surface-hover, rgba(255, 255, 255, 0.04));
+}
+.cp-table tbody tr:focus-visible {
+  outline: 2px solid var(--accent, #00A29C);
+  outline-offset: -2px;
+}
+
 /* Responsive */
 @media (max-width: 860px) {
   dialog.cp-dialog {
@@ -7452,4 +7548,5 @@ dialog.cp-dialog::backdrop {
     border-bottom: 1px solid var(--border-subtle);
   }
 }
+
 
