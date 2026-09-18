@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "job_id": "bbg-screen-6eed4a9a20f4409fa722aac105c838f3",
+  "job_token": "TjxfczO8-aZ-g9X_-rCzMMTALmSkfFUi",
+  "source": "SCREEN_AUTOMATION",
+  "generated_at": "2026-09-16T02:21:34.539197Z",
+  "save_deal": false,
+  "context": {
+    "session_id": "20260930-02",
+    "expected_revision_id": "b1ce41dccdfe409c91f863f4037af8e3",
+    "expected_row_version": 2,
+    "rfq_date": "2026-09-30"
+  },
+  "revision_tokens": {
+    "session_id": "20260930-02",
+    "expected_revision_id": "b1ce41dccdfe409c91f863f4037af8e3",
+    "expected_row_version": 2
+  },
+  "tenor_band_pairs": [
+    {
+      "tenor": "Jan27",
+      "band": "-5"
+    },
+    {
+      "tenor": "Jan27",
+      "band": "-10"
+    },
+    {
+      "tenor": "Feb27",
+      "band": "-5"
+    },
+    {
+      "tenor": "Feb27",
+      "band": "-10"
+    },
+    {
+      "tenor": "Mar27",
+      "band": "-5"
+    },
+    {
+      "tenor": "Mar27",
+      "band": "-10"
+    },
+    {
+      "tenor": "Q127",
+      "band": "-5"
+    },
+    {
+      "tenor": "Q127",
+      "band": "-10"
+    }
+  ],
+  "tenors": [
+    "Jan27",
+    "Feb27",
+    "Mar27",
+    "Q127"
+  ],
+  "bands": [
+    "-5",
+    "-10"
+  ],
+  "structures": [
+    {
+      "key": "Jan27|-5",
+      "tenor": "Jan27",
+      "band": "-5",
+      "width": 5.0
+    },
+    {
+      "key": "Jan27|-10",
+      "tenor": "Jan27",
+      "band": "-10",
+      "width": 10.0
+    },
+    {
+      "key": "Feb27|-5",
+      "tenor": "Feb27",
+      "band": "-5",
+      "width": 5.0
+    },
+    {
+      "key": "Feb27|-10",
+      "tenor": "Feb27",
+      "band": "-10",
+      "width": 10.0
+    },
+    {
+      "key": "Mar27|-5",
+      "tenor": "Mar27",
+      "band": "-5",
+      "width": 5.0
+    },
+    {
+      "key": "Mar27|-10",
+      "tenor": "Mar27",
+      "band": "-10",
+      "width": 10.0
+    },
+    {
+      "key": "Q127|-5",
+      "tenor": "Q127",
+      "band": "-5",
+      "width": 5.0
+    },
+    {
+      "key": "Q127|-10",
+      "tenor": "Q127",
+      "band": "-10",
+      "width": 10.0
+    }
+  ]
+}

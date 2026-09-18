@@ -6753,11 +6753,140 @@ button[disabled][title*="Viewer Mode"] {
   color: var(--text-primary, #0f172a);
 }
 
+/* ── Bloomberg capture pathway cards ──────────────────────────── */
+.bbg-panel-header { margin-bottom: 16px; }
+.bbg-panel-header__title {
+  display: flex; align-items: center; gap: 8px;
+  font-weight: 700; font-size: 14px; color: var(--text-primary);
+}
+.bbg-panel-header__title svg { color: var(--accent); flex-shrink: 0; }
+.bbg-panel-header__hint {
+  margin: 4px 0 0; font-size: 12px; color: var(--text-muted); line-height: 1.5;
+}
+
+.bbg-pathway-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 14px;
+}
+@media (max-width: 760px) { .bbg-pathway-grid { grid-template-columns: 1fr; } }
+
+.bbg-pathway-card {
+  padding: 16px 18px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-input);
+  transition: border-color var(--duration-base) var(--ease), box-shadow var(--duration-base) var(--ease);
+}
+.bbg-pathway-card:hover { border-color: var(--border-strong); }
+.bbg-pathway-card--primary {
+  border-left: 3px solid var(--green, #24c38c);
+}
+.bbg-pathway-card--secondary {
+  border-left: 3px solid var(--text-muted, #7f8ea8);
+  opacity: 0.92;
+}
+.bbg-pathway-card--secondary:hover { opacity: 1; }
+
+.bbg-pathway-card__header {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap; margin-bottom: 6px;
+}
+.bbg-pathway-card__title {
+  margin: 0; font-size: 13.5px; font-weight: 700; color: var(--text-primary);
+  display: flex; align-items: center; gap: 6px;
+}
+.bbg-pathway-card__title svg { flex-shrink: 0; color: var(--text-secondary); }
+.bbg-pathway-card--primary .bbg-pathway-card__title svg { color: var(--green, #24c38c); }
+
+.bbg-pathway-card__desc {
+  margin: 0 0 12px; font-size: 12px; color: var(--text-secondary); line-height: 1.5;
+}
+.bbg-pathway-card__status {
+  margin: 8px 0 4px; font-size: 11.5px; color: var(--text-muted); line-height: 1.5;
+}
+
+/* Pathway badges */
+.bbg-pathway-badge {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 9px; border-radius: 20px;
+  font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em;
+  white-space: nowrap; user-select: none;
+}
+.bbg-pathway-badge--recommended {
+  background: var(--green-bg, rgba(36, 195, 140, 0.12));
+  color: var(--green, #24c38c);
+  border: 1px solid color-mix(in srgb, var(--green, #24c38c) 25%, transparent);
+}
+.bbg-pathway-badge--advanced {
+  background: rgba(148, 163, 184, 0.1);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+/* Step flow (1→2→3) */
+.bbg-step-flow {
+  display: flex; align-items: stretch; gap: 6px;
+  margin: 12px 0 16px; flex-wrap: wrap;
+}
+.bbg-step-flow__step {
+  display: flex; align-items: flex-start; gap: 8px;
+  flex: 1; min-width: 100px;
+}
+.bbg-step-flow__number {
+  display: flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; flex-shrink: 0;
+  border-radius: 50%; font-size: 12px; font-weight: 700;
+  background: var(--accent-soft, rgba(0, 162, 156, 0.12));
+  color: var(--accent, #00A29C);
+  border: 1px solid color-mix(in srgb, var(--accent, #00A29C) 25%, transparent);
+}
+.bbg-step-flow__content { display: flex; flex-direction: column; gap: 2px; }
+.bbg-step-flow__label {
+  font-size: 12px; font-weight: 600; color: var(--text-primary); line-height: 1.4;
+}
+.bbg-step-flow__hint {
+  font-size: 11px; color: var(--text-muted); line-height: 1.4;
+}
+.bbg-step-flow__hint code {
+  display: inline; margin: 0; padding: 1px 4px; border-radius: 3px;
+  font: 500 10.5px/1.5 var(--font-mono); color: var(--text-secondary);
+  background: rgba(148, 163, 184, 0.1);
+}
+.bbg-step-flow__arrow {
+  display: flex; align-items: center; justify-content: center;
+  color: var(--text-muted); font-size: 16px; opacity: 0.5;
+  padding: 0 2px; flex-shrink: 0; align-self: center;
+}
+@media (max-width: 500px) {
+  .bbg-step-flow { flex-direction: column; gap: 10px; }
+  .bbg-step-flow__arrow { transform: rotate(90deg); align-self: flex-start; margin-left: 8px; }
+}
+
+/* Progress bar wrap */
+.bbg-progress-wrap { margin: 8px 0; min-height: 6px; }
+#bbgCaptureProgress { width: min(100%, 520px); accent-color: var(--accent); height: 6px; border-radius: 3px; }
+#bbgCaptureProgress:not([hidden]) {
+  animation: bbg-progress-appear 0.3s var(--ease);
+}
+@keyframes bbg-progress-appear { from { opacity: 0; transform: scaleY(0.3); } to { opacity: 1; transform: scaleY(1); } }
+
+/* Capture controls & confirm */
 .bbg-capture-confirm { display: flex; gap: 8px; align-items: flex-start; max-width: 760px; margin: 10px 0; line-height: 1.5; }
 .bbg-capture-controls { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
+.bbg-capture-controls .btn svg { margin-right: 4px; vertical-align: -1px; }
 .bbg-capture-help { margin-top: 12px; max-width: 760px; }
-.bbg-capture-help summary { cursor: pointer; font-weight: 600; }
-#bbgCaptureProgress { width: min(100%, 520px); accent-color: var(--accent); }
+.bbg-capture-help summary { cursor: pointer; font-weight: 600; color: var(--text-secondary); font-size: 12px; }
+.bbg-capture-help summary:hover { color: var(--text-primary); }
+.bbg-capture-help p { margin: 6px 0; font-size: 12px; color: var(--text-muted); line-height: 1.5; }
+.bbg-capture-help code {
+  display: inline-block; margin: 4px 0; padding: 4px 10px; border-radius: var(--radius-xs);
+  font: 500 11.5px/1.5 var(--font-mono); color: var(--accent);
+  background: var(--accent-soft, rgba(0, 162, 156, 0.08)); border: 1px solid color-mix(in srgb, var(--accent, #00A29C) 15%, transparent);
+}
+
+/* Button icons in automation actions */
+.bbg-automation__actions .btn svg.btn-icon { margin-right: 4px; vertical-align: -1px; }
 .pbi-comparison-note { display: block; font-size: 11px; margin-top: 4px; color: var(--text-secondary); white-space: normal; }
 .pbi-sample-warning { display: block; font-size: 10px; padding-top: 3px; font-weight: 700; }
 .summary-method-note { margin-top: 8px; padding: 7px 10px; border-left: 3px solid var(--accent, #14b8a6); color: var(--text-muted); background: color-mix(in srgb, var(--accent, #14b8a6) 7%, transparent); font-size: 11px; line-height: 1.45; }
