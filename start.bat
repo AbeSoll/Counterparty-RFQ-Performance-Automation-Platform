@@ -1,4 +1,13 @@
 @echo off
+if /i "%~1"=="--create-shortcut" (
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\desktop-launcher.ps1" -Install
+    pause
+    exit /b
+)
+if /i not "%~1"=="--launcher-internal" (
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\desktop-launcher.ps1"
+    exit /b
+)
 setlocal enabledelayedexpansion
 title Counterparty RFQ Performance Automation Platform - GCEM Crude Oil Brent Hedging
 
