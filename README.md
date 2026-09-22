@@ -37,6 +37,24 @@ Current classifications are 10 ISDA (`ANZ`, `BNP`, `CITI`, `CIMB/I`, `JPM`, `MAC
 
 Double-click **`start.bat`** (or run `.\start.bat` in PowerShell/Command Prompt).
 
+For a Windows desktop shortcut, run this once from the extracted project folder:
+
+```powershell
+.\start.bat --create-shortcut
+```
+
+Then double-click **RFQ Performance System** on your desktop each day. Select the
+operating mode when prompted; the browser opens automatically. Keep the server
+window open (it may be minimized); use Ctrl+C there to stop it. Opening the shortcut
+again reuses the running dashboard without changing its operating mode. Stop the
+server first when changing mode or deploying a new release.
+
+Create the shortcut separately on each laptop after placing the project in its
+permanent folder. Recreate it if you move or replace that folder. The shortcut
+stores no RFQ data and does not change OneDrive ownership or handover rules.
+Corporate PowerShell policies may require IT approval; this launcher does not
+change system execution policies. Bloomberg calibration remains unchanged.
+
 The script automatically:
 1. Verifies Python 3.10+ installation.
 2. Silently installs required packages (`pip install -r requirements.txt`).
