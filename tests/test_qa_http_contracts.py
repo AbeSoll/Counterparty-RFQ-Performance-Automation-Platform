@@ -85,3 +85,11 @@ def test_unknown_post_route_is_json_404(api):
     assert status == 404
     assert headers['Content-Type'].startswith('application/json')
     assert isinstance(body.get('error'), str)
+
+
+def test_unknown_get_route_is_json_404(api):
+    status, headers, body = request(api, 'GET', '/api/qa-nonexistent')
+    assert status == 404
+    assert headers['Content-Type'].startswith('application/json')
+    assert isinstance(body.get('error'), str)
+

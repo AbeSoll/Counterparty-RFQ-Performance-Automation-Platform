@@ -923,6 +923,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             runner = get_local_capture_runner()
             return self._json_response({'capture': runner.snapshot(), 'readiness': runner.readiness()})
 
+        if path.startswith("/api/"):
+            return self._json_response({"error": f"Endpoint not found: {path}", "code": "not_found"}, status=404)
+
         return super().do_GET()
 
     @synchronized
@@ -1020,6 +1023,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/export":
             return self._handle_export()
+
+        if path.startswith("/api/"):
+            return self._json_response({"error": f"Endpoint not found: {path}", "code": "not_found"}, status=404)
 
         self.send_error(404)
 
