@@ -59,6 +59,11 @@ class TestSummaryLogic(unittest.TestCase):
         self.assertIn("matched.filter(r => r.isda_category === 'Non-ISDA')", script)
         self.assertLess(script.index("lastData=data;"), script.index("historical(data);", script.index("lastData=data;")))
 
+    def test_frontend_assets_disable_browser_cache(self):
+        source = (ROOT / "web_app.py").read_text(encoding="utf-8")
+        self.assertIn('path.endswith((".html", ".js", ".css"))', source)
+        self.assertIn('Cache-Control", "no-store, no-cache, must-revalidate, max-age=0', source)
+
 
 if __name__ == "__main__":
     unittest.main()
