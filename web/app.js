@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.15.2';
+const FRONTEND_VERSION = '2026.09.23.1';
 let revisionTokens = null;
 let parseRevisionTokens = null;
 let bbgDraft = null;
@@ -4485,7 +4485,11 @@ function renderMonthlyCumulativeDashboard(data) {
 
   if (statSessions) statSessions.textContent = `${summary.total_sessions || 0} Pricing Days`;
   if (statStructs) statStructs.textContent = `${summary.total_structures || 0} Structures`;
-  if (statCPs) statCPs.textContent = `${summary.active_cps_count || 0} / ${(summary.rankings || []).length} Active`;
+  if (statCPs) {
+    const rankedCPCount = Array.isArray(data.rankings) ? data.rankings.length : 0;
+    statCPs.textContent = `${summary.active_cps_count || 0} / ${rankedCPCount} CPs`;
+    statCPs.title = 'Counterparties that submitted at least one quote in the selected scope / counterparties evaluated.';
+  }
 
   if (statAvgDelta) {
     const dVal = summary.avg_market_delta_bbg;

@@ -35,6 +35,9 @@ class TestSummaryLogic(unittest.TestCase):
         self.assertIn("market_delta_observation_count", script)
         self.assertIn("Market Insight Score", html)
         self.assertIn('id="monthlyRankingStatus"', html)
+        self.assertIn("CPs With Quotes", html)
+        self.assertIn("Array.isArray(data.rankings) ? data.rankings.length : 0", script)
+        self.assertNotIn("(summary.rankings || []).length", script)
 
     def test_bbg_linked_fields_and_tier_styles_are_loaded(self):
         html = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
