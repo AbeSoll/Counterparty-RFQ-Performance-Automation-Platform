@@ -51,6 +51,36 @@ inferred migration baselines rather than reconstructed facts.
 | `counterparties`, legacy quote/response/benchmark tables | Compatibility reads and migration evidence | Keep until a planned migration removes every reader |
 | `workbook_sources`, `import_previews`, `import_batches` | Controlled recovery importer staging | Do not use in normal FO flow; clean only uncommitted unreferenced staging |
 
+### Schema 9: flexible-structure foundation
+
+The updated repository migrates schema 8 to 9 on initialisation. This is an
+additive foundation, not activation of the new RFQ workflow. Five immutable
+revision-child tables retain the v2 contract, delivery periods, exact structures,
+CP quotes and benchmarks: `revision_contracts`, `revision_delivery_periods`,
+`revision_exact_structures`, `revision_exact_quotes` and
+`revision_exact_benchmarks`. Financial values use exact decimal text; the
+structure's month schedule and exact strikes distinguish equal-width spreads.
+Foreign keys, uniqueness checks and revision-seal triggers protect these rows.
+
+The migration takes a validated SQLite backup, including committed WAL data,
+under `migration-backups/schema-8-flexible-<id>.db` beside the local database,
+before transactional DDL. It never rewrites old snapshots, hashes or quote
+rows. Existing reads remain unchanged; a separate versioned read adapter exposes
+legacy terms as unverified instead of guessing missing strikes or leg prices.
+Normal UI callers remain on the legacy workflow; v2 repository operations need
+an explicit internal opt-in until the later phases are ready.
+
+Upgrade all laptops before handing over schema-9 snapshots. Updated OneDrive
+transport rejects unsupported schemas and manifest/database version mismatch;
+already distributed older launchers do not gain that protection automatically.
+Recovery uses a validated pre-migration backup, not destructive down-migration.
+Stop database users and retain the current image before a restore: restoring an
+older backup would otherwise omit subsequent writes. The development tests use
+temporary databases and do not migrate the operational database.
+
+See [Phase 1 evidence and deployment limits](flexible-rfq-structures-phased-plan.md#10-phase-1-implementation-and-verification--24-september-2026)
+for the test scope and remaining rollout gates.
+
 The retired Desktop API and pasted BOP-identifier workflow is no longer an
 active UI path. Its old endpoint returns `410 Gone`, and the current Bloomberg
 path is attended OVML screen capture or manual benchmark entry. Nullable

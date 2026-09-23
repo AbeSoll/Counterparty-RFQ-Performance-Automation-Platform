@@ -27,6 +27,8 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from rfq_platform.infrastructure.schema import read_schema_version, require_supported_schema
+
 
 ROOT = Path(__file__).resolve().parent
 MANIFEST_SCHEMA = "rfq-onedrive-snapshot-v1"
@@ -170,6 +172,12 @@ def validate_database(path: Path, *, immutable: bool = False) -> dict[str, Any]:
                 "SELECT value FROM schema_metadata WHERE key='schema_version'"
             ).fetchone()
             schema_version = str(row[0]) if row else "unknown"
+            try:
+                if row is None:
+                    raise ValueError("The RFQ database schema version is missing")
+                require_supported_schema(read_schema_version(connection))
+            except ValueError as exc:
+                raise OneDriveStateError(str(exc)) from exc
     except sqlite3.Error as exc:
         raise OneDriveStateError(f"Cannot validate SQLite database: {exc}") from exc
     return {
@@ -266,6 +274,13 @@ def _load_manifest(shared_dir: Path) -> dict[str, Any] | None:
         raise OneDriveStateError("OneDrive latest manifest has no snapshot name.")
     if not isinstance(checksum, str) or len(checksum) != 64:
         raise OneDriveStateError("OneDrive latest manifest has no valid SHA-256 checksum.")
+    try:
+        schema_version = int(manifest.get("database_schema_version", ""))
+        if schema_version < 1:
+            raise ValueError("OneDrive snapshot has an invalid database schema version")
+        require_supported_schema(schema_version)
+    except (ValueError, TypeError) as exc:
+        raise OneDriveStateError(f"Cannot use the OneDrive snapshot: {exc}") from exc
     return manifest
 
 
@@ -283,7 +298,9 @@ def _manifest_snapshot(shared_dir: Path, manifest: dict[str, Any]) -> Path:
         raise OneDriveStateError("OneDrive snapshot checksum does not match its manifest.")
     # Published snapshots are closed, standalone database images. Immutable
     # mode prevents SQLite from creating WAL/SHM files inside OneDrive.
-    validate_database(candidate, immutable=True)
+    details = validate_database(candidate, immutable=True)
+    if str(manifest.get("database_schema_version")) != details["schema_version"]:
+        raise OneDriveStateError("OneDrive snapshot schema does not match its manifest.")
     return candidate
 
 

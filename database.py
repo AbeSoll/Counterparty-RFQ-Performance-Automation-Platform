@@ -11,9 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
 
 from rfq_platform.domain.rules import CANONICAL_CPS, CP_CLASSIFICATION
-
-
-SCHEMA_VERSION = 8
+from rfq_platform.infrastructure.schema import SCHEMA_VERSION, read_schema_version, require_supported_schema
 
 
 class LegacySQLiteSessionRepository:
@@ -40,6 +38,9 @@ class LegacySQLiteSessionRepository:
 
     def _initialise(self) -> None:
         with self._connection() as connection:
+            # This legacy initializer is also used by migration tests/tools.
+            # It must never downgrade or reseed a revision-backed database.
+            require_supported_schema(read_schema_version(connection), maximum=6)
             connection.execute("PRAGMA journal_mode = WAL")
             connection.executescript(
                 """
@@ -903,5 +904,9 @@ from revision_store import RevisionRepositoryMixin
 
 
 class SQLiteSessionRepository(RevisionRepositoryMixin, LegacySQLiteSessionRepository):
-    pass
+    def __init__(self, db_path: Path, *, enable_flexible_structures: bool = False):
+        # Internal opt-in only. The current HTTP application does not enable it
+        # until its composer/parser/comparison paths are implemented and tested.
+        self.enable_flexible_structures = enable_flexible_structures
+        super().__init__(db_path)
 

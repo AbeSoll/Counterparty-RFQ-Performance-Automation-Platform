@@ -10,6 +10,7 @@ import uuid
 from rfq_platform.domain.rules import canonical_cp_name
 from rfq_platform.domain.counterparties import session_directory
 from workbook_import.models import ImportFailure
+from rfq_platform.infrastructure.schema import read_schema_version, require_supported_schema
 
 
 def today():
@@ -18,14 +19,20 @@ def today():
 
 def migrate(repository):
     with repository._connection() as db:
-        if db.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()[0] == '8':
+        version = read_schema_version(db)
+        require_supported_schema(version)
+        if version >= 8:
             return
+        if version != 7:
+            raise ValueError('Counterparty migration requires schema 7')
         backup_dir = repository.db_path.parent / 'migration-backups'
         backup_dir.mkdir(exist_ok=True)
         with closing(sqlite3.connect(backup_dir / ('schema-7-directory-' + uuid.uuid4().hex + '.db'))) as backup:
             db.backup(backup)
         db.execute('BEGIN IMMEDIATE')
-        if db.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()[0] == '8':
+        version = read_schema_version(db)
+        require_supported_schema(version)
+        if version >= 8:
             return
         db.execute('''CREATE TABLE counterparty_changes (
             id INTEGER PRIMARY KEY, code TEXT NOT NULL REFERENCES counterparties(code),

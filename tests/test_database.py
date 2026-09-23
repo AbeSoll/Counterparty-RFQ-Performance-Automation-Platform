@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from session_manager import SessionManager
-from database import SQLiteSessionRepository, LegacySQLiteSessionRepository
+from database import SQLiteSessionRepository, LegacySQLiteSessionRepository, SCHEMA_VERSION
 
 
 class TestSQLitePersistence(unittest.TestCase):
@@ -150,7 +150,7 @@ class TestSQLitePersistence(unittest.TestCase):
             connection.close()
 
         self.assertEqual(rows, [("20260821-01", 1), ("20260821-02", 2)])
-        self.assertEqual(version, "8")
+        self.assertEqual(version, str(SCHEMA_VERSION))
         self.assertIn("idx_rfq_sessions_date_sequence", indexes)
         self.assertNotIn("idx_rfq_sessions_one_active_date", indexes)
 
@@ -213,7 +213,7 @@ class TestSQLitePersistence(unittest.TestCase):
             }
         finally:
             connection.close()
-        self.assertEqual(version, "8")
+        self.assertEqual(version, str(SCHEMA_VERSION))
         self.assertTrue(
             {"source_type", "source_session_id", "inherited_at"}.issubset(columns)
         )

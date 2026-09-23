@@ -18,10 +18,12 @@ def commit_preview(service, preview_id, expected_version, idempotency_key):
         raise ImportFailure('INVALID_REQUEST','A valid preview ID and integer expected_version are required.',400)
     request_hash=token([preview_id,expected_version])
     # Import dynamically to avoid database/reviewer bootstrap cycles.
-    from database import SQLiteSessionRepository
+    from database import SQLiteSessionRepository, SCHEMA_VERSION
     with service.store.connection() as db:
         version = db.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()
-        if not version or version[0]!='8': raise ImportFailure('REVISION_SCHEMA_REQUIRED','Start the updated application to migrate RFQ revisions.',409)
+        # Retained legacy import/recovery compatibility; this does not re-enable
+        # workbook-upload UI or allow imports into explicit-structure sessions.
+        if not version or version[0] not in ('8', str(SCHEMA_VERSION)): raise ImportFailure('REVISION_SCHEMA_REQUIRED','Start the updated application to migrate RFQ revisions.',409)
         previous=db.execute('SELECT * FROM import_batches WHERE idempotency_key=? OR preview_id=?',(idempotency_key,preview_id)).fetchone()
         if previous:
             if previous['request_hash']!=request_hash: raise ImportFailure('IDEMPOTENCY_CONFLICT','The key or preview already identifies a different commit request.',409)

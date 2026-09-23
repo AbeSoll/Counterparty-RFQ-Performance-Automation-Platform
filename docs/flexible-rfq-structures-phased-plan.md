@@ -1,6 +1,6 @@
 # Flexible RFQ tenors and multi-structure sessions: phased delivery plan
 
-**Status:** Phase 0 technical package prepared: draft contract and synthetic reference fixtures. Business validation is partial; the new application workflow is not implemented.  
+**Status:** Phase 1 domain/storage foundation implemented, with an internal opt-in gate and temporary-database verification. The new user-facing workflow is not enabled. Business-policy gates remain open; see Section 10 for evidence and limits.
 **Owner for business sign-off:** Front Office / GCEM.  
 **Last reviewed:** 24 September 2026.  
 **Delivery rule:** Finish and review one phase, then wait for explicit approval before starting the next. Keep the existing RFQ workflow available until the new path passes UAT.
@@ -33,7 +33,7 @@ Scope for the first implementation is **ICE Brent APO put spreads** with a bough
 | Live/historical comparison | `dashboard_metrics.py`, `analytics_engine.py`, `web/analytics.js`, `web/treasury_dashboard.js`, and `web/ranking.js` use tenor/band matching in several paths. | Rankings, deltas, response coverage, trends, pairwise evidence, and exports need the same structure identity and eligibility policy. |
 | Excel | `excel_writer.py` retains a legacy eight-block template and a separate evidence-sheet route. | A fixed layout cannot faithfully represent arbitrary structures. Do not drop rows or force incompatible sessions into the old template. |
 
-This is a cross-cutting model change, not only a UI expansion. Preserve the current ATM-minus-band workflow as a compatible legacy mode; do not infer that an old `ATM` label was an explicitly requested execution strike when historical evidence does not say so.
+The table describes the baseline/user-facing gaps. Phase 1 now adds a separate versioned exact-structure domain/storage path (Section 10); the composer, parser, Bloomberg jobs, analytics and exports still use their existing workflow. This is a cross-cutting model change, not only a UI expansion. Preserve the current ATM-minus-band workflow as a compatible legacy mode; do not infer that an old `ATM` label was an explicitly requested execution strike when historical evidence does not say so.
 
 ## 3. Target contract draft (Phase 0)
 
@@ -91,7 +91,8 @@ Each phase ends with a short demo, test evidence and an explicit FO/Codex go/no-
 | Phase | Current delivery status |
 |---|---|
 | 0 — Contract and examples | Technical reference package prepared; net-only policy confirmed. Volume/strip convention, actual clipboard evidence and Bloomberg examples still need validation. No full FO sign-off claimed. |
-| 1–7 — Application implementation and rollout | Not started under this plan. Existing application code, schema and operational data are unchanged by Phase 0. |
+| 1 — Domain, compatibility and storage | Implemented behind an internal opt-in; schema 9 is additive and backup-first. Domain/storage tests use disposable databases. No operational database was migrated during development. See Section 10. |
+| 2–7 — Application workflow and rollout | Not started. Wait for user approval before Phase 2; new-mode UI, parsing, Bloomberg capture, comparisons and exports are not enabled. |
 
 ### Phase 0 — Business contract and representative evidence
 
@@ -257,4 +258,31 @@ No external AI/OCR service, model training, auto-approval or live financial-data
 | Custom/non-consecutive months and OVML strip behaviour | Data model can retain explicit months; capture support needs real workstation evidence before Phase 4 sign-off. |
 | Overall score across unlike alternatives | Pending Phase 6 policy; exact-structure detail comes first. |
 
-**Phase boundary:** the technical package is ready for review, not full FO sign-off. Do not change the database, existing quotes or runtime workflow in this phase. Phase 1 can begin only after explicit user go-ahead; unresolved policies must remain explicit, carried-forward release gates rather than guessed defaults.
+**Phase 0 boundary (historical):** the technical package was ready for review, not full FO sign-off. The user subsequently authorised Phase 1 on 24 September 2026. Unresolved policies remain explicit, carried-forward release gates rather than guessed defaults.
+
+## 10. Phase 1 implementation and verification — 24 September 2026
+
+### Delivered foundation
+
+- [Domain primitives](../rfq_platform/domain/structures.py): explicit delivery-month schedules, month/quarter/half-year/calendar presets, custom schedules, sparse requests and exact-decimal put-spread terms. Economic identity includes the month/quantity schedule and exact strikes, not width or display label. Unsupported payoff fields are rejected rather than silently discarded.
+- [Versioned snapshots and read adapter](../rfq_platform/domain/structure_snapshot.py): v2 CP/benchmark records retain supplied net, optional legs, swap, source/review evidence and original numeric spellings. Calculated net is separate. Net-only approval is supported with confirmed terms and reviewer/time evidence; unresolved arithmetic discrepancies cannot be approved. This is not a full comparison-eligibility engine.
+- [Schema-9 storage](../rfq_platform/infrastructure/structure_storage.py): additive `revision_contracts`, `revision_delivery_periods`, `revision_exact_structures`, `revision_exact_quotes` and `revision_exact_benchmarks`, linked to the existing immutable revision root. Exact financial values use decimal text; foreign keys, unique identities and seal/freeze triggers protect evidence.
+- [Repository integration](../revision_store.py): existing v1 load results and hashes remain unchanged. `load_structure_snapshot()` projects either version without rewriting history or inventing legacy strikes. Internal callers must explicitly opt into `SQLiteSessionRepository(..., enable_flexible_structures=True)` to create/edit v2; the current HTTP application does not opt in. Legacy-only reads, writes and deletes reject v2 contracts.
+- [OneDrive compatibility checks](../onedrive_state.py): validate the database and manifest schema before restoration/publication; refuse future schemas and manifest/database version disagreement. The retained recovery-import compatibility check accepts the current schema without re-enabling workbook upload.
+
+### Migration and deployment boundary
+
+Starting the updated backend against schema 8 will automatically attempt migration to **schema 9**, even while v2 UI remains disabled. Before any new-table DDL, the migration checks integrity and writes a SQLite backup including committed WAL contents to `migration-backups/schema-8-flexible-<id>.db` beside that local database. DDL and the schema-version update are transactional. Reopening schema 9 does not repeat the migration or backup. Legacy revisions, hashes, CP snapshots and source evidence are not backfilled or deleted.
+
+Update **all operator/viewer laptops before publishing or handing over schema-9 snapshots**. A genuinely old launcher cannot receive these new transport checks retroactively. Tests simulate a client supporting only schema 8; they are not real two-laptop OneDrive UAT. Older repository code rejects a newer schema, but do not depend on an old launcher to protect its local restore target.
+
+Rollback is by validated backup, not by dropping new tables or lowering the schema number. Stop all processes using the target database, retain a separate current-state backup, and restore the pre-migration image to a separate local path for verification first. A pre-migration backup cannot contain later writes; reconcile those before any operational replacement. No live restore or operational database migration was performed in this phase.
+
+### Verification and remaining release gates
+
+- [Domain tests](../tests/test_flexible_rfq_domain.py) and [storage tests](../tests/test_flexible_rfq_storage.py) exercise exact same-width identities, 16-structure/partial round trips, optional legs, decimal preservation, approval validation, source revisions, frozen categories and optimistic edit conflicts.
+- Migration tests compare fresh and upgraded schemas, preserve old eight-structure reads and table contents, check foreign keys/integrity, inject backup/DDL failures, and restore a WAL-inclusive backup before reapplying migration. Snapshot tests cover operator/viewer replicas and reject newer schemas without publishing them.
+- All flexible-RFQ tests, including Phase 0 fixtures, pass: **53 tests**. Run `python -B -m unittest discover -s tests -p 'test_flexible_rfq_*.py' -v` with a working Python interpreter.
+- Wider regression verification uses `python -B scripts/run_isolated_qa.py --legacy-fixtures` (requires pytest and pytest-cov). The harness copies source and tracked golden JSON into a disposable workspace, not operational SQLite. Result: **737 passed, 1 failed, 309 subtests passed**. The failure is `test_analytics_mathematical_engine_execution`: its required `data/sessions/20260824-01.json` is not tracked in Git and is absent from the isolated workspace. No financial expectation was changed, no operational file was copied to satisfy it, and the full suite is **not** claimed green. Restore an approved reproducible fixture before closing that regression gate.
+
+No browser/terminal UAT, production migration, new parser activation, historical ranking change or new Excel layout is claimed here. Custom month schedules can be stored, but Bloomberg support for them is still a Phase 4 gate. Quantity/basis conventions, tolerance and timestamp/firmness policy still require business confirmation. **Stop here; Phase 2 requires explicit go-ahead.**

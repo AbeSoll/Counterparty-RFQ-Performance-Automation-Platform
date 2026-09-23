@@ -9,6 +9,7 @@ from datetime import date, timedelta
 
 from counterparty_store import directory, save_change, today
 from session_manager import SessionManager
+from database import SCHEMA_VERSION
 from dashboard_metrics import comparison, history, history_combined
 from analytics_engine import calculate_monthly_summary
 from workbook_import.models import ImportFailure
@@ -126,7 +127,7 @@ class CounterpartyDirectoryTests(unittest.TestCase):
         # baseline supplements their snapshots without modifying sealed evidence.
         upgraded = SQLiteSessionRepository(other)
         with upgraded._connection() as db:
-            self.assertEqual(db.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()[0], '8')
+            self.assertEqual(db.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()[0], str(SCHEMA_VERSION))
             count = db.execute('SELECT COUNT(*) FROM counterparty_changes').fetchone()[0]
         SQLiteSessionRepository(other)
         with upgraded._connection() as db:

@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from business_rules import CANONICAL_CPS
-from database import LegacySQLiteSessionRepository, SQLiteSessionRepository
+from database import LegacySQLiteSessionRepository, SQLiteSessionRepository, SCHEMA_VERSION
 from revision_store import mutation_expected
 from test_workbook_import import known_cells, workbook_bytes
 from workbook_import.commit import commit_preview, export_batch, get_batch
@@ -84,13 +84,13 @@ class TestPhase4Commit(unittest.TestCase):
             v = conn.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()[0]
             self.assertEqual(v, "6")
 
-        # Instantiate SQLiteSessionRepository to trigger schema-8 migration
+        # Instantiate SQLiteSessionRepository to run the complete migration chain.
         repo = SQLiteSessionRepository(v6_path)
 
         with sqlite3.connect(v6_path) as conn:
             conn.row_factory = sqlite3.Row
             v7 = conn.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone()[0]
-            self.assertEqual(v7, "8")
+            self.assertEqual(v7, str(SCHEMA_VERSION))
 
             # Check backup directory created
             backup_files = list((self.temp_dir / "migration-backups").glob("schema-6-*.db"))

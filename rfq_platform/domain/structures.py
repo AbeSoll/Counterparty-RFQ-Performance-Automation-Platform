@@ -1,0 +1,264 @@
+"""Exact-strike RFQ primitives. Pure domain code; no storage or desktop access.
+
+The v2 path is deliberately separate from legacy tenor/band parsing. A period
+label is presentation, a structure ID is linkage, and economic terms determine
+comparability. No volume, timestamp or missing-price inference happens here.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation, localcontext
+import hashlib
+import json
+import re
+
+
+STRUCTURE_SCHEMA_VERSION = 2
+PRODUCT = "BRENT_APO_PUT_SPREAD"
+QUOTE_UNIT = "USD/bbl"
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def identifier(value, field="id"):
+    if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,127}", value):
+        raise ValueError(f"{field} must be a stable, non-empty identifier (maximum 128 characters)")
+    return value
+
+
+def decimal_value(value, field, *, optional=False, positive=False):
+    if value is None and optional:
+        return None
+    # JSON floats have already lost the original decimal spelling. New callers
+    # must submit decimal strings (integers remain exact). Legacy reads adapt
+    # their recorded numbers separately, without rewriting source evidence.
+    if isinstance(value, bool) or not isinstance(value, (str, int, Decimal)):
+        raise ValueError(f"{field} must be an exact decimal string")
+    try:
+        number = Decimal(value)
+    except (InvalidOperation, ValueError):
+        raise ValueError(f"{field} must be a finite decimal") from None
+    if (not number.is_finite() or len(number.as_tuple().digits) > 28
+            or abs(number.as_tuple().exponent) > 28 or number.adjusted() > 27):
+        raise ValueError(f"{field} must be finite with at most 28 digits/decimal places")
+    if positive and number <= 0:
+        raise ValueError(f"{field} must be positive")
+    return number
+
+
+def decimal_text(value):
+    if value is None:
+        return None
+    if value == 0:
+        return "0"
+    text = format(value, "f")
+    return text.rstrip("0").rstrip(".") if "." in text else text
+
+
+def exact_difference(left, right):
+    # Do not let the process-wide Decimal context round stored financial terms.
+    with localcontext() as context:
+        context.prec = 100
+        return left - right
+
+
+def canonical_json(value):
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def fingerprint(value, version):
+    return hashlib.sha256((version + "\n" + canonical_json(value)).encode("utf-8")).hexdigest()
+
+
+def preset_months(label):
+    """Expand a year-bearing month/Q/H/Cal label; never infer a missing year.
+
+    Two-digit years explicitly follow the existing application's 2000–2099
+    convention. Custom or yearless labels require supplied delivery_months.
+    """
+    if not isinstance(label, str):
+        raise ValueError("A period label is required")
+    text = re.sub(r"[\s'’\-]", "", label).upper()
+    match = re.fullmatch(r"([A-Z]{3}|Q[1-4]|[12]H|H[12]|CAL)(\d{2}|\d{4})", text)
+    if not match:
+        raise ValueError("Period needs explicit months or a supported label with a year")
+    token, raw_year = match.groups()
+    year = int(raw_year) + (2000 if len(raw_year) == 2 else 0)
+    if not 1 <= year <= 9999:
+        raise ValueError("Invalid delivery year")
+    names = [name.upper() for name in MONTHS]
+    if token in names:
+        start, count = names.index(token) + 1, 1
+    elif token.startswith("Q"):
+        start, count = (int(token[1]) - 1) * 3 + 1, 3
+    elif token in ("1H", "H1", "2H", "H2"):
+        start, count = (1, 6) if "1" in token else (7, 6)
+    elif token == "CAL":
+        start, count = 1, 12
+    else:
+        raise ValueError("Unsupported period preset; supply explicit months")
+    return tuple(f"{year:04d}-{month:02d}" for month in range(start, start + count))
+
+
+@dataclass(frozen=True)
+class DeliveryPeriod:
+    period_id: str
+    label: str
+    delivery_months: tuple[str, ...]
+    monthly_quantities_bbl: tuple[Decimal, ...] | None = None
+
+    def __post_init__(self):
+        identifier(self.period_id, "period_id")
+        if not isinstance(self.label, str) or not self.label.strip() or len(self.label) > 128:
+            raise ValueError("A delivery label of 1–128 characters is required")
+        if not isinstance(self.delivery_months, (tuple, list)) or not self.delivery_months:
+            raise ValueError("An explicit delivery month schedule is required")
+        months = tuple(self.delivery_months)
+        for month in months:
+            if not isinstance(month, str) or not re.fullmatch(r"\d{4}-\d{2}", month):
+                raise ValueError("Delivery months must use YYYY-MM")
+            date.fromisoformat(month + "-01")
+        if months != tuple(sorted(set(months))):
+            raise ValueError("Delivery months must be unique and chronological")
+        object.__setattr__(self, "delivery_months", months)
+        # Recognised preset labels cannot contradict their saved schedule.
+        try:
+            preset = preset_months(self.label)
+        except ValueError:
+            preset = None
+        if preset is not None and preset != months:
+            raise ValueError("Period label conflicts with its explicit delivery months")
+        if self.monthly_quantities_bbl is not None:
+            if not isinstance(self.monthly_quantities_bbl, (tuple, list)) or len(self.monthly_quantities_bbl) != len(months):
+                raise ValueError("Quantity schedule must have one value for every delivery month")
+            quantities = tuple(decimal_value(v, "monthly_quantity_bbl", positive=True)
+                               for v in self.monthly_quantities_bbl)
+            object.__setattr__(self, "monthly_quantities_bbl", quantities)
+
+    @classmethod
+    def from_dict(cls, row):
+        if not isinstance(row, dict) or set(row) - cls.__dataclass_fields__.keys():
+            raise ValueError("Unsupported delivery-period fields; do not silently discard terms")
+        if not {"period_id", "label", "delivery_months"} <= row.keys():
+            raise ValueError("period_id, label and delivery_months are required")
+        return cls(row["period_id"], row["label"], row["delivery_months"], row.get("monthly_quantities_bbl"))
+
+    def to_dict(self):
+        return dict(period_id=self.period_id, label=self.label, delivery_months=list(self.delivery_months),
+                    monthly_quantities_bbl=None if self.monthly_quantities_bbl is None else
+                    [decimal_text(v) for v in self.monthly_quantities_bbl])
+
+
+@dataclass(frozen=True)
+class PutSpreadStructure:
+    structure_id: str
+    period_id: str
+    buy_put_strike: Decimal
+    sell_put_strike: Decimal
+    quote_basis: str | None = None
+    settlement_convention: str | None = None
+    product: str = PRODUCT
+    quote_unit: str = QUOTE_UNIT
+    strike_mode: str = "EXPLICIT_STRIKES"
+
+    def __post_init__(self):
+        identifier(self.structure_id, "structure_id")
+        identifier(self.period_id, "period_id")
+        for field in ("buy_put_strike", "sell_put_strike"):
+            object.__setattr__(self, field, decimal_value(getattr(self, field), field, positive=True))
+        if self.buy_put_strike <= self.sell_put_strike:
+            raise ValueError("Bought put strike must exceed sold put strike")
+        if self.product != PRODUCT or self.quote_unit != QUOTE_UNIT or self.strike_mode != "EXPLICIT_STRIKES":
+            raise ValueError("The new path currently supports explicit-strike Brent APO put spreads in USD/bbl only")
+        for field in ("quote_basis", "settlement_convention"):
+            value = getattr(self, field)
+            if value is not None and (not isinstance(value, str) or not value.strip() or len(value) > 256):
+                raise ValueError(f"{field} must be supplied text or null when unknown")
+
+    @property
+    def width(self):
+        return exact_difference(self.buy_put_strike, self.sell_put_strike)
+
+    @classmethod
+    def from_dict(cls, row):
+        if not isinstance(row, dict) or set(row) - cls.__dataclass_fields__.keys():
+            raise ValueError("Unsupported put-spread fields; other payoff types need a separate contract")
+        if not {"structure_id", "period_id", "buy_put_strike", "sell_put_strike"} <= row.keys():
+            raise ValueError("Structure ID, period ID and both requested strikes are required")
+        return cls(**row)
+
+    def to_dict(self):
+        return {field: decimal_text(getattr(self, field)) if field in ("buy_put_strike", "sell_put_strike")
+                else getattr(self, field) for field in self.__dataclass_fields__}
+
+    def economic_terms(self, period):
+        if self.period_id != period.period_id:
+            raise ValueError("Structure refers to a different delivery period")
+        terms = self.to_dict()
+        for field in ("structure_id", "period_id"):
+            terms.pop(field)
+        terms.update(delivery_months=list(period.delivery_months),
+                     monthly_quantities_bbl=period.to_dict()["monthly_quantities_bbl"])
+        return terms
+
+    def economic_key(self, period):
+        return fingerprint(self.economic_terms(period), "rfq-economic-structure-v2")
+
+
+@dataclass(frozen=True)
+class QuoteValues:
+    """Supplied financial values only. Calculated net never replaces quoted net."""
+    net_premium: Decimal | None = None
+    buy_leg_premium: Decimal | None = None
+    sell_leg_premium: Decimal | None = None
+    swap_ref: Decimal | None = None
+
+    def __post_init__(self):
+        for field in self.__dataclass_fields__:
+            number = decimal_value(getattr(self, field), field, optional=True)
+            if field != "swap_ref" and number is not None and number < 0:
+                raise ValueError(f"{field} cannot be negative for this bought put-spread quote")
+            object.__setattr__(self, field, number)
+
+    @property
+    def calculated_net(self):
+        if self.buy_leg_premium is None or self.sell_leg_premium is None:
+            return None
+        return exact_difference(self.buy_leg_premium, self.sell_leg_premium)
+
+    @property
+    def arithmetic_status(self):
+        if self.calculated_net is None:
+            return "not_checkable"
+        if self.calculated_net < 0:
+            return "invalid_leg_order_or_values"
+        if self.net_premium is None:
+            return "derived_only"
+        return "consistent" if self.net_premium == self.calculated_net else "mismatch"
+
+    @classmethod
+    def from_dict(cls, row):
+        return cls(**{field: row.get(field) for field in cls.__dataclass_fields__})
+
+    def to_dict(self):
+        return {field: decimal_text(getattr(self, field)) for field in self.__dataclass_fields__}
+
+
+def validate_request(period_rows, structure_rows):
+    if not isinstance(period_rows, list) or not isinstance(structure_rows, list) or not period_rows or not structure_rows:
+        raise ValueError("At least one explicit delivery period and requested structure are required")
+    periods = [DeliveryPeriod.from_dict(row) for row in period_rows]
+    structures = [PutSpreadStructure.from_dict(row) for row in structure_rows]
+    by_id = {p.period_id: p for p in periods}
+    if len(by_id) != len(periods) or len({s.structure_id for s in structures}) != len(structures):
+        raise ValueError("Duplicate period or structure ID")
+    terms_seen = set()
+    for structure in structures:
+        if structure.period_id not in by_id:
+            raise ValueError("Structure references an unknown delivery period")
+        key = structure.economic_key(by_id[structure.period_id])
+        if key in terms_seen:
+            raise ValueError("Duplicate economic structure, even if its label or ID differs")
+        terms_seen.add(key)
+    return periods, structures

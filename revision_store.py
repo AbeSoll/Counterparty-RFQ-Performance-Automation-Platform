@@ -1,4 +1,4 @@
-"""Immutable RFQ snapshots, schema-7 migration and revision-backed compatibility reads."""
+"""Immutable RFQ snapshots, additive migrations and versioned compatibility reads."""
 from copy import deepcopy
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -12,6 +12,11 @@ from workbook_import.fingerprint import content_hash, canonicalize, FINGERPRINT_
 from workbook_import.models import ImportFailure
 from workbook_import.review import legacy_snapshot
 from counterparty_store import migrate as migrate_counterparties, directory, frozen_directory
+from rfq_platform.domain.structure_snapshot import (
+    CONTENT_VERSION, flexible_content_hash, flexible_payload, snapshot_version, structure_read_model,
+)
+from rfq_platform.infrastructure.schema import SCHEMA_VERSION, read_schema_version, require_supported_schema
+from rfq_platform.infrastructure.structure_storage import migrate as migrate_structures, insert_evidence
 
 mutation_expected = ContextVar('rfq_mutation_expected', default=None)
 
@@ -25,6 +30,8 @@ def encode(value):
 
 
 def business_payload(session, responses, ratings):
+    if session.get('structure_schema_version') == 2:
+        return flexible_payload(session, responses, ratings)['business']
     insights = [{"cp": cp, "score": r['score'], "rationale": r.get('rationale') or '',
                  "source_kind": r.get('source_type') or 'manual', "source_session_id": r.get('source_session_id'),
                  "source_revision_id": r.get('source_revision_id')} for cp, r in ratings.items()]
@@ -46,10 +53,18 @@ def imported_payload(snapshot, session_id, sequence, source, sheet):
     return {'session': session, 'approved_cps': responses, 'insight_ratings': ratings, 'business': snapshot}
 
 
-def revision_payload(db, row):
+def _check_snapshot(payload, allow_flexible):
+    version = snapshot_version(payload)
+    if version == 2 and not allow_flexible:
+        raise ValueError('Explicit-structure RFQs are not enabled in this workflow yet; use a compatible application before editing or analysing them')
+    return version
+
+
+def revision_payload(db, row, *, allow_flexible=False):
     if not row or not row['active_revision_id']: return None
     revision = db.execute('SELECT * FROM rfq_revisions WHERE revision_id=? AND session_id=?', (row['active_revision_id'], row['session_id'])).fetchone()
     result = json.loads(revision['snapshot_json'])
+    _check_snapshot(result, allow_flexible)
     result['session']['counterparty_snapshot'] = frozen_directory(db, result['session'])
     result.update(saved_at=revision['created_at'], active_revision_id=revision['revision_id'], row_version=row['row_version'])
     return result
@@ -58,15 +73,15 @@ def revision_payload(db, row):
 class RevisionRepositoryMixin:
     def _initialise(self):
         with self._connection() as db:
-            exists = db.execute("SELECT 1 FROM sqlite_master WHERE name='schema_metadata'").fetchone()
-            row = db.execute("SELECT value FROM schema_metadata WHERE key='schema_version'").fetchone() if exists else None
-            version = int(row[0]) if row else 0
-        if version > 8:
-            raise ValueError('Database schema is newer than this application')
-        if version == 8:
+            version = read_schema_version(db)
+        require_supported_schema(version)
+        if version == SCHEMA_VERSION:
             return
-        self._initialise_revisions()
-        migrate_counterparties(self)
+        if version < 7:
+            self._initialise_revisions()
+        if version < 8:
+            migrate_counterparties(self)
+        migrate_structures(self)
 
     def _initialise_revisions(self):
         with self._connection() as db:
@@ -160,15 +175,39 @@ class RevisionRepositoryMixin:
         db.execute("CREATE TRIGGER valid_active_revision BEFORE UPDATE OF active_revision_id ON rfq_sessions WHEN NEW.active_revision_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM rfq_revisions WHERE session_id=NEW.session_id AND revision_id=NEW.active_revision_id) BEGIN SELECT RAISE(ABORT,'Revision belongs to another RFQ'); END")
 
     def _append_revision(self, db, session_id, payload, *, origin='manual', reason='Manual RFQ edit', source_id=None, candidate_id=None, batch_id=None, activate=True):
+        version = _check_snapshot(payload, self.enable_flexible_structures)
+        if version == 2:
+            payload = flexible_payload(payload['session'], payload['approved_cps'], payload['insight_ratings'])
         row = db.execute('SELECT * FROM rfq_sessions WHERE session_id=?', (session_id,)).fetchone()
-        old = revision_payload(db, row)
+        old = revision_payload(db, row, allow_flexible=self.enable_flexible_structures)
+        if old and snapshot_version(old) != version:
+            raise ValueError('RFQ contract version cannot be changed in place; retain historical sessions')
         if old and all(old.get(k) == payload.get(k) for k in ('session','approved_cps','insight_ratings','business')):
             return row['active_revision_id']
         rid, stamp = uuid.uuid4().hex, utcnow()
         number = db.execute('SELECT coalesce(max(revision_number),0)+1 FROM rfq_revisions WHERE session_id=?', (session_id,)).fetchone()[0]
-        business = canonicalize(payload['business'])
+        business = payload['business'] if version == 2 else canonicalize(payload['business'])
         db.execute('INSERT INTO rfq_revisions(revision_id,session_id,revision_number,predecessor_id,content_hash,fingerprint_version,snapshot_json,origin,source_id,candidate_id,batch_id,created_at,reason) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)',
-                   (rid, session_id, number, row['active_revision_id'], content_hash(business), FINGERPRINT_VERSION, encode(payload), origin, source_id, candidate_id, batch_id, stamp, reason))
+                   (rid, session_id, number, row['active_revision_id'],
+                    flexible_content_hash(payload) if version == 2 else content_hash(business),
+                    CONTENT_VERSION if version == 2 else FINGERPRINT_VERSION,
+                    encode(payload), origin, source_id, candidate_id, batch_id, stamp, reason))
+        if version == 2:
+            insert_evidence(db, rid, payload)
+            insights = [{'cp': cp, **rating} for cp, rating in payload['insight_ratings'].items()]
+            for rating in insights:
+                rating['source_kind'] = rating.get('source_type') or 'manual'
+        else:
+            self._insert_legacy_revision_evidence(db, rid, business)
+            insights = business['insights']
+        for r in insights:
+            db.execute('INSERT INTO revision_insights VALUES(?,?,?,?,?,?,?,?)', (rid,r['cp'],r['score'],r.get('rationale'),r.get('source_kind'),r.get('source_session_id'),r.get('source_revision_id'),encode(r)))
+        db.execute('INSERT INTO revision_seals VALUES(?)',(rid,))
+        db.execute('UPDATE rfq_sessions SET active_revision_id=?,row_version=row_version+1,saved_at=? WHERE session_id=? AND row_version=?', (rid if activate else None, stamp, session_id,row['row_version']))
+        db.execute("INSERT INTO audit_events(event_type,entity_type,entity_id,payload_json,created_at) VALUES('revision_created','rfq_session',?,?,?)", (session_id,encode({'revision_id':rid,'origin':origin,'reason':reason}),stamp))
+        return rid
+
+    def _insert_legacy_revision_evidence(self, db, rid, business):
         # Include stored quote/benchmark structures even if historical requested coverage differed.
         structures = {s['tenor']+'|'+s['band']: s for s in business['structures']}
         for s in business['benchmarks'] + [q for r in business['responses'] for q in r['quotes']]: structures.setdefault(s['tenor']+'|'+s['band'], {'tenor': s['tenor'], 'band': s['band'], 'legacy_extra': True})
@@ -180,12 +219,6 @@ class RevisionRepositoryMixin:
                 db.execute('INSERT INTO revision_quotes VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', (rid, cp, q['tenor']+'|'+q['band'], *(q.get(k) for k in ('premium','premium_initial','premium_final','atm_strike','lower_strike','swap_ref','quote_type')), int(q.get('is_synthetic',False)), encode(q)))
         for b in business['benchmarks']:
             db.execute('INSERT INTO revision_benchmarks VALUES(?,?,?,?,?,?,?,?,?)', (rid,b['tenor']+'|'+b['band'],*(b.get(k) for k in ('premium','atm_strike','lower_strike','swap_ref','valuation_at','bop_id')),encode(b)))
-        for r in business['insights']:
-            db.execute('INSERT INTO revision_insights VALUES(?,?,?,?,?,?,?,?)', (rid,r['cp'],r['score'],r.get('rationale'),r.get('source_kind'),r.get('source_session_id'),r.get('source_revision_id'),encode(r)))
-        db.execute('INSERT INTO revision_seals VALUES(?)',(rid,))
-        db.execute('UPDATE rfq_sessions SET active_revision_id=?,row_version=row_version+1,saved_at=? WHERE session_id=? AND row_version=?', (rid if activate else None, stamp, session_id,row['row_version']))
-        db.execute("INSERT INTO audit_events(event_type,entity_type,entity_id,payload_json,created_at) VALUES('revision_created','rfq_session',?,?,?)", (session_id,encode({'revision_id':rid,'origin':origin,'reason':reason}),stamp))
-        return rid
 
     def _new_identity(self, db, session):
         db.execute("INSERT INTO rfq_sessions(session_id,exercise_date,exercise_sequence,commodity,session_json,saved_at) VALUES(?,?,?,?,'{}',?)",
@@ -199,13 +232,19 @@ class RevisionRepositoryMixin:
             raise ImportFailure('RFQ_CONFLICT','This RFQ changed. Reload it before saving.',409)
 
     def save(self, session, approved_cps, *, event_type='session_saved', inherit_insights=False, expected=None):
+        version = session.get('structure_schema_version', 1)
+        _check_snapshot({'snapshot_version': version}, self.enable_flexible_structures)
+        if version == 2:
+            # Validate the supplied sequence/terms before legacy sanitization
+            # could coerce a bad value to a plausible default.
+            flexible_payload(session, approved_cps, {})
         session = self._sanitize_session(session)
         with self._connection() as db:
             db.execute('BEGIN IMMEDIATE')
             row = db.execute('SELECT * FROM rfq_sessions WHERE session_id=?',(session['session_id'],)).fetchone()
             self._check_expected(row, expected)
             if row and (row['exercise_date'] != session['date'] or row['exercise_sequence'] != session['exercise_sequence']): raise ValueError('RFQ date and sequence are immutable')
-            old = revision_payload(db,row)
+            old = revision_payload(db,row, allow_flexible=self.enable_flexible_structures)
             # Directory changes never rewrite the category/panel of an existing RFQ.
             supplied_snapshot = session.get('counterparty_snapshot')
             session['counterparty_snapshot'] = (frozen_directory(db, old['session']) if old
@@ -215,7 +254,8 @@ class RevisionRepositoryMixin:
                 raise ValueError('Counterparty is not in this RFQ panel; add it to the directory before creating a new RFQ')
             if not row: self._new_identity(db,session)
             ratings = old['insight_ratings'] if old else self._inherit_ratings(db,session) if inherit_insights else {}
-            payload = {'session':session,'approved_cps':deepcopy(approved_cps),'insight_ratings':ratings,'business':business_payload(session,approved_cps,ratings)}
+            payload = (flexible_payload(session, approved_cps, ratings) if version == 2 else
+                       {'session':session,'approved_cps':deepcopy(approved_cps),'insight_ratings':ratings,'business':business_payload(session,approved_cps,ratings)})
             self._append_revision(db,session['session_id'],payload,reason=event_type)
             if not old and ratings:
                 db.execute("INSERT INTO audit_events(event_type,entity_type,entity_id,payload_json,created_at) VALUES('insight_scores_inherited','rfq_session',?,?,?)",(session['session_id'],encode({'ratings':ratings}),utcnow()))
@@ -239,12 +279,28 @@ class RevisionRepositoryMixin:
         with self._connection() as db:
             db.execute('BEGIN')
             row = db.execute('SELECT * FROM rfq_sessions WHERE session_id=? AND deleted_at IS NULL',(session_id,)).fetchone()
-            return revision_payload(db,row)
+            return revision_payload(db,row, allow_flexible=self.enable_flexible_structures)
+
+    def load_structure_snapshot(self, session_id, revision_id=None):
+        """Explicit versioned read API; the existing legacy load shape is unchanged."""
+        with self._connection() as db:
+            db.execute('BEGIN')
+            if revision_id is None:
+                row = db.execute('SELECT active_revision_id FROM rfq_sessions WHERE session_id=? AND deleted_at IS NULL', (session_id,)).fetchone()
+                revision_id = row[0] if row else None
+            row = db.execute('SELECT * FROM rfq_revisions WHERE session_id=? AND revision_id=?', (session_id, revision_id)).fetchone()
+            if not row:
+                return None
+            payload = json.loads(row['snapshot_json'])
+            payload['session']['counterparty_snapshot'] = frozen_directory(db, payload['session'])
+            result = structure_read_model(payload)
+            result.update(revision_id=row['revision_id'], content_hash=row['content_hash'], fingerprint_version=row['fingerprint_version'])
+            return result
 
     def list_range(self, date_from, date_to):
         with self._connection() as db:
             db.execute('BEGIN')
-            return {r['session_id']:revision_payload(db,r) for r in db.execute('SELECT * FROM rfq_sessions WHERE exercise_date BETWEEN ? AND ? AND deleted_at IS NULL ORDER BY exercise_date,exercise_sequence,session_id',(date_from,date_to)).fetchall()}
+            return {r['session_id']:revision_payload(db,r, allow_flexible=self.enable_flexible_structures) for r in db.execute('SELECT * FROM rfq_sessions WHERE exercise_date BETWEEN ? AND ? AND deleted_at IS NULL ORDER BY exercise_date,exercise_sequence,session_id',(date_from,date_to)).fetchall()}
 
     def list_month(self, month):
         month = month.replace('_','-')
@@ -261,6 +317,9 @@ class RevisionRepositoryMixin:
             row=db.execute('SELECT * FROM rfq_sessions WHERE session_id=?',(session_id,)).fetchone()
             if not row or row['deleted_at']: return False
             self._check_expected(row,expected)
+            # A legacy-only workflow must not tombstone a contract it cannot
+            # load/review, even if the caller already knows its session ID.
+            revision_payload(db, row, allow_flexible=self.enable_flexible_structures)
             db.execute('UPDATE rfq_sessions SET active_revision_id=NULL,deleted_at=?,row_version=row_version+1 WHERE session_id=?',(utcnow(),session_id))
             db.execute("INSERT INTO audit_events(event_type,entity_type,entity_id,payload_json,created_at) VALUES('session_deleted','rfq_session',?,?,?)",(session_id,encode({'prior_revision_id':row['active_revision_id']}),utcnow()))
             return True
@@ -269,7 +328,7 @@ class RevisionRepositoryMixin:
         cp_codes = cp_codes if cp_codes is not None else frozen_directory(db, session)
         result={}
         for row in db.execute('SELECT * FROM rfq_sessions WHERE deleted_at IS NULL AND (exercise_date<? OR (exercise_date=? AND exercise_sequence<?)) ORDER BY exercise_date DESC,exercise_sequence DESC',(session['date'],session['date'],session['exercise_sequence'])).fetchall():
-            payload=revision_payload(db,row)
+            payload=revision_payload(db,row, allow_flexible=self.enable_flexible_structures)
             for cp,r in (payload or {}).get('insight_ratings',{}).items():
                 if cp in cp_codes and cp not in result:
                     result[cp]={**r,'session_id':session['session_id'],'source_type':'inherited','source_session_id':row['session_id'],'source_revision_id':row['active_revision_id'],'inherited_at':utcnow()}
@@ -280,7 +339,7 @@ class RevisionRepositoryMixin:
             db.execute('BEGIN IMMEDIATE')
             row=db.execute('SELECT * FROM rfq_sessions WHERE session_id=?',(session_id,)).fetchone()
             self._check_expected(row,expected)
-            payload=revision_payload(db,row)
+            payload=revision_payload(db,row, allow_flexible=self.enable_flexible_structures)
             if not payload: raise ValueError('RFQ not found')
             edit(db,payload)
             payload['business']=business_payload(payload['session'],payload['approved_cps'],payload['insight_ratings'])
@@ -317,7 +376,7 @@ class RevisionRepositoryMixin:
             result=[]
             for sid in dict.fromkeys(session_ids):
                 row=db.execute('SELECT * FROM rfq_sessions WHERE session_id=? AND deleted_at IS NULL',(sid,)).fetchone()
-                result.extend({**r,'score':float(r['score'])} for r in (revision_payload(db,row) or {}).get('insight_ratings',{}).values())
+                result.extend({**r,'score':float(r['score'])} for r in (revision_payload(db,row, allow_flexible=self.enable_flexible_structures) or {}).get('insight_ratings',{}).values())
             return result
 
     def list_revisions(self, session_id):
@@ -359,6 +418,7 @@ class RevisionRepositoryMixin:
             rev = db.execute('SELECT * FROM rfq_revisions WHERE session_id=? AND revision_id=?', (session_id, revision_id)).fetchone()
             if not rev: return None
             payload = json.loads(rev['snapshot_json'])
+            _check_snapshot(payload, self.enable_flexible_structures)
             payload['session']['counterparty_snapshot'] = frozen_directory(db, payload['session'])
             session = db.execute('SELECT * FROM rfq_sessions WHERE session_id=?', (session_id,)).fetchone()
             payload.update(
