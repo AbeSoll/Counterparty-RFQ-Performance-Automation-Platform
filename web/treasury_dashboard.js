@@ -1181,8 +1181,11 @@
     const urlParams = readUrlParams();
     let activeCps = new Set(urlParams.cps && urlParams.cps.length ? urlParams.cps : matched.slice(0,4).map(r=>r.cp));
 
-    const isdaMatched = matched.filter(r => getCpClassification(r.cp) === 'ISDA');
-    const nonIsdaMatched = matched.filter(r => getCpClassification(r.cp) === 'Non-ISDA');
+    // Use the classification carried by this historical result. Reading via
+    // lastData here is unsafe during the first render because lastData is only
+    // the previously completed response (or null while loading).
+    const isdaMatched = matched.filter(r => r.isda_category === 'ISDA');
+    const nonIsdaMatched = matched.filter(r => r.isda_category === 'Non-ISDA');
 
     const cpColorMap = {};
     matched.forEach(r => {
@@ -1840,12 +1843,16 @@
         const res=await fetch('/api/dashboard?'+params); const data=await res.json();
         if(token!==sequence) return;
         if(!res.ok || data.error) throw Error(data.error || 'Analytics request failed');
+        // Make the current response authoritative before either renderer uses
+        // helpers such as getCpClassification(). This also prevents first-load
+        // category labels and tooltips from falling back to Unclassified.
+        lastData=data;
         if(history) {
           historical(data);
         } else {
           daily(data);
         }
-        lastData=data; renderMethodDetails(data);
+        renderMethodDetails(data);
         el('tdStatus').textContent=`Updated ${new Date().toLocaleTimeString()} · USD/bbl`;
         syncUrlParams(view, session);
       } catch(error) {

@@ -53,6 +53,12 @@ class TestSummaryLogic(unittest.TestCase):
         self.assertIn(".badge-tier-2", styles)
         self.assertIn(".badge-tier-3", styles)
 
+    def test_historical_category_filters_use_current_response(self):
+        script = (ROOT / "web" / "treasury_dashboard.js").read_text(encoding="utf-8")
+        self.assertIn("matched.filter(r => r.isda_category === 'ISDA')", script)
+        self.assertIn("matched.filter(r => r.isda_category === 'Non-ISDA')", script)
+        self.assertLess(script.index("lastData=data;"), script.index("historical(data);", script.index("lastData=data;")))
+
 
 if __name__ == "__main__":
     unittest.main()
