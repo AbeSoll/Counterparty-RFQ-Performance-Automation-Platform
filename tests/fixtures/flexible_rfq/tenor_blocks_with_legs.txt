@@ -1,0 +1,25 @@
+SYNTHETIC CP_BLOCK_DEMO - not a market quote
+16:01:00 [ Net Prem Lower Put Higher Put
+q1 (swap ref 88.20)
+70 80 2.10 1.15 3.25
+73 80 1.65 1.60 3.25
+75 85 3.25 2.05 5.30
+80 90 4.90 3.25 8.15 ]
+16:04:00 [ Net Prem Lower Put Higher Put
+1H (swap ref 86.40)
+70 80 2.45 1.55 4.00
+73 80 1.95 2.05 4.00
+75 85 3.70 2.70 6.40
+80 90 5.30 4.00 9.30 ]
+16:07:00 [ Net Prem Lower Put Higher Put
+2H (swap ref 81.60)
+70 80 3.35 3.45 6.80
+73 80 2.55 4.25 6.80
+75 85 4.55 5.05 9.60
+80 90 6.05 6.80 12.85 ]
+16:09:00 [ Net Prem Lower Put Higher Put
+Cal31 (swap ref 84.00)
+70 80 2.90 2.40 5.30
+73 80 2.20 3.10 5.30
+75 85 4.10 3.95 8.05
+80 90 5.65 5.30 10.95 ]

@@ -1,0 +1,148 @@
+{
+  "schema": "flexible-rfq-phase0-fixtures-v1",
+  "provenance": {
+    "kind": "synthetic",
+    "basis": "Three layout families observed in user-provided CIMB, CITI and SCBB screenshots. Names, years, strikes, prices and timestamps in these fixtures are invented.",
+    "verbatim_clipboard_verified": false,
+    "fo_signoff_recorded": false,
+    "purpose": "Phase 0 reference expectations; not proof that the current application parses these inputs."
+  },
+  "business_decisions": {
+    "net_only_quotes": {
+      "state": "confirmed_by_user",
+      "confirmed_on": "2026-09-24",
+      "policy": "Net-only quotes may be approved and compared after FO review and other eligibility checks; leg premiums are optional."
+    },
+    "volume_and_strip_convention": "pending_confirmation; fixture_values_are_test_assumptions"
+  },
+  "request": {
+    "session_id": "DEMO-20300924-01",
+    "rfq_date": "2030-09-24",
+    "product": "BRENT_APO_PUT_SPREAD",
+    "quote_unit": "USD/bbl",
+    "quoted_basis": "synthetic_strip_usd_per_bbl",
+    "quantity_bbl_per_month": "500000",
+    "execution_recorded": false,
+    "periods": [
+      {"id": "P_Q1", "display_label": "Q1'31", "delivery_months": ["2031-01", "2031-02", "2031-03"]},
+      {"id": "P_H1", "display_label": "1H'31", "delivery_months": ["2031-01", "2031-02", "2031-03", "2031-04", "2031-05", "2031-06"]},
+      {"id": "P_H2", "display_label": "2H'31", "delivery_months": ["2031-07", "2031-08", "2031-09", "2031-10", "2031-11", "2031-12"]},
+      {"id": "P_CAL", "display_label": "Cal'31", "delivery_months": ["2031-01", "2031-02", "2031-03", "2031-04", "2031-05", "2031-06", "2031-07", "2031-08", "2031-09", "2031-10", "2031-11", "2031-12"]}
+    ],
+    "strike_pairs": [
+      {"id": "S_A", "buy_put_strike": "80", "sell_put_strike": "70"},
+      {"id": "S_B", "buy_put_strike": "80", "sell_put_strike": "73"},
+      {"id": "S_C", "buy_put_strike": "85", "sell_put_strike": "75"},
+      {"id": "S_D", "buy_put_strike": "90", "sell_put_strike": "80"}
+    ],
+    "structures": [
+      {"id": "R01", "period_id": "P_Q1", "strike_pair_id": "S_A"},
+      {"id": "R02", "period_id": "P_Q1", "strike_pair_id": "S_B"},
+      {"id": "R03", "period_id": "P_Q1", "strike_pair_id": "S_C"},
+      {"id": "R04", "period_id": "P_Q1", "strike_pair_id": "S_D"},
+      {"id": "R05", "period_id": "P_H1", "strike_pair_id": "S_A"},
+      {"id": "R06", "period_id": "P_H1", "strike_pair_id": "S_B"},
+      {"id": "R07", "period_id": "P_H1", "strike_pair_id": "S_C"},
+      {"id": "R08", "period_id": "P_H1", "strike_pair_id": "S_D"},
+      {"id": "R09", "period_id": "P_H2", "strike_pair_id": "S_A"},
+      {"id": "R10", "period_id": "P_H2", "strike_pair_id": "S_B"},
+      {"id": "R11", "period_id": "P_H2", "strike_pair_id": "S_C"},
+      {"id": "R12", "period_id": "P_H2", "strike_pair_id": "S_D"},
+      {"id": "R13", "period_id": "P_CAL", "strike_pair_id": "S_A"},
+      {"id": "R14", "period_id": "P_CAL", "strike_pair_id": "S_B"},
+      {"id": "R15", "period_id": "P_CAL", "strike_pair_id": "S_C"},
+      {"id": "R16", "period_id": "P_CAL", "strike_pair_id": "S_D"}
+    ]
+  },
+  "expected_quotes": [
+    {"structure_id": "R01", "net_premium": "2.10", "sell_leg_premium": "1.15", "buy_leg_premium": "3.25", "swap_ref": "88.20"},
+    {"structure_id": "R02", "net_premium": "1.65", "sell_leg_premium": "1.60", "buy_leg_premium": "3.25", "swap_ref": "88.20"},
+    {"structure_id": "R03", "net_premium": "3.25", "sell_leg_premium": "2.05", "buy_leg_premium": "5.30", "swap_ref": "88.20"},
+    {"structure_id": "R04", "net_premium": "4.90", "sell_leg_premium": "3.25", "buy_leg_premium": "8.15", "swap_ref": "88.20"},
+    {"structure_id": "R05", "net_premium": "2.45", "sell_leg_premium": "1.55", "buy_leg_premium": "4.00", "swap_ref": "86.40"},
+    {"structure_id": "R06", "net_premium": "1.95", "sell_leg_premium": "2.05", "buy_leg_premium": "4.00", "swap_ref": "86.40"},
+    {"structure_id": "R07", "net_premium": "3.70", "sell_leg_premium": "2.70", "buy_leg_premium": "6.40", "swap_ref": "86.40"},
+    {"structure_id": "R08", "net_premium": "5.30", "sell_leg_premium": "4.00", "buy_leg_premium": "9.30", "swap_ref": "86.40"},
+    {"structure_id": "R09", "net_premium": "3.35", "sell_leg_premium": "3.45", "buy_leg_premium": "6.80", "swap_ref": "81.60"},
+    {"structure_id": "R10", "net_premium": "2.55", "sell_leg_premium": "4.25", "buy_leg_premium": "6.80", "swap_ref": "81.60"},
+    {"structure_id": "R11", "net_premium": "4.55", "sell_leg_premium": "5.05", "buy_leg_premium": "9.60", "swap_ref": "81.60"},
+    {"structure_id": "R12", "net_premium": "6.05", "sell_leg_premium": "6.80", "buy_leg_premium": "12.85", "swap_ref": "81.60"},
+    {"structure_id": "R13", "net_premium": "2.90", "sell_leg_premium": "2.40", "buy_leg_premium": "5.30", "swap_ref": "84.00"},
+    {"structure_id": "R14", "net_premium": "2.20", "sell_leg_premium": "3.10", "buy_leg_premium": "5.30", "swap_ref": "84.00"},
+    {"structure_id": "R15", "net_premium": "4.10", "sell_leg_premium": "3.95", "buy_leg_premium": "8.05", "swap_ref": "84.00"},
+    {"structure_id": "R16", "net_premium": "5.65", "sell_leg_premium": "5.30", "buy_leg_premium": "10.95", "swap_ref": "84.00"}
+  ],
+  "layouts": [
+    {
+      "id": "tenor_rows", "raw_file": "tenor_rows.txt", "cp_code": "CP_ROW_DEMO", "leg_values_present": false,
+      "expected_quote_count": 16,
+      "source_map": {"tenor_header_line": 3, "time_line": 2, "time": "16:10:00", "period_lines": {"P_Q1": 4, "P_H1": 5, "P_H2": 6, "P_CAL": 7}, "period_labels": {"P_Q1": "Q1'31", "P_H1": "1h'31", "P_H2": "2h'31", "P_CAL": "Cal31"}, "pair_columns": {"S_A": 1, "S_B": 2, "S_C": 3, "S_D": 4}, "swap_column": 5}
+    },
+    {
+      "id": "tenor_blocks_with_legs", "raw_file": "tenor_blocks_with_legs.txt", "cp_code": "CP_BLOCK_DEMO", "leg_values_present": true,
+      "expected_quote_count": 16,
+      "source_map": {
+        "period_blocks": {
+          "P_Q1": {"time_line": 2, "time": "16:01:00", "tenor_line": 3, "first_quote_line": 4, "raw_tenor": "q1"},
+          "P_H1": {"time_line": 8, "time": "16:04:00", "tenor_line": 9, "first_quote_line": 10, "raw_tenor": "1H"},
+          "P_H2": {"time_line": 14, "time": "16:07:00", "tenor_line": 15, "first_quote_line": 16, "raw_tenor": "2H"},
+          "P_CAL": {"time_line": 20, "time": "16:09:00", "tenor_line": 21, "first_quote_line": 22, "raw_tenor": "Cal31"}
+        },
+        "pair_row_offsets": {"S_A": 0, "S_B": 1, "S_C": 2, "S_D": 3},
+        "columns": {"sell_put_strike": 0, "buy_put_strike": 1, "net_premium": 2, "sell_leg_premium": 3, "buy_leg_premium": 4}
+      }
+    },
+    {
+      "id": "strike_rows", "raw_file": "strike_rows.txt", "cp_code": "CP_COLUMN_DEMO", "leg_values_present": false,
+      "expected_quote_count": 16,
+      "source_map": {"tenor_header_line": 3, "time_line": 2, "time": "16:12:00", "period_columns": {"P_Q1": 1, "P_H1": 2, "P_H2": 3, "P_CAL": 4}, "period_labels": {"P_Q1": "Q131", "P_H1": "H131", "P_H2": "2h31", "P_CAL": "cal31"}, "pair_lines": {"S_A": 5, "S_B": 6, "S_C": 7, "S_D": 8}, "swap_line": 4}
+    }
+  ],
+  "expected_output_rules": {
+    "missing_leg_values": null,
+    "net_only_eligible_after_review": true,
+    "layout_projection": "For layouts with leg_values_present=false, both expected leg fields are null, regardless of common reference prices in expected_quotes.",
+    "approval": "requires_human_review",
+    "yearless_periods": "unique_active_request_match_with_context_provenance",
+    "unknown_alias": "needs_mapping_confirmation",
+    "timestamps": "retain_each_source_block_time; do_not_apply_last_block_time_to_all_quotes",
+    "source_map_usage": "Test oracle only. Do not pass source_map or expected_quotes to the production parser."
+  },
+  "variants": [
+    {
+      "id": "net_leg_disagreement", "base_layout": "tenor_blocks_with_legs",
+      "replace": {"old": "70 80 2.10 1.15 3.25", "new": "70 80 2.40 1.15 3.25"},
+      "expected": {"status": "needs_review", "reason": "net_leg_mismatch", "affected_structure_ids": ["R01"], "quoted_net": "2.40", "calculated_net": "2.10"}
+    },
+    {
+      "id": "missing_net_header", "base_layout": "tenor_blocks_with_legs",
+      "replace": {"old": "16:01:00 [ Net Prem Lower Put Higher Put", "new": "16:01:00 [ Lower Put Higher Put"},
+      "expected": {"status": "needs_review", "reason": "ambiguous_column_roles", "affected_structure_ids": ["R01", "R02", "R03", "R04"]}
+    },
+    {
+      "id": "calendar_abbreviation_unconfirmed", "base_layout": "tenor_blocks_with_legs",
+      "replace": {"old": "Cal31 (swap ref 84.00)", "new": "C31 (swap ref 84.00)"},
+      "expected": {"status": "needs_review", "reason": "unconfirmed_tenor_alias", "candidate_period_ids": ["P_CAL"], "affected_structure_ids": ["R13", "R14", "R15", "R16"]}
+    },
+    {
+      "id": "partial_response", "base_layout": "tenor_rows",
+      "replace": {"old": "Cal31\t$2.90\t$2.20\t$4.10\t$5.65\t$84.00\n", "new": ""},
+      "expected": {"status": "partial", "reason": "missing_requested_quotes", "quote_count": 12, "missing_structure_ids": ["R13", "R14", "R15", "R16"]}
+    },
+    {
+      "id": "duplicate_identical", "base_layout": "tenor_blocks_with_legs",
+      "replace": {"old": "70 80 2.10 1.15 3.25\n", "new": "70 80 2.10 1.15 3.25\n70 80 2.10 1.15 3.25\n"},
+      "expected": {"status": "review_ready", "reason": "duplicate_identical", "quote_count": 16, "occurrences_for_R01": 2, "affected_structure_ids": ["R01"]}
+    },
+    {
+      "id": "duplicate_conflict", "base_layout": "tenor_blocks_with_legs",
+      "replace": {"old": "70 80 2.10 1.15 3.25\n", "new": "70 80 2.10 1.15 3.25\n70 80 2.20 1.15 3.35\n"},
+      "expected": {"status": "needs_review", "reason": "conflicting_quote_occurrences", "affected_structure_ids": ["R01"], "silently_choose_last": false}
+    },
+    {
+      "id": "unrequested_same_width_pair", "base_layout": "tenor_blocks_with_legs",
+      "replace": {"old": "80 90 4.90 3.25 8.15 ]", "new": "80 90 4.90 3.25 8.15\n72 82 2.35 1.45 3.80 ]"},
+      "expected": {"status": "review_ready", "reason": "out_of_scope", "quote_count": 16, "excluded_quote_count": 1, "outside_pair": {"buy_put_strike": "82", "sell_put_strike": "72"}}
+    }
+  ]
+}

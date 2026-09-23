@@ -16,6 +16,7 @@ sync/export and review artefact.
 
 ## Current system and data references
 
+- [Flexible RFQ tenors and multi-structure phased plan](flexible-rfq-structures-phased-plan.md) — **Phase 0 reference package**; draft contract, synthetic CP-format fixtures, dynamic delivery periods, exact-strike identity and phase gates. Business validation is partial; the new application workflow is not implemented yet.
 - [System and Bloomberg flowcharts](system-and-bloomberg-flowcharts.md) — direct
   use-flow diagrams for the application, database, and Bloomberg bot.
 - [Database architecture and maintenance](database-architecture-and-maintenance.md)
