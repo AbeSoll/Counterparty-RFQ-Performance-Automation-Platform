@@ -111,6 +111,60 @@ class TestOneDriveLocalState(unittest.TestCase):
         with self.assertRaisesRegex(OneDriveStateError, "checksum"):
             bootstrap_local_database(self.temp_dir / "target" / "rfq_platform.db", self.shared_dir)
 
+    def test_viewer_and_operator_retry_online_only_snapshot(self):
+        with patch.dict(os.environ, {"RFQ_ONEDRIVE_WRITER_ID": "writer-a"}):
+            published = self._publisher().publish_if_changed(force=True)
+        snapshot = Path(published["path"]).resolve()
+        real_open = Path.open
+
+        for role, bootstrap in (
+            ("viewer", bootstrap_viewer_database),
+            ("operator", bootstrap_local_database),
+        ):
+            failures = {"remaining": 1}
+
+            def flaky_open(path, *args, **kwargs):
+                mode = args[0] if args else kwargs.get("mode", "r")
+                if Path(path).resolve() == snapshot and mode == "rb" and failures["remaining"]:
+                    failures["remaining"] -= 1
+                    raise OSError(22, "OneDrive placeholder is not hydrated")
+                return real_open(path, *args, **kwargs)
+
+            target = self.temp_dir / role / "rfq_platform.db"
+            with (
+                patch("pathlib.Path.open", new=flaky_open),
+                patch("onedrive_state._request_onedrive_hydration") as hydrate,
+                patch("onedrive_state.time.sleep"),
+            ):
+                result = bootstrap(target, self.shared_dir)
+
+            self.assertIn("restored", result["status"])
+            hydrate.assert_called_once_with(snapshot)
+
+    def test_online_only_snapshot_failure_has_actionable_message(self):
+        with patch.dict(os.environ, {"RFQ_ONEDRIVE_WRITER_ID": "writer-a"}):
+            published = self._publisher().publish_if_changed(force=True)
+        snapshot = Path(published["path"]).resolve()
+        real_open = Path.open
+
+        def unavailable_open(path, *args, **kwargs):
+            mode = args[0] if args else kwargs.get("mode", "r")
+            if Path(path).resolve() == snapshot and mode == "rb":
+                raise OSError(22, "OneDrive placeholder is not hydrated")
+            return real_open(path, *args, **kwargs)
+
+        with (
+            patch("pathlib.Path.open", new=unavailable_open),
+            patch("onedrive_state._request_onedrive_hydration"),
+            patch("onedrive_state.time.sleep"),
+            patch("onedrive_state.ONEDRIVE_READ_ATTEMPTS", 2),
+            self.assertRaisesRegex(OneDriveStateError, "Always keep on this device"),
+        ):
+            bootstrap_viewer_database(
+                self.temp_dir / "unavailable" / "rfq_platform.db",
+                self.shared_dir,
+            )
+
     def test_second_writer_requires_explicit_handover(self):
         with patch.dict(os.environ, {"RFQ_ONEDRIVE_WRITER_ID": "writer-a"}):
             self._publisher().publish_if_changed(force=True)
@@ -272,4 +326,3 @@ class TestOneDriveLocalState(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

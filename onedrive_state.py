@@ -15,9 +15,11 @@ import os
 import shutil
 import socket
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -29,6 +31,8 @@ from uuid import uuid4
 ROOT = Path(__file__).resolve().parent
 MANIFEST_SCHEMA = "rfq-onedrive-snapshot-v1"
 DEFAULT_SHARED_FOLDER = Path("Counterparty RFQ Platform") / "Shared State"
+ONEDRIVE_READ_ATTEMPTS = 30
+ONEDRIVE_READ_DELAY_SECONDS = 1.0
 
 
 class OneDriveStateError(RuntimeError):
@@ -88,12 +92,54 @@ def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+def _request_onedrive_hydration(path: Path) -> None:
+    """Ask Windows/OneDrive to keep an online-only file available locally."""
+    if os.name != "nt":
+        return
+    try:
+        subprocess.run(
+            ["attrib.exe", "+P", "-U", str(Path(path).resolve())],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except (OSError, subprocess.SubprocessError):
+        # The subsequent read retries remain authoritative. Some managed
+        # Windows builds restrict attrib even though OneDrive can hydrate on
+        # demand when the file is opened.
+        return
+
+
+def _sha256(path: Path, *, hydrate_on_failure: bool = False) -> str:
+    """Hash a file, optionally hydrating OneDrive placeholders on read failure."""
+    path = Path(path).resolve()
+    attempts = ONEDRIVE_READ_ATTEMPTS if hydrate_on_failure else 1
+    last_error: OSError | None = None
+    for attempt in range(attempts):
+        try:
+            digest = hashlib.sha256()
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            return digest.hexdigest()
+        except OSError as exc:
+            last_error = exc
+            if hydrate_on_failure and attempt == 0:
+                _request_onedrive_hydration(path)
+            if attempt + 1 < attempts:
+                time.sleep(ONEDRIVE_READ_DELAY_SECONDS)
+
+    if not hydrate_on_failure:
+        assert last_error is not None
+        raise last_error
+    raise OneDriveStateError(
+        "The OneDrive snapshot is online-only or has not finished syncing, so it "
+        f"cannot be read: {path.name}. In File Explorer, right-click the Shared "
+        "State\\snapshots folder, select 'Always keep on this device', wait for "
+        "the solid green check mark, then retry."
+    ) from last_error
 
 
 def _read_only_connection(path: Path, *, immutable: bool = False) -> sqlite3.Connection:
@@ -233,7 +279,7 @@ def _manifest_snapshot(shared_dir: Path, manifest: dict[str, Any]) -> Path:
         raise OneDriveStateError("OneDrive manifest points outside the snapshots folder.") from exc
     if not candidate.is_file():
         raise OneDriveStateError(f"OneDrive snapshot is unavailable: {candidate.name}")
-    if _sha256(candidate) != manifest["sha256"]:
+    if _sha256(candidate, hydrate_on_failure=True) != manifest["sha256"]:
         raise OneDriveStateError("OneDrive snapshot checksum does not match its manifest.")
     # Published snapshots are closed, standalone database images. Immutable
     # mode prevents SQLite from creating WAL/SHM files inside OneDrive.
