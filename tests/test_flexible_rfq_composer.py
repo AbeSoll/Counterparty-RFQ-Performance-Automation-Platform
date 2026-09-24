@@ -4,12 +4,16 @@ import http.client
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import threading
 import unittest
 from decimal import Decimal
 from http.server import ThreadingHTTPServer
 from unittest.mock import patch
+
+if str(Path(__file__).parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).parent))
 
 from flexible_rfq_helpers import flexible_example, legacy_example
 from rfq_platform.application.structure_composer import (
@@ -330,12 +334,13 @@ class TestStructureEndpointsHTTP(unittest.TestCase):
         payload = json.dumps(body) if body is not None else None
         conn.request(method, path, body=payload, headers=headers)
         res = conn.getresponse()
-        data = res.read().decode("utf-8")
+        raw = res.read()
         conn.close()
         try:
+            data = raw.decode("utf-8")
             return res.status, json.loads(data)
-        except json.JSONDecodeError:
-            return res.status, {"raw": data}
+        except Exception:
+            return res.status, {"raw_bytes": len(raw)}
 
     def test_preview_endpoint(self):
         status, data = self.request("POST", "/api/rfq-structures/preview", {
@@ -392,20 +397,20 @@ class TestStructureEndpointsHTTP(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(data["code"], "RFQ_CONFLICT")
 
-        # 5. Summary reports planning
+        # 5. Summary reports comparison ready
         status, data = self.request("GET", "/api/summary")
         self.assertEqual(status, 200)
-        self.assertEqual(data["status"], "planning")
+        self.assertEqual(data["status"], "ready")
+        self.assertEqual(data["structure_schema_version"], 2)
 
         # 6. Dashboard reports planning
         status, data = self.request("GET", "/api/dashboard")
         self.assertEqual(status, 200)
         self.assertEqual(data["status"], "planning")
 
-        # 7. Excel export is guarded
+        # 7. Excel export is active in Phase 6
         status, data = self.request("POST", "/api/export-excel?session_id=20260924-01")
-        self.assertEqual(status, 409)
-        self.assertEqual(data["code"], "structure_workflow_pending")
+        self.assertEqual(status, 200)
 
 
 if __name__ == "__main__":

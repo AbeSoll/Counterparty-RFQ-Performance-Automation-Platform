@@ -1999,25 +1999,19 @@ function updatePlanningModeUI() {
 
   if (planningSummaryBanner) {
     if (isV2) {
-      planningSummaryBanner.style.display = 'flex';
-      planningSummaryBanner.innerHTML = `
-        <div class="planning-mode-banner__icon">📊</div>
-        <div class="planning-mode-banner__content">
-          <div class="planning-mode-banner__title">Live Comparison — Multi-Structure Planning</div>
-          <div class="planning-mode-banner__text">
-            Cross-counterparty comparison and best execution ranking for exact-strike structures will activate in <strong>Phase 5</strong>.
-            Master Excel sync for multi-structure packages is scheduled for <strong>Phase 6</strong>.
-          </div>
-        </div>
-        <div class="planning-mode-banner__badge">Pending Phase 5</div>
-      `;
+      planningSummaryBanner.style.display = 'none';
       if (planningSummaryTableContainer) {
         planningSummaryTableContainer.style.display = 'block';
-        planningSummaryTableContainer.innerHTML = renderPlanningStructuresCard('Requested Structures Matrix — Comparison Scope', structures, periods);
+        if (state.lastSummaryData && (state.lastSummaryData.structure_schema_version === 2 || state.lastSummaryData.structures) && window.RFQFlexibleComparison) {
+          window.RFQFlexibleComparison.mount(planningSummaryTableContainer, state.lastSummaryData);
+        }
       }
     } else {
       planningSummaryBanner.style.display = 'none';
-      if (planningSummaryTableContainer) planningSummaryTableContainer.style.display = 'none';
+      if (planningSummaryTableContainer) {
+        planningSummaryTableContainer.style.display = 'none';
+        planningSummaryTableContainer.innerHTML = '';
+      }
     }
   }
 
@@ -2025,15 +2019,15 @@ function updatePlanningModeUI() {
     if (isV2) {
       planningAnalyticsBanner.style.display = 'flex';
       planningAnalyticsBanner.innerHTML = `
-        <div class="planning-mode-banner__icon">📈</div>
+        <div class="planning-mode-banner__icon">📊</div>
         <div class="planning-mode-banner__content">
-          <div class="planning-mode-banner__title">Executive Analytics — Multi-Structure Planning</div>
+          <div class="planning-mode-banner__title">Executive Analytics — Multi-Structure Package Scoring</div>
           <div class="planning-mode-banner__text">
-            Historical pricing analytics and scoring across multi-structure packages will activate in <strong>Phase 6</strong>.
-            Select legacy RFQ sessions to view historical trend analysis.
+            Structure-aware pricing analytics and executive scorecard active across <strong>${structures.length} structures</strong>.
+            Slicer dropdowns dynamically filter across configured delivery periods and strike pairs.
           </div>
         </div>
-        <div class="planning-mode-banner__badge">Pending Phase 6</div>
+        <div class="planning-mode-banner__badge" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.3);">Phase 6 Active</div>
       `;
     } else {
       planningAnalyticsBanner.style.display = 'none';
@@ -4550,14 +4544,23 @@ function renderDailyScoringTable(data, summaries, isGroupedMode = false, firstNo
 
 function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
   state.lastSummaryData = data;
-  if (data?.status === 'planning' || state.session?.structure_schema_version === 2) {
+  if (state.session?.structure_schema_version === 2 || data?.structure_schema_version === 2) {
     updatePlanningModeUI();
     const tabCard = $('#summaryTab .tab-card');
     if (tabCard) tabCard.style.display = 'none';
+    if (planningSummaryBanner) planningSummaryBanner.style.display = 'none';
+    if (planningSummaryTableContainer && window.RFQFlexibleComparison && typeof window.RFQFlexibleComparison.mount === 'function') {
+      planningSummaryTableContainer.style.display = 'block';
+      window.RFQFlexibleComparison.mount(planningSummaryTableContainer, data);
+    }
     return;
   }
   const tabCard = $('#summaryTab .tab-card');
   if (tabCard) tabCard.style.display = 'block';
+  if (planningSummaryTableContainer) {
+    planningSummaryTableContainer.style.display = 'none';
+    planningSummaryTableContainer.innerHTML = '';
+  }
 
   const rawSummaries = data.cp_summaries || [];
   const structures = window.RFQStructureSorting.sortStructuresForDisplay(data.structures || []);

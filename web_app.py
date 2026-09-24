@@ -898,13 +898,24 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._handle_get_summary()
 
         if path == "/api/dashboard":
-            if getattr(current_session, "_structure_contract", None) is not None:
-                return self._json_response({
-                    "status": "planning",
-                    "message": "Exact-strike quote review is available. Executive analytics will be enabled in Phase 6.",
-                    "session": current_session.to_dict(),
-                    "structures": current_session.to_dict().get("requested_structures", []),
-                })
+            is_schema_v2 = (
+                getattr(current_session, "_structure_contract", None) is not None
+                or getattr(current_session, "structure_schema_version", None) == 2
+                or (hasattr(current_session, "to_dict") and current_session.to_dict().get("structure_schema_version") == 2)
+            )
+            if not is_schema_v2:
+                stored_probe = session_manager.load_session(current_session.session_id)
+                if stored_probe and (stored_probe.get("session", {}).get("structure_schema_version") == 2):
+                    is_schema_v2 = True
+
+            if is_schema_v2:
+                from rfq_platform.application.flexible_comparison import flexible_dashboard_metrics
+                query = parse_qs(urlparse(self.path).query)
+                stored = session_manager.load_session(current_session.session_id)
+                sess = stored['session'] if stored else current_session.to_dict()
+                cps = stored['approved_cps'] if stored else approved_cps
+                result = flexible_dashboard_metrics(sess, cps, query)
+                return self._json_response(result)
             from dashboard_metrics import comparison, history, history_combined, package_summary
             query = parse_qs(urlparse(self.path).query)
             tenor = query.get('tenor', [''])[0]
@@ -2064,15 +2075,23 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_get_summary(self):
         """GET /api/summary — calculate the active session using canonical rules."""
-        if getattr(current_session, "_structure_contract", None) is not None:
-            return self._json_response({
-                "status": "planning",
-                "message": "Multi-structure planning RFQ. Pricing analytics and comparison will be enabled in Phase 5.",
-                "session": current_session.to_dict(),
-                "structures": current_session.to_dict().get("requested_structures", []),
-                "summary": [],
-                "rankings": [],
-            })
+        is_schema_v2 = (
+            getattr(current_session, "_structure_contract", None) is not None
+            or getattr(current_session, "structure_schema_version", None) == 2
+            or (hasattr(current_session, "to_dict") and current_session.to_dict().get("structure_schema_version") == 2)
+        )
+        if not is_schema_v2:
+            stored_probe = session_manager.load_session(current_session.session_id)
+            if stored_probe and (stored_probe.get("session", {}).get("structure_schema_version") == 2):
+                is_schema_v2 = True
+
+        if is_schema_v2:
+            from rfq_platform.application.flexible_comparison import calculate_flexible_summary
+            stored = session_manager.load_session(current_session.session_id)
+            sess = stored['session'] if stored else current_session.to_dict()
+            cps = stored['approved_cps'] if stored else approved_cps
+            result = calculate_flexible_summary(sess, cps)
+            return self._json_response(result)
         try:
             query = parse_qs(urlparse(self.path).query)
             include_synthetic = query.get("include_synthetic", ["true"])[0].lower() != "false"
@@ -2246,19 +2265,25 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         try:
             parsed_url = urlparse(self.path)
             query = parse_qs(parsed_url.query)
-            s_id = query.get('session_id', [current_session.session_id])[0]
+            s_id = query.get('session_id', [None])[0]
+            if not s_id and self.command == "POST":
+                try:
+                    body = self._read_body()
+                    s_id = body.get('session_id')
+                except Exception:
+                    pass
+            if not s_id:
+                s_id = current_session.session_id
             loaded = session_manager.load_session(s_id)
             if not loaded:
                 return self._json_response({'error': 'Requested RFQ does not exist or has not been saved.'}, status=404)
             target_sess = loaded['session']
-            if target_sess.get("structure_schema_version") == 2:
-                return self._json_response({
-                    "error": "Excel export for multi-structure planning RFQs will be enabled in Phase 6.",
-                    "code": "structure_workflow_pending"
-                }, status=409)
             target_approved = loaded.get('approved_cps', {})
-
-            out_path = export_session_to_excel(target_sess, target_approved)
+            if target_sess.get("structure_schema_version") == 2:
+                from rfq_platform.application.flexible_excel import export_flexible_session_to_excel
+                out_path = export_flexible_session_to_excel(target_sess, target_approved)
+            else:
+                out_path = export_session_to_excel(target_sess, target_approved)
             with open(out_path, "rb") as f:
                 data = f.read()
 

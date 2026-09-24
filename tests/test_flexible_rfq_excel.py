@@ -1,0 +1,171 @@
+"""Phase 6: Multi-Structure Master Excel Export tests."""
+import os
+import sys
+import tempfile
+from pathlib import Path
+import unittest
+
+if str(Path(__file__).parent) not in sys.path:
+    sys.path.insert(0, str(Path(__file__).parent))
+
+import openpyxl
+
+from flexible_rfq_helpers import flexible_example
+from rfq_platform.application.flexible_excel import (
+    CANONICAL_15_CPS,
+    export_flexible_session_to_excel,
+    find_flexible_template,
+    flexible_sheet_name,
+    populate_flexible_sheet,
+)
+
+
+class TestFlexibleExcelExport(unittest.TestCase):
+    def setUp(self):
+        self.session, self.responses = flexible_example()
+        self.session["session_id"] = "20260923-01"
+        self.session["date"] = "2026-09-23"
+        self.session["exercise_sequence"] = 1
+        self.session["structure_schema_version"] = 2
+
+        sids = [s["structure_id"] for s in self.session["requested_structures"]]
+        self.session["benchmarks"] = [
+            {
+                "structure_id": sids[0],
+                "net_premium": "1.70",
+                "swap_ref": "87.204",
+                "valuation_at": "2026-09-23T16:52:00+08:00",
+            },
+            {
+                "structure_id": sids[1],
+                "net_premium": "2.076",
+                "swap_ref": "85.194",
+                "valuation_at": "2026-09-23T16:52:00+08:00",
+            }
+        ]
+
+        self.approved_cps = {
+            "ANZ": {
+                "cp_name": "ANZ",
+                "first_quoted_at": "2026-09-23T18:19:29+08:00",
+                "quotes": [
+                    {
+                        "structure_id": sids[0],
+                        "net_premium": "1.83",
+                        "swap_ref": "86.80",
+                        "quoted_at": "2026-09-23T18:19:29+08:00",
+                    }
+                ]
+            },
+            "CITI": {
+                "cp_name": "CITI",
+                "first_quoted_at": "2026-09-23T17:01:07+08:00",
+                "quotes": [
+                    {
+                        "structure_id": sids[0],
+                        "net_premium": "1.79",
+                        "swap_ref": "87.16",
+                        "quoted_at": "2026-09-23T17:01:07+08:00",
+                    },
+                    {
+                        "structure_id": sids[1],
+                        "net_premium": "2.10",
+                        "swap_ref": "85.20",
+                        "quoted_at": "2026-09-23T17:01:07+08:00",
+                    }
+                ]
+            },
+            "MLI": {
+                "cp_name": "MLI",
+                "first_quoted_at": "2026-09-23T17:34:54+08:00",
+                "quotes": [
+                    {
+                        "structure_id": sids[0],
+                        "calculated_net": "1.76",
+                        "buy_leg_premium": "2.74",
+                        "sell_leg_premium": "0.98",
+                        "swap_ref": "87.10",
+                        "quoted_at": "2026-09-23T17:34:54+08:00",
+                    }
+                ]
+            }
+        }
+
+    def test_flexible_sheet_name_formatting(self):
+        name1 = flexible_sheet_name({"date": "2026-09-23", "exercise_sequence": 1})
+        self.assertEqual(name1, "23 Sep 26")
+
+        name2 = flexible_sheet_name({"date": "2026-09-23", "exercise_sequence": 2})
+        self.assertEqual(name2, "23 Sep 26 RFQ2")
+
+    def test_find_flexible_template(self):
+        tmpl = find_flexible_template()
+        self.assertTrue(tmpl.exists())
+        self.assertTrue(tmpl.name.endswith(".xlsx"))
+
+    def test_export_flexible_session_to_excel_roundtrip(self):
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tf:
+            out_file = Path(tf.name)
+
+        try:
+            generated = export_flexible_session_to_excel(
+                self.session,
+                self.approved_cps,
+                output_path=out_file,
+            )
+            self.assertEqual(generated, out_file)
+            self.assertTrue(out_file.exists())
+            self.assertGreater(out_file.stat().st_size, 50000)
+
+            # Load generated workbook and verify sheet structure
+            wb = openpyxl.load_workbook(out_file, data_only=False)
+            sheet_name = flexible_sheet_name(self.session)
+            self.assertIn(sheet_name, wb.sheetnames)
+            ws = wb[sheet_name]
+
+            # Top Summary Table: Row 3 CP headers
+            for idx, cp in enumerate(CANONICAL_15_CPS):
+                c_idx = 4 + idx
+                self.assertEqual(ws.cell(3, c_idx).value, cp)
+                # Formula check for Against Best
+                col_letter = openpyxl.utils.get_column_letter(c_idx)
+                expected_f5 = f'=IFERROR(AVERAGEIF($L$17:$L$256,{col_letter}3,$T$17:$T$256),"")'
+                self.assertEqual(ws.cell(5, c_idx).value, expected_f5)
+
+            # Block 1 (Row 17): Structure 0
+            self.assertEqual(ws.cell(17, 1).value, 1)  # Clip
+            self.assertEqual(ws.cell(17, 2).value, "AM")
+            self.assertEqual(ws.cell(17, 5).value, "Q1-31")
+            self.assertEqual(ws.cell(17, 8).value, "80/70")
+            self.assertEqual(ws.cell(17, 9).value, 1.70)  # BBG Prem
+            self.assertEqual(ws.cell(17, 10).value, 87.204)  # BBG Swap
+
+            # Row 17: ANZ in Col L
+            self.assertEqual(ws.cell(17, 12).value, "ANZ")
+            self.assertEqual(ws.cell(17, 14).value, 1.83)  # Prem.Fin
+            self.assertEqual(ws.cell(17, 15).value, 86.80)  # Swap
+            self.assertEqual(ws.cell(17, 19).value, '=IF(OR(N17="",I$17=""),"",N17-I$17)')
+            self.assertEqual(ws.cell(17, 20).value, '=IF(N17="","",N17-MIN(N$17:N$31))')
+
+            # Row 19: CITI
+            self.assertEqual(ws.cell(19, 12).value, "CITI")
+            self.assertEqual(ws.cell(19, 14).value, 1.79)
+            self.assertEqual(ws.cell(19, 15).value, 87.16)
+
+            # Row 23: MLIL (mapped from MLI alias)
+            self.assertEqual(ws.cell(23, 12).value, "MLIL")
+            self.assertEqual(ws.cell(23, 14).value, 1.76)  # calculated_net used
+
+            # Row 18: BNP unquoted in this test -> N18 is None
+            self.assertIsNone(ws.cell(18, 14).value)
+
+        finally:
+            if out_file.exists():
+                try:
+                    out_file.unlink()
+                except Exception:
+                    pass
+
+
+if __name__ == "__main__":
+    unittest.main()

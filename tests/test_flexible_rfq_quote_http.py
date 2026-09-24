@@ -175,10 +175,18 @@ class TestExactQuoteHTTP(unittest.TestCase):
             self.assertEqual(json.loads(rows[0]['payload_json'])['net_basis'], 'derived_from_legs')
             self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
             self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
-        # Phase 5/6 downstream operations remain guarded
+        # Legacy mutation endpoints remain guarded
         for endpoint in ('/api/reset-session', '/api/remove-cp', '/api/update-cp-time'):
             self.assertEqual(self.request(endpoint, self.binding())[0], 409)
-        self.assertEqual(self.request(f"/api/export-excel?session_id={self.session['session_id']}")[0], 409)
+        # Phase 6: Excel export is now active
+        conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=10)
+        conn.request('GET', f"/api/export-excel?session_id={self.session['session_id']}")
+        res = conn.getresponse()
+        self.assertEqual(res.status, 200)
+        self.assertIn('spreadsheetml', res.getheader('Content-Type'))
+        raw = res.read()
+        self.assertTrue(len(raw) > 1000)
+        conn.close()
 
 
 if __name__ == '__main__':

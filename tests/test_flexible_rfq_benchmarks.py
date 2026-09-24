@@ -183,7 +183,15 @@ class TestExactBenchmarkHTTP(unittest.TestCase):
             self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
             self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0],'ok')
         self.assertEqual(self.request('/api/bbg-benchmark',body)[0],409)  # stale double save
-        self.assertEqual(self.request('/api/export-excel',self.context())[0],409)
+        # Phase 6: Excel export is active
+        conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=10)
+        conn.request('POST', '/api/export-excel', json.dumps(self.context()), {'Content-Type': 'application/json'})
+        res = conn.getresponse()
+        self.assertEqual(res.status, 200)
+        self.assertIn('spreadsheetml', res.getheader('Content-Type'))
+        raw = res.read()
+        self.assertTrue(len(raw) > 1000)
+        conn.close()
 
     def test_manual_partial_merge_no_inferred_legs_and_invalid_atomic(self):
         rows=[]

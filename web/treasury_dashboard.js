@@ -412,7 +412,7 @@
     if (!node) return;
     const previous = preferVal && values.includes(preferVal) ? preferVal : (values.includes(node.value) ? node.value : (values[0] || ''));
     const label = v => id === 'tdBand'
-      ? (v === 'both' ? 'Both widths · side-by-side' : `USD${Math.abs(Number(v))}/bbl wide`)
+      ? (v === 'both' ? 'Both widths · side-by-side' : String(v).includes('/') ? `${v} Put Spread` : `USD${Math.abs(Number(v))}/bbl wide`)
       : v;
     node.innerHTML = values.map(v => `<option value="${esc(v)}">${esc(label(v))}</option>`).join('');
     if (values.includes(previous)) node.value = previous;
@@ -420,10 +420,19 @@
   }
 
   function configureScopeControls(session, view, preferTenor, preferBand) {
-    const bands = session.bands || ['-5','-10'];
-    const tenors = session.tenors || [];
+    const isV2 = session.structure_schema_version === 2 || Array.isArray(session.delivery_periods);
+    const tenors = isV2
+      ? (session.delivery_periods || []).map(p => p.label || p.period_id)
+      : (session.tenors || []);
+    const bands = isV2
+      ? Array.from(new Set((session.requested_structures || []).map(s => {
+          const buy = parseFloat(s.buy_put_strike);
+          const sell = parseFloat(s.sell_put_strike);
+          return !isNaN(buy) && !isNaN(sell) ? `${buy.toFixed(0)}/${sell.toFixed(0)}` : `${s.buy_put_strike}/${s.sell_put_strike}`;
+        })))
+      : (session.bands || ['-5','-10']);
     el('tdTenorLabel').textContent = view === 'history' ? 'Historical Scope' : 'Tenor Scope';
-    el('tdBandLabel').textContent = 'Spread Width';
+    el('tdBandLabel').textContent = isV2 ? 'Strike Pair' : 'Spread Width';
     selectOptions('tdTenor', tenors, preferTenor);
     selectOptions('tdBand', bands, preferBand);
   }

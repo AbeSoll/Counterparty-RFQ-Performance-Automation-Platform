@@ -466,6 +466,12 @@ def structure_sort_key(item: Mapping[str, Any]) -> tuple:
 
 def validate_job(raw: Any, *, require_token: bool = False) -> Dict[str, Any]:
     """Validate and normalize a screen automation job without touching the GUI."""
+    if isinstance(raw, dict) and raw.get('schema_version') == 2:
+        from rfq_platform.application.flexible_benchmarks import validate_exact_job
+        try:
+            return validate_exact_job(raw, require_token=require_token)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise JobValidationError(str(exc)) from exc
     if not isinstance(raw, dict):
         raise JobValidationError("Job must be a JSON object")
     if raw.get("schema_version") != 1:
@@ -806,6 +812,8 @@ def _process_structure(
     coords: Mapping[str, Any], controller: Any, output_dir: Path,
     previous_tenor: Optional[str] = None,
 ) -> Dict[str, Any]:
+    if job.get('schema_version') == 2:
+        return _process_exact_structure(structure, job, coords, controller)
     row = _empty_row(structure)
     same_tenor = bool(previous_tenor and structure.get("tenor") == previous_tenor)
     try:
@@ -933,6 +941,49 @@ def _process_structure(
     return row
 
 
+def _process_exact_structure(structure, job, coords, controller):
+    """Exact strikes are never replaced by ATM. Read back schedule and prices."""
+    from rfq_platform.application.flexible_benchmarks import clipboard_decimal, valuation_timestamp
+    from rfq_platform.domain.structures import decimal_text, decimal_value
+    row = _empty_row(structure)
+    row.update(structure_id=structure['structure_id'], economic_key=structure['economic_key'],
+               delivery_months=structure['period']['delivery_months'])
+    try:
+        for field, value in (('strip_date_start', structure['date_start']),
+                             ('strip_period_count', str(structure['strip_period_count'])),
+                             ('upper_strike', structure['upper_strike']), ('lower_strike', structure['lower_strike'])):
+            controller.type_field(_coord(coords, field), value)
+        controller.click(_coord(coords, 'calc_button'))
+        controller.wait(job['calc_wait_seconds'])
+        for field in ('strip_date_start', 'strip_period_count'):
+            row['raw_values'][field] = controller.copy_field(_coord(coords, field))
+        if (row['raw_values']['strip_date_start'].strip() != structure['date_start'] or
+                row['raw_values']['strip_period_count'].strip() != str(structure['strip_period_count'])):
+            raise CaptureError('Delivery schedule readback differs from requested strip')
+        for field, target in (('upper_strike', 'upper_strike'), ('lower_strike', 'lower_strike'),
+                              ('avg_price_premium', 'premium'), ('swap_price_value', 'swap_ref')):
+            raw = controller.copy_field(_coord(coords, field))
+            row['raw_values'][field] = raw
+            value = clipboard_decimal(raw, field)
+            if target != 'swap_ref' and value < 0:
+                raise CaptureError(f'{target}: negative value')
+            row[target] = decimal_text(value)
+        for field in ('upper_strike', 'lower_strike'):
+            if decimal_value(row[field], field) != decimal_value(structure[field], field):
+                raise CaptureError('Exact strike readback differs from requested strike')
+        raw = controller.copy_field(_coord(coords, 'valuation_time'))
+        row['raw_values']['valuation_time'] = raw
+        row['valuation_time'] = valuation_timestamp(raw, job['context']['rfq_date'])
+        row['status'] = 'ok'
+    except KeyboardInterrupt:
+        row['status'] = 'stopped'; row['errors'].append('Stopped by user')
+    except Exception as exc:
+        row['status'] = 'stopped' if exc.__class__.__name__ == 'FailSafeException' else 'partial'
+        row['errors'].append(str(exc))
+    row['captured_at'] = utc_now()
+    return row
+
+
 def execute_job(
     job: Mapping[str, Any], *, job_path: Path, coords: Optional[Mapping[str, Any]] = None,
     controller: Optional[Any] = None, dry_run: bool = False, output_root: Optional[Path] = None,
@@ -949,7 +1000,7 @@ def execute_job(
                                          session_id=normalized["context"].get("session_id", ""))
     result_path = output_dir / "result.json"
     result: Dict[str, Any] = {
-        "schema_version": 1, "source": "SCREEN_AUTOMATION",
+        "schema_version": normalized['schema_version'], "source": "SCREEN_AUTOMATION",
         "job_id": normalized["job_id"], "job_token": normalized["job_token"],
         "context": normalized["context"], "revision_tokens": normalized["revision_tokens"],
         "execution_mode": "DRY_RUN" if dry_run else "LIVE_SCREEN", "market_data_captured": False,
