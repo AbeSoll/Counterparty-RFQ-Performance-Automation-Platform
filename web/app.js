@@ -1636,6 +1636,58 @@ function flexDeselectAll() {
   scheduleFlexPreview();
 }
 
+function normalizeMonthTokens(rawInput, fallbackYear) {
+  if (!rawInput) return [];
+  const parts = rawInput.split(/[,;\s]+/).map(p => p.trim()).filter(Boolean);
+  const monthMap = {
+    jan: '01', january: '01',
+    feb: '02', february: '02',
+    mar: '03', march: '03',
+    apr: '04', april: '04',
+    may: '05',
+    jun: '06', june: '06',
+    jul: '07', july: '07',
+    aug: '08', august: '08',
+    sep: '09', sept: '09', september: '09',
+    oct: '10', october: '10',
+    nov: '11', november: '11',
+    dec: '12', december: '12'
+  };
+  const yrFallback = String(fallbackYear || $('#flexPresetYear')?.value || state.session?.date?.slice(0, 4) || new Date().getFullYear());
+  const normalized = [];
+
+  for (const part of parts) {
+    if (/^\d{4}-\d{2}$/.test(part)) {
+      normalized.push(part);
+      continue;
+    }
+    const textMatch = part.match(/^([a-z]{3,9})[-/\s]?(\d{2}|\d{4})$/i);
+    if (textMatch) {
+      const mStr = monthMap[textMatch[1].toLowerCase()];
+      if (mStr) {
+        let yr = textMatch[2];
+        if (yr.length === 2) yr = `20${yr}`;
+        normalized.push(`${yr}-${mStr}`);
+        continue;
+      }
+    }
+    const pureName = monthMap[part.toLowerCase()];
+    if (pureName) {
+      normalized.push(`${yrFallback}-${pureName}`);
+      continue;
+    }
+    const slashMatch = part.match(/^(\d{1,2})[/-](\d{4})$/);
+    if (slashMatch) {
+      normalized.push(`${slashMatch[2]}-${String(slashMatch[1]).padStart(2, '0')}`);
+      continue;
+    }
+    normalized.push(part);
+  }
+
+  // Deduplicate and strictly sort chronologically
+  return Array.from(new Set(normalized)).sort();
+}
+
 function handleAddCustomFlexPeriod() {
   const rawLabel = (newFlexPeriodLabel?.value || '').trim();
   const rawMonths = (newFlexPeriodMonths?.value || '').trim();
@@ -1648,16 +1700,16 @@ function handleAddCustomFlexPeriod() {
 
   let months = [];
   if (rawMonths) {
-    months = rawMonths.split(',').map(m => m.trim()).filter(Boolean);
+    months = normalizeMonthTokens(rawMonths, $('#flexPresetYear')?.value);
     const validMonthRegex = /^\d{4}-\d{2}$/;
-    if (!months.every(m => validMonthRegex.test(m))) {
-      showToast('Delivery months must use YYYY-MM format (e.g. 2027-01)', 'error');
+    if (!months.length || !months.every(m => validMonthRegex.test(m))) {
+      showToast('Delivery months must be valid months (e.g. 2027-01, 2027-02 or Jan27, Feb27)', 'error');
       return;
     }
   } else {
     try {
       const preset = resolvePresetPeriod(rawLabel, sessionDate?.value || state.session?.date);
-      months = preset.delivery_months;
+      months = preset.delivery_months.slice().sort();
     } catch {
       showToast('Please specify delivery months in YYYY-MM format', 'warning');
       return;
@@ -1841,7 +1893,7 @@ function renderFlexPeriodTags() {
     tag.innerHTML = `
       <span style="font-weight:700;">${escHtml(p.label)}</span>
       <span style="font-size:11px; opacity:0.8; margin-left:4px;">(${mosCount} mo${mosCount === 1 ? '' : 's'})</span>
-      <span class="tenor-tag__remove" data-pid="${escHtml(p.period_id)}" title="Remove period">✕</span>
+      <span class="tenor-tag__remove" data-pid="${escHtml(p.period_id)}" title="Remove period" aria-label="Remove ${escHtml(p.label)}">✕</span>
     `;
     tag.querySelector('.tenor-tag__remove').addEventListener('click', () => {
       removeFlexPeriod(p.period_id);
@@ -1914,7 +1966,7 @@ function renderFlexMatrix() {
       tableHtml += `
         <td style="text-align:center;">
           <label class="flex-matrix-cell ${checked ? 'is-checked' : 'is-unchecked'}" style="justify-content:center;">
-            <input type="checkbox" class="flex-matrix-cb" data-key="${escHtml(key)}" ${checked ? 'checked' : ''}>
+            <input type="checkbox" class="flex-matrix-cb" data-key="${escHtml(key)}" ${checked ? 'checked' : ''} aria-label="Request ${escHtml(p.label)} ${escHtml(pair.buy_put_strike)}/${escHtml(pair.sell_put_strike)}">
           </label>
         </td>
       `;

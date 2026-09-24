@@ -7984,3 +7984,48 @@ dialog.cp-dialog::backdrop {
 .flex-comp-cp-card__stats { display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
 .flex-comp-cp-card__stat { display: flex; justify-content: space-between; }
 .flex-comp-cp-card__stat .label { color: var(--text-muted, #94a3b8); }
+
+/* Exact structure comparison leg pricing math & toggle */
+.exact-price-controls { margin-bottom: 12px; }
+.leg-pill {
+  display: inline-block;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 9.5px;
+  font-weight: 600;
+  font-family: var(--font-mono, monospace);
+  line-height: 1.2;
+}
+.leg-buy {
+  background: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+}
+.leg-sell {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+.leg-minus {
+  color: var(--text-muted, #94a3b8);
+  font-weight: bold;
+  padding: 0 1px;
+}
+.matrix-net-val {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.exact-price-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+dialog.cp-dialog {
+  margin: auto;
+  max-height: none; overflow-x: auto;
+}

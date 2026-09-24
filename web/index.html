@@ -222,7 +222,7 @@
           <div class="composer-mode-selector" id="composerModeSelector" role="radiogroup" aria-label="RFQ Structure Mode">
             <button type="button" class="composer-mode-btn is-active" id="modeLegacyBtn" data-mode="legacy" role="radio" aria-checked="true">
               <span class="composer-mode-btn__title">Standard ATM Put Spread</span>
-              <span class="composer-mode-btn__desc">Legacy 8-structure format (Tenors × ATM Band Widths)</span>
+              <span class="composer-mode-btn__desc">Standard ATM format (Tenors × ATM Band Widths)</span>
             </button>
             <button type="button" class="composer-mode-btn" id="modeFlexibleBtn" data-mode="flexible" role="radio" aria-checked="false">
               <span class="composer-mode-btn__title">
@@ -353,38 +353,56 @@
             <div class="tenor-tags-container" id="flexPeriodTags" style="min-height:34px; margin-bottom:8px;"></div>
 
             <!-- Add Custom Period Input Bar -->
-            <div class="flex-add-row">
-              <input type="text" id="newFlexPeriodLabel" class="input-field" placeholder="Period Label (e.g. Q1'27, 1H'27, Aug27)" style="flex: 1.2;">
-              <input type="text" id="newFlexPeriodMonths" class="input-field font-mono" placeholder="Months (YYYY-MM, comma-separated)" style="flex: 1.8;">
-              <input type="number" id="newFlexPeriodQty" class="input-field font-mono" placeholder="Qty bbl/mo" value="500000" style="flex: 0.9;">
-              <button id="addFlexPeriodBtn" class="btn btn-primary btn-sm" type="button">+ Add Period</button>
-            </div>
+            <details class="composer-custom">
+              <summary style="cursor:pointer; font-size:12px; color:var(--text-secondary); margin-bottom:8px;">▾ Add a month or custom tenor</summary>
+              <div class="flex-add-row" style="display:flex; flex-wrap:wrap; gap:8px;">
+                <label for="newFlexPeriodLabel" style="flex:1.2; font-size:11.5px; color:var(--text-secondary); display:flex; flex-direction:column; gap:3px;">
+                  Tenor
+                  <input type="text" id="newFlexPeriodLabel" class="input-field" placeholder="e.g. Aug27 or Winter27">
+                </label>
+                <label for="newFlexPeriodQty" style="flex:0.9; font-size:11.5px; color:var(--text-secondary); display:flex; flex-direction:column; gap:3px;">
+                  Quantity (bbl/month) <span class="text-muted" style="font-size:10px; font-weight:normal;">(standard: 500k)</span>
+                  <input type="number" id="newFlexPeriodQty" class="input-field font-mono" value="500000" placeholder="500000">
+                </label>
+                <label class="composer-months" for="newFlexPeriodMonths" style="flex:1.8; font-size:11.5px; color:var(--text-secondary); display:flex; flex-direction:column; gap:3px;">
+                  Delivery months <span class="text-muted" style="font-size:10px; font-weight:normal;">(auto-sorted: e.g. 2027-01, 2027-03 or Jan27, Mar27)</span>
+                  <input type="text" id="newFlexPeriodMonths" class="input-field font-mono" placeholder="e.g. 2027-01, 2027-03 or Jan27, Mar27">
+                </label>
+                <div style="display:flex; align-items:flex-end;">
+                  <button id="addFlexPeriodBtn" class="btn btn-primary btn-sm" type="button" style="height:36px;">+ Add Period</button>
+                </div>
+              </div>
+            </details>
           </div>
 
           <!-- 2. Exact Put Spread Strike Pairs -->
           <div class="form-group">
             <div class="label-row">
-              <label class="label">Exact Put Spread Strike Pairs ($/bbl)</label>
+              <label class="label">BUY / SELL STRIKES (USD/BBL)</label>
               <span class="text-muted font-mono" id="flexStrikeCountLabel">0 pairs configured</span>
             </div>
 
             <!-- Quick Presets for Strike Pairs -->
             <div class="preset-group" style="margin-bottom:8px;">
               <span class="preset-label">Quick Pairs:</span>
-              <button class="btn-preset flex-strike-preset" type="button" data-buy="72" data-sell="62">72 / 62 ($10w)</button>
-              <button class="btn-preset flex-strike-preset" type="button" data-buy="72" data-sell="65">72 / 65 ($7w)</button>
-              <button class="btn-preset flex-strike-preset" type="button" data-buy="79" data-sell="69">79 / 69 ($10w)</button>
-              <button class="btn-preset flex-strike-preset" type="button" data-buy="87" data-sell="77">87 / 77 ($10w)</button>
-              <button class="btn-preset flex-strike-preset" type="button" data-buy="all4">All 4 Standard Pairs</button>
+              <button class="btn-preset flex-strike-preset" type="button" data-buy="72" data-sell="62">72 / 62</button>
+              <button class="btn-preset flex-strike-preset" type="button" data-buy="72" data-sell="65">72 / 65</button>
+              <button class="btn-preset flex-strike-preset" type="button" data-buy="79" data-sell="69">79 / 69</button>
+              <button class="btn-preset flex-strike-preset" type="button" data-buy="87" data-sell="77">87 / 77</button>
+              <button class="btn-preset flex-strike-preset" type="button" data-buy="all4">Add all four</button>
             </div>
 
             <!-- Active Strike Pair Tags Container -->
             <div class="tenor-tags-container" id="flexStrikeTags" style="min-height:34px; margin-bottom:8px;"></div>
 
             <!-- Add Custom Strike Pair Input Bar -->
-            <div class="flex-add-row">
-              <input type="number" step="0.01" id="newFlexBuyStrike" class="input-field font-mono" placeholder="Bought Put (e.g. 72.00)" style="flex: 1.2;">
-              <input type="number" step="0.01" id="newFlexSellStrike" class="input-field font-mono" placeholder="Sold Put (e.g. 62.00)" style="flex: 1.2;">
+            <div class="flex-add-row composer-strike-inputs" style="display:flex; align-items:center; gap:8px;">
+              <label for="newFlexBuyStrike" style="font-size:11.5px; color:var(--text-secondary);">Buy / upper strike
+                <input type="number" step="0.01" id="newFlexBuyStrike" class="input-field font-mono" placeholder="e.g. 72.00">
+              </label>
+              <label for="newFlexSellStrike" style="font-size:11.5px; color:var(--text-secondary);">Sell / lower strike
+                <input type="number" step="0.01" id="newFlexSellStrike" class="input-field font-mono" placeholder="e.g. 62.00">
+              </label>
               <div class="flex-width-badge" id="flexWidthBadge">Width: —</div>
               <button id="addFlexStrikeBtn" class="btn btn-primary btn-sm" type="button">+ Add Strike Pair</button>
             </div>
@@ -393,7 +411,7 @@
           <!-- 3. Requested Structures Matrix & Sparsity Review -->
           <div class="form-group">
             <div class="label-row">
-              <label class="label">Requested Structures Matrix &amp; Sparsity Selection</label>
+              <label class="label">Requested structures</label>
               <div style="display:flex; align-items:center; gap:8px;">
                 <button type="button" class="btn btn-xs btn-secondary" id="flexSelectAllBtn">Select All</button>
                 <button type="button" class="btn btn-xs btn-secondary" id="flexDeselectAllBtn">Deselect All</button>
@@ -401,7 +419,7 @@
               </div>
             </div>
             <div class="text-muted" style="font-size:11px; margin-bottom:6px;">
-              Toggle individual period × strike combinations. Sparse selections are preserved with distinct structure identities.
+              Uncheck any combination you do not want to request.
             </div>
             <div id="flexMatrixContainer" class="flex-matrix-container"></div>
           </div>
@@ -864,6 +882,8 @@
             </div>
           </div>
 
+          <details class="comparison-disclosure">
+            <summary>Market insight scores</summary>
           <!-- 1. Input Counterparties Insight Score Table (Dedicated) -->
           <div class="table-container" id="insightScoreContainer" style="margin-bottom:20px;">
             <div class="table-header table-header--responsive">
@@ -891,7 +911,10 @@
               </table>
             </div>
           </div>
+          </details>
 
+          <details class="comparison-disclosure">
+            <summary>Weighted scoring breakdown</summary>
           <!-- 2. Weighted Counterparty Scoring Framework (Daily - Dedicated) -->
           <div class="table-container" id="dailyScoringContainer" style="margin-bottom:20px;">
             <div class="table-header" style="display:flex; align-items:center; justify-content:space-between;">
@@ -909,6 +932,7 @@
               </table>
             </div>
           </div>
+          </details>
 
           <!-- 3. Operational Executive Performance Table (Daily - Clean Raw Metrics) -->
           <div class="table-container" style="margin-bottom:20px;">
@@ -944,12 +968,13 @@
           <div class="table-container">
             <div class="table-header table-header--responsive">
               <div>
-                <div class="table-header__title">Structure-by-Structure Price Matrix ($/bbl)</div>
-                <div class="table-header__sub">Counterparties are ordered by average competitiveness vs Best Quote; lowest premium first.</div>
+                <div class="table-header__title">Net Premium by Structure (USD/bbl)</div>
+                <div class="table-header__sub">★ Lowest net within the same structure. CP columns are ordered by average Δ vs Best.</div>
               </div>
               <div class="table-header__tag" id="matrixTag">Cheapest first</div>
             </div>
-            <div class="matrix-table-wrap">
+            <div id="exactPriceControls" class="exact-price-controls" hidden></div>
+            <div class="matrix-table-wrap exact-price-scroll" tabindex="0" aria-label="Structure price table, scroll for more counterparties">
               <table id="matrixTable">
                 <thead id="matrixHead">
                   <!-- Dynamically generated header -->

@@ -1,390 +1,145 @@
-/* Live Cross-Counterparty Comparison & Ranking for Flexible RFQ Structures (Phase 5).
-   Senior Expert UI/UX & Financial Analytics implementation:
-   - Scannable Overview Matrix (Period × Strike Pair with Best CP & BBG deltas)
-   - Detailed Single-Structure Leaderboard (Rank 1 Best execution, exact deltas, leg breakdown)
-   - CP Participation & Win-Rate summary
-*/
+/* Exact-structure prices in the shared ATM/Flexible comparison screen.
+   Filters affect only this table. Rankings and arithmetic come from the server. */
 window.RFQFlexibleComparison = (() => {
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const present = v => v !== null && v !== undefined && v !== '';
+  const money = v => present(v) && Number.isFinite(Number(v)) ? Number(v).toFixed(3) : '—';
+  let sessionId = null, periodId = '', pair = '', showLegs = false;
+  let options = null;
 
-  let containerEl = null;
-  let summaryData = null;
-  let selectedStructureId = null;
-  let activePeriodFilter = 'ALL';
+  function priceCell(row, benchmark = false) {
+    if (!row) return '<span class="text-muted">—</span>';
+    const net = benchmark ? row.net_premium : row.effective_net;
+    const supplied = benchmark ? row.net_premium : row.quoted_net;
+    const buyLeg = benchmark ? row.buy_leg_premium : row.buy_leg_premium;
+    const sellLeg = benchmark ? row.sell_leg_premium : row.sell_leg_premium;
+    const derived = !present(supplied) && present(net);
+    const mismatch = row.arithmetic_status === 'mismatch';
+    const deltaBbg = row.delta_vs_bbg ? ` | Δ vs BBG: ${row.delta_vs_bbg}` : '';
+    const deltaBest = row.delta_vs_best ? ` | Δ vs Best: ${row.delta_vs_best}` : '';
+    const tooltip = `Net Off: $${money(net)}${present(buyLeg) ? ` (Upper: $${money(buyLeg)} − Lower: $${money(sellLeg)})` : ''}${deltaBbg}${deltaBest}`;
 
-  function formatMoney(val) {
-    if (val === null || val === undefined || val === '') return '—';
-    const n = Number(val);
-    if (!Number.isFinite(n)) return String(val);
-    return n.toFixed(2);
+    let html = `<div class="quote-cell-wrap" title="${esc(tooltip)}" style="display:flex; flex-direction:column; align-items:center; justify-content:center;">`;
+    html += `<div><span class="matrix-net-val font-mono${mismatch ? ' quote-net--warning' : ''}">${money(net)}</span>`;
+    if (row.is_best) html += '<span class="matrix-best-star" title="Lowest net spread (Rank 1)"> ★</span>';
+    html += '</div>';
+
+    if (derived) html += '<span class="quote-basis" style="font-size:9px; margin-top:1px;">Calculated</span>';
+    if (mismatch) html += '<span class="quote-basis quote-net--warning" style="font-size:9px; margin-top:1px;">Net differs</span>';
+
+    if (showLegs) {
+      if (present(buyLeg) && present(sellLeg)) {
+        html += `<div class="matrix-leg-math font-mono" style="display:flex; align-items:center; justify-content:center; gap:2px; margin-top:3px; font-size:10px;" title="Buy − Sell">
+          <span class="leg-pill leg-buy" title="Upper Put (Bought)">${money(buyLeg)}</span>
+          <span class="leg-minus" style="font-weight:bold; color:var(--text-muted);" title="Buy − Sell">−</span>
+          <span class="leg-pill leg-sell" title="Lower Put (Sold)">${money(sellLeg)}</span>
+          <span style="position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0);">Buy − Sell</span>
+        </div>`;
+        if (present(supplied)) {
+          html += `<div class="matrix-quoted-note text-muted font-mono" style="font-size:9.5px; margin-top:1px;">Quoted net: ${money(supplied)}</div>`;
+        }
+      } else {
+        html += `<div class="matrix-leg-math text-muted" style="font-size:9.5px; margin-top:3px;">Leg breakdown not supplied</div>`;
+      }
+    }
+    html += '</div>';
+    return html;
   }
 
-  function deltaClass(deltaNum) {
-    if (deltaNum === null || deltaNum === undefined) return 'delta-neutral';
-    if (deltaNum < 0) return 'delta-favorable'; // cheaper than benchmark/best
-    if (deltaNum > 0) return 'delta-unfavorable';
-    return 'delta-zero';
+  function filteredStructures(data) {
+    return RFQStructureSorting.sortExactStructuresForDisplay(data.structures, data.periods).filter(s => (!periodId || s.period_id === periodId) &&
+      (!pair || `${s.buy_put_strike}/${s.sell_put_strike}` === pair));
   }
 
-  function render(target, data) {
-    containerEl = target;
-    summaryData = data;
-
-    if (!summaryData || !summaryData.structures || summaryData.structures.length === 0) {
-      containerEl.innerHTML = `
-        <div class="empty-state">
-          <div class="empty-state__icon">📊</div>
-          <div class="empty-state__title">No Structures Available</div>
-          <div class="empty-state__desc">Configure requested structures and approve CP quotes to view live comparisons.</div>
-        </div>
-      `;
-      return;
+  function renderRows() {
+    if (!options) return;
+    const {data, summaries, grouped, head, body, table, controls} = options;
+    const rows = filteredStructures(data);
+    const isda = summaries.filter(c => c.isda_category === 'ISDA').length;
+    const non = summaries.length - isda;
+    const boundary = index => grouped && index === isda && non ? ' isda-group-boundary' : '';
+    let headers = '';
+    if (grouped && summaries.length) headers = `<tr><th colspan="3"></th>${isda ? `<th colspan="${isda}" class="group-header-isda">ISDA CP</th>` : ''}${non ? `<th colspan="${non}" class="group-header-nonisda">NON-ISDA CP</th>` : ''}</tr>`;
+    head.innerHTML = headers + `<tr><th scope="col">Tenor</th><th scope="col">Upper / Lower strike</th><th scope="col" class="matrix-bbg-cell">BBG net</th>${summaries.map((c, i) => `<th scope="col" class="${boundary(i)}">${esc(c.cp_name)}${!grouped ? `<span class="quote-basis">${esc(c.isda_category)}</span>` : ''}</th>`).join('')}</tr>`;
+    body.innerHTML = rows.map(s => `<tr data-structure-id="${esc(s.structure_id)}"><th scope="row" title="${esc(s.delivery_months.join(', '))}">${esc(s.period_label)}</th>
+      <td class="quote-strikes">${esc(s.buy_put_strike)} / ${esc(s.sell_put_strike)}</td>
+      <td class="matrix-bbg-cell">${s.bbg_benchmark?.available ? priceCell(s.bbg_benchmark, true) : '<span class="text-muted">—</span>'}</td>
+      ${summaries.map((cp, i) => { const q = s.leaderboard.find(r => r.cp_name === cp.cp_name); return `<td class="${q?.is_best ? 'matrix-best-cell' : ''}${boundary(i)}">${priceCell(q)}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${3 + summaries.length}" class="empty-hint">No requested structures match these filters.</td></tr>`;
+    table.classList.add('exact-price-matrix');
+    table.classList.toggle('exact-price-matrix--legs', showLegs);
+    const countEl = controls.querySelector('[data-count]');
+    if (countEl) countEl.textContent = `${rows.length} / ${(data.structures || []).length} structures`;
+    const legsCheckbox = controls.querySelector('#liveExactLegs');
+    if (legsCheckbox) legsCheckbox.checked = showLegs;
+    const btnNet = controls.querySelector('#btnModeNetOnly');
+    const btnLegs = controls.querySelector('#btnModeShowLegs');
+    if (btnNet && btnLegs) {
+      btnNet.classList.toggle('active', !showLegs);
+      btnLegs.classList.toggle('active', showLegs);
     }
+  }
 
-    if (!selectedStructureId || !summaryData.structures.find(s => s.structure_id === selectedStructureId)) {
-      selectedStructureId = summaryData.structures[0].structure_id;
-    }
-
-    const currentStructure = summaryData.structures.find(s => s.structure_id === selectedStructureId) || summaryData.structures[0];
-
-    containerEl.innerHTML = `
-      <div class="flex-comp-container">
-        <!-- Top Summary Bar -->
-        <div class="flex-comp-header">
-          <div class="flex-comp-header__info">
-            <h2 class="flex-comp-header__title">⚡ Live Cross-Counterparty Comparison</h2>
-            <div class="flex-comp-header__meta">
-              <span class="badge badge--planning" style="background:rgba(59,130,246,0.15); color:#60a5fa; border:1px solid rgba(59,130,246,0.3);">
-                ${summaryData.structures_count} Structures Requested
-              </span>
-              <span class="badge" style="background:rgba(16,185,129,0.15); color:#34d399; border:1px solid rgba(16,185,129,0.3);">
-                ${summaryData.quoted_structures_count} Quoted (${summaryData.total_quotes_count} quotes across ${summaryData.panel_cp_count} CPs)
-              </span>
-              <span class="badge" style="background:rgba(245,158,11,0.15); color:#fbbf24; border:1px solid rgba(245,158,11,0.3);">
-                ${summaryData.benchmarked_structures_count} BBG Benchmarked
-              </span>
-            </div>
-          </div>
-          <div class="flex-comp-header__actions" style="display:flex; align-items:center; gap:8px;">
-            <button type="button" class="btn btn-primary btn-sm" id="flexCompExportBtn" style="display:inline-flex; align-items:center; gap:6px;">📥 Export Master Excel (.xlsx)</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="flexCompRefreshBtn">🔄 Refresh Comparison</button>
-          </div>
-        </div>
-
-        <!-- Scannable Matrix Grid (Overview) -->
-        <div class="flex-comp-section">
-          <div class="flex-comp-section__header">
-            <div class="flex-comp-section__title">📐 Matrix Overview — Best Execution by Structure</div>
-            <div class="flex-comp-section__hint">Click any cell to drill into that structure's detailed leaderboard.</div>
-          </div>
-          <div class="flex-comp-matrix-wrap">
-            <table class="flex-comp-matrix">
-              <thead>
-                <tr>
-                  <th style="min-width:110px;">Delivery Period</th>
-                  ${getUniquePairs(summaryData).map(pair => `
-                    <th class="text-center font-mono">
-                      <div style="font-size:13px; font-weight:700;">${pair.buy}/${pair.sell}</div>
-                      <div style="font-size:10px; color:var(--text-muted); font-weight:normal;">$${pair.width}w</div>
-                    </th>
-                  `).join('')}
-                </tr>
-              </thead>
-              <tbody>
-                ${summaryData.periods.map(period => {
-                  const items = summaryData.matrix[period.period_id] || [];
-                  return `
-                    <tr>
-                      <td class="font-medium" style="color:var(--text-main, #e2e8f0); white-space:nowrap;">
-                        <strong>${esc(period.label)}</strong>
-                        <div style="font-size:10.5px; color:var(--text-muted);">${period.delivery_months.length} mos</div>
-                      </td>
-                      ${getUniquePairs(summaryData).map(pair => {
-                        const cell = items.find(i => i.buy_put_strike === pair.buy && i.sell_put_strike === pair.sell);
-                        if (!cell) return `<td class="flex-comp-cell flex-comp-cell--empty">—</td>`;
-                        const isSelected = cell.structure_id === selectedStructureId;
-                        return `
-                          <td class="flex-comp-cell ${isSelected ? 'is-selected' : ''}" data-sid="${cell.structure_id}">
-                            ${cell.best_cp ? `
-                              <div class="flex-comp-cell__best">
-                                <span class="flex-comp-cell__cp">${esc(cell.best_cp)}</span>
-                                <span class="flex-comp-cell__price font-mono">$${formatMoney(cell.best_net)}</span>
-                              </div>
-                              <div class="flex-comp-cell__sub font-mono">
-                                ${cell.bbg_net ? `
-                                  <span class="text-muted">BBG $${formatMoney(cell.bbg_net)}</span>
-                                  <span class="flex-comp-delta ${deltaClass(cell.best_delta_vs_bbg ? parseFloat(cell.best_delta_vs_bbg) : null)}">${esc(cell.best_delta_vs_bbg || '—')}</span>
-                                ` : `
-                                  <span class="text-muted">${cell.quoted_count} CPs</span>
-                                `}
-                              </div>
-                            ` : `
-                              <div class="flex-comp-cell__unquoted">No quotes</div>
-                            `}
-                          </td>
-                        `;
-                      }).join('')}
-                    </tr>
-                  `;
-                }).join('')}
-              </tbody>
-            </table>
+  function mount(config) {
+    options = config;
+    const {data, controls} = config;
+    if (sessionId !== data.session_id) { sessionId = data.session_id; periodId = ''; pair = ''; showLegs = false; }
+    const periods = RFQStructureSorting.sortPeriodsForDisplay(data.periods);
+    const pairs = [...new Set((data.structures || []).map(s => `${s.buy_put_strike}/${s.sell_put_strike}`))];
+    if (!periods.some(p => p.period_id === periodId)) periodId = '';
+    if (!pairs.includes(pair)) pair = '';
+    controls.hidden = false;
+    controls.innerHTML = `
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:12px; padding:8px 12px; background:var(--surface-sunken, rgba(0,0,0,0.15)); border-radius:8px; border:1px solid var(--border-subtle, rgba(255,255,255,0.06));">
+        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+          <label style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px;">
+            Tenor:
+            <select id="liveExactTenor" class="input-field" style="padding:4px 8px; font-size:12px;">
+              <option value="">All tenors</option>
+              ${periods.map(p => `<option value="${esc(p.period_id)}" ${p.period_id === periodId ? 'selected' : ''}>${esc(p.label)}</option>`).join('')}
+            </select>
+          </label>
+          <label style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px;">
+            Strike pair:
+            <select id="liveExactPair" class="input-field" style="padding:4px 8px; font-size:12px;">
+              <option value="">All strike pairs</option>
+              ${pairs.map(p => `<option value="${esc(p)}" ${p === pair ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="exact-price-toggle" style="display:inline-flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
+            <input type="checkbox" id="liveExactLegs" ${showLegs ? 'checked' : ''}>
+            <span>Show leg prices (Upper − Lower)</span>
+          </label>
+          <div class="pill-group" style="display:inline-flex;">
+            <button type="button" class="pill-btn ${!showLegs ? 'active' : ''}" id="btnModeNetOnly" style="font-size:11px; padding:3px 10px;">💵 Net Off Only</button>
+            <button type="button" class="pill-btn ${showLegs ? 'active' : ''}" id="btnModeShowLegs" style="font-size:11px; padding:3px 10px;">📊 Net Off &amp; Legs</button>
           </div>
         </div>
-
-        <!-- Selected Structure Leaderboard Drilldown -->
-        <div class="flex-comp-section" id="flexStructureDrilldown">
-          <div class="flex-comp-section__header flex-comp-section__header--detail">
-            <div>
-              <div class="flex-comp-section__title" style="display:flex; align-items:center; gap:8px;">
-                <span>🏆 Leaderboard:</span>
-                <span class="accent font-mono" style="font-size:16px;">${esc(currentStructure.period_label)} · ${esc(currentStructure.buy_put_strike)}/${esc(currentStructure.sell_put_strike)} Put Spread</span>
-                <span class="badge badge--planning" style="font-size:11px;">$${esc(currentStructure.width)} width</span>
-              </div>
-              <div class="flex-comp-section__hint" style="margin-top:4px;">
-                Months: ${esc(currentStructure.delivery_months.join(', '))} · Quoted: ${currentStructure.quoted_count} CPs · Rank sorted by lowest Net Premium ($/bbl).
-              </div>
-            </div>
-            <!-- Period & Structure Quick Selector -->
-            <div class="flex-comp-selector">
-              <label for="flexStructureSelect" class="text-muted" style="font-size:11px; margin-right:6px;">Switch Structure:</label>
-              <select id="flexStructureSelect" class="input-field font-mono" style="padding:4px 8px; font-size:12px;">
-                ${summaryData.structures.map(s => `
-                  <option value="${s.structure_id}" ${s.structure_id === selectedStructureId ? 'selected' : ''}>
-                    ${esc(s.period_label)} ${esc(s.buy_put_strike)}/${esc(s.sell_put_strike)} (${s.quoted_count} CPs${s.best_cp ? ' · Best: ' + s.best_cp : ''})
-                  </option>
-                `).join('')}
-              </select>
-            </div>
-          </div>
-
-          <!-- Benchmark Header Card -->
-          <div class="flex-comp-benchmark-card">
-            <div class="flex-comp-benchmark-card__title">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
-              <span>Bloomberg Market Benchmark</span>
-            </div>
-            <div class="flex-comp-benchmark-card__body">
-              ${currentStructure.bbg_benchmark.available ? `
-                <div class="flex-comp-bm-item">
-                  <span class="flex-comp-bm-item__label">BBG Net Premium:</span>
-                  <span class="flex-comp-bm-item__value accent font-mono">$${formatMoney(currentStructure.bbg_benchmark.net_premium)}/bbl</span>
-                </div>
-                ${currentStructure.bbg_benchmark.buy_leg_premium ? `
-                  <div class="flex-comp-bm-item">
-                    <span class="flex-comp-bm-item__label">Buy Leg (${currentStructure.buy_put_strike}P):</span>
-                    <span class="flex-comp-bm-item__value font-mono">$${formatMoney(currentStructure.bbg_benchmark.buy_leg_premium)}</span>
-                  </div>
-                ` : ''}
-                ${currentStructure.bbg_benchmark.sell_leg_premium ? `
-                  <div class="flex-comp-bm-item">
-                    <span class="flex-comp-bm-item__label">Sell Leg (${currentStructure.sell_put_strike}P):</span>
-                    <span class="flex-comp-bm-item__value font-mono">$${formatMoney(currentStructure.bbg_benchmark.sell_leg_premium)}</span>
-                  </div>
-                ` : ''}
-                ${currentStructure.bbg_benchmark.swap_ref ? `
-                  <div class="flex-comp-bm-item">
-                    <span class="flex-comp-bm-item__label">Swap Ref:</span>
-                    <span class="flex-comp-bm-item__value font-mono">$${formatMoney(currentStructure.bbg_benchmark.swap_ref)}</span>
-                  </div>
-                ` : ''}
-                ${currentStructure.bbg_benchmark.valuation_at ? `
-                  <div class="flex-comp-bm-item">
-                    <span class="flex-comp-bm-item__label">Valuation Time:</span>
-                    <span class="flex-comp-bm-item__value font-mono">${esc(currentStructure.bbg_benchmark.valuation_at.substring(11,19))} MYT</span>
-                  </div>
-                ` : ''}
-              ` : `
-                <div class="text-muted" style="font-size:12px; font-style:italic;">
-                  ⚠️ No reviewed Bloomberg benchmark available for this structure. Delta vs BBG is disabled; CP-to-CP ranking remains valid.
-                </div>
-              `}
-            </div>
-          </div>
-
-          <!-- Leaderboard Table -->
-          ${currentStructure.leaderboard.length > 0 ? `
-            <div class="table-container" style="margin-top:12px;">
-              <table class="flex-leaderboard-table">
-                <thead>
-                  <tr>
-                    <th style="width:60px;" class="text-center">Rank</th>
-                    <th style="min-width:140px;">Counterparty</th>
-                    <th class="text-right font-mono" style="min-width:110px;">Net Premium</th>
-                    <th class="text-right font-mono" style="min-width:100px;">Δ vs Best</th>
-                    <th class="text-right font-mono" style="min-width:100px;">Δ vs BBG</th>
-                    <th class="text-right font-mono" style="min-width:90px;">Buy ${currentStructure.buy_put_strike}P</th>
-                    <th class="text-right font-mono" style="min-width:90px;">Sell ${currentStructure.sell_put_strike}P</th>
-                    <th class="text-right font-mono" style="min-width:90px;">Swap Ref</th>
-                    <th class="text-center" style="min-width:90px;">Quote Time</th>
-                    <th style="min-width:120px;">Price Basis</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${currentStructure.leaderboard.map(c => `
-                    <tr class="${c.is_best ? 'row-best-cp' : ''}">
-                      <td class="text-center">
-                        ${c.is_best ? `
-                          <span class="rank-badge rank-badge--1">1</span>
-                        ` : `
-                          <span class="rank-badge">${c.rank}</span>
-                        `}
-                      </td>
-                      <td>
-                        <div class="font-medium" style="display:flex; align-items:center; gap:6px;">
-                          <span>${esc(c.cp_name)}</span>
-                          ${c.is_best ? `<span class="badge badge--success" style="font-size:9.5px; padding:1px 5px;">BEST</span>` : ''}
-                          ${c.is_sole_quote ? `<span class="badge badge--planning" style="font-size:9px; padding:1px 4px;">Single</span>` : ''}
-                        </div>
-                        ${c.response_coverage === 'partial' ? `
-                          <div style="font-size:10px; color:var(--text-muted);">Partial response</div>
-                        ` : ''}
-                      </td>
-                      <td class="text-right font-mono font-bold" style="font-size:13.5px; ${c.is_best ? 'color:#10b981;' : ''}">
-                        $${formatMoney(c.effective_net)}
-                      </td>
-                      <td class="text-right font-mono font-medium">
-                        <span class="flex-comp-delta ${c.rank === 1 ? 'delta-zero' : 'delta-unfavorable'}">
-                          ${esc(c.delta_vs_best)}
-                        </span>
-                      </td>
-                      <td class="text-right font-mono font-medium">
-                        ${c.delta_vs_bbg ? `
-                          <span class="flex-comp-delta ${deltaClass(c.delta_vs_bbg_num)}">
-                            ${esc(c.delta_vs_bbg)}
-                          </span>
-                        ` : `<span class="text-muted">—</span>`}
-                      </td>
-                      <td class="text-right font-mono text-muted">
-                        ${c.buy_leg_premium ? `$${formatMoney(c.buy_leg_premium)}` : '—'}
-                      </td>
-                      <td class="text-right font-mono text-muted">
-                        ${c.sell_leg_premium ? `$${formatMoney(c.sell_leg_premium)}` : '—'}
-                      </td>
-                      <td class="text-right font-mono text-muted">
-                        ${c.swap_ref ? `$${formatMoney(c.swap_ref)}` : '—'}
-                      </td>
-                      <td class="text-center font-mono text-muted" style="font-size:11.5px;">
-                        ${c.quoted_at ? esc(c.quoted_at.substring(11, 19)) : '—'}
-                      </td>
-                      <td style="font-size:11px;">
-                        ${c.net_basis === 'derived_from_legs' ? `
-                          <span class="basis-chip basis-chip--calc" title="Calculated from bought & sold leg prices">Calculated from legs</span>
-                        ` : `
-                          <span class="basis-chip basis-chip--quoted" title="Explicitly quoted by CP">Quoted net</span>
-                        `}
-                      </td>
-                    </tr>
-                  `).join('')}
-                </tbody>
-              </table>
-            </div>
-          ` : `
-            <div class="empty-state" style="padding:24px; margin-top:12px;">
-              <div class="empty-state__icon">📭</div>
-              <div class="empty-state__title">No Approved Quotes for this Structure</div>
-              <div class="empty-state__desc">Approved quotes from the CP Parser tab will automatically appear and rank here.</div>
-            </div>
-          `}
-        </div>
-
-        <!-- CP Panel Participation Summary -->
-        <div class="flex-comp-section" style="margin-top:20px;">
-          <div class="flex-comp-section__header">
-            <div class="flex-comp-section__title">🏛️ Counterparty Participation &amp; Best Execution Summary</div>
-          </div>
-          <div class="flex-comp-cp-grid">
-            ${summaryData.active_cps.map(cp => `
-              <div class="flex-comp-cp-card">
-                <div class="flex-comp-cp-card__name">${esc(cp.cp_name)}</div>
-                <div class="flex-comp-cp-card__stats">
-                  <div class="flex-comp-cp-card__stat">
-                    <span class="label">Quotes:</span>
-                    <span class="val font-mono">${cp.quoted_structures_count} / ${summaryData.structures_count}</span>
-                  </div>
-                  <div class="flex-comp-cp-card__stat">
-                    <span class="label">Best Price (#1):</span>
-                    <span class="val font-mono accent" style="font-weight:700;">${cp.best_execution_count}</span>
-                  </div>
-                </div>
-              </div>
-            `).join('')}
-          </div>
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span data-count class="text-muted font-mono" style="font-size:11.5px;" role="status"></span>
+          <span style="font-size:11px; color:var(--text-muted);">USD/bbl · Net = Upper Put − Lower Put</span>
         </div>
       </div>
     `;
-
-    bindEvents();
+    const tenorSelect = controls.querySelector('#liveExactTenor');
+    if (tenorSelect) tenorSelect.onchange = e => { periodId = e.target.value; renderRows(); };
+    const pairSelect = controls.querySelector('#liveExactPair');
+    if (pairSelect) pairSelect.onchange = e => { pair = e.target.value; renderRows(); };
+    const legsCheckbox = controls.querySelector('#liveExactLegs');
+    if (legsCheckbox) {
+      legsCheckbox.onchange = e => {
+        showLegs = !!(e.target && e.target.checked);
+        renderRows();
+      };
+    }
+    const btnNet = controls.querySelector('#btnModeNetOnly');
+    const btnLegs = controls.querySelector('#btnModeShowLegs');
+    if (btnNet && btnLegs) {
+      btnNet.onclick = () => { showLegs = false; renderRows(); };
+      btnLegs.onclick = () => { showLegs = true; renderRows(); };
+    }
+    renderRows();
   }
 
-  function getUniquePairs(data) {
-    const pairs = [];
-    const seen = new Set();
-    for (const s of data.structures) {
-      const key = `${s.buy_put_strike}/${s.sell_put_strike}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        pairs.push({ buy: s.buy_put_strike, sell: s.sell_put_strike, width: s.width });
-      }
-    }
-    return pairs;
-  }
-
-  function bindEvents() {
-    if (!containerEl) return;
-
-    // Export Master Excel button
-    const exportBtn = containerEl.querySelector('#flexCompExportBtn');
-    if (exportBtn) {
-      exportBtn.addEventListener('click', () => {
-        const sid = summaryData?.session_id || '';
-        window.location.href = `/api/export-excel?session_id=${encodeURIComponent(sid)}`;
-      });
-    }
-
-    // Refresh button
-    const refreshBtn = containerEl.querySelector('#flexCompRefreshBtn');
-    if (refreshBtn) {
-      refreshBtn.addEventListener('click', async () => {
-        refreshBtn.disabled = true;
-        refreshBtn.textContent = 'Refreshing…';
-        try {
-          const res = await fetch('/api/summary');
-          const freshData = await res.json();
-          render(containerEl, freshData);
-        } catch (e) {
-          console.error('Failed to refresh comparison:', e);
-        } finally {
-          refreshBtn.disabled = false;
-          refreshBtn.textContent = '🔄 Refresh Comparison';
-        }
-      });
-    }
-
-    // Structure Dropdown Selector
-    const sel = containerEl.querySelector('#flexStructureSelect');
-    if (sel) {
-      sel.addEventListener('change', (e) => {
-        selectedStructureId = e.target.value;
-        render(containerEl, summaryData);
-        const drilldown = containerEl.querySelector('#flexStructureDrilldown');
-        if (drilldown) drilldown.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    }
-
-    // Matrix cell clicks
-    containerEl.querySelectorAll('.flex-comp-cell[data-sid]').forEach(cell => {
-      cell.addEventListener('click', () => {
-        selectedStructureId = cell.dataset.sid;
-        render(containerEl, summaryData);
-        const drilldown = containerEl.querySelector('#flexStructureDrilldown');
-        if (drilldown) drilldown.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    });
-  }
-
-  return {
-    mount: (targetEl, data) => render(targetEl, data),
-    render: (targetEl, data) => render(targetEl, data),
-  };
+  function reset() { sessionId = null; options = null; periodId = ''; pair = ''; showLegs = false; }
+  return {mount, reset, priceCell};
 })();
