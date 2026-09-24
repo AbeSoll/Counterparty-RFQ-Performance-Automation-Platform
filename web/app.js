@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.24.1';
+const FRONTEND_VERSION = '2026.09.24.3';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -1981,17 +1981,15 @@ function updatePlanningModeUI() {
       planningBbgBanner.innerHTML = `
         <div class="planning-mode-banner__icon">🏛️</div>
         <div class="planning-mode-banner__content">
-          <div class="planning-mode-banner__title">Bloomberg Benchmark — Multi-Structure Planning</div>
+          <div class="planning-mode-banner__title">Exact-strike benchmark review</div>
           <div class="planning-mode-banner__text">
-            Bloomberg screen automation and exact-strike valuation capture for this RFQ package will activate in <strong>Phase 4</strong>.
-            Review the requested structures list below.
+            Capture uses the requested strike pair and delivery months. Saved benchmarks do not activate comparison or Excel yet.
           </div>
         </div>
-        <div class="planning-mode-banner__badge">Pending Phase 4</div>
+        <div class="planning-mode-banner__badge">Benchmark review</div>
       `;
       if (planningBbgTableContainer) {
         planningBbgTableContainer.style.display = 'block';
-        planningBbgTableContainer.innerHTML = renderPlanningStructuresCard('Requested Structures — Bloomberg Benchmark Scope', structures, periods);
       }
     } else {
       planningBbgBanner.style.display = 'none';
@@ -2949,8 +2947,15 @@ function renderBbgTable() {
     updatePlanningModeUI();
     const tabCard = $('#bbgTab .tab-card');
     if (tabCard) tabCard.style.display = 'none';
+    RFQFlexibleBenchmarks.mount(planningBbgTableContainer, {session:state.session, context:bbgCurrentContext(), readOnly:state.isViewer,
+      saved: data => {
+        if (data.revision_tokens) revisionTokens = data.revision_tokens;
+        state.session.benchmarks = data.benchmarks;
+        renderBbgTable();
+      }});
     return;
   }
+  RFQFlexibleBenchmarks.reset();
   const tabCard = $('#bbgTab .tab-card');
   if (tabCard) tabCard.style.display = 'block';
 

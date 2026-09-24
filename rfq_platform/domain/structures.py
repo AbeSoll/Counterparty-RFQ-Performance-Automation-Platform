@@ -228,6 +228,18 @@ class QuoteValues:
         return exact_difference(self.buy_leg_premium, self.sell_leg_premium)
 
     @property
+    def effective_net(self):
+        """Review/display value; its availability alone does not imply eligibility."""
+        return self.net_premium if self.net_premium is not None else self.calculated_net
+
+    def price_summary(self):
+        return dict(calculated_net=decimal_text(self.calculated_net),
+                    effective_net=decimal_text(self.effective_net),
+                    net_basis=('supplied' if self.net_premium is not None else
+                               'derived_from_legs' if self.calculated_net is not None else 'unavailable'),
+                    arithmetic_status=self.arithmetic_status)
+
+    @property
     def arithmetic_status(self):
         if self.calculated_net is None:
             return "not_checkable"

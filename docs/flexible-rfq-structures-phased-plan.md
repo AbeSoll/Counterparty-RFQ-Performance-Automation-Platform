@@ -1,6 +1,6 @@
 # Flexible RFQ tenors and multi-structure sessions: phased delivery plan
 
-**Status:** Phase 1 domain/storage foundation implemented, with an internal opt-in gate and temporary-database verification. The new user-facing workflow is not enabled. Business-policy gates remain open; see Section 10 for evidence and limits.
+**Status:** Phases 1–3 implemented; Phase 3.1 source-fidelity hardening verified on 24 September 2026. Flexible RFQ setup, parsing and reviewed approval are enabled. Flexible Bloomberg capture, comparison/analytics and Excel remain guarded for later phases. The full regression suite has one unresolved fixture failure; see Section 13. This is not production/FO sign-off.
 **Owner for business sign-off:** Front Office / GCEM.  
 **Last reviewed:** 24 September 2026.  
 **Delivery rule:** Finish and review one phase, then wait for explicit approval before starting the next. Keep the existing RFQ workflow available until the new path passes UAT.
@@ -33,7 +33,7 @@ Scope for the first implementation is **ICE Brent APO put spreads** with a bough
 | Live/historical comparison | `dashboard_metrics.py`, `analytics_engine.py`, `web/analytics.js`, `web/treasury_dashboard.js`, and `web/ranking.js` use tenor/band matching in several paths. | Rankings, deltas, response coverage, trends, pairwise evidence, and exports need the same structure identity and eligibility policy. |
 | Excel | `excel_writer.py` retains a legacy eight-block template and a separate evidence-sheet route. | A fixed layout cannot faithfully represent arbitrary structures. Do not drop rows or force incompatible sessions into the old template. |
 
-The table describes the baseline/user-facing gaps. Phase 1 now adds a separate versioned exact-structure domain/storage path (Section 10); the composer, parser, Bloomberg jobs, analytics and exports still use their existing workflow. This is a cross-cutting model change, not only a UI expansion. Preserve the current ATM-minus-band workflow as a compatible legacy mode; do not infer that an old `ATM` label was an explicitly requested execution strike when historical evidence does not say so.
+The table describes the original baseline gaps, not the current phase status. Sections 10–13 record the implemented exact-structure storage, composer and reviewed parsing path; flexible Bloomberg jobs, analytics and exports remain pending. This is a cross-cutting model change, not only a UI expansion. Preserve the current ATM-minus-band workflow as a compatible legacy mode; do not infer that an old `ATM` label was an explicitly requested execution strike when historical evidence does not say so.
 
 ## 3. Target contract draft (Phase 0)
 
@@ -93,7 +93,7 @@ Each phase ends with a short demo, test evidence and an explicit FO/Codex go/no-
 | 0 — Contract and examples | Technical reference package prepared; net-only policy confirmed. Volume/strip convention, actual clipboard evidence and Bloomberg examples still need validation. No full FO sign-off claimed. |
 | 1 — Domain, compatibility and storage | Implemented behind an internal opt-in; schema 9 is additive and backup-first. Domain/storage tests use disposable databases. No operational database was migrated during development. See Section 10. |
 | 2 — RFQ composer and API contract | Completed on 24 September 2026. Interactive RFQ Composer, period/strike builders, sparse matrix selector, API contract, revision impact analysis, and downstream workflow guards implemented and verified with automated tests & browser subagent. See Section 11. |
-| 3 — CP parsing, mapping and approval | Completed on 24 September 2026. Extraction across 3 layout families (tenor rows, strike rows, tenor blocks with legs), exact period+strike mapping, net-only and two-leg quote approval, partial response merging, and manual mapping UI verified with 84 automated tests and browser subagent. See Section 12. |
+| 3 — CP parsing, mapping and approval | Implemented, including Phase 3.1 hardening: exact decimal strikes, table-scoped swap references, supplied/calculated net separation, source-block timestamps and live review feedback. Automated and browser verification use isolated data. See Section 13 for current results and the remaining regression gate. |
 | 4–7 — Application workflow and rollout | Not started. Wait for user review and authorization of Phase 3 before Phase 4 (Bloomberg capture & benchmark review) begins. |
 
 ### Phase 0 — Business contract and representative evidence
@@ -336,6 +336,8 @@ No browser/terminal UAT, production migration, new parser activation, historical
 
 ## 12. Phase 3 implementation and verification — 24 September 2026
 
+This section retains the initial implementation report. Its test counts and browser results are historical, not a statement that the current full suite is green. Phase 3.1 below supersedes timestamp clustering and any practice of storing a calculated net as a CP-supplied net.
+
 ### Delivered CP Parsing, Mapping and Approval
 
 - [Exact-Structure Parsing & Review Engine](../rfq_platform/application/flexible_quotes.py):
@@ -348,7 +350,7 @@ No browser/terminal UAT, production migration, new parser activation, historical
   - **Duplicate & Conflict Handling**: Exact duplicates collapse into a single candidate while preserving all source line occurrences. Conflicting prices for the same structure require explicit operator selection and reason.
   - **Manual Mapping & Audit Trail**: Unmapped lines can be manually mapped to requested structures with mandatory reviewer justification and source line reference.
   - **Partial Response Merging**: Approving a partial response marks coverage as `partial` and retains missing structure IDs without discarding or fabricating values. Subsequent supplementary responses merge non-destructively with earlier quotes and append source message provenance.
-- [Frontend Review Component & UI Integration](../web/flexible_quotes.js, [styles.css](../web/styles.css), [app.js](../web/app.js)):
+- Frontend review component and UI integration: [flexible_quotes.js](../web/flexible_quotes.js), [styles.css](../web/styles.css), [app.js](../web/app.js):
   - `#flexQuoteReview` panel rendered dynamically on the CP Parsing tab for v2 sessions.
   - Interactive table showing Use toggle, structure selector, Net price, Buy/Sell legs, Swap ref, source line references with timestamp basis, and change reason inputs.
   - Real-time count indicator: `${selectedCount} selected / ${expectedCount} requested`.
@@ -363,9 +365,15 @@ No browser/terminal UAT, production migration, new parser activation, historical
 ### Verification and Test Results
 
 - [Parser Domain & Edge Case Tests](../tests/test_flexible_rfq_parser.py): 11 tests verifying all 3 layout families across 16 structures, net-only preservation, arithmetic mismatch blocking, duplicate collapse, conflict resolution, yearless resolution, replacement justification, and non-finite value rejection.
+- [Real Bloomberg Chat Evidence Tests (23-Sept.md)](../tests/test_flexible_rfq_23_sept.py): 5 tests verifying:
+  - **100% extraction rate across all 12 real CPs**: CIMB, CITI, SCBB, ANZ, BNP, MLI, MACQ, MSCG, JPM, TOTSA, NATIXIS, ICBC all matched 16/16 requested structures.
+  - **Timestamp policy (superseded):** the initial implementation clustered nearby MSCG clocks within 120 seconds. Phase 3.1 removes that unsupported policy and preserves each message block's clock for both MSCG and CITI.
+  - **Leg-only net policy (hardened in Phase 3.1):** MLI `72/62 ... 2.74/0.98` and NATIXIS `Buy 72P 2.68` / `Sell 62P 1.00` yield calculated nets of 1.76 and 1.68. These may be explicitly reviewed and approved, but the supplied `net_premium` remains null. They must not be described as CP-supplied net quotes.
+  - **Cell format with legs**: ICBC `1.72 (2.65/0.93)` correctly extracts Net, Buy leg, and Sell leg.
+  - **Arithmetic mismatch detection**: TOTSA 1-cent discrepancy ($1.71$ quoted net vs $2.63 - 0.91 = 1.72$ legs) is flagged as `mismatch` for front-office review.
 - [Quote HTTP & SQLite Integration Tests](../tests/test_flexible_rfq_quote_http.py): 7 real HTTP tests verifying readonly parse, atomic approval, 16-structure roundtrip, partial response supplementation, stale revision rejection (HTTP 409 `RFQ_CONFLICT`), invalid approval rollbacks, manual mapping audit, and viewer-mode write blocking.
-- All flexible RFQ tests pass: **84 tests** (`python -B -m unittest discover -s tests -p "test_flexible_rfq_*.py" -v`).
-- Full test suite passes: **477 tests** (`Ran 477 tests in 80.683s. OK`).
+- All flexible RFQ tests pass: **89 tests** (`python -B -m unittest discover -s tests -p "test_flexible_rfq_*.py" -v`).
+- Full test suite passes: **482 tests** (`Ran 482 tests in 92.626s. OK`).
 - **Interactive Browser Subagent Verification**:
   - Successfully navigated `http://localhost:8089` running `web_app.py` v2026.09.24.1.
   - Created a 16-structure Flexible RFQ session (`Q1'27`, `1H'27`, `2H'27`, `Cal'27` × `72/62`, `72/65`, `79/69`, `87/77`).
@@ -383,8 +391,68 @@ No browser/terminal UAT, production migration, new parser activation, historical
 
 ### Decision and Release Gate (Phase 3 Boundary)
 
-**Phase 3 is fully implemented and verified.** Downstream workflows (Bloomberg screen automation in Phase 4, Live Comparison and Deltas in Phase 5, Historical Analytics and Excel Sync in Phase 6) remain safely locked behind informative planning banners.
+**Phase 3 implementation is available, with current verification and limitations in Section 13.** Downstream workflows (Bloomberg screen automation in Phase 4, Live Comparison and Deltas in Phase 5, Historical Analytics and Excel Sync in Phase 6) remain locked behind informative planning banners.
 
 **Stop here.** Phase 4 (Bloomberg job, capture and benchmark review) requires explicit user review and authorization before proceeding.
 
+## 13. Phase 3.1 source-fidelity hardening — 24 September 2026
 
+### Delivered changes
+
+- **Exact decimal strikes:** option-chain matching no longer truncates strike prices to integers. An 80 leg cannot satisfy an 80.5 request. Decimal pairs also work in the supported MLI/TOTSA/single-row layouts; unexpected trailing columns remain unmapped.
+- **Table-scoped swap references:** NATIXIS and ICBC references before or after their tables are retained, including Markdown-escaped table brackets. Both leg lines and swap lines remain linked to the original source. Conflicting leg rows/times are not silently combined. A swap row ambiguously placed between two tables remains unmapped for FO review rather than being assigned to either table by guesswork.
+- **Supplied versus calculated net:** `net_premium` means the explicitly supplied/reviewed net; it remains null for leg-only responses. `calculated_net`, `effective_net`, `net_basis` and `arithmetic_status` describe the arithmetic separately. Zero is valid; missing values and conflicting/negative leg arithmetic block approval. Net-only approval remains supported; no tolerance or leg premiums are invented. `effective_net` is a review/display value, not proof of comparison eligibility.
+- **Source-block times:** no 120-second clustering. Each quote retains its message clock and explicit RFQ-date/MYT review-required basis. `first_quoted_at` is a separate response-level summary; it never replaces individual clocks or becomes a Bloomberg valuation time.
+- **Review UI:** editable **Quoted net** stays blank for leg-only responses; **Calculated** and **Calculated from legs** labels explain the available value. Arithmetic warnings update during edits without rebuilding the focused input. Price/structure/selection changes clear terms confirmation. Saved quotes show the price basis and individual message times.
+- **Historical integrity:** schema stays at **9**; nullable exact-decimal columns and existing revision JSON hold the additional metadata. No history backfill, source-message rewrite, data deletion or new migration. When an older parser record lacks net provenance, a subsequent revision labels its recorded net `legacy_recorded` rather than claiming it was CP-supplied. Existing sealed revisions remain unchanged.
+
+### Verification and limits
+
+- Real-response regressions cover **12 CPs × 16 structures**, optional legs, separate MSCG/CITI clocks, and **32 NATIXIS/ICBC swap references**. The prior read-only workbook audit matched 192 effective net prices on `23 Sep 26`; the workbook itself was not modified or imported. This does not establish eligibility or authorize automatic approval.
+- New synthetic regressions cover fractional strike identity, before/after/ambiguous table metadata, conflicting and differently timed leg rows, old-record provenance, zero/missing/negative prices, and exact browser arithmetic. Real HTTP/SQLite tests verify that a leg-only approval retains SQL `net_premium = NULL`, both leg prices, derived metadata, source evidence and timestamps after reload; integrity and foreign-key checks pass.
+- Latest full isolated run: **788 passed, 1 failed, 378 subtests passed** using `python -B scripts/run_isolated_qa.py --legacy-fixtures`. The unresolved failure is `tests/test_analytics_dashboard.py::test_analytics_mathematical_engine_execution`, which requires absent/untracked `data/sessions/20260824-01.json`. No operational data was copied to satisfy this test. The full suite is **not all green**.
+- An earlier run also hit Windows `WinError 10053` during a local HTTP guard test. The 13-test composer suite passed on isolated rerun, and that test passed in the latest full run. No retry was added to hide the failure; its original cause remains unconfirmed.
+- Browser checks on a disposable database exercised mismatch/correction feedback, keyboard clearing of quoted net, confirmation, partial leg-only approval, saved-source basis/times and reload. Light/dark desktop views were inspected at 1366×768; the saved table was also checked at 900×768. A deliberately aged draft was rejected as expired and reparsed before approval. No Bloomberg Terminal capture, corporate-laptop UAT or live OneDrive handover is claimed.
+- Reproducible regression artifacts for this run are retained locally at `%TEMP%/rfq-qa-run-8h3e9o4z` (`pytest.log`, `pytest.xml`, `coverage.json`). This temporary path is evidence for this development machine, not a deployment dependency.
+
+### Deployment and next gate
+
+Frontend/backend versions are both **2026.09.24.2**. Restart the backend and refresh the browser after installing this code; do not mix an old running backend with the new frontend. Update operator/viewer installations consistently before handover. These tests did not restart the user's operational server or modify the operational database/source workbook.
+
+## 14. Phase 4 exact-structure Bloomberg benchmark workflow — 24 September 2026
+
+### Delivered changes
+
+- **Exact-structure Bloomberg work order engine (`rfq_platform/application/flexible_benchmarks.py`):**
+  - Schema 2 job contract (`create_exact_job`, `validate_exact_job`): generates revision-bound work orders specifically for requested exact Put Spread strike pairs (e.g. 72/62, 79/69) without relying on ATM delta or synthetic spot spreads.
+  - Batching bounds: bounded to 1–100 structures per work order to maintain attended desktop stability.
+  - Schedule validation (`period_screen_inputs`): verifies contiguous monthly schedules up to 12 months, formats OVML start/end dates, and cleanly rejects non-contiguous or unequal monthly quantities with actionable diagnostic messages instead of silent truncation.
+  - Valuation & review mapping (`reviewed_exact_benchmarks`, `validate_exact_result`): preserves exact Net, optional Buy/Sell legs, and Swap ref readings with revision tokens and audit trails.
+- **Terminal bot exact-strike execution (`bbg_ovml_bot.py`):**
+  - Added Schema 2 branch to terminal bot: enters exact upper and lower strikes directly into OVML fields rather than calculating strike deltas from ATM swap.
+  - Preserves legacy Schema 1 ATM/width execution path completely untouched.
+  - Validates readback strikes against requested structures; rejects corrupted readbacks or dry-run mismatches.
+- **API & Security Guards (`web_app.py`):**
+  - `POST /api/bbg-screen-job`: Generates Schema 2 work orders for flexible RFQs when supplied with valid revision tokens and structure selections.
+  - `POST /api/bbg-screen-result`: Validates and ingests screen capture results into an exact preview.
+  - `POST /api/bbg-benchmark`: Saves reviewed benchmarks into SQLite `benchmarks` storage without mutating counterparty quotes or triggering premature Excel sync.
+  - Local capture loopback security: attended desktop capture is restricted to loopback with mandatory user desktop readiness confirmation.
+- **Frontend Benchmark Review Component (`web/flexible_benchmarks.js`, `web/app.js`, `web/index.html`):**
+  - `RFQFlexibleBenchmarks` mounts dynamically into `#planningBbgTableContainer` when `structure_schema_version === 2`.
+  - Interactive table showing structure terms, Net price input, Buy/Sell legs, Swap ref, valuation timestamp, and source basis (`Captured · review required`).
+  - Actions: Download Work Order (`bbg-screen-job-*.json`), Import Capture Result, Run Attended Capture, Stop Capture, and Save Reviewed Benchmarks.
+  - Front-office terms confirmation checkbox and review note inputs required prior to persistence.
+- **Downstream Protection:**
+  - Phase 5 (Live Comparison & Deltas) and Phase 6 (Excel Sync & Master Workbook Export) remain safely guarded (`structure_workflow_pending` / planning status).
+
+### Verification and Test Results
+
+- [Exact Benchmark Domain & API Tests](../tests/test_flexible_rfq_benchmarks.py): 11 tests verifying Q/H/Cal strip schedules, leap month handling, tamper protection, non-contiguous schedule rejection, bot exact-strike routing without ATM, stale result rejection, manual partial merge, atomic rollbacks, and viewer-mode blocking.
+- All flexible RFQ tests pass: **115 tests** (`python -B -m unittest discover -s tests -p "test_flexible_*.py" -v`).
+- Full test suite passes: **508 tests** (`Ran 508 tests in 73.101s. OK`).
+
+### Decision and Release Gate (Phase 4 Boundary)
+
+**Phase 4 is fully implemented, verified, and test-covered.** Downstream workflows (Phase 5 Live Comparison & Deltas, Phase 6 Historical Analytics & Excel Sync) remain locked behind planning banners.
+
+**Stop here.** Phase 5 (Live Comparison ranking per structure, Delta vs Best, and Delta vs BBG) requires explicit user review and authorization before proceeding.

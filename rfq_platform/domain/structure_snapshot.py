@@ -45,8 +45,12 @@ def _normalise_quote(row, structure_ids, *, benchmark=False):
         for field in QuoteValues.__dataclass_fields__
     })
     result.update(values.to_dict())
-    result["calculated_net"] = decimal_text(values.calculated_net)
-    result["arithmetic_status"] = values.arithmetic_status
+    result.update(values.price_summary())
+    if (values.net_premium is not None and row.get('source_evidence')
+            and row.get('net_basis') in (None, 'legacy_recorded')):
+        # Older parser revisions did not distinguish supplied/derived values.
+        # Do not retroactively assert that a recorded net was quoted by the CP.
+        result['net_basis'] = 'legacy_recorded'
     status = row.get("review_status", "unreviewed")
     if status not in ("unreviewed", "needs_review", "approved", "rejected"):
         raise ValueError("Invalid quote review status")
@@ -59,8 +63,10 @@ def _normalise_quote(row, structure_ids, *, benchmark=False):
     if status == "approved":
         if not result["terms_confirmed"] or not isinstance(row.get("reviewed_by"), str) or not row['reviewed_by'].strip() or not row.get("reviewed_at"):
             raise ValueError("Approved values require confirmed terms and reviewer/time evidence")
-        if values.net_premium is None or values.arithmetic_status in ("mismatch", "invalid_leg_order_or_values"):
+        if values.effective_net is None or values.arithmetic_status in ("mismatch", "invalid_leg_order_or_values"):
             raise ValueError("Resolve missing net or conflicting leg prices before approval")
+        if benchmark and values.net_premium is None:
+            raise ValueError("Approved benchmarks require a supplied net valuation")
         if benchmark and (not row.get("valuation_at") or not row.get("source")):
             raise ValueError("Approved benchmarks require source and valuation timestamp")
     return result

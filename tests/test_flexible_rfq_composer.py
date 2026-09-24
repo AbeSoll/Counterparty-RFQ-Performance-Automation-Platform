@@ -378,19 +378,19 @@ class TestStructureEndpointsHTTP(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(data["code"], "RFQ_CONFLICT")
 
-        # 3. BBG benchmark is guarded
+        # 3. BBG benchmark requires revision tokens
         status, data = self.request("POST", "/api/bbg-benchmark", {
             "benchmarks": {}
         })
         self.assertEqual(status, 409)
-        self.assertEqual(data["code"], "structure_workflow_pending")
+        self.assertEqual(data["code"], "RFQ_CONFLICT")
 
-        # 4. BBG screen job is guarded
+        # 4. BBG screen job requires revision tokens
         status, data = self.request("POST", "/api/bbg-screen-job", {
             "session_id": "20260924-01"
         })
         self.assertEqual(status, 409)
-        self.assertEqual(data["code"], "structure_workflow_pending")
+        self.assertEqual(data["code"], "RFQ_CONFLICT")
 
         # 5. Summary reports planning
         status, data = self.request("GET", "/api/summary")

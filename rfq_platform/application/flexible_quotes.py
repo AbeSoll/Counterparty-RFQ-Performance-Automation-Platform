@@ -10,26 +10,40 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import re
 
-from rfq_platform.domain.structures import (
-    QuoteValues, decimal_text, fingerprint, preset_months, validate_request,
-)
+from rfq_platform.domain.structures import QuoteValues, fingerprint, preset_months, validate_request
 
-VERSION = "exact-quotes-v1"
+VERSION = "exact-quotes-v2"
 MYT = timezone(timedelta(hours=8))
 FIELDS = tuple(QuoteValues.__dataclass_fields__)
 NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
-PAIR = re.compile(rf"({NUMBER})p?\s*/\s*({NUMBER})p?", re.I)
+PAIR = re.compile(rf"({NUMBER})p?\s*/\s*({NUMBER})p?(?:\s*ps|\s*put\s*spread)?", re.I)
 CLOCK = re.compile(r"\b([0-2]\d:[0-5]\d:[0-5]\d)\b")
+MONTHS_ABBR = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 
 
 def _label(text):
     text = re.sub(r"[\s'’\-]", "", text).upper()
+    text = re.sub(r"^([1-4])Q", r"Q\1", text)
     text = re.sub(r"^H([12])", r"\1H", text)
     return re.sub(r"^C(?=\d{2}(?:\d{2})?$)", "CAL", text)
 
 
 def resolve_periods(label, periods):
     """Resolve full aliases by months, yearless aliases only when unique in scope."""
+    m_range = re.match(r"^([A-Za-z]{3})[\s'’\-]*(\d{2}|\d{4})\s+([A-Za-z]{3})[\s'’\-]*(\d{2}|\d{4})$", label.strip())
+    if m_range:
+        m1, y1, m2, y2 = m_range.groups()
+        if m1.upper() in MONTHS_ABBR and m2.upper() in MONTHS_ABBR:
+            m1_idx = MONTHS_ABBR.index(m1.upper()) + 1
+            m2_idx = MONTHS_ABBR.index(m2.upper()) + 1
+            y1_full = int(y1) + (2000 if len(y1) == 2 else 0)
+            y2_full = int(y2) + (2000 if len(y2) == 2 else 0)
+            if y1_full == y2_full:
+                if m1_idx == 1 and m2_idx == 3: label = f"Q1'{y1_full % 100:02d}"
+                elif m1_idx == 1 and m2_idx == 6: label = f"1H'{y1_full % 100:02d}"
+                elif m1_idx == 7 and m2_idx == 12: label = f"2H'{y1_full % 100:02d}"
+                elif m1_idx == 1 and m2_idx == 12: label = f"Cal'{y1_full % 100:02d}"
+
     token = _label(label)
     try:
         months = preset_months(token)
@@ -62,38 +76,49 @@ def _numbers(text, count):
     return values
 
 
+def _table_labels(text, periods):
+    tokens = re.sub(r"^(Structure|Tenor)\s+", "", text, flags=re.I).split()
+    return tokens if len(tokens) >= 2 and all(resolve_periods(w, periods) for w in tokens) else []
+
+
 def extract_quotes(raw_text, session):
     if not isinstance(raw_text, str) or not raw_text.strip() or len(raw_text) > 200_000:
         raise ValueError("Paste a non-empty response of at most 200,000 characters")
     periods, structures = validate_request(session["delivery_periods"], session["requested_structures"])
     lines = raw_text.splitlines()
     candidates, issues, consumed = [], [], set()
+
     header_pairs, column_periods = None, None
     column_swaps = None
-    block_period, block_swap, leg_header, source_clock = None, None, False, None
+    swap_pos = None
+    leg_header, block_period, block_swap, source_clock = False, None, None, None
+    tables, table, pending_swap = [], None, None
 
-    def add(line_no, label, buy, sell, values, layout):
+    def add(line_no, label, buy, sell, values, layout, *, evidence_lines=None, clock_value=...):
+        buy_s = str(max(Decimal(buy), Decimal(sell)))
+        sell_s = str(min(Decimal(buy), Decimal(sell)))
+
         candidate = dict(candidate_id=f"q{len(candidates) + 1}", period_label=label,
-                         buy_put_strike=buy, sell_put_strike=sell, values=values,
-                         source_lines=[line_no], layout=layout, quoted_at=None,
+                         buy_put_strike=buy_s, sell_put_strike=sell_s, values=values,
+                         source_lines=sorted(set(evidence_lines or [line_no])), layout=layout, quoted_at=None,
                          timestamp_basis=None, structure_id=None, warnings=[])
-        if source_clock:
+        effective_clock = source_clock if clock_value is ... else clock_value
+        if effective_clock:
             try:
-                candidate["quoted_at"] = datetime.fromisoformat(session["date"] + "T" + source_clock).replace(tzinfo=MYT).isoformat()
+                candidate["quoted_at"] = datetime.fromisoformat(session["date"] + "T" + effective_clock).replace(tzinfo=MYT).isoformat()
                 candidate["timestamp_basis"] = "message_clock_on_rfq_date_MYT_review_required"
             except ValueError:
                 candidate["warnings"].append("Invalid message time; not inferred")
         period_ids = resolve_periods(label, periods)
         matched = [s.structure_id for s in structures if s.period_id in period_ids
-                   and s.buy_put_strike == Decimal(buy) and s.sell_put_strike == Decimal(sell)]
+                   and s.buy_put_strike == Decimal(buy_s) and s.sell_put_strike == Decimal(sell_s)]
         candidate["mapping_status"] = "ambiguous" if len(period_ids) > 1 or len(matched) > 1 else "out_of_scope"
         if len(period_ids) == 1 and len(matched) == 1:
             candidate.update(structure_id=matched[0], mapping_status="matched")
         try:
             prices = QuoteValues.from_dict(values)
-            candidate.update(values=prices.to_dict(), calculated_net=decimal_text(prices.calculated_net),
-                             arithmetic_status=prices.arithmetic_status)
-            if prices.net_premium is None:
+            candidate.update(values=prices.to_dict(), **prices.price_summary())
+            if prices.effective_net is None:
                 candidate["warnings"].append("Net premium missing; review required")
             if prices.arithmetic_status in ("mismatch", "invalid_leg_order_or_values"):
                 candidate["warnings"].append("Net and leg prices disagree; resolve before approval")
@@ -102,6 +127,12 @@ def extract_quotes(raw_text, session):
             candidate["warnings"].append(str(exc))
         candidates.append(candidate)
         consumed.add(line_no)
+        return candidate
+
+    def table_quote(line_no, index, buy, sell, values, layout):
+        candidate = add(line_no, column_periods[index], buy, sell, values, layout)
+        table['quotes'].append((candidate, index))
+        return candidate
 
     for line_no, raw_line in enumerate(lines, 1):
         text = raw_line.strip()
@@ -115,77 +146,258 @@ def extract_quotes(raw_text, session):
             if not text:
                 consumed.add(line_no)
                 continue
-        text = text.strip("[] ")
-        # Explicit column roles are mandatory; arithmetic alone never decides roles.
-        if re.fullmatch(r"Net\s+Prem(?:ium)?\s+Lower\s+Put\s+Higher\s+Put", text, re.I):
+        # Markdown copies may escape the surrounding BBG table brackets.
+        # Normalize only the working text; raw source evidence is unchanged.
+        text = re.sub(r"\\([\[\]])", r"\1", text).strip("[] ")
+
+        # 1. CITI-like block header
+        m_citi_header = re.search(r"(?:Net\s+Prem(?:ium)?\s+)?Lower\s+Put\s+Higher\s+Put", text, re.I)
+        if m_citi_header:
             leg_header, block_period, block_swap = True, None, None
             header_pairs = column_periods = None
             consumed.add(line_no)
             continue
-        block = re.fullmatch(r"(.+?)\s*\(swap\s+ref\s+\$?(" + NUMBER + r")\)\s*(.*)", text, re.I)
+
+        block = re.match(r"^(.+?)\s*\(\s*swap\s+ref\s+\$?(" + NUMBER + r")\s*\)\s*(.*)", text, re.I)
         if block:
             block_period, block_swap, remainder = block.groups()
-            if not remainder:
+            consumed.add(line_no)
+            if remainder.strip():
+                nums = _numbers(remainder.strip(), 5)
+                if nums and nums[0] and nums[1]:
+                    add(line_no, block_period, nums[1], nums[0],
+                        dict(net_premium=nums[2], sell_leg_premium=nums[3], buy_leg_premium=nums[4], swap_ref=block_swap),
+                        "tenor_blocks_with_legs")
+            continue
+
+        if leg_header and block_period:
+            nums = _numbers(text, 5)
+            if nums and nums[0] and nums[1]:
+                add(line_no, block_period, nums[1], nums[0],
+                    dict(net_premium=nums[2], sell_leg_premium=nums[3], buy_leg_premium=nums[4], swap_ref=block_swap),
+                    "tenor_blocks_with_legs")
+                continue
+
+        # 2. MLI layout: "Q1'27 x87.10" followed by "72/62 ... 2.74/0.98"
+        m_mli_header = re.fullmatch(r"([A-Za-z0-9'’\-]+)\s+x\s*(" + NUMBER + r")", text, re.I)
+        if m_mli_header and resolve_periods(m_mli_header.group(1), periods):
+            block_period = m_mli_header.group(1)
+            block_swap = m_mli_header.group(2)
+            header_pairs = column_periods = None
+            consumed.add(line_no)
+            continue
+
+        m_mli_row = re.fullmatch(rf"({NUMBER})\s*/\s*({NUMBER})\s*(?:\.{{2,3}}|\:|\-)?\s*({NUMBER})\s*/\s*({NUMBER})", text)
+        if block_period and m_mli_row:
+            b_strk, s_strk, p_high, p_low = m_mli_row.groups()
+            add(line_no, block_period, b_strk, s_strk,
+                dict(buy_leg_premium=p_high, sell_leg_premium=p_low, swap_ref=block_swap), "mli_legs")
+            continue
+
+        # 3. TOTSA layout: "put spread low put high put swap"
+        if re.search(r"put\s+spread\s+low\s+put\s+high\s+put\s+swap", text, re.I):
+            leg_header = "totsa"
+            header_pairs = column_periods = block_period = None
+            consumed.add(line_no)
+            continue
+        if leg_header == "totsa":
+            m_totsa = re.fullmatch(rf"([A-Za-z0-9'’\-]+)\s+({NUMBER}/{NUMBER})\s+({NUMBER})\s+({NUMBER})\s+({NUMBER})\s+({NUMBER})", text)
+            if m_totsa:
+                p_lbl, pair_txt, net_p, low_p, high_p, swp = m_totsa.groups()
+                p_parts = pair_txt.split("/")
+                add(line_no, p_lbl, p_parts[1], p_parts[0],
+                    dict(net_premium=net_p, sell_leg_premium=low_p, buy_leg_premium=high_p, swap_ref=swp), "totsa_table")
+                continue
+
+        # 4. MSCG line-by-line: "1q27 72/62 1.76" followed by "ref=86.68"
+        m_mscg = re.fullmatch(rf"([A-Za-z0-9'’\-]+)\s+({NUMBER}/{NUMBER})\s+(\$?{NUMBER})", text)
+        if m_mscg and resolve_periods(m_mscg.group(1), periods):
+            p_lbl, pair_txt, net_p = m_mscg.groups()
+            p_parts = pair_txt.split("/")
+            add(line_no, p_lbl, p_parts[0], p_parts[1], dict(net_premium=net_p.lstrip('$')), "mscg_line")
+            continue
+        if candidates and candidates[-1]['layout'] == 'mscg_line' and text.lower().startswith("ref="):
+            nums = _numbers(text.split("=", 1)[1].strip(), 1)
+            if nums is not None:
+                candidates[-1]["values"]["swap_ref"] = nums[0]
+                candidates[-1]['source_lines'].append(line_no)
                 consumed.add(line_no)
                 continue
-            text = remainder
-        if re.match(r"^Tenor\s", text, re.I):
-            body = re.sub(r"^Tenor\s+", "", text, flags=re.I)
-            pair_matches = list(PAIR.finditer(body))
-            remainder = PAIR.sub("", body).strip()
-            if pair_matches and re.fullmatch(r"Swap\s+Ref", remainder, re.I):
-                header_pairs = [(m[1], m[2]) for m in pair_matches]
-                column_periods, leg_header, block_period = None, False, None
-                consumed.add(line_no)
+
+        # 5. Transposed layouts. Bind swap rows before OR after quotes to this
+        # table only; never attach a subsequent table's swap values backwards.
+        if re.match(r"^swap(?:\s+ref)?\s", text, re.I):
+            tokens = re.sub(r"^swap(?:\s+ref)?\s+", "", text, flags=re.I)
+            nums = _numbers(tokens, len(column_periods) if column_periods else len(tokens.split()))
+            if nums is not None:
+                if table is not None and column_periods:
+                    if table['quotes'] or table['chains']:
+                        # Between two tables this could be the old table's
+                        # footer OR the new table's prefix. Do not guess.
+                        following = ''
+                        for next_line in lines[line_no:]:
+                            following = re.sub(r"\\([\[\]])", r"\1", CLOCK.sub('', next_line)).strip(" :[]")
+                            if following:
+                                break
+                        if _table_labels(following, periods):
+                            continue  # retain as unmapped source for FO review
+                    table['swaps'].append((line_no, nums))
+                else:
+                    pending_swap = (line_no, nums)
                 continue
-        if not PAIR.search(text):
-            labels = re.sub(r"^(Structure|Tenor)\s+", "", text, flags=re.I).split()
-            if labels and all(resolve_periods(label, periods) for label in labels):
-                column_periods, column_swaps = labels, None
-                header_pairs, leg_header, block_period = None, False, None
-                consumed.add(line_no)
-                continue
+
+        labels = _table_labels(text, periods)
+        if labels:
+            column_periods = labels
+            column_swaps = None
+            table = dict(periods=labels, swaps=[], chains={}, quotes=[])
+            tables.append(table)
+            if pending_swap and len(pending_swap[1]) == len(labels):
+                table['swaps'].append(pending_swap)
+            pending_swap = None
+            header_pairs = block_period = None
+            leg_header = False
+            consumed.add(line_no)
+            continue
+
         if column_periods:
-            if re.match(r"^swap\s+ref\s", text, re.I):
-                column_swaps = _numbers(re.sub(r"^swap\s+ref\s+", "", text, flags=re.I), len(column_periods))
-                if column_swaps is not None:
-                    consumed.add(line_no)
+            # NATIXIS option chain layout e.g. "Buy 72P  2.68  3.57  6.32  4.95"
+            m_chain = re.fullmatch(r"(Buy|Sell)\s*(" + NUMBER + r")P?\s+(.+)", text, re.I)
+            if m_chain:
+                side, strike_val, nums_str = m_chain.groups()
+                nums = _numbers(nums_str, len(column_periods))
+                if nums:
+                    table['chains'].setdefault((side.lower(), Decimal(strike_val)), []).append((line_no, nums, source_clock))
                     continue
+
             pair = PAIR.match(text)
             if pair:
-                nums = _numbers(text[pair.end():], len(column_periods))
+                rem = text[pair.end():].strip()
+                # ICBC format cell: "1.72 (2.65/0.93)"
+                cell_pattern = re.compile(rf"({NUMBER})\s*\(({NUMBER})\s*/\s*({NUMBER})\)")
+                cell_matches = list(cell_pattern.finditer(rem))
+                if len(cell_matches) == len(column_periods) and not cell_pattern.sub('', rem).strip():
+                    for idx, cm in enumerate(cell_matches):
+                        net_val, buy_val, sell_val = cm.groups()
+                        table_quote(line_no, idx, pair.group(1), pair.group(2),
+                            dict(net_premium=net_val, buy_leg_premium=buy_val, sell_leg_premium=sell_val,
+                                 swap_ref=(column_swaps or [None]*len(cell_matches))[idx]), "icbc_table")
+                    consumed.add(line_no)
+                    continue
+
+                nums = _numbers(rem, len(column_periods))
                 if nums is not None:
                     for index, label in enumerate(column_periods):
                         if nums[index] is not None:
-                            add(line_no, label, pair[1], pair[2],
+                            table_quote(line_no, index, pair.group(1), pair.group(2),
                                 dict(net_premium=nums[index], swap_ref=(column_swaps or [None] * len(nums))[index]), "strike_rows")
                     consumed.add(line_no)
                     continue
+
+        # 6. Tenor Rows (CIMB, ANZ, MACQ, JPM, BNP)
+        pair_matches = list(PAIR.finditer(text))
+        if len(pair_matches) >= 2:
+            pending_swap = None
+            first_pair_pos = pair_matches[0].start()
+            prefix = text[:first_pair_pos].strip()
+            suffix = text[pair_matches[-1].end():].strip()
+            header_pairs = [(m.group(1), m.group(2)) for m in pair_matches]
+            if re.search(r"Swap\s+Ref|Ref", prefix, re.I):
+                swap_pos = "first"
+            elif re.search(r"Swap\s+Ref|Ref", suffix, re.I):
+                swap_pos = "last"
+            else:
+                swap_pos = "none"
+            column_periods = block_period = None
+            leg_header = False
+            consumed.add(line_no)
+            continue
+
         if header_pairs:
-            # Split at first numeric price: period names may contain spaces/apostrophes.
-            row = re.match(r"^(.+?)\s+(\$?" + NUMBER + r"(?:\s|$).*)$", text)
-            if row:
-                nums = _numbers(row[2], len(header_pairs) + 1)
-                if nums is not None:
-                    for index, (buy, sell) in enumerate(header_pairs):
-                        if nums[index] is not None:
-                            add(line_no, row[1], buy, sell, dict(net_premium=nums[index], swap_ref=nums[-1]), "tenor_rows")
+            # Check BNP Date Range tenor e.g. "Jan-27 Mar-27 86.61 1.77 1.38 2.90 4.54"
+            m_bnp = re.match(r"^([A-Za-z]{3}[\s'’\-]*\d{2,4}\s+[A-Za-z]{3}[\s'’\-]*\d{2,4})\s+([0-9.]+.*)$", text)
+            if m_bnp:
+                tenor_str, nums_str = m_bnp.groups()
+                expected_num_count = len(header_pairs) + (1 if swap_pos != "none" else 0)
+                nums = _numbers(nums_str, expected_num_count)
+                if nums:
+                    swp = nums[0] if swap_pos == "first" else (nums[-1] if swap_pos == "last" else None)
+                    p_nums = nums[1:] if swap_pos == "first" else (nums[:-1] if swap_pos == "last" else nums)
+                    for idx, (b, s) in enumerate(header_pairs):
+                        if p_nums[idx]:
+                            add(line_no, tenor_str, b, s, dict(net_premium=p_nums[idx], swap_ref=swp), "tenor_rows")
                     consumed.add(line_no)
                     continue
-        if leg_header and block_period:
-            nums = _numbers(text, 5)
-            if nums is not None and nums[0] is not None and nums[1] is not None:
-                add(line_no, block_period, nums[1], nums[0], dict(net_premium=nums[2],
-                    sell_leg_premium=nums[3], buy_leg_premium=nums[4], swap_ref=block_swap), "tenor_blocks_with_legs")
-                continue
-        # Do not carry an old layout through a new, unrecognised header/tenor.
+
+            # Standard Tenor row: e.g. "Q1'27 $1.74 $1.39 ... $87.16" or "1Q27 87.20 1.75 1.39 ..."
+            m_row = re.match(r"^([A-Za-z0-9'’\-]+)\s+(\$?" + NUMBER + r"(?:\s|$).*)$", text)
+            if m_row:
+                tenor_str, nums_str = m_row.groups()
+                expected_num_count = len(header_pairs) + (1 if swap_pos != "none" else 0)
+                nums = _numbers(nums_str, expected_num_count)
+                if nums is not None:
+                    swp = nums[0] if swap_pos == "first" else (nums[-1] if swap_pos == "last" else None)
+                    p_nums = nums[1:] if swap_pos == "first" else (nums[:-1] if swap_pos == "last" else nums)
+                    for index, (buy, sell) in enumerate(header_pairs):
+                        if p_nums[index] is not None:
+                            add(line_no, tenor_str, buy, sell, dict(net_premium=p_nums[index], swap_ref=swp), "tenor_rows")
+                    consumed.add(line_no)
+                    continue
+
+        # Do not carry an old layout through an unrecognized header/tenor
         if re.search(r"\b(?:prem|premium|put|tenor|swap|structure)\b", text, re.I):
             header_pairs = column_periods = block_period = None
             leg_header = False
+            table = pending_swap = None
+
+    # Assemble chains per table using exact Decimal keys. Repeated conflicting
+    # legs and differently timed legs remain unmapped, not last-write-wins.
+    for table in tables:
+        chains, column_periods = table['chains'], table['periods']
+        for s in structures:
+            b_key = ("buy", s.buy_put_strike)
+            s_key = ("sell", s.sell_put_strike)
+            if b_key in chains and s_key in chains:
+                bought, sold = chains[b_key], chains[s_key]
+                if len({(tuple(n), t) for _, n, t in bought}) > 1 or len({(tuple(n), t) for _, n, t in sold}) > 1:
+                    continue
+                b_line, b_nums, b_clock = bought[0]
+                s_line, s_nums, s_clock = sold[0]
+                if b_clock != s_clock:
+                    continue
+                p = next((p for p in periods if p.period_id == s.period_id), None)
+                for c_idx, cp in enumerate(column_periods):
+                    if p and resolve_periods(cp, periods) == [p.period_id]:
+                        if b_nums[c_idx] is not None and s_nums[c_idx] is not None:
+                            refs = sorted({line for line, _, _ in bought + sold})
+                            candidate = add(b_line, p.label, str(s.buy_put_strike), str(s.sell_put_strike),
+                                dict(buy_leg_premium=b_nums[c_idx], sell_leg_premium=s_nums[c_idx],
+                                     swap_ref=None), "option_chains", evidence_lines=refs, clock_value=b_clock)
+                            table['quotes'].append((candidate, c_idx))
+                            consumed.update(refs)
+        # Swap rows may follow the table. Conflicting references require review.
+        if table['swaps']:
+            signatures = {tuple(nums) for _, nums in table['swaps']}
+            for candidate, idx in table['quotes']:
+                if len(signatures) == 1:
+                    candidate['values']['swap_ref'] = table['swaps'][0][1][idx]
+                    refs = [line for line, _ in table['swaps']]
+                    candidate['source_lines'] = sorted(set(candidate['source_lines'] + refs))
+                    consumed.update(refs)
+                else:
+                    candidate['warnings'].append('Conflicting swap references; confirm before approval')
 
     # Exact duplicate observations collapse but preserve every source occurrence.
     unique = {}
     for candidate in candidates:
+        # Late table metadata has the same decimal contract as inline values.
+        try:
+            prices = QuoteValues.from_dict(candidate['values'])
+            candidate.update(values=prices.to_dict(), **prices.price_summary())
+        except ValueError as exc:
+            candidate['arithmetic_status'] = 'invalid'
+            if str(exc) not in candidate['warnings']:
+                candidate['warnings'].append(str(exc))
         key = fingerprint({k: candidate[k] for k in ("period_label", "buy_put_strike", "sell_put_strike", "values", "quoted_at")}, VERSION)
         if key in unique:
             unique[key]["source_lines"].extend(candidate["source_lines"])
@@ -241,8 +453,10 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         if not isinstance(supplied, dict) or set(supplied) - set(FIELDS):
             raise ValueError("Only net, optional leg premiums and swap reference can be edited")
         values = QuoteValues.from_dict(supplied)
-        if values.net_premium is None or values.arithmetic_status in ("mismatch", "invalid_leg_order_or_values"):
+        if values.effective_net is None or values.arithmetic_status in ("mismatch", "invalid_leg_order_or_values"):
             raise ValueError("Resolve missing net or conflicting leg prices before approval; no tolerance is assumed")
+        if candidate and 'Conflicting swap references; confirm before approval' in candidate['warnings'] and values.swap_ref is None:
+            raise ValueError('Resolve conflicting swap references before approval')
         reason = selection.get("reason", "")
         if not isinstance(reason, str) or len(reason) > 1000:
             raise ValueError("Quote change reason must be text of at most 1,000 characters")
@@ -251,9 +465,10 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         replacing = any(q["structure_id"] == structure_id for q in (previous or {}).get("quotes", []))
         if (needs_reason or replacing) and not reason.strip():
             raise ValueError("Explain each manual mapping, correction, conflict choice or replacement")
-        quote_rows.append(dict(structure_id=structure_id, **values.to_dict(), review_status="approved",
+        quote_rows.append(dict(structure_id=structure_id, **values.to_dict(), **values.price_summary(), review_status="approved",
             terms_confirmed=True, reviewed_by=reviewer, reviewed_at=reviewed_at,
             received_at=draft["received_at"], quoted_at=candidate.get("quoted_at") if candidate else None,
+            timestamp_basis=candidate.get('timestamp_basis') if candidate else None,
             quote_type="unspecified", source_message_id=message_id,
             source_evidence=dict(source_lines=lines, candidate=deepcopy(candidate), original_values=original_values),
             review_method="manual_mapping" if manual else "reviewed_extraction", review_reason=reason.strip()))
@@ -271,8 +486,10 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         selected_structure_ids=sorted(seen), base_revision_id=draft["base_revision_id"]))
     merged = {q["structure_id"]: q for q in result.get("quotes", [])}
     merged.update({q["structure_id"]: q for q in quote_rows})
+    block_times = [q['quoted_at'] for q in merged.values() if q.get('quoted_at')]
     result.update(cp_name=draft["cp_name"], raw_text=draft["raw_text"], rfq_a=draft["rfq_a"],
         received_at=draft["received_at"], quotes=list(merged.values()), review_status="approved",
+        first_quoted_at=min(block_times) if block_times else None,
         response_coverage="complete" if set(merged) == requested else "partial",
         missing_structure_ids=sorted(requested - set(merged)))
     return result

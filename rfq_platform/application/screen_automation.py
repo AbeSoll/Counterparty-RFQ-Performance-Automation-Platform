@@ -328,6 +328,9 @@ def _screenshot_reference(value, key):
 
 def validate_screen_automation_result(job, payload):
     """Validate one complete result against its immutable job and retain evidence."""
+    if isinstance(job, Mapping) and job.get('schema_version') == 2:
+        from rfq_platform.application.flexible_benchmarks import validate_exact_result
+        return validate_exact_result(job, payload)
     expected = _validate_job(job)
     if not isinstance(payload, Mapping):
         raise ScreenAutomationValidationError("Screen-automation result must be an object.")
@@ -474,6 +477,9 @@ def table_paste_text(validated):
 
 def screen_result_to_benchmark_result(validated):
     """Convert validated evidence into a preview result without discarding provenance."""
+    if (isinstance(validated, Mapping) and validated.get('structure_schema_version') == 2
+            and validated.get('validation_status') == 'validated_for_preview'):
+        return copy.deepcopy(validated)
     if not isinstance(validated, Mapping) or validated.get("source") != SOURCE or validated.get("validation_status") != "validated_for_preview":
         raise ScreenAutomationValidationError("Validate the screen-automation result before creating a benchmark preview.")
     benchmarks = {}

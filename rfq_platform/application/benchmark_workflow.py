@@ -135,6 +135,7 @@ class BenchmarkWorkflow:
                 "benchmarks": copy.deepcopy(benchmarks),
                 "source": output.get("source"),
                 "complete": output.get("complete", False),
+                "structure_schema_version": output.get("structure_schema_version"),
             })
             output["preview_expires_in_seconds"] = self._preview_store.ttl_seconds
         output.update(dict(context))

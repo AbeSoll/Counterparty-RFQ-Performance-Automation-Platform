@@ -1,15 +1,53 @@
 /* Exact-strike quote review. DOM edits stay local until explicit approval. */
 window.RFQFlexibleQuotes = (() => {
   const fields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref'];
-  const labels = ['Net', 'Buy leg', 'Sell leg', 'Swap ref'];
+  const labels = ['Quoted net', 'Buy leg', 'Sell leg', 'Swap ref'];
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
   const root = () => document.getElementById('flexQuoteReview');
   let draft = null;
   let context = null;
 
+  // Exact decimal preview only; the backend remains authoritative on approval.
+  function priceSummary(values) {
+    const parse = value => {
+      if (value == null || String(value).trim() === '') return null;
+      const text = String(value).trim();
+      if (text.length > 60 || !/^[+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)) throw Error('decimal');
+      const [whole, fraction = ''] = text.replace(/^\+/, '').split('.');
+      if (fraction.length > 28 || (whole + fraction).replace(/^0+/, '').length > 28) throw Error('precision');
+      return {value: BigInt((whole || '0') + fraction), scale: fraction.length};
+    };
+    try {
+      const net = parse(values.net_premium), buy = parse(values.buy_leg_premium), sell = parse(values.sell_leg_premium);
+      const scale = Math.max(net?.scale || 0, buy?.scale || 0, sell?.scale || 0);
+      const atScale = v => v.value * 10n ** BigInt(scale - v.scale);
+      const delta = buy && sell ? atScale(buy) - atScale(sell) : null;
+      const asText = value => {
+        const negative = value < 0n;
+        let text = (negative ? -value : value).toString().padStart(scale + 1, '0');
+        if (scale) text = (text.slice(0, -scale) + '.' + text.slice(-scale)).replace(/0+$/, '').replace(/\.$/, '');
+        return (negative ? '-' : '') + text;
+      };
+      const calculated = delta === null ? null : asText(delta);
+      if (delta !== null && delta < 0n) return {label:'Sell leg exceeds buy leg — review required', calculated, blocked:true};
+      if (net && delta !== null && atScale(net) !== delta) return {label:'Quoted net differs from legs — review required', calculated, blocked:true};
+      if (net) return {label:delta === null ? 'Quoted net · legs optional' : 'Quoted net matches legs', calculated, effective:asText(atScale(net)), blocked:false};
+      if (delta !== null) return {label:'Calculated from legs · no quoted net supplied', calculated, effective:calculated, blocked:false};
+      return {label:'Enter quoted net or both leg prices', calculated:null, blocked:true};
+    } catch (_) { return {label:'Enter valid non-negative decimal prices', calculated:null, blocked:true}; }
+  }
+
+  function updateRow(tr) {
+    const values = Object.fromEntries(fields.map(f => [f, tr.querySelector(`[data-price="${f}"]`).value]));
+    const summary = priceSummary(values);
+    tr.dataset.priceBlocked = String(summary.blocked);
+    tr.querySelector('[data-arithmetic]').textContent = summary.label;
+    tr.querySelector('[data-calculated]').textContent = summary.calculated === null ? '' : `Calculated: ${summary.calculated}`;
+  }
+
   function reset() {
     draft = context = null;
-    if (root()) { root().onchange = null; root().replaceChildren(); root().hidden = true; }
+    if (root()) { root().onchange = root().oninput = null; root().replaceChildren(); root().hidden = true; }
   }
 
   function structureOptions(selected = '') {
@@ -26,16 +64,18 @@ window.RFQFlexibleQuotes = (() => {
     tr.dataset.candidateId = id;
     const valid = !manual && candidate.mapping_status === 'matched' && !candidate.conflict && !candidate.warnings.length;
     const status = manual ? 'Manual mapping' : candidate.conflict ? 'Conflicting quotes — choose one' :
-      candidate.warnings.join(' · ') || (candidate.mapping_status === 'matched' ?
-        (candidate.arithmetic_status === 'consistent' ? 'Net matches legs' : 'Net-only / incomplete legs') : candidate.mapping_status.replaceAll('_', ' '));
+      candidate.mapping_status !== 'matched' ? candidate.mapping_status.replaceAll('_', ' ') :
+      candidate.warnings.filter(w => !w.startsWith('Net ') && !w.includes('premium')).join(' · ');
     const evidence = manual ? `<select data-source-line aria-label="Original source line"><option value="">Source line</option>${draft.source_lines.filter(l => l.text.trim()).map(l => `<option value="${l.line}">${l.line}: ${escape(l.text.slice(0, 70))}</option>`).join('')}</select>` :
       `Line ${candidate.source_lines.join(', ')}<br><small>${escape(candidate.quoted_at ? candidate.quoted_at.slice(11, 19) + ' MYT*' : 'Quote time not supplied')}</small>`;
     tr.innerHTML = `<td><input type="checkbox" data-use aria-label="Select quote ${escape(id || 'manual')}" ${valid ? 'checked' : ''}></td>
       <td><select data-structure aria-label="Requested structure for ${escape(id || 'manual quote')}">${structureOptions(candidate.structure_id)}</select><small class="flex-quote-status">${escape(status)}</small>
+      <small data-arithmetic></small>
       <small>${manual ? '' : escape(candidate.period_label + ' · ' + candidate.buy_put_strike + '/' + candidate.sell_put_strike + ' in source')}</small></td>
-      ${fields.map((f, i) => `<td><input type="text" inputmode="decimal" data-price="${f}" aria-label="${labels[i]} for ${escape(id || 'manual quote')}" value="${escape(candidate.values?.[f])}" placeholder="—"></td>`).join('')}
+      ${fields.map((f, i) => `<td><input type="text" inputmode="decimal" data-price="${f}" aria-label="${labels[i]} for ${escape(id || 'manual quote')}" value="${escape(candidate.values?.[f])}" placeholder="—">${i === 0 ? '<small data-calculated></small>' : ''}</td>`).join('')}
       <td>${evidence}</td>
       <td><input type="text" data-reason aria-label="Review reason for ${escape(id || 'manual quote')}" placeholder="Required for changes" maxlength="1000"></td>`;
+    updateRow(tr);
     return tr;
   }
 
@@ -55,7 +95,8 @@ window.RFQFlexibleQuotes = (() => {
     const ids = choices.map(c => c.structure_id);
     const duplicate = ids.length !== new Set(ids).size;
     root().querySelector('[data-count]').textContent = `${choices.length} selected / ${draft.expected_count} requested${duplicate ? ' · Duplicate structure selected' : ''}`;
-    root().querySelector('[data-save]').disabled = !choices.length || duplicate || ids.includes('') ||
+    const invalid = [...root().querySelectorAll('tbody tr')].some(tr => tr.querySelector('[data-use]').checked && tr.dataset.priceBlocked === 'true');
+    root().querySelector('[data-save]').disabled = !choices.length || duplicate || invalid || ids.includes('') ||
       !root().querySelector('[data-confirm]').checked || context.readOnly;
   }
 
@@ -67,11 +108,11 @@ window.RFQFlexibleQuotes = (() => {
     panel.innerHTML = `<div class="flex-review-heading"><div><h3>${escape(data.cp_name)} · Review exact-strike quotes</h3>
       <p>USD/bbl · Buy − sell = net · Leg prices optional</p></div><span data-count role="status"></span></div>
       <div class="flex-review-table" tabindex="0" aria-label="Exact-strike quote review table"><table><thead><tr><th>Use</th><th>Delivery period · strikes</th>
-      <th>Net</th><th>Buy leg</th><th>Sell leg</th><th>Swap ref</th><th>Source</th><th>Review reason</th></tr></thead><tbody></tbody></table></div>
+      <th>Quoted net</th><th>Buy leg</th><th>Sell leg</th><th>Swap ref</th><th>Source</th><th>Review reason</th></tr></thead><tbody></tbody></table></div>
       <div class="flex-review-toolbar"><button type="button" class="btn btn-secondary" data-manual>Add manual mapping</button>
       <label>Show period <select data-period aria-label="Filter review by period"><option value="">All periods</option>${options.session.delivery_periods.map(p => `<option value="${escape(p.period_id)}">${escape(p.label)}</option>`).join('')}</select></label></div>
       <details class="flex-review-source"><summary>Original message & unmapped text (${data.unmapped_lines.length})</summary>
-      <p>Source is unchanged. *Message clock uses the RFQ date in MYT; confirm against the chat.</p>
+      <p>Source is unchanged. *Each block keeps its message clock using the RFQ date in MYT; confirm against the chat. Message time is not benchmark valuation time.</p>
       <pre>${data.source_lines.map(l => `${l.line}: ${escape(l.text)}`).join('\n')}</pre>
       ${data.unmapped_lines.length ? `<p>Inspect unmapped lines: ${data.unmapped_lines.map(l => l.source_line).join(', ')}. Use manual mapping only when the meaning is confirmed.</p>` : ''}</details>
       <label class="flex-review-note">Review note<textarea data-note rows="2" maxlength="2000" placeholder="Explain partial coverage, omitted text or excluded alternatives"></textarea></label>
@@ -89,7 +130,17 @@ window.RFQFlexibleQuotes = (() => {
       tbody.querySelectorAll('tr').forEach(tr => tr.hidden = false);
       added.querySelector('[data-structure]').focus();
     });
-    panel.onchange = updateCount;
+    panel.oninput = event => {
+      if (event.target.matches('[data-price]')) {
+        updateRow(event.target.closest('tr'));
+        panel.querySelector('[data-confirm]').checked = false;
+        updateCount();
+      }
+    };
+    panel.onchange = event => {
+      if (event.target.matches('[data-structure], [data-source-line], [data-use]')) panel.querySelector('[data-confirm]').checked = false;
+      updateCount();
+    };
     panel.querySelector('[data-period]').addEventListener('change', event => {
       const ids = new Set(options.session.requested_structures.filter(s => s.period_id === event.target.value).map(s => s.structure_id));
       tbody.querySelectorAll('tr').forEach(tr => tr.hidden = !!event.target.value && !ids.has(tr.querySelector('[data-structure]').value));
@@ -120,11 +171,14 @@ window.RFQFlexibleQuotes = (() => {
     const structures = new Map(session.requested_structures.map(s => [s.structure_id, s]));
     const periods = new Map(session.delivery_periods.map(p => [p.period_id, p]));
     panel.innerHTML = `<div class="flex-review-heading"><h3>${escape(record.cp_name)} · Saved quotes</h3><span>${record.quotes.length} / ${session.requested_structures.length} requested</span></div>
-      <div class="flex-review-table" tabindex="0"><table><thead><tr><th>Period · strikes</th><th>Net</th><th>Buy leg</th><th>Sell leg</th><th>Swap ref</th><th>Status</th></tr></thead><tbody>${record.quotes.map(q => {
+      <div class="flex-review-table" tabindex="0"><table><thead><tr><th>Period · strikes</th><th>Net</th><th>Buy leg</th><th>Sell leg</th><th>Swap ref</th><th>Message time</th><th>Status</th></tr></thead><tbody>${record.quotes.map(q => {
         const s = structures.get(q.structure_id);
-        return `<tr><td>${escape(periods.get(s?.period_id)?.label)} · ${escape(s?.buy_put_strike)}/${escape(s?.sell_put_strike)}</td>${fields.map(f => `<td>${escape(q[f] ?? '—')}</td>`).join('')}<td>${escape(q.review_status)}</td></tr>`;
+        const calculated = q.net_basis === 'derived_from_legs';
+        const net = q.effective_net ?? q.net_premium;
+        const basis = calculated ? 'Calculated from legs' : q.net_basis === 'supplied' ? 'Supplied net' : 'Previously recorded net';
+        return `<tr><td>${escape(periods.get(s?.period_id)?.label)} · ${escape(s?.buy_put_strike)}/${escape(s?.sell_put_strike)}</td><td>${escape(net ?? '—')}<small>${basis}</small></td>${fields.slice(1).map(f => `<td>${escape(q[f] ?? '—')}</td>`).join('')}<td>${escape(q.quoted_at ? q.quoted_at.slice(11, 19) + ' MYT' : '—')}</td><td>${escape(q.review_status)}</td></tr>`;
       }).join('')}</tbody></table></div><p class="flex-review-footnote">USD/bbl · ${escape(record.response_coverage || 'Saved response')}. Parse a new response to add or revise quotes; earlier evidence is retained.</p>
       <details class="flex-review-source"><summary>Saved source evidence</summary>${(record.source_messages || [{raw_text: record.raw_text}]).map(m => `<p>${escape(m.reviewed_at || '')} · ${escape(m.review_note || '')}</p><pre>${escape(m.raw_text)}</pre>`).join('')}</details>`;
   }
-  return {render, reset, saved};
+  return {render, reset, saved, priceSummary};
 })();

@@ -7924,6 +7924,8 @@ dialog.cp-dialog::backdrop {
 .flex-quote-review input[type=text], .flex-quote-review select, .flex-quote-review textarea { background: var(--bg-input, var(--bg-card)); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 5px; padding: 7px; font: inherit; }
 .flex-review-table small { display: block; max-width: 240px; white-space: normal; margin-top: 5px; }
 .flex-quote-status { color: var(--text-secondary); }
+.flex-review-table [data-calculated] { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.flex-review-table tr[data-price-blocked="true"] [data-arithmetic] { color: var(--danger, #ef4444); }
 .flex-review-source { padding: 10px 0; font-size: 12px; }
 .flex-review-source summary { cursor: pointer; }
 .flex-review-source pre { overflow: auto; max-height: 250px; padding: 12px; background: var(--bg-card); white-space: pre-wrap; overflow-wrap: anywhere; }

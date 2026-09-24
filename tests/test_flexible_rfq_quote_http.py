@@ -154,6 +154,32 @@ class TestExactQuoteHTTP(unittest.TestCase):
         config.update(creating=True, counterparty_snapshot={'FAKE': {'classification': 'ISDA'}})
         self.assertEqual(self.request('/api/rfq-structures/preview', config)[0], 400)
 
+    def test_derived_net_roundtrips_as_null_supplied_net_and_exact_sql_values(self):
+        parsed = self.parse("17:06:16\nQ1'31 x88.01\n80/70 ... 3.25/1.15\n17:06:26\n1H'31 x86.02\n80/70 ... 4.25/1.25")
+        self.assertEqual(len(parsed['candidates']), 2)
+        self.assertEqual([c['net_basis'] for c in parsed['candidates']], ['derived_from_legs'] * 2)
+        self.assertTrue(all(c['values']['net_premium'] is None for c in parsed['candidates']))
+        status, data = self.request('/api/approve', self.approval(parsed))
+        self.assertEqual(status, 200, data)
+        loaded = self.manager.load_session(self.session['session_id'])
+        response = loaded['approved_cps']['ANZ']
+        self.assertEqual(response['first_quoted_at'][11:19], '17:06:16')
+        self.assertEqual([q['quoted_at'][11:19] for q in response['quotes']], ['17:06:16', '17:06:26'])
+        self.assertEqual([q['effective_net'] for q in response['quotes']], ['2.1', '3'])
+        self.assertTrue(all(q['net_premium'] is None and q['arithmetic_status'] == 'derived_only' for q in response['quotes']))
+        with self.manager.repository._connection() as db:
+            rows = db.execute('SELECT net_premium,buy_leg_premium,sell_leg_premium,payload_json FROM revision_exact_quotes WHERE revision_id=? ORDER BY structure_id', (loaded['active_revision_id'],)).fetchall()
+            self.assertEqual(len(rows), 2)
+            self.assertTrue(all(r['net_premium'] is None for r in rows))
+            self.assertEqual(rows[0]['buy_leg_premium'], '3.25')
+            self.assertEqual(json.loads(rows[0]['payload_json'])['net_basis'], 'derived_from_legs')
+            self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
+            self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
+        # Phase 5/6 downstream operations remain guarded
+        for endpoint in ('/api/reset-session', '/api/remove-cp', '/api/update-cp-time'):
+            self.assertEqual(self.request(endpoint, self.binding())[0], 409)
+        self.assertEqual(self.request(f"/api/export-excel?session_id={self.session['session_id']}")[0], 409)
+
 
 if __name__ == '__main__':
     unittest.main()

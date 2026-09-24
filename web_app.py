@@ -80,6 +80,7 @@ from rfq_platform.application.structure_composer import (
     apply_configuration,
 )
 from rfq_platform.application.flexible_quotes import extract_quotes, approve_quotes, MYT
+from rfq_platform.application.flexible_benchmarks import create_exact_job, reviewed_exact_benchmarks
 
 # ---------------------------------------------------------------------------
 # Config & In-Memory State
@@ -88,7 +89,7 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.24.1"
+DEPLOYMENT_VERSION = "2026.09.24.3"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -322,7 +323,7 @@ def synchronized(method):
                 path=urlparse(handler.path).path
                 if method.__name__=='do_POST' and path in REVISION_MUTATIONS:
                     body=handler._read_body(); handler._cached_body=body
-                    if getattr(current_session, "_structure_contract", None) is not None and path in {'/api/bbg-benchmark', '/api/reset-session', '/api/remove-cp', '/api/update-cp-time'}:
+                    if getattr(current_session, "_structure_contract", None) is not None and path in {'/api/reset-session', '/api/remove-cp', '/api/update-cp-time'}:
                         return handler._json_response({
                             "error": "This RFQ is in multi-structure planning mode. Downstream operations for exact-strike structures are pending later phases.",
                             "code": "structure_workflow_pending"
@@ -1456,10 +1457,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def _handle_save_bbg_benchmark(self):
         """POST /api/bbg-benchmark — save Bloomberg benchmark readings."""
         if getattr(current_session, "_structure_contract", None) is not None:
-            return self._json_response({
-                "error": "This RFQ is in multi-structure planning mode. Bloomberg benchmark capture for exact-strike structures is pending Phase 4.",
-                "code": "structure_workflow_pending"
-            }, status=409)
+            return self._handle_save_exact_benchmarks()
         body = self._read_body()
         preview = None
         preview_id = body.get("preview_id")
@@ -1506,6 +1504,33 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             "benchmarks": benchmarks,
             "excel_sync": sync_res,
         })
+
+    def _handle_save_exact_benchmarks(self):
+        global current_session, approved_cps
+        body = self._read_body()
+        context, session = self._bbg_context(body)
+        stored = session_manager.load_session(context['session_id'])
+        preview = None
+        if body.get('preview_id'):
+            preview = bbg_previews.get(body['preview_id'])
+            if not preview or preview.get('context') != context:
+                raise ImportFailure('BBG_PREVIEW_EXPIRED', 'Preview expired or belongs to another revision. Capture again.', 409)
+        try:
+            updated = copy.deepcopy(stored['session'])
+            updated['benchmarks'] = reviewed_exact_benchmarks(updated, body, preview,
+                reviewer=account_name(), reviewed_at=datetime.now(MYT).isoformat())
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ImportFailure('INVALID_BENCHMARK', str(exc), 422) from exc
+        session_manager.save_session(updated, stored['approved_cps'],
+            event_type='exact_benchmarks_reviewed', expected=body)
+        loaded = session_manager.load_session(context['session_id'])
+        current_session = SessionConfig.from_dict(loaded['session'])
+        approved_cps = loaded['approved_cps']
+        if body.get('preview_id'):
+            bbg_previews.discard(body['preview_id'])
+        return self._json_response(dict(status='saved', structure_schema_version=2,
+            benchmarks=loaded['session']['benchmarks'], benchmark_count=len(loaded['session']['benchmarks']),
+            excel_sync={'status': 'not_enabled_for_exact_structures'}))
 
     def _handle_bbg_status(self):
         """GET /api/bbg-status — check Bloomberg blpapi connection status."""
@@ -1560,20 +1585,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_bbg_screen_job(self):
         """Create a bounded, revision-bound work order for the local cursor bot."""
-        if getattr(current_session, "_structure_contract", None) is not None:
-            return self._json_response({
-                "error": "This RFQ is in multi-structure planning mode. Bloomberg screen jobs for exact-strike structures are pending Phase 4.",
-                "code": "structure_workflow_pending"
-            }, status=409)
         body = json_body(self)
         with state_lock:
             context, session = self._bbg_context(body)
-            job = create_screen_automation_job(
-                session_id=context['session_id'], rfq_date=session.date,
-                expected_revision_id=context['expected_revision_id'],
-                expected_row_version=context['expected_row_version'],
-                tenor_band_pairs=session.tenor_band_pairs,
-            )
+            job = self._create_bbg_job(session, context, body)
             # The draft-store key is the server-owned hand-off token. Keep the
             # immutable job separately, then include that token in the download.
             job_token = bbg_screen_jobs.put({'job': job})
@@ -1581,6 +1596,16 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         downloadable['job_token'] = job_token
         filename = f"bbg-screen-job-{session.session_id}-{downloadable['job_id'][-8:]}.json"
         return self._json_response({'job': downloadable, 'filename': filename})
+
+    def _create_bbg_job(self, session, context, body):
+        try:
+            if getattr(session, '_structure_contract', None) is not None:
+                return create_exact_job(session.to_dict(), context, body.get('structure_ids'))
+            return create_screen_automation_job(session_id=context['session_id'], rfq_date=session.date,
+                expected_revision_id=context['expected_revision_id'], expected_row_version=context['expected_row_version'],
+                tenor_band_pairs=session.tenor_band_pairs)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise ImportFailure('INVALID_BBG_JOB', str(exc), 422) from exc
 
     def _check_capture_request(self):
         """Desktop control is loopback-only, same-origin and explicitly requested."""
@@ -1607,9 +1632,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             if path.endswith('/start'):
                 if body.get('desktop_confirmed') is not True:
                     raise ValueError('Confirm Bloomberg is ready and the desktop will not be used during capture.')
-                job = create_screen_automation_job(session_id=context['session_id'], rfq_date=session.date,
-                    expected_revision_id=context['expected_revision_id'], expected_row_version=context['expected_row_version'],
-                    tenor_band_pairs=session.tenor_band_pairs)
+                job = self._create_bbg_job(session, context, body)
                 job = json.loads(json.dumps(job, default=str))
                 token = bbg_screen_jobs.put({'job': copy.deepcopy(job)})
                 job['job_token'] = token
