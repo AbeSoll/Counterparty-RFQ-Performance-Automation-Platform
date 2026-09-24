@@ -213,91 +213,225 @@
           <input type="text" id="sessionCommodity" class="input-field" value="Brent (CO1)">
         </div>
 
-        <!-- Tenor Manager -->
-        <div class="form-group">
+        <!-- Structure Mode Selector -->
+        <div class="form-group" id="composerModeGroup">
           <div class="label-row">
-            <label class="label">Active Tenors</label>
-            <span class="text-muted" id="tenorCountLabel">4 tenors selected</span>
+            <label class="label">RFQ Structure Mode</label>
+            <span id="composerModeStatusBadge" class="badge badge--planning" style="display:none;"></span>
+          </div>
+          <div class="composer-mode-selector" id="composerModeSelector" role="radiogroup" aria-label="RFQ Structure Mode">
+            <button type="button" class="composer-mode-btn is-active" id="modeLegacyBtn" data-mode="legacy" role="radio" aria-checked="true">
+              <span class="composer-mode-btn__title">Standard ATM Put Spread</span>
+              <span class="composer-mode-btn__desc">Legacy 8-structure format (Tenors × ATM Band Widths)</span>
+            </button>
+            <button type="button" class="composer-mode-btn" id="modeFlexibleBtn" data-mode="flexible" role="radio" aria-checked="false">
+              <span class="composer-mode-btn__title">
+                Flexible Multi-Structure
+                <span class="badge badge--planning" style="margin-left: 6px;">Planning</span>
+              </span>
+              <span class="composer-mode-btn__desc">Arbitrary periods (1H, 2H, Cal, Custom) &amp; explicit strike pairs</span>
+            </button>
+          </div>
+          <div id="composerModeLockNotice" class="composer-lock-notice" style="display:none;"></div>
+        </div>
+
+        <!-- Legacy ATM Composer Section -->
+        <div id="legacyComposerSection">
+          <!-- Tenor Manager -->
+          <div class="form-group">
+            <div class="label-row">
+              <label class="label">Active Tenors</label>
+              <span class="text-muted" id="tenorCountLabel">4 tenors selected</span>
+            </div>
+
+            <!-- Quick Presets -->
+            <div class="preset-group">
+              <span class="preset-label">Presets:</span>
+              <button class="btn-preset" data-preset="q1">Q1</button>
+              <button class="btn-preset" data-preset="q2">Q2</button>
+              <button class="btn-preset" data-preset="q3">Q3</button>
+              <button class="btn-preset" data-preset="q4">Q4</button>
+            </div>
+
+            <!-- Active Tenor Tags -->
+            <div class="tenor-tags-container" id="tenorTags">
+              <!-- Dynamic chips rendered by JS -->
+            </div>
+
+            <!-- Add Tenor Input Form -->
+            <div class="add-tenor-bar">
+              <input type="text" id="newTenorInput" class="input-field"
+                placeholder="Enter tenor e.g. Apr27, Q227, Dec28...">
+              <button id="addTenorBtn" class="btn btn-primary btn-sm">+ Add Tenor</button>
+            </div>
           </div>
 
-          <!-- Quick Presets -->
-          <div class="preset-group">
-            <span class="preset-label">Presets:</span>
-            <button class="btn-preset" data-preset="q1">Q1</button>
-            <button class="btn-preset" data-preset="q2">Q2</button>
-            <button class="btn-preset" data-preset="q3">Q3</button>
-            <button class="btn-preset" data-preset="q4">Q4</button>
+          <div class="form-group">
+            <div class="label-row">
+              <label class="label">Explicit Tenor-Band Pairs</label>
+              <span class="text-muted">Select only structures included in this RFQ</span>
+            </div>
+            <div id="tenorBandPairSelector" class="tenor-tags-container" style="display:grid; gap:8px;"></div>
           </div>
 
-          <!-- Active Tenor Tags -->
-          <div class="tenor-tags-container" id="tenorTags">
-            <!-- Dynamic chips rendered by JS -->
+          <!-- Protection Bands Manager -->
+          <div class="form-group">
+            <div class="label-row">
+              <label class="label">Protection Bands ($/bbl)</label>
+              <span class="text-muted" id="bandCountLabel">2 bands selected</span>
+            </div>
+
+            <!-- Quick Presets for Bands -->
+            <div class="preset-group" style="margin-bottom:8px;">
+              <span class="preset-label">Presets:</span>
+              <button class="btn-preset" type="button" data-band-preset="standard">-5 &amp; -10 (Standard)</button>
+              <button class="btn-preset" type="button" data-band-preset="mid">-6 &amp; -8</button>
+              <button class="btn-preset" type="button" data-band-preset="tight">-5 &amp; -6</button>
+              <button class="btn-preset" type="button" data-band-preset="wide">-8 &amp; -10</button>
+              <button class="btn-preset" type="button" data-band-preset="all">All (5 to 10)</button>
+            </div>
+
+            <!-- Quick Toggle Band Selector (5 to 10) -->
+            <div class="band-quick-selector" id="bandQuickSelector"
+              style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
+              <button type="button" class="pill-btn band-toggle-btn active" data-band="-5">🛡️ -5</button>
+              <button type="button" class="pill-btn band-toggle-btn" data-band="-6">🛡️ -6</button>
+              <button type="button" class="pill-btn band-toggle-btn" data-band="-7">🛡️ -7</button>
+              <button type="button" class="pill-btn band-toggle-btn" data-band="-8">🛡️ -8</button>
+              <button type="button" class="pill-btn band-toggle-btn" data-band="-9">🛡️ -9</button>
+              <button type="button" class="pill-btn band-toggle-btn active" data-band="-10">🛡️ -10</button>
+            </div>
+
+            <!-- Active Band Tags Container -->
+            <div class="tenor-tags-container" id="bandTags" style="min-height:34px; margin-bottom:8px;">
+              <!-- Dynamic chips rendered by JS -->
+            </div>
+
+            <!-- Add Custom Band Input -->
+            <div class="add-tenor-bar">
+              <input type="text" id="newBandInput" class="input-field"
+                placeholder="Custom band width e.g. -4, -6, -8, -12...">
+              <button id="addBandBtn" class="btn btn-primary btn-sm" type="button">+ Add Band</button>
+            </div>
           </div>
 
-          <!-- Add Tenor Input Form -->
-          <div class="add-tenor-bar">
-            <input type="text" id="newTenorInput" class="input-field"
-              placeholder="Enter tenor e.g. Apr27, Q227, Dec28...">
-            <button id="addTenorBtn" class="btn btn-primary btn-sm">+ Add Tenor</button>
+          <!-- Summary Notice -->
+          <div class="session-info-card">
+            <div class="session-info-card__title">📐 Dynamic Model Calculation</div>
+            <div class="session-info-card__desc">
+              Expected Quotes per CP = <strong id="calcTenorCount">4</strong> Tenors × <strong
+                id="calcBandCount">2</strong> Bands = <strong class="accent" id="calcTotalExpected">8 structures</strong>.
+              All parser confidence meters, BBG benchmark tables, and Excel exporters will dynamically adapt.
+            </div>
           </div>
         </div>
 
-        <div class="form-group">
-          <div class="label-row">
-            <label class="label">Explicit Tenor-Band Pairs</label>
-            <span class="text-muted">Select only structures included in this RFQ</span>
-          </div>
-          <div id="tenorBandPairSelector" class="tenor-tags-container" style="display:grid; gap:8px;"></div>
-        </div>
+        <!-- Flexible Multi-Structure Composer (Phase 2 Planning) -->
+        <div id="flexibleComposerSection" style="display:none; flex-direction:column; gap:12px;">
+          <!-- 1. Delivery Periods & Schedules -->
+          <div class="form-group">
+            <div class="label-row">
+              <label class="label">Delivery Periods &amp; Schedules</label>
+              <span class="text-muted font-mono" id="flexPeriodCountLabel">0 periods configured</span>
+            </div>
 
-        <!-- Protection Bands Manager -->
-        <div class="form-group">
-          <div class="label-row">
-            <label class="label">Protection Bands ($/bbl)</label>
-            <span class="text-muted" id="bandCountLabel">2 bands selected</span>
-          </div>
+            <!-- Quick Presets for Periods -->
+            <label>Preset delivery year <input id="flexPresetYear" type="number" min="2000" max="2099" step="1" class="input-field" aria-label="Preset delivery year" style="width:100px;"></label>
+            <div class="preset-group" style="margin-bottom:8px;">
+              <span class="preset-label">Presets:</span>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Q1">Q1</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Q2">Q2</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Q3">Q3</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Q4">Q4</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="1H">1H</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="2H">2H</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Cal">Cal</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="standard4">Standard 4 (Q1, 1H, 2H, Cal)</button>
+            </div>
 
-          <!-- Quick Presets for Bands -->
-          <div class="preset-group" style="margin-bottom:8px;">
-            <span class="preset-label">Presets:</span>
-            <button class="btn-preset" type="button" data-band-preset="standard">-5 &amp; -10 (Standard)</button>
-            <button class="btn-preset" type="button" data-band-preset="mid">-6 &amp; -8</button>
-            <button class="btn-preset" type="button" data-band-preset="tight">-5 &amp; -6</button>
-            <button class="btn-preset" type="button" data-band-preset="wide">-8 &amp; -10</button>
-            <button class="btn-preset" type="button" data-band-preset="all">All (5 to 10)</button>
-          </div>
+            <!-- Active Period Tags Container -->
+            <div class="tenor-tags-container" id="flexPeriodTags" style="min-height:34px; margin-bottom:8px;"></div>
 
-          <!-- Quick Toggle Band Selector (5 to 10) -->
-          <div class="band-quick-selector" id="bandQuickSelector"
-            style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px;">
-            <button type="button" class="pill-btn band-toggle-btn active" data-band="-5">🛡️ -5</button>
-            <button type="button" class="pill-btn band-toggle-btn" data-band="-6">🛡️ -6</button>
-            <button type="button" class="pill-btn band-toggle-btn" data-band="-7">🛡️ -7</button>
-            <button type="button" class="pill-btn band-toggle-btn" data-band="-8">🛡️ -8</button>
-            <button type="button" class="pill-btn band-toggle-btn" data-band="-9">🛡️ -9</button>
-            <button type="button" class="pill-btn band-toggle-btn active" data-band="-10">🛡️ -10</button>
-          </div>
-
-          <!-- Active Band Tags Container -->
-          <div class="tenor-tags-container" id="bandTags" style="min-height:34px; margin-bottom:8px;">
-            <!-- Dynamic chips rendered by JS -->
+            <!-- Add Custom Period Input Bar -->
+            <div class="flex-add-row">
+              <input type="text" id="newFlexPeriodLabel" class="input-field" placeholder="Period Label (e.g. Q1'27, 1H'27, Aug27)" style="flex: 1.2;">
+              <input type="text" id="newFlexPeriodMonths" class="input-field font-mono" placeholder="Months (YYYY-MM, comma-separated)" style="flex: 1.8;">
+              <input type="number" id="newFlexPeriodQty" class="input-field font-mono" placeholder="Qty bbl/mo" value="500000" style="flex: 0.9;">
+              <button id="addFlexPeriodBtn" class="btn btn-primary btn-sm" type="button">+ Add Period</button>
+            </div>
           </div>
 
-          <!-- Add Custom Band Input -->
-          <div class="add-tenor-bar">
-            <input type="text" id="newBandInput" class="input-field"
-              placeholder="Custom band width e.g. -4, -6, -8, -12...">
-            <button id="addBandBtn" class="btn btn-primary btn-sm" type="button">+ Add Band</button>
-          </div>
-        </div>
+          <!-- 2. Exact Put Spread Strike Pairs -->
+          <div class="form-group">
+            <div class="label-row">
+              <label class="label">Exact Put Spread Strike Pairs ($/bbl)</label>
+              <span class="text-muted font-mono" id="flexStrikeCountLabel">0 pairs configured</span>
+            </div>
 
-        <!-- Summary Notice -->
-        <div class="session-info-card">
-          <div class="session-info-card__title">📐 Dynamic Model Calculation</div>
-          <div class="session-info-card__desc">
-            Expected Quotes per CP = <strong id="calcTenorCount">4</strong> Tenors × <strong
-              id="calcBandCount">2</strong> Bands = <strong class="accent" id="calcTotalExpected">8 structures</strong>.
-            All parser confidence meters, BBG benchmark tables, and Excel exporters will dynamically adapt.
+            <!-- Quick Presets for Strike Pairs -->
+            <div class="preset-group" style="margin-bottom:8px;">
+              <span class="preset-label">Quick Pairs:</span>
+              <button class="btn-preset flex-strike-preset" type="button" data-buy="72" data-sell="62">72 / 62 ($10w)</button>
+              <button class="btn-preset flex-strike-preset" type="button" data-buy="72" data-sell="65">72 / 65 ($7w)</button>
+              <button class="btn-preset flex-strike-preset" type="button" data-buy="79" data-sell="69">79 / 69 ($10w)</button>
+              <button class="btn-preset flex-strike-preset" type="button" data-buy="87" data-sell="77">87 / 77 ($10w)</button>
+              <button class="btn-preset flex-strike-preset" type="button" data-buy="all4">All 4 Standard Pairs</button>
+            </div>
+
+            <!-- Active Strike Pair Tags Container -->
+            <div class="tenor-tags-container" id="flexStrikeTags" style="min-height:34px; margin-bottom:8px;"></div>
+
+            <!-- Add Custom Strike Pair Input Bar -->
+            <div class="flex-add-row">
+              <input type="number" step="0.01" id="newFlexBuyStrike" class="input-field font-mono" placeholder="Bought Put (e.g. 72.00)" style="flex: 1.2;">
+              <input type="number" step="0.01" id="newFlexSellStrike" class="input-field font-mono" placeholder="Sold Put (e.g. 62.00)" style="flex: 1.2;">
+              <div class="flex-width-badge" id="flexWidthBadge">Width: —</div>
+              <button id="addFlexStrikeBtn" class="btn btn-primary btn-sm" type="button">+ Add Strike Pair</button>
+            </div>
+          </div>
+
+          <!-- 3. Requested Structures Matrix & Sparsity Review -->
+          <div class="form-group">
+            <div class="label-row">
+              <label class="label">Requested Structures Matrix &amp; Sparsity Selection</label>
+              <div style="display:flex; align-items:center; gap:8px;">
+                <button type="button" class="btn btn-xs btn-secondary" id="flexSelectAllBtn">Select All</button>
+                <button type="button" class="btn btn-xs btn-secondary" id="flexDeselectAllBtn">Deselect All</button>
+                <span class="accent font-mono" style="font-weight:700; font-size:12px;" id="flexMatrixCountLabel">0 / 0 structures</span>
+              </div>
+            </div>
+            <div class="text-muted" style="font-size:11px; margin-bottom:6px;">
+              Toggle individual period × strike combinations. Sparse selections are preserved with distinct structure identities.
+            </div>
+            <div id="flexMatrixContainer" class="flex-matrix-container"></div>
+          </div>
+
+          <!-- 4. Revision Impact Preview & Audit Trail -->
+          <div class="session-info-card" id="flexImpactSection">
+            <div class="session-info-card__title" style="display:flex; justify-content:space-between; align-items:center;">
+              <span>📐 Multi-Structure Configuration &amp; Revision Impact</span>
+              <span id="flexImpactStatusBadge" class="badge badge--planning">Preview Valid</span>
+            </div>
+            <div class="session-info-card__desc" id="flexImpactSummary">
+              Ready to save configuration.
+            </div>
+            <div class="flex-impact-chips" id="flexImpactChips" style="display:flex; gap:8px; margin:8px 0;">
+              <span id="flexImpactAdded" class="impact-chip impact-chip--added">+0 Added</span>
+              <span id="flexImpactRemoved" class="impact-chip impact-chip--removed">-0 Removed</span>
+              <span id="flexImpactChanged" class="impact-chip impact-chip--changed">0 Changed</span>
+            </div>
+            <!-- Blocked Structure IDs Warning Box -->
+            <div id="flexBlockedAlert" class="flex-blocked-alert" style="display:none;"></div>
+
+            <!-- Confirmation & Reason Box (Only when updating an existing session) -->
+            <div id="flexRevisionAuditBox" class="flex-revision-audit" style="display:none; margin-top:10px;">
+              <label class="label" for="flexChangeReason">Revision Change Reason (Required for Audit Trail)</label>
+              <input type="text" id="flexChangeReason" class="input-field" placeholder="e.g. Added 87/77 strike pair for Q1 and 1H deferred tenors">
+              <label class="flex-confirm-check" style="display:flex; align-items:center; gap:8px; margin-top:6px; cursor:pointer; font-size:12px;">
+                <input type="checkbox" id="flexImpactConfirmed">
+                <span>I confirm these structure changes and understand a new revision snapshot will be created.</span>
+              </label>
+            </div>
           </div>
         </div>
       </div>
@@ -325,6 +459,7 @@
     <!-- TAB 1: COUNTERPARTY PARSER                               -->
     <!-- ======================================================== -->
     <div class="tab-pane active" id="parserTab">
+      <div id="planningParserBanner" class="planning-mode-banner" style="display:none;"></div>
       <div class="main-grid">
 
         <!-- ---- Left Panel: Input ---- -->
@@ -385,6 +520,7 @@
 
         <!-- ---- Right Panel: Results ---- -->
         <section class="panel-results" id="resultsPanel">
+          <section id="flexQuoteReview" class="flex-quote-review" hidden aria-label="Exact-strike quote review"></section>
 
           <!-- Empty State (shown initially) -->
           <div class="empty-state" id="emptyState">
@@ -486,6 +622,8 @@
     <!-- TAB 2: BLOOMBERG BENCHMARK SETUP                         -->
     <!-- ======================================================== -->
     <div class="tab-pane" id="bbgTab">
+      <div id="planningBbgBanner" class="planning-mode-banner" style="display:none;"></div>
+      <div id="planningBbgTableContainer" style="display:none; margin-bottom:18px;"></div>
       <div class="tab-card">
         <div class="card-header">
           <div>
@@ -661,6 +799,8 @@
     <!-- TAB 3: LIVE COMPARISON & RANKINGS                        -->
     <!-- ======================================================== -->
     <div class="tab-pane" id="summaryTab">
+      <div id="planningSummaryBanner" class="planning-mode-banner" style="display:none;"></div>
+      <div id="planningSummaryTableContainer" style="display:none; margin-bottom:18px;"></div>
       <div class="tab-card">
         <div class="card-header">
           <div>
@@ -1020,7 +1160,10 @@
     <!-- ======================================================== -->
     <!-- TAB 4: EXECUTIVE TREASURY & COMMODITY HEDGING ANALYTICS   -->
     <!-- ======================================================== -->
-    <div class="tab-pane" id="analyticsTab"><p>Open Treasury Analytics to load the current RFQ comparison.</p></div>
+    <div class="tab-pane" id="analyticsTab">
+      <div id="planningAnalyticsBanner" class="planning-mode-banner" style="display:none;"></div>
+      <p>Open Treasury Analytics to load the current RFQ comparison.</p>
+    </div>
 
   </main>
 
@@ -1092,12 +1235,13 @@
     <script src="structure_sorting.js?v=1"></script>
     <script src="session_dropdown.js?v=2"></script>
     <script src="ranking.js?v=4"></script>
-    <script src="tenor_presets.js?v=1"></script>
+    <script src="tenor_presets.js?v=20260924p3"></script>
     <script src="date_format.js?v=2"></script>
     <script src="vendor/chart.umd.min.js"></script>
     <script src="analytics.js?v=3"></script>
     <script src="treasury_dashboard.js?v=20260915cp2_comparison"></script>
-  <script src="app.js?v=20260915cp2_capture"></script>
+  <script src="flexible_quotes.js?v=20260924p3"></script>
+  <script src="app.js?v=20260924p3"></script>
   <script src="counterparties.js?v=20260918_cp_tabs_fix"></script>
 </body>
 

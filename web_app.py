@@ -73,6 +73,13 @@ from workbook_import.models import ImportFailure, Limits
 from workbook_import.http import upload_part, json_body
 from revision_store import mutation_expected
 from onedrive_state import OneDriveSnapshotPublisher, OneDriveStateError, default_shared_directory
+from rfq_platform.application.structure_composer import (
+    StructureWorkflowPending,
+    normalize_configuration,
+    preview_configuration,
+    apply_configuration,
+)
+from rfq_platform.application.flexible_quotes import extract_quotes, approve_quotes, MYT
 
 # ---------------------------------------------------------------------------
 # Config & In-Memory State
@@ -81,7 +88,7 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.23.2"
+DEPLOYMENT_VERSION = "2026.09.24.1"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -315,6 +322,11 @@ def synchronized(method):
                 path=urlparse(handler.path).path
                 if method.__name__=='do_POST' and path in REVISION_MUTATIONS:
                     body=handler._read_body(); handler._cached_body=body
+                    if getattr(current_session, "_structure_contract", None) is not None and path in {'/api/bbg-benchmark', '/api/reset-session', '/api/remove-cp', '/api/update-cp-time'}:
+                        return handler._json_response({
+                            "error": "This RFQ is in multi-structure planning mode. Downstream operations for exact-strike structures are pending later phases.",
+                            "code": "structure_workflow_pending"
+                        }, 409)
                     sid=body.get('session_id')
                     if not sid or (path not in ('/api/sessions/delete','/api/insight-ratings','/api/insight-ratings/reset') and sid!=current_session.session_id):
                         raise ImportFailure('RFQ_CONFLICT','The selected RFQ changed. Reload before saving.',409)
@@ -366,6 +378,8 @@ def parse_rfq_arrival_time(value: object, session_date: str) -> datetime:
 def get_rfq_revision(session: SessionConfig | dict) -> str:
     """Return an opaque revision for the parse-relevant RFQ configuration."""
     data = session.to_dict() if hasattr(session, "to_dict") else dict(session or {})
+    if data.get('structure_schema_version') == 2:
+        return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
     revision_data = {
         "session_id": str(data.get("session_id") or ""),
         "date": str(data.get("date") or ""),
@@ -796,7 +810,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def end_headers(self):
         """Prevent mixed frontend releases after a local server restart."""
         path = urlparse(self.path).path.lower()
-        if path == "/" or path.endswith((".html", ".js", ".css")):
+        if path == "/" or path.startswith('/api/') or path.endswith((".html", ".js", ".css")):
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
             self.send_header("Pragma", "no-cache")
             self.send_header("Expires", "0")
@@ -883,6 +897,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._handle_get_summary()
 
         if path == "/api/dashboard":
+            if getattr(current_session, "_structure_contract", None) is not None:
+                return self._json_response({
+                    "status": "planning",
+                    "message": "Exact-strike quote review is available. Executive analytics will be enabled in Phase 6.",
+                    "session": current_session.to_dict(),
+                    "structures": current_session.to_dict().get("requested_structures", []),
+                })
             from dashboard_metrics import comparison, history, history_combined, package_summary
             query = parse_qs(urlparse(self.path).query)
             tenor = query.get('tenor', [''])[0]
@@ -975,6 +996,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/session":
             return self._handle_update_session()
+
+        if path == "/api/rfq-structures/preview":
+            return self._handle_structure_preview()
 
         if path == "/api/bbg-benchmark":
             return self._handle_save_bbg_benchmark()
@@ -1141,10 +1165,76 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             "approved_cps": list(approved_cps.values()),
         })
 
+    def _handle_structure_preview(self):
+        """POST /api/rfq-structures/preview — validate & preview multi-structure configuration."""
+        body = self._read_body()
+        date_str = str(body.get("date") or current_session.date)
+        session_id = str(body.get("session_id") or current_session.session_id)
+        is_creating = body.get("creating") is True or not session_manager.repository.contains(session_id)
+        if is_creating:
+            try:
+                sequence = session_manager.next_exercise_sequence(date_str)
+                session_id = session_manager.build_session_id(date_str, sequence)
+            except Exception:
+                sequence = 1
+                session_id = session_manager.build_session_id(date_str, sequence)
+            previous = None
+        else:
+            previous = session_manager.load_session(session_id)
+            sequence = previous.get("session", {}).get("exercise_sequence", 1) if previous else 1
+
+        try:
+            preview = preview_configuration(body, session_id, sequence, previous=previous)
+            return self._json_response(preview)
+        except (ValueError, StructureWorkflowPending) as exc:
+            return self._json_response({"error": str(exc), "code": "invalid_configuration"}, status=400)
+
+    def _handle_new_structure_session(self, body):
+        """Create a new multi-structure planning RFQ session."""
+        global current_session, approved_cps
+        date_str = body.get("date") or datetime.now().strftime("%Y-%m-%d")
+        try:
+            datetime.strptime(str(date_str), "%Y-%m-%d")
+        except ValueError:
+            return self._json_response({"error": "date must use YYYY-MM-DD"}, status=400)
+
+        exercise_sequence = session_manager.next_exercise_sequence(date_str)
+        sess_id = session_manager.build_session_id(date_str, exercise_sequence)
+        try:
+            preview = preview_configuration(body, sess_id, exercise_sequence, previous=None)
+            if "preview_hash" not in body:
+                body = dict(body)
+                body["preview_hash"] = preview["preview_hash"]
+            session_dict, approved_cps_init, reason = apply_configuration(preview, body, previous=None)
+            session_manager.save_session(
+                session_dict,
+                approved_cps_init,
+                inherit_insights=True,
+                event_type=reason or "session_created",
+            )
+            loaded = session_manager.load_session(sess_id)
+            current_session = SessionConfig.from_dict(loaded["session"])
+            approved_cps = loaded.get("approved_cps", {})
+            parse_drafts.clear()
+            insight = insight_ratings_payload(session_manager, sess_id)
+            return self._json_response({
+                "status": "created",
+                "session": current_session.to_dict(),
+                "approved_count": 0,
+                "approved_cps": [],
+                "insight": insight,
+                "workflow_status": "planning",
+            })
+        except (ValueError, StructureWorkflowPending) as exc:
+            return self._json_response({"error": str(exc)}, status=400)
+
     def _handle_new_session(self):
         """POST /api/sessions/new — create the next RFQ sequence for a date."""
         global current_session, approved_cps
         body = self._read_body()
+        if body.get("structure_schema_version") == 2:
+            return self._handle_new_structure_session(body)
+
         date_str = body.get("date") or datetime.now().strftime("%Y-%m-%d")
         try:
             datetime.strptime(str(date_str), "%Y-%m-%d")
@@ -1251,10 +1341,40 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             "approved_count": len(approved_cps),
         })
 
+    def _handle_update_structure_session(self, body):
+        """Update an existing multi-structure planning RFQ session."""
+        global current_session, approved_cps
+        previous = session_manager.load_session(current_session.session_id)
+        if not previous:
+            return self._json_response({"error": "Session not found"}, status=404)
+        try:
+            preview = preview_configuration(body, current_session.session_id, current_session.exercise_sequence, previous=previous)
+            session_dict, approved_cps_upd, reason = apply_configuration(preview, body, previous=previous)
+            session_manager.save_session(
+                session_dict,
+                approved_cps_upd,
+                event_type=reason or "session_updated",
+            )
+            loaded = session_manager.load_session(current_session.session_id)
+            current_session = SessionConfig.from_dict(loaded["session"])
+            approved_cps = loaded.get("approved_cps", {})
+            parse_drafts.clear()
+            sync_res = self._auto_sync_master()
+            return self._json_response({
+                "status": "updated",
+                "session": current_session.to_dict(),
+                "excel_sync": sync_res,
+                "workflow_status": "planning",
+            })
+        except (ValueError, StructureWorkflowPending) as exc:
+            return self._json_response({"error": str(exc)}, status=400)
+
     def _handle_update_session(self):
         """POST /api/session — update active tenors, bands, date, session type."""
         global current_session
         body = self._read_body()
+        if body.get("structure_schema_version") == 2 or getattr(current_session, "_structure_contract", None) is not None:
+            return self._handle_update_structure_session(body)
 
         requested_date = str(body.get("date", current_session.date))
         if requested_date != current_session.date:
@@ -1304,6 +1424,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def _auto_sync_master(self) -> dict:
         """Synchronize the complete active month to preserve cumulative parity."""
         try:
+            if getattr(current_session, "_structure_contract", None) is not None:
+                return {'success': False, 'locked': False, 'message': 'Multi-structure planning RFQs do not sync to legacy master Excel.'}
             writer = RFQExcelWriter()
             month_str = current_session.date[:7]
             monthly_sessions = session_manager.get_monthly_sessions(month_str)
@@ -1333,6 +1455,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_save_bbg_benchmark(self):
         """POST /api/bbg-benchmark — save Bloomberg benchmark readings."""
+        if getattr(current_session, "_structure_contract", None) is not None:
+            return self._json_response({
+                "error": "This RFQ is in multi-structure planning mode. Bloomberg benchmark capture for exact-strike structures is pending Phase 4.",
+                "code": "structure_workflow_pending"
+            }, status=409)
         body = self._read_body()
         preview = None
         preview_id = body.get("preview_id")
@@ -1433,6 +1560,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_bbg_screen_job(self):
         """Create a bounded, revision-bound work order for the local cursor bot."""
+        if getattr(current_session, "_structure_contract", None) is not None:
+            return self._json_response({
+                "error": "This RFQ is in multi-structure planning mode. Bloomberg screen jobs for exact-strike structures are pending Phase 4.",
+                "code": "structure_workflow_pending"
+            }, status=409)
         body = json_body(self)
         with state_lock:
             context, session = self._bbg_context(body)
@@ -1538,6 +1670,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_parse(self):
         """POST /api/parse — parse raw CP text with dynamic expected count."""
+        if getattr(current_session, "_structure_contract", None) is not None:
+            return self._handle_flexible_parse()
         body = self._read_body()
         raw_cp   = body.get("cp_name", "")
         cp_name  = factory.normalize_cp_name(raw_cp)
@@ -1605,6 +1739,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_approve(self):
         """POST /api/approve — save approved quotes for the canonical CP and auto-sync master Excel."""
+        if getattr(current_session, "_structure_contract", None) is not None:
+            return self._handle_flexible_approve()
         body = self._read_body()
         raw_cp = body.get("cp_name", "")
         cp_name = factory.normalize_cp_name(raw_cp)
@@ -1748,6 +1884,72 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             "excel_sync": sync_res,
         })
 
+    def _handle_flexible_parse(self):
+        body = self._read_body()
+        session = current_session.to_dict()
+        stored = session_manager.load_session(current_session.session_id)
+        if (not stored or body.get('session_id') != current_session.session_id
+                or body.get('expected_revision_id') != stored['active_revision_id']
+                or type(body.get('expected_row_version')) is not int
+                or body['expected_row_version'] != stored['row_version']):
+            return self._json_response({'error': 'RFQ changed. Reload before parsing.', 'code': 'RFQ_CONFLICT'}, 409)
+        cp = factory.normalize_cp_name(body.get('cp_name', ''))
+        if cp not in session_directory(session):
+            return self._json_response({'error': 'Counterparty is not in this RFQ panel'}, 400)
+        try:
+            arrival = parse_rfq_arrival_time(body.get('rfq_a'), current_session.date).replace(tzinfo=MYT)
+            result = extract_quotes(body.get('raw_text'), session)
+        except ValueError as exc:
+            return self._json_response({'error': str(exc)}, 422)
+        parsed_at = datetime.now(MYT).isoformat()
+        revision = get_rfq_revision(current_session)
+        draft = dict(rfq_id=current_session.session_id, rfq_revision=revision,
+                     base_revision_id=stored['active_revision_id'], base_row_version=stored['row_version'],
+                     cp_name=cp, raw_text=body['raw_text'], parsed_at=parsed_at,
+                     rfq_a=arrival.strftime('%H:%M:%S'), received_at=arrival.isoformat(), result=result)
+        parse_id = parse_drafts.put(draft)
+        return self._json_response(dict(result, structure_schema_version=2, cp_name=cp,
+            parse_id=parse_id, rfq_id=current_session.session_id, rfq_revision=revision,
+            raw_text=body['raw_text'], rfq_a=draft['rfq_a'], parsed_at=parsed_at,
+            draft_expires_in_seconds=parse_drafts.ttl_seconds))
+
+    def _handle_flexible_approve(self):
+        global approved_cps, current_session
+        body = self._read_body()
+        draft = parse_drafts.get(body.get('parse_id'))
+        if not draft or 'base_revision_id' not in draft:
+            return self._json_response({'error': 'Parse draft expired. Parse the response again.'}, 409)
+        stored = session_manager.load_session(current_session.session_id)
+        try:
+            validate_approval_binding(body, draft, current_rfq_id=current_session.session_id,
+                                      current_rfq_revision=get_rfq_revision(current_session))
+            if (stored['active_revision_id'] != draft['base_revision_id']
+                    or stored['row_version'] != draft['base_row_version']):
+                raise ApprovalContextError('RFQ revision changed since parsing. Parse again.')
+            if factory.normalize_cp_name(body.get('cp_name', '')) != draft['cp_name']:
+                raise ApprovalContextError('Counterparty does not match the parse draft')
+        except ApprovalContextError as exc:
+            return self._json_response({'error': str(exc), 'code': 'RFQ_CONFLICT'}, 409)
+        cp = draft['cp_name']
+        if cp not in session_directory(stored['session']):
+            return self._json_response({'error': 'Counterparty is not in this RFQ panel'}, 400)
+        try:
+            record = approve_quotes(draft, body, stored['session'], stored['approved_cps'].get(cp),
+                                    reviewer=account_name(), reviewed_at=datetime.now(MYT).isoformat())
+        except (ValueError, TypeError) as exc:
+            return self._json_response({'error': str(exc), 'code': 'quote_review_invalid'}, 422)
+        # Persist a new revision before changing process state; no Excel/BBG side effects.
+        responses = copy.deepcopy(stored['approved_cps'])
+        responses[cp] = record
+        session_manager.save_session(stored['session'], responses,
+                                     event_type='exact_cp_quotes_approved', expected=body)
+        loaded = session_manager.load_session(current_session.session_id)
+        current_session = SessionConfig.from_dict(loaded['session'])
+        approved_cps = loaded['approved_cps']
+        parse_drafts.discard(body['parse_id'])
+        return self._json_response(dict(status='approved', cp_name=cp, response=approved_cps[cp],
+            approved_count=len(approved_cps), excel_sync={'status': 'not_enabled_for_exact_structures'}))
+
     def _handle_reset_session(self):
         """POST /api/reset-session — clear approved CPs for a fresh session."""
         approved_cps.clear()
@@ -1839,6 +2041,15 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_get_summary(self):
         """GET /api/summary — calculate the active session using canonical rules."""
+        if getattr(current_session, "_structure_contract", None) is not None:
+            return self._json_response({
+                "status": "planning",
+                "message": "Multi-structure planning RFQ. Pricing analytics and comparison will be enabled in Phase 5.",
+                "session": current_session.to_dict(),
+                "structures": current_session.to_dict().get("requested_structures", []),
+                "summary": [],
+                "rankings": [],
+            })
         try:
             query = parse_qs(urlparse(self.path).query)
             include_synthetic = query.get("include_synthetic", ["true"])[0].lower() != "false"
@@ -2017,6 +2228,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             if not loaded:
                 return self._json_response({'error': 'Requested RFQ does not exist or has not been saved.'}, status=404)
             target_sess = loaded['session']
+            if target_sess.get("structure_schema_version") == 2:
+                return self._json_response({
+                    "error": "Excel export for multi-structure planning RFQs will be enabled in Phase 6.",
+                    "code": "structure_workflow_pending"
+                }, status=409)
             target_approved = loaded.get('approved_cps', {})
 
             out_path = export_session_to_excel(target_sess, target_approved)

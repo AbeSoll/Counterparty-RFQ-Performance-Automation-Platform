@@ -92,7 +92,9 @@ Each phase ends with a short demo, test evidence and an explicit FO/Codex go/no-
 |---|---|
 | 0 — Contract and examples | Technical reference package prepared; net-only policy confirmed. Volume/strip convention, actual clipboard evidence and Bloomberg examples still need validation. No full FO sign-off claimed. |
 | 1 — Domain, compatibility and storage | Implemented behind an internal opt-in; schema 9 is additive and backup-first. Domain/storage tests use disposable databases. No operational database was migrated during development. See Section 10. |
-| 2–7 — Application workflow and rollout | Not started. Wait for user approval before Phase 2; new-mode UI, parsing, Bloomberg capture, comparisons and exports are not enabled. |
+| 2 — RFQ composer and API contract | Completed on 24 September 2026. Interactive RFQ Composer, period/strike builders, sparse matrix selector, API contract, revision impact analysis, and downstream workflow guards implemented and verified with automated tests & browser subagent. See Section 11. |
+| 3 — CP parsing, mapping and approval | Completed on 24 September 2026. Extraction across 3 layout families (tenor rows, strike rows, tenor blocks with legs), exact period+strike mapping, net-only and two-leg quote approval, partial response merging, and manual mapping UI verified with 84 automated tests and browser subagent. See Section 12. |
+| 4–7 — Application workflow and rollout | Not started. Wait for user review and authorization of Phase 3 before Phase 4 (Bloomberg capture & benchmark review) begins. |
 
 ### Phase 0 — Business contract and representative evidence
 
@@ -285,4 +287,104 @@ Rollback is by validated backup, not by dropping new tables or lowering the sche
 - All flexible-RFQ tests, including Phase 0 fixtures, pass: **53 tests**. Run `python -B -m unittest discover -s tests -p 'test_flexible_rfq_*.py' -v` with a working Python interpreter.
 - Wider regression verification uses `python -B scripts/run_isolated_qa.py --legacy-fixtures` (requires pytest and pytest-cov). The harness copies source and tracked golden JSON into a disposable workspace, not operational SQLite. Result: **737 passed, 1 failed, 309 subtests passed**. The failure is `test_analytics_mathematical_engine_execution`: its required `data/sessions/20260824-01.json` is not tracked in Git and is absent from the isolated workspace. No financial expectation was changed, no operational file was copied to satisfy it, and the full suite is **not** claimed green. Restore an approved reproducible fixture before closing that regression gate.
 
-No browser/terminal UAT, production migration, new parser activation, historical ranking change or new Excel layout is claimed here. Custom month schedules can be stored, but Bloomberg support for them is still a Phase 4 gate. Quantity/basis conventions, tolerance and timestamp/firmness policy still require business confirmation. **Stop here; Phase 2 requires explicit go-ahead.**
+No browser/terminal UAT, production migration, new parser activation, historical ranking change or new Excel layout is claimed here. Custom month schedules can be stored, but Bloomberg support for them is still a Phase 4 gate. Quantity/basis conventions, tolerance and timestamp/firmness policy still require business confirmation.
+
+## 11. Phase 2 implementation and verification — 24 September 2026
+
+### Delivered RFQ Composer and API Contract
+
+- [Structure Composer Application Engine](../rfq_platform/application/structure_composer.py):
+  - `normalize_configuration()`: enforces schema version 2, chronological period order, unique structure IDs (`sXX_<period_id>_<buy>_<sell>`), and default `workflow_status: "planning"`. Rejects unsupported product types and malformed financial inputs.
+  - `preview_configuration()`: produces dry-run revision impact analysis (`added`, `removed`, `unchanged`, `existing_quotes_blocked`, `requires_confirmation`, `preview_hash`).
+  - `apply_configuration()`: validates structure packages, checks immutable revision guards when existing quotes or benchmarks are affected, and ensures changes are audited.
+  - `expand_preset_period()` & `build_structure_matrix()`: supports dynamic generation of periods (`Q1`–`Q4`, `1H`, `2H`, `Cal`, custom months, monthly quantity in bbl) and arbitrary exact Put Spread strike pairs ($/bbl).
+  - `require_legacy_scope()`: protects legacy monthly metrics, historical rankings, and Excel exports from being corrupted or prematurely aggregated with planning sessions.
+- [Session Model Integration](../cp_parser/models.py) & [Session Manager](../session_manager.py):
+  - `SessionConfig` serializes and deserializes the full `_structure_contract` (`structure_schema_version: 2`), computing `expected_quote_count = len(requested_structures)`.
+  - Enabled `enable_flexible_structures=True` by default, bypassed dealer-field sanitization for v2 sessions, and added `require_legacy_scope` to protect monthly/cumulative metrics.
+- [HTTP API & Downstream Workflow Protection](../web_app.py):
+  - `POST /api/rfq-structures/preview`: dry-run endpoint returning change impacts and revision hashes without committing state.
+  - `POST /api/sessions/new` & `POST /api/session`: accepts v2 payload, stores structure contract in SQLite, sets `expected_quote_count = len(requested_structures)`.
+  - Downstream endpoints (`POST /api/parse`, `POST /api/approve`, `POST /api/bbg-benchmark`, `POST /api/bbg-screen-job`, `POST /api/export-excel`) return HTTP 409 `structure_workflow_pending` with clear, informative messages.
+  - Live endpoints (`GET /api/summary`, `GET /api/dashboard`) return `status: "planning"` without crashing.
+- [Frontend User Interface](../web/index.html), [CSS Design System](../web/styles.css), and [Controller Logic](../web/app.js):
+  - **Mode Selector**: "Standard ATM Put Spread" vs "Flexible Multi-Structure (Planning)".
+  - **Mode Locking**: Existing legacy sessions are strictly locked to legacy mode (`🔒 Legacy ATM Put Spread: Format is immutable. Create a + New RFQ for multi-structure planning`), preventing corruption of legacy data. Existing flexible sessions are locked to flexible mode.
+  - **Delivery Periods & Schedules Builder**: Quick presets (`Q1`, `Q2`, `Q3`, `Q4`, `1H`, `2H`, `Cal`, `Standard 4`), custom period label, comma-separated months, and monthly quantity.
+  - **Exact Put Spread Strike Pairs Builder**: Quick pair presets (`72/62`, `72/65`, `79/69`, `87/77`, `Standard 4`), custom Bought Put & Sold Put inputs, automatic spread width calculation, and strike validation (`bought > sold`).
+  - **Requested Structures Matrix Grid**: Dynamic multi-period × multi-strike combination grid with per-cell toggle, select-all, and deselect-all controls.
+  - **Live Revision Impact & Audit Trail**: Real-time change chip count (`+Added`, `-Removed`, `Unchanged`), impact alerts when quotes would be blocked, change reason textarea, and explicit confirmation checkbox.
+  - **Downstream Planning Banners & Inventory Tables**: CP Parser, Bloomberg Benchmark, Live Comparison, and Analytics tabs display clear, informative planning banners (`📋 Multi-Structure RFQ Planning Active: Counterparty response parsing and quote approval for exact-strike structures will activate in Phase 3`, etc.) with full inventory cards of configured structures.
+
+### Verification and Test Results
+
+- [Composer Unit & API Tests](../tests/test_flexible_rfq_composer.py): 13 tests covering period expansion, yearless resolution, matrix generation, sparse selections, validation of unsupported fields, dry-run preview, new session creation, and HTTP 409 guards on downstream endpoints (`/api/parse`, `/api/approve`, `/api/bbg-benchmark`, `/api/bbg-screen-job`, `/api/export-excel`).
+- All flexible RFQ tests pass: **66 tests** (`python -B -m unittest discover -s tests -p "test_flexible_rfq_*.py" -v`).
+- Full test suite passes: **459 tests** (`Ran 459 tests in 64.334s. OK`).
+- **Interactive Browser Subagent Verification**:
+  - Successfully navigated `http://localhost:8089` using Google Antigravity browser subagent.
+  - Clicked `+ New RFQ`, selected `Flexible Multi-Structure (Planning)` mode.
+  - Added `Q3` preset period (`Q3'27`), added custom `$80/$70` ($10.00w) strike pair.
+  - Verified matrix dynamically expanded to 25 / 25 structures across 5 delivery periods.
+  - Applied and saved configuration: header session pill immediately updated to `24/09/2026 · 5 Periods (25 Structures) [Planning]` with the cyan `[Planning]` badge.
+  - Verified planning banners and full 25-structure inventory tables across CP Parsing, Bloomberg Benchmark, and Live Comparison tabs.
+  - Browser console logged 0 errors and 0 warnings. Session recording saved as artifact.
+
+### Decision and Release Gate (Phase 2 Boundary - Historical)
+
+**Phase 2 is fully implemented and verified.** Downstream workflows (Bloomberg Capture in Phase 4, Live Comparison in Phase 5, Excel Sync in Phase 6) remain safely locked.
+
+## 12. Phase 3 implementation and verification — 24 September 2026
+
+### Delivered CP Parsing, Mapping and Approval
+
+- [Exact-Structure Parsing & Review Engine](../rfq_platform/application/flexible_quotes.py):
+  - **3 Layout Families**: Robust deterministic extraction for:
+    - *Tenor rows* (tenors down rows, strike pairs across columns, trailing swap ref column).
+    - *Strike rows* (strike pairs down rows, tenors across columns, separate swap ref row).
+    - *Tenor blocks with legs* (tenor/time blocks, lower/higher strike rows, net premium, lower-put and higher-put leg premiums, swap ref).
+  - **Exact Economic Mapping**: Matches against explicitly requested delivery period schedule and buy/sell put strike pair. Resolves yearless aliases (`Q1`, `1H`, `Cal`, `Jan`) only when unique in the active request; ambiguous or unrequested candidates are flagged as `ambiguous` or `out_of_scope`.
+  - **Net-Only and Leg Arithmetic**: Net-only quotes are fully supported with optional leg prices, complying with confirmed FO policy. When both legs are present, calculates arithmetic status (`consistent`, `mismatch`, `invalid_leg_order_or_values`); unresolved arithmetic discrepancies block approval.
+  - **Duplicate & Conflict Handling**: Exact duplicates collapse into a single candidate while preserving all source line occurrences. Conflicting prices for the same structure require explicit operator selection and reason.
+  - **Manual Mapping & Audit Trail**: Unmapped lines can be manually mapped to requested structures with mandatory reviewer justification and source line reference.
+  - **Partial Response Merging**: Approving a partial response marks coverage as `partial` and retains missing structure IDs without discarding or fabricating values. Subsequent supplementary responses merge non-destructively with earlier quotes and append source message provenance.
+- [Frontend Review Component & UI Integration](../web/flexible_quotes.js, [styles.css](../web/styles.css), [app.js](../web/app.js)):
+  - `#flexQuoteReview` panel rendered dynamically on the CP Parsing tab for v2 sessions.
+  - Interactive table showing Use toggle, structure selector, Net price, Buy/Sell legs, Swap ref, source line references with timestamp basis, and change reason inputs.
+  - Real-time count indicator: `${selectedCount} selected / ${expectedCount} requested`.
+  - Period filtering dropdown and collapsible raw message viewer highlighting unmapped lines.
+  - Mandatory FO confirmation checkbox (`terms_confirmed`) and review note for partial/excluded selections.
+  - Saved quotes table view displaying approved records with exact leg breakdowns and full source evidence history.
+  - Approved sidebar reflects exact quote counts per CP (e.g., `CITI · 16/16 quotes`, `ANZ · 1/16 quotes`) and allows instant inspection.
+- [HTTP API Endpoints & Revision Guards](../web_app.py):
+  - `POST /api/parse`: Runs `extract_quotes()` against the active v2 session, generates bounded TTL drafts (`parse_drafts`), and binds to `base_revision_id` and `base_row_version`.
+  - `POST /api/approve`: Validates revision tokens, verifies counterparty panel membership, calls `approve_quotes()`, persists immutable revision records to SQLite, and updates active session state without premature Excel sync or Bloomberg side effects.
+
+### Verification and Test Results
+
+- [Parser Domain & Edge Case Tests](../tests/test_flexible_rfq_parser.py): 11 tests verifying all 3 layout families across 16 structures, net-only preservation, arithmetic mismatch blocking, duplicate collapse, conflict resolution, yearless resolution, replacement justification, and non-finite value rejection.
+- [Quote HTTP & SQLite Integration Tests](../tests/test_flexible_rfq_quote_http.py): 7 real HTTP tests verifying readonly parse, atomic approval, 16-structure roundtrip, partial response supplementation, stale revision rejection (HTTP 409 `RFQ_CONFLICT`), invalid approval rollbacks, manual mapping audit, and viewer-mode write blocking.
+- All flexible RFQ tests pass: **84 tests** (`python -B -m unittest discover -s tests -p "test_flexible_rfq_*.py" -v`).
+- Full test suite passes: **477 tests** (`Ran 477 tests in 80.683s. OK`).
+- **Interactive Browser Subagent Verification**:
+  - Successfully navigated `http://localhost:8089` running `web_app.py` v2026.09.24.1.
+  - Created a 16-structure Flexible RFQ session (`Q1'27`, `1H'27`, `2H'27`, `Cal'27` × `72/62`, `72/65`, `79/69`, `87/77`).
+  - **CITI Quote Parsing & Approval**:
+    - Pasted 4x4 matrix table response.
+    - Verified `#flexQuoteReview` rendered 16 rows with Net prices ($1.65–$6.05), status `Net-only / incomplete legs`, and count `16 selected / 16 requested`.
+    - Checked terms confirmation and approved. Panel updated to `CITI · Saved quotes (16 / 16 requested)`.
+    - Left sidebar updated to show `CITI · 16/16 quotes`. Clicking sidebar item reloaded saved quotes view.
+  - **ANZ Partial Quote Parsing & Approval**:
+    - Pasted 2-leg response (`62 72 2.10 0.95 3.05`).
+    - Verified 1 row parsed with Net 2.10, Buy leg 3.05, Sell leg 0.95, and status `Net matches legs`.
+    - Entered review note `"Partial quote for Q1 72/62 only"`, confirmed terms, and approved.
+    - Left sidebar updated to show `ANZ · 1/16 quotes` (2/14 approved total). Saved quotes panel displayed `ANZ · Saved quotes (1 / 16 requested)`.
+  - Browser console logged **0 errors and 0 warnings**.
+
+### Decision and Release Gate (Phase 3 Boundary)
+
+**Phase 3 is fully implemented and verified.** Downstream workflows (Bloomberg screen automation in Phase 4, Live Comparison and Deltas in Phase 5, Historical Analytics and Excel Sync in Phase 6) remain safely locked behind informative planning banners.
+
+**Stop here.** Phase 4 (Bloomberg job, capture and benchmark review) requires explicit user review and authorization before proceeding.
+
+

@@ -15,6 +15,7 @@ from analytics_engine import calculate_monthly_summary
 from rfq_platform.domain.rules import CANONICAL_CPS, canonical_cp_name
 from database import SQLiteSessionRepository
 from rfq_platform.domain.counterparties import session_directory
+from rfq_platform.application.structure_composer import require_legacy_scope
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -38,6 +39,7 @@ class SessionManager:
         db_path: Optional[Path] = None,
         *,
         write_json_backup: bool = True,
+        enable_flexible_structures: bool = True,
     ):
         if db_path is None:
             configured_db = _environment_path("RFQ_DB_PATH") if storage_dir is None else None
@@ -57,7 +59,7 @@ class SessionManager:
                 storage_dir = SESSIONS_DIR
         self.storage_dir = Path(storage_dir)
         self.storage_dir.mkdir(parents=True, exist_ok=True)
-        self.repository = SQLiteSessionRepository(Path(db_path))
+        self.repository = SQLiteSessionRepository(Path(db_path), enable_flexible_structures=enable_flexible_structures)
         self.write_json_backup = write_json_backup
         # Schema 7 starts exclusively from SQLite. JSON recovery must be reviewed explicitly.
 
@@ -96,6 +98,8 @@ class SessionManager:
     def _without_dealer_fields(session_dict: dict) -> dict:
         """Drop obsolete Dealer fields while accepting legacy JSON payloads."""
         session = dict(session_dict or {})
+        if session.get("structure_schema_version") == 2:
+            return session
         session.pop("dealer_by_structure", None)
         session.pop("session_type", None)
         session.pop("legacy_session_type", None)
@@ -139,12 +143,15 @@ class SessionManager:
 
         if self.write_json_backup:
             path = self._get_path(session_id)
+            saved_record = self.repository.load(session_id) or {}
             payload = {
-                "session": self.repository.load(session_id)['session'],
+                "session": saved_record.get('session', session),
                 "approved_cps": clean_cps,
                 "saved_at": datetime.now().isoformat(),
                 "persistence": {"source_of_truth": "sqlite", "database": str(db_path)},
             }
+            if session.get('structure_schema_version') == 2:
+                payload.update(snapshot_version=2, approved_cps=saved_record.get('approved_cps', {}))
             with path.open("w", encoding="utf-8") as handle:
                 json.dump(payload, handle, indent=2, ensure_ascii=False, default=str)
             return path
@@ -182,7 +189,7 @@ class SessionManager:
         return self.repository.delete(str(session_id), expected=expected)
 
     def get_monthly_sessions(self, month_str: str) -> Dict[str, dict]:
-        return self.repository.list_month(month_str)
+        return require_legacy_scope(self.repository.list_month(month_str))
 
     def get_monthly_cumulative_metrics(
         self,
@@ -246,6 +253,7 @@ class SessionManager:
 
         sessions = self.repository.list_range(range_from, range_to)
         selected = list(selected_session_ids or [])
+        require_legacy_scope({k: v for k, v in sessions.items() if not selected or k in selected})
         insight_ids = selected or list(sessions)
         totals = {}
         for sid in dict.fromkeys(insight_ids):

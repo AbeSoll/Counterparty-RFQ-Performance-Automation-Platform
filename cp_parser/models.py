@@ -271,8 +271,12 @@ class SessionConfig:
     source_sheet_name: str = ""           # stable import identity (internal only)
     cp_dispositions: Dict[str, str] = field(default_factory=dict) # key: "JPM" -> "declined" | "uninvited" | "no_response"
     counterparty_snapshot: Optional[dict] = None
+    _structure_contract: Optional[dict] = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
+        if self._structure_contract is not None:
+            self.tenors, self.bands, self.tenor_band_pairs = [], [], []
+            return
         source = {"tenors": self.tenors, "bands": self.bands}
         if self.tenor_band_pairs is not None:
             source["tenor_band_pairs"] = self.tenor_band_pairs
@@ -282,9 +286,16 @@ class SessionConfig:
 
     @property
     def expected_quote_count(self) -> int:
+        if self._structure_contract is not None:
+            return len(self._structure_contract['requested_structures'])
         return len(self.tenor_band_pairs)
 
     def to_dict(self) -> dict:
+        if self._structure_contract is not None:
+            from copy import deepcopy
+            return {**deepcopy(self._structure_contract), 'expected_quote_count': self.expected_quote_count,
+                    'counterparty_snapshot': self.counterparty_snapshot,
+                    'tenors': [], 'bands': [], 'tenor_band_pairs': [], 'bbg_benchmarks': {}}
         return {
             "session_id":           self.session_id,
             "date":                 self.date,
@@ -304,6 +315,12 @@ class SessionConfig:
 
     @classmethod
     def from_dict(cls, data: dict) -> SessionConfig:
+        if data.get('structure_schema_version') == 2:
+            from copy import deepcopy
+            return cls(session_id=data['session_id'], date=data['date'],
+                       exercise_sequence=data['exercise_sequence'], commodity=data.get('commodity', 'Brent (CO1)'),
+                       rfq_t=data.get('rfq_t', ''), counterparty_snapshot=data.get('counterparty_snapshot'),
+                       _structure_contract=deepcopy(data))
         try:
             exercise_sequence = max(1, int(data.get("exercise_sequence") or 1))
         except (TypeError, ValueError):

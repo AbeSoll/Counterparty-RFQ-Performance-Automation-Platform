@@ -9,7 +9,8 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.23.2';
+const FRONTEND_VERSION = '2026.09.24.1';
+let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
 let bbgDraft = null;
@@ -147,6 +148,53 @@ const calcTotalExpected = $('#calcTotalExpected');
 const saveSessionConfigBtn = $('#saveSessionConfigBtn');
 const resetSessionBtn = $('#resetSessionBtn');
 const deleteSessionBtn = $('#deleteSessionBtn');
+
+// Flexible Multi-Structure RFQ Composer Elements (Phase 2 Planning)
+const composerModeSelector = $('#composerModeSelector');
+const modeLegacyBtn = $('#modeLegacyBtn');
+const modeFlexibleBtn = $('#modeFlexibleBtn');
+const composerModeLockNotice = $('#composerModeLockNotice');
+const composerModeStatusBadge = $('#composerModeStatusBadge');
+const legacyComposerSection = $('#legacyComposerSection');
+const flexibleComposerSection = $('#flexibleComposerSection');
+
+const flexPeriodTags = $('#flexPeriodTags');
+const flexPeriodCountLabel = $('#flexPeriodCountLabel');
+const newFlexPeriodLabel = $('#newFlexPeriodLabel');
+const newFlexPeriodMonths = $('#newFlexPeriodMonths');
+const newFlexPeriodQty = $('#newFlexPeriodQty');
+const addFlexPeriodBtn = $('#addFlexPeriodBtn');
+
+const flexStrikeTags = $('#flexStrikeTags');
+const flexStrikeCountLabel = $('#flexStrikeCountLabel');
+const newFlexBuyStrike = $('#newFlexBuyStrike');
+const newFlexSellStrike = $('#newFlexSellStrike');
+const flexWidthBadge = $('#flexWidthBadge');
+const addFlexStrikeBtn = $('#addFlexStrikeBtn');
+
+const flexMatrixContainer = $('#flexMatrixContainer');
+const flexSelectAllBtn = $('#flexSelectAllBtn');
+const flexDeselectAllBtn = $('#flexDeselectAllBtn');
+const flexMatrixCountLabel = $('#flexMatrixCountLabel');
+
+const flexImpactSection = $('#flexImpactSection');
+const flexImpactStatusBadge = $('#flexImpactStatusBadge');
+const flexImpactSummary = $('#flexImpactSummary');
+const flexImpactAdded = $('#flexImpactAdded');
+const flexImpactRemoved = $('#flexImpactRemoved');
+const flexImpactChanged = $('#flexImpactChanged');
+const flexBlockedAlert = $('#flexBlockedAlert');
+const flexRevisionAuditBox = $('#flexRevisionAuditBox');
+const flexChangeReason = $('#flexChangeReason');
+const flexImpactConfirmed = $('#flexImpactConfirmed');
+
+// Planning Mode Banners across downstream tabs
+const planningParserBanner = $('#planningParserBanner');
+const planningBbgBanner = $('#planningBbgBanner');
+const planningBbgTableContainer = $('#planningBbgTableContainer');
+const planningSummaryBanner = $('#planningSummaryBanner');
+const planningSummaryTableContainer = $('#planningSummaryTableContainer');
+const planningAnalyticsBanner = $('#planningAnalyticsBanner');
 
 // Parser Tab
 const cpSelect = $('#cpSelect');
@@ -821,6 +869,75 @@ async function init() {
   resetSessionBtn.addEventListener('click', handleResetSession);
   deleteSessionBtn?.addEventListener('click', handleDeleteSession);
 
+  // Flexible Multi-Structure Mode & Controls Listeners
+  modeLegacyBtn?.addEventListener('click', () => setComposerMode('legacy'));
+  modeFlexibleBtn?.addEventListener('click', () => setComposerMode('flexible'));
+  addFlexPeriodBtn?.addEventListener('click', handleAddCustomFlexPeriod);
+  addFlexStrikeBtn?.addEventListener('click', handleAddCustomFlexStrike);
+  flexSelectAllBtn?.addEventListener('click', flexSelectAll);
+  flexDeselectAllBtn?.addEventListener('click', flexDeselectAll);
+
+  document.querySelectorAll('.flex-period-preset').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const preset = btn.dataset.flexPreset;
+      const rfqDate = sessionDate?.value || state.session?.date;
+      if (preset === 'standard4') {
+        ['Q1', '1H', '2H', 'Cal'].forEach(p => {
+          addFlexPeriod(resolvePresetPeriod(p, rfqDate));
+        });
+      } else if (preset) {
+        addFlexPeriod(resolvePresetPeriod(preset, rfqDate));
+      }
+    });
+  });
+
+  document.querySelectorAll('.flex-strike-preset').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const buy = btn.dataset.buy;
+      const sell = btn.dataset.sell;
+      if (buy === 'all4') {
+        [['72', '62'], ['72', '65'], ['79', '69'], ['87', '77']].forEach(([b, s]) => {
+          addFlexStrikePair(b, s);
+        });
+      } else if (buy && sell) {
+        addFlexStrikePair(buy, sell);
+      }
+    });
+  });
+
+  const updateWidthBadge = () => {
+    const buy = parseFloat(newFlexBuyStrike?.value);
+    const sell = parseFloat(newFlexSellStrike?.value);
+    if (!isNaN(buy) && !isNaN(sell)) {
+      const w = buy - sell;
+      if (w > 0) {
+        if (flexWidthBadge) {
+          flexWidthBadge.textContent = `Width: $${w.toFixed(2)}/bbl`;
+          flexWidthBadge.className = 'flex-width-badge is-valid';
+        }
+      } else {
+        if (flexWidthBadge) {
+          flexWidthBadge.textContent = 'Bought must exceed sold';
+          flexWidthBadge.className = 'flex-width-badge is-invalid';
+        }
+      }
+    } else {
+      if (flexWidthBadge) {
+        flexWidthBadge.textContent = 'Width: —';
+        flexWidthBadge.className = 'flex-width-badge';
+      }
+    }
+  };
+  newFlexBuyStrike?.addEventListener('input', updateWidthBadge);
+  newFlexSellStrike?.addEventListener('input', updateWidthBadge);
+
+  flexChangeReason?.addEventListener('input', (e) => {
+    flexComposerState.changeReason = e.target.value;
+  });
+  flexImpactConfirmed?.addEventListener('change', (e) => {
+    flexComposerState.impactConfirmed = e.target.checked;
+  });
+
   // Default RFQ.A to current time
   if (rfqAInput) {
     rfqAInput.value = formatTimeString(new Date().toTimeString().slice(0, 8));
@@ -837,7 +954,7 @@ async function init() {
   // 4. Parser Tab Listeners
   const updateRfqABadge = $('#updateRfqABadge');
   const checkReady = () => {
-    parseBtn.disabled = !(cpSelect.value && pasteArea.value.trim());
+    parseBtn.disabled = Boolean(state.isViewer) || !(cpSelect.value && pasteArea.value.trim());
   };
 
   const syncCpSelectState = () => {
@@ -848,13 +965,23 @@ async function init() {
       if (rfqAInput && approvedItem.rfq_a) {
         rfqAInput.value = formatTimeString(approvedItem.rfq_a);
       }
-      if (updateRfqABadge) updateRfqABadge.style.display = 'inline';
+      if (updateRfqABadge) updateRfqABadge.style.display = state.session?.structure_schema_version === 2 ? 'none' : 'inline';
     } else {
       if (updateRfqABadge) updateRfqABadge.style.display = 'none';
     }
   };
 
   cpSelect.addEventListener('change', syncCpSelectState);
+  const invalidateExactDraft = () => {
+    if (state.session?.structure_schema_version !== 2) return;
+    exactParseRequest++;
+    RFQFlexibleQuotes.reset();
+    state.currentParseResult = null;
+    emptyState.style.display = 'flex';
+  };
+  cpSelect.addEventListener('change', invalidateExactDraft);
+  pasteArea.addEventListener('input', invalidateExactDraft);
+  rfqAInput.addEventListener('input', invalidateExactDraft);
 
   updateRfqABadge?.addEventListener('click', () => {
     const cp = cpSelect.value;
@@ -1078,6 +1205,7 @@ function applyRuntimeRole(versionData) {
   if (!roleBadge || !versionData) return;
 
   const isViewer = versionData.runtime_role === 'viewer' || versionData.is_read_only;
+  state.isViewer = Boolean(isViewer);
   if (isViewer) {
     if (roleDot) roleDot.style.background = '#0093D0';
     if (roleText) roleText.textContent = 'Viewer (Read-Only)';
@@ -1144,6 +1272,7 @@ function setActiveSession(session, source) {
     document.getElementById('cpPanelCount').textContent = count;
   }
   if (sessionChanged) {
+    handleClearParser();
     state.insightRatings = {};
     state.insightDirtyCPs.clear();
     state.analyticsData = null;
@@ -1155,12 +1284,13 @@ function setActiveSession(session, source) {
       renderAnalyticsDashboard(true);
     }
   }
-  if (!Array.isArray(session?.tenor_band_pairs)) {
+  if (session?.structure_schema_version !== 2 && !Array.isArray(session?.tenor_band_pairs)) {
     console.warn(
       '[RFQ deployment] Session payload is missing tenor_band_pairs.',
       { source, session_id: session?.session_id || 'unknown', benchmark_count: Object.keys(session?.bbg_benchmarks || {}).length }
     );
   }
+  updatePlanningModeUI();
 }
 
 // ================================================================
@@ -1315,6 +1445,658 @@ async function loadSessionData() {
 }
 
 // ================================================================
+// Flexible Multi-Structure RFQ Composer & Planning (Phase 2)
+// ================================================================
+
+const flexComposerState = {
+  mode: 'legacy', // 'legacy' | 'flexible'
+  periods: [], // array of DeliveryPeriod objects: { period_id, label, delivery_months, monthly_quantities_bbl }
+  strikePairs: [], // array of { buy_put_strike, sell_put_strike }
+  selectedKeys: new Set(), // Set of '{period_id}|{buy}|{sell}'
+  preview: null,
+  previewHash: '',
+  changeReason: '',
+  impactConfirmed: false,
+};
+
+function setComposerMode(mode) {
+  flexComposerState.mode = mode;
+  if (mode === 'flexible') {
+    modeFlexibleBtn?.classList.add('is-active');
+    modeFlexibleBtn?.setAttribute('aria-checked', 'true');
+    modeLegacyBtn?.classList.remove('is-active');
+    modeLegacyBtn?.setAttribute('aria-checked', 'false');
+    if (legacyComposerSection) legacyComposerSection.style.display = 'none';
+    if (flexibleComposerSection) flexibleComposerSection.style.display = 'flex';
+
+    if (flexComposerState.periods.length === 0) {
+      initDefaultFlexibleStructures();
+    } else {
+      renderFlexibleComposer();
+      scheduleFlexPreview();
+    }
+  } else {
+    modeLegacyBtn?.classList.add('is-active');
+    modeLegacyBtn?.setAttribute('aria-checked', 'true');
+    modeFlexibleBtn?.classList.remove('is-active');
+    modeFlexibleBtn?.setAttribute('aria-checked', 'false');
+    if (legacyComposerSection) legacyComposerSection.style.display = 'block';
+    if (flexibleComposerSection) flexibleComposerSection.style.display = 'none';
+    updateSessionStructureCalculation();
+  }
+}
+
+function initDefaultFlexibleStructures() {
+  const rfqDate = sessionDate?.value || state.session?.date || new Date().toISOString().slice(0, 10);
+  $('#flexPresetYear').value = String(Number(rfqDate.slice(0, 4)) + 1);
+  const q1 = resolvePresetPeriod('Q1', rfqDate);
+  const h1 = resolvePresetPeriod('1H', rfqDate);
+  const h2 = resolvePresetPeriod('2H', rfqDate);
+  const cal = resolvePresetPeriod('Cal', rfqDate);
+
+  flexComposerState.periods = [q1, h1, h2, cal];
+  flexComposerState.strikePairs = [
+    { buy_put_strike: '72', sell_put_strike: '62' },
+    { buy_put_strike: '72', sell_put_strike: '65' },
+    { buy_put_strike: '79', sell_put_strike: '69' },
+    { buy_put_strike: '87', sell_put_strike: '77' },
+  ];
+  flexComposerState.selectedKeys = new Set();
+  flexComposerState.periods.forEach(p => {
+    flexComposerState.strikePairs.forEach(pair => {
+      flexComposerState.selectedKeys.add(`${p.period_id}|${pair.buy_put_strike}|${pair.sell_put_strike}`);
+    });
+  });
+
+  renderFlexibleComposer();
+  scheduleFlexPreview();
+}
+
+function loadExistingFlexibleStructures() {
+  const periods = state.session?.delivery_periods || [];
+  const requested = state.session?.requested_structures || [];
+  $('#flexPresetYear').value = periods[0]?.delivery_months?.[0]?.slice(0, 4) || '';
+
+  flexComposerState.periods = JSON.parse(JSON.stringify(periods));
+  const pairMap = new Map();
+  requested.forEach(s => {
+    const key = `${s.buy_put_strike}|${s.sell_put_strike}`;
+    if (!pairMap.has(key)) {
+      pairMap.set(key, { buy_put_strike: s.buy_put_strike, sell_put_strike: s.sell_put_strike });
+    }
+  });
+  flexComposerState.strikePairs = Array.from(pairMap.values());
+  flexComposerState.selectedKeys = new Set(
+    requested.map(s => `${s.period_id}|${s.buy_put_strike}|${s.sell_put_strike}`)
+  );
+  flexComposerState.changeReason = '';
+  flexComposerState.impactConfirmed = false;
+  if (flexChangeReason) flexChangeReason.value = '';
+  if (flexImpactConfirmed) flexImpactConfirmed.checked = false;
+
+  renderFlexibleComposer();
+  scheduleFlexPreview();
+}
+
+function resolvePresetPeriod(preset, rfqDate) {
+  const expanded = RFQTenorPresets.exactPeriod(preset, $('#flexPresetYear')?.value);
+  const label = expanded.label;
+  const months = expanded.delivery_months;
+
+  const pid = `p_${label.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
+  return {
+    period_id: pid,
+    label,
+    delivery_months: months,
+    monthly_quantities_bbl: months.map(() => '500000'),
+  };
+}
+
+function addFlexPeriod(period) {
+  if (flexComposerState.periods.some(p => p.period_id === period.period_id)) {
+    showToast(`Period '${period.label}' already exists`, 'warning');
+    return;
+  }
+  flexComposerState.periods.push(period);
+  flexComposerState.strikePairs.forEach(pair => {
+    flexComposerState.selectedKeys.add(`${period.period_id}|${pair.buy_put_strike}|${pair.sell_put_strike}`);
+  });
+  renderFlexibleComposer();
+  scheduleFlexPreview();
+}
+
+function removeFlexPeriod(periodId) {
+  if (flexComposerState.periods.length <= 1) {
+    showToast('RFQ must have at least one delivery period', 'warning');
+    return;
+  }
+  flexComposerState.periods = flexComposerState.periods.filter(p => p.period_id !== periodId);
+  for (const k of Array.from(flexComposerState.selectedKeys)) {
+    if (k.startsWith(`${periodId}|`)) flexComposerState.selectedKeys.delete(k);
+  }
+  renderFlexibleComposer();
+  scheduleFlexPreview();
+}
+
+function addFlexStrikePair(buy, sell) {
+  const buyNum = parseFloat(buy);
+  const sellNum = parseFloat(sell);
+  if (isNaN(buyNum) || isNaN(sellNum) || buyNum <= 0 || sellNum <= 0) {
+    showToast('Strikes must be positive numbers', 'error');
+    return;
+  }
+  if (buyNum <= sellNum) {
+    showToast('Bought put strike must exceed sold put strike', 'error');
+    return;
+  }
+  const buyStr = String(buy).trim().replace(/^0+(\d)/, '$1');
+  const sellStr = String(sell).trim().replace(/^0+(\d)/, '$1');
+
+  if (flexComposerState.strikePairs.some(p => p.buy_put_strike === buyStr && p.sell_put_strike === sellStr)) {
+    showToast(`Strike pair ${buyStr}/${sellStr} already exists`, 'warning');
+    return;
+  }
+
+  flexComposerState.strikePairs.push({ buy_put_strike: buyStr, sell_put_strike: sellStr });
+  flexComposerState.periods.forEach(p => {
+    flexComposerState.selectedKeys.add(`${p.period_id}|${buyStr}|${sellStr}`);
+  });
+  renderFlexibleComposer();
+  scheduleFlexPreview();
+}
+
+function removeFlexStrikePair(buy, sell) {
+  if (flexComposerState.strikePairs.length <= 1) {
+    showToast('RFQ must have at least one strike pair', 'warning');
+    return;
+  }
+  flexComposerState.strikePairs = flexComposerState.strikePairs.filter(
+    p => !(p.buy_put_strike === buy && p.sell_put_strike === sell)
+  );
+  for (const k of Array.from(flexComposerState.selectedKeys)) {
+    if (k.endsWith(`|${buy}|${sell}`)) flexComposerState.selectedKeys.delete(k);
+  }
+  renderFlexibleComposer();
+  scheduleFlexPreview();
+}
+
+function flexSelectAll() {
+  flexComposerState.periods.forEach(p => {
+    flexComposerState.strikePairs.forEach(pair => {
+      flexComposerState.selectedKeys.add(`${p.period_id}|${pair.buy_put_strike}|${pair.sell_put_strike}`);
+    });
+  });
+  renderFlexMatrix();
+  scheduleFlexPreview();
+}
+
+function flexDeselectAll() {
+  flexComposerState.selectedKeys.clear();
+  renderFlexMatrix();
+  scheduleFlexPreview();
+}
+
+function handleAddCustomFlexPeriod() {
+  const rawLabel = (newFlexPeriodLabel?.value || '').trim();
+  const rawMonths = (newFlexPeriodMonths?.value || '').trim();
+  const rawQty = (newFlexPeriodQty?.value || '').trim() || '500000';
+
+  if (!rawLabel) {
+    showToast('Enter a period label (e.g. Q1\'27, 1H\'27, Aug27)', 'warning');
+    return;
+  }
+
+  let months = [];
+  if (rawMonths) {
+    months = rawMonths.split(',').map(m => m.trim()).filter(Boolean);
+    const validMonthRegex = /^\d{4}-\d{2}$/;
+    if (!months.every(m => validMonthRegex.test(m))) {
+      showToast('Delivery months must use YYYY-MM format (e.g. 2027-01)', 'error');
+      return;
+    }
+  } else {
+    try {
+      const preset = resolvePresetPeriod(rawLabel, sessionDate?.value || state.session?.date);
+      months = preset.delivery_months;
+    } catch {
+      showToast('Please specify delivery months in YYYY-MM format', 'warning');
+      return;
+    }
+  }
+
+  const pid = `p_${rawLabel.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
+  const period = {
+    period_id: pid,
+    label: rawLabel,
+    delivery_months: months,
+    monthly_quantities_bbl: months.map(() => rawQty),
+  };
+
+  addFlexPeriod(period);
+  if (newFlexPeriodLabel) newFlexPeriodLabel.value = '';
+  if (newFlexPeriodMonths) newFlexPeriodMonths.value = '';
+}
+
+function handleAddCustomFlexStrike() {
+  const buy = (newFlexBuyStrike?.value || '').trim();
+  const sell = (newFlexSellStrike?.value || '').trim();
+  if (!buy || !sell) {
+    showToast('Enter both bought and sold put strikes', 'warning');
+    return;
+  }
+  addFlexStrikePair(buy, sell);
+  if (newFlexBuyStrike) newFlexBuyStrike.value = '';
+  if (newFlexSellStrike) newFlexSellStrike.value = '';
+  if (flexWidthBadge) {
+    flexWidthBadge.textContent = 'Width: —';
+    flexWidthBadge.className = 'flex-width-badge';
+  }
+}
+
+function buildRequestedStructures() {
+  const structures = [];
+  let idx = 1;
+  const periods = flexComposerState.periods || [];
+  const pairs = flexComposerState.strikePairs || [];
+  const selected = flexComposerState.selectedKeys;
+
+  periods.forEach(p => {
+    pairs.forEach(pair => {
+      const buyStr = String(pair.buy_put_strike).trim();
+      const sellStr = String(pair.sell_put_strike).trim();
+      const key = `${p.period_id}|${buyStr}|${sellStr}`;
+      if (selected.has(key)) {
+        // Retain saved identities (and their basis/settlement terms) when the matrix changes.
+        const existing = (state.isCreatingSession ? [] : state.session?.requested_structures || []).find(s =>
+          s.period_id === p.period_id && String(s.buy_put_strike) === buyStr && String(s.sell_put_strike) === sellStr);
+        const structId = existing?.structure_id || `s_${p.period_id}_${buyStr}_${sellStr}`;
+        structures.push({
+          ...existing,
+          structure_id: structId,
+          period_id: p.period_id,
+          buy_put_strike: buyStr,
+          sell_put_strike: sellStr,
+          product: 'BRENT_APO_PUT_SPREAD',
+          quote_unit: 'USD/bbl',
+          strike_mode: 'EXPLICIT_STRIKES',
+        });
+        idx++;
+      }
+    });
+  });
+  return structures;
+}
+
+let flexPreviewDebounceTimer = null;
+function scheduleFlexPreview() {
+  clearTimeout(flexPreviewDebounceTimer);
+  flexPreviewDebounceTimer = setTimeout(triggerFlexPreview, 150);
+}
+
+async function triggerFlexPreview() {
+  const structures = buildRequestedStructures();
+  const periods = flexComposerState.periods || [];
+
+  if (flexMatrixCountLabel) {
+    const totalPossible = periods.length * (flexComposerState.strikePairs || []).length;
+    flexMatrixCountLabel.textContent = `${structures.length} / ${totalPossible} structures`;
+  }
+
+  if (!periods.length || !structures.length) {
+    if (flexImpactStatusBadge) {
+      flexImpactStatusBadge.textContent = 'Incomplete';
+      flexImpactStatusBadge.className = 'badge';
+    }
+    if (flexImpactSummary) flexImpactSummary.textContent = 'Add at least one delivery period and select at least one structure.';
+    if (flexImpactAdded) flexImpactAdded.textContent = '+0 Added';
+    if (flexImpactRemoved) flexImpactRemoved.textContent = '-0 Removed';
+    if (flexImpactChanged) flexImpactChanged.textContent = '0 Changed';
+    if (flexBlockedAlert) flexBlockedAlert.style.display = 'none';
+    if (flexRevisionAuditBox) flexRevisionAuditBox.style.display = 'none';
+    return;
+  }
+
+  const payload = {
+    structure_schema_version: 2,
+    date: sessionDate.value,
+    commodity: sessionCommodity.value || 'Brent (CO1)',
+    rfq_t: sessionRfqT.value || '',
+    delivery_periods: periods,
+    requested_structures: structures,
+    creating: Boolean(state.isCreatingSession),
+    session_id: state.session?.session_id,
+  };
+
+  try {
+    const res = await rfqFetch('/api/rfq-structures/preview', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok || data.error) {
+      throw new Error(data.error || 'Preview failed');
+    }
+    flexComposerState.preview = data;
+    flexComposerState.previewHash = data.preview_hash;
+
+    const impact = data.impact || {};
+    if (flexImpactStatusBadge) {
+      if (impact.can_save) {
+        flexImpactStatusBadge.textContent = 'Preview Valid';
+        flexImpactStatusBadge.className = 'badge badge--planning';
+      } else {
+        flexImpactStatusBadge.textContent = 'Blocked';
+        flexImpactStatusBadge.className = 'badge badge--danger';
+      }
+    }
+    if (flexImpactSummary) {
+      flexImpactSummary.textContent = `${data.structure_count} structures configured across ${data.period_count} delivery periods.`;
+    }
+    if (flexImpactAdded) flexImpactAdded.textContent = `+${(impact.added || []).length} Added`;
+    if (flexImpactRemoved) flexImpactRemoved.textContent = `-${(impact.removed || []).length} Removed`;
+    if (flexImpactChanged) flexImpactChanged.textContent = `${(impact.changed || []).length} Changed`;
+
+    if (impact.blocked_structure_ids && impact.blocked_structure_ids.length > 0) {
+      if (flexBlockedAlert) {
+        flexBlockedAlert.style.display = 'block';
+        flexBlockedAlert.innerHTML = `<strong>⚠️ Blocked Removal:</strong> The following structures have recorded quotes/benchmarks and cannot be removed: <code>${impact.blocked_structure_ids.join(', ')}</code>. Keep them selected or create a new RFQ.`;
+      }
+      if (saveSessionConfigBtn) saveSessionConfigBtn.disabled = true;
+    } else {
+      if (flexBlockedAlert) flexBlockedAlert.style.display = 'none';
+      if (saveSessionConfigBtn) saveSessionConfigBtn.disabled = false;
+    }
+
+    if (impact.requires_confirmation) {
+      if (flexRevisionAuditBox) flexRevisionAuditBox.style.display = 'block';
+    } else {
+      if (flexRevisionAuditBox) flexRevisionAuditBox.style.display = 'none';
+    }
+  } catch (err) {
+    if (flexImpactStatusBadge) {
+      flexImpactStatusBadge.textContent = 'Invalid';
+      flexImpactStatusBadge.className = 'badge badge--danger';
+    }
+    if (flexImpactSummary) flexImpactSummary.textContent = err.message;
+  }
+}
+
+function renderFlexibleComposer() {
+  renderFlexPeriodTags();
+  renderFlexStrikeTags();
+  renderFlexMatrix();
+}
+
+function renderFlexPeriodTags() {
+  if (!flexPeriodTags) return;
+  flexPeriodTags.innerHTML = '';
+  if (flexPeriodCountLabel) {
+    flexPeriodCountLabel.textContent = `${flexComposerState.periods.length} periods configured`;
+  }
+  flexComposerState.periods.forEach(p => {
+    const tag = document.createElement('span');
+    tag.className = 'tenor-tag';
+    const mosCount = (p.delivery_months || []).length;
+    tag.innerHTML = `
+      <span style="font-weight:700;">${escHtml(p.label)}</span>
+      <span style="font-size:11px; opacity:0.8; margin-left:4px;">(${mosCount} mo${mosCount === 1 ? '' : 's'})</span>
+      <span class="tenor-tag__remove" data-pid="${escHtml(p.period_id)}" title="Remove period">✕</span>
+    `;
+    tag.querySelector('.tenor-tag__remove').addEventListener('click', () => {
+      removeFlexPeriod(p.period_id);
+    });
+    flexPeriodTags.appendChild(tag);
+  });
+}
+
+function renderFlexStrikeTags() {
+  if (!flexStrikeTags) return;
+  flexStrikeTags.innerHTML = '';
+  if (flexStrikeCountLabel) {
+    flexStrikeCountLabel.textContent = `${flexComposerState.strikePairs.length} pairs configured`;
+  }
+  flexComposerState.strikePairs.forEach(pair => {
+    const buy = parseFloat(pair.buy_put_strike);
+    const sell = parseFloat(pair.sell_put_strike);
+    const width = !isNaN(buy) && !isNaN(sell) ? (buy - sell).toFixed(2) : '—';
+    const tag = document.createElement('span');
+    tag.className = 'tenor-tag';
+    tag.innerHTML = `
+      <span class="font-mono" style="font-weight:700;">${escHtml(pair.buy_put_strike)} / ${escHtml(pair.sell_put_strike)}</span>
+      <span style="font-size:11px; opacity:0.8; margin-left:4px;">($${width}w)</span>
+      <span class="tenor-tag__remove" data-buy="${escHtml(pair.buy_put_strike)}" data-sell="${escHtml(pair.sell_put_strike)}" title="Remove strike pair">✕</span>
+    `;
+    tag.querySelector('.tenor-tag__remove').addEventListener('click', () => {
+      removeFlexStrikePair(pair.buy_put_strike, pair.sell_put_strike);
+    });
+    flexStrikeTags.appendChild(tag);
+  });
+}
+
+function renderFlexMatrix() {
+  if (!flexMatrixContainer) return;
+  const periods = flexComposerState.periods || [];
+  const pairs = flexComposerState.strikePairs || [];
+
+  if (!periods.length || !pairs.length) {
+    flexMatrixContainer.innerHTML = '<div style="padding:16px; text-align:center; color:var(--text-muted); font-size:12px;">Add at least one delivery period and one strike pair to view the structure matrix.</div>';
+    if (flexMatrixCountLabel) flexMatrixCountLabel.textContent = '0 / 0 structures';
+    return;
+  }
+
+  let tableHtml = `
+    <table class="flex-matrix-table">
+      <thead>
+        <tr>
+          <th style="min-width:140px;">Delivery Period</th>
+          ${pairs.map(pair => {
+            const width = (parseFloat(pair.buy_put_strike) - parseFloat(pair.sell_put_strike)).toFixed(2);
+            return `<th style="text-align:center;"><span class="font-mono">${escHtml(pair.buy_put_strike)}/${escHtml(pair.sell_put_strike)}</span><div style="font-size:10px; color:var(--text-muted);">$${width}w</div></th>`;
+          }).join('')}
+        </tr>
+      </thead>
+      <tbody>
+  `;
+
+  periods.forEach(p => {
+    const mos = (p.delivery_months || []).join(', ');
+    tableHtml += `
+      <tr>
+        <td>
+          <div style="font-weight:700; color:var(--text-primary);">${escHtml(p.label)}</div>
+          <div style="font-size:10.5px; color:var(--text-muted);" title="${escHtml(mos)}">${(p.delivery_months || []).length} delivery months</div>
+        </td>
+    `;
+    pairs.forEach(pair => {
+      const key = `${p.period_id}|${pair.buy_put_strike}|${pair.sell_put_strike}`;
+      const checked = flexComposerState.selectedKeys.has(key);
+      tableHtml += `
+        <td style="text-align:center;">
+          <label class="flex-matrix-cell ${checked ? 'is-checked' : 'is-unchecked'}" style="justify-content:center;">
+            <input type="checkbox" class="flex-matrix-cb" data-key="${escHtml(key)}" ${checked ? 'checked' : ''}>
+          </label>
+        </td>
+      `;
+    });
+    tableHtml += '</tr>';
+  });
+
+  tableHtml += '</tbody></table>';
+  flexMatrixContainer.innerHTML = tableHtml;
+
+  flexMatrixContainer.querySelectorAll('.flex-matrix-cb').forEach(cb => {
+    cb.addEventListener('change', (e) => {
+      const k = e.target.dataset.key;
+      if (e.target.checked) {
+        flexComposerState.selectedKeys.add(k);
+      } else {
+        flexComposerState.selectedKeys.delete(k);
+      }
+      const parentLabel = e.target.closest('.flex-matrix-cell');
+      if (parentLabel) {
+        parentLabel.classList.toggle('is-checked', e.target.checked);
+        parentLabel.classList.toggle('is-unchecked', !e.target.checked);
+      }
+      scheduleFlexPreview();
+    });
+  });
+
+  const totalPossible = periods.length * pairs.length;
+  const selectedCount = flexComposerState.selectedKeys.size;
+  if (flexMatrixCountLabel) {
+    flexMatrixCountLabel.textContent = `${selectedCount} / ${totalPossible} structures`;
+  }
+}
+
+function updatePlanningModeUI() {
+  const isV2 = state.session?.structure_schema_version === 2;
+  const structures = state.session?.requested_structures || [];
+  const periods = state.session?.delivery_periods || [];
+  if (isV2 && bbgBadge) bbgBadge.textContent = `${(state.session.benchmarks || []).length}/${structures.length}`;
+  if (isV2) $('#updateRfqABadge').style.display = 'none';
+
+  if (planningParserBanner) {
+    if (isV2) {
+      planningParserBanner.style.display = 'flex';
+      planningParserBanner.innerHTML = `
+        <div class="planning-mode-banner__icon">📋</div>
+        <div class="planning-mode-banner__content">
+          <div class="planning-mode-banner__title">Exact-strike quote review</div>
+          <div class="planning-mode-banner__text">
+            This session is configured with <strong>${structures.length} requested structures</strong> across ${periods.length} delivery periods.
+            Paste a CP response to review net premiums and optional leg prices.
+          </div>
+        </div>
+        <div class="planning-mode-banner__badge">Quote review</div>
+      `;
+    } else {
+      planningParserBanner.style.display = 'none';
+    }
+  }
+
+  if (planningBbgBanner) {
+    if (isV2) {
+      planningBbgBanner.style.display = 'flex';
+      planningBbgBanner.innerHTML = `
+        <div class="planning-mode-banner__icon">🏛️</div>
+        <div class="planning-mode-banner__content">
+          <div class="planning-mode-banner__title">Bloomberg Benchmark — Multi-Structure Planning</div>
+          <div class="planning-mode-banner__text">
+            Bloomberg screen automation and exact-strike valuation capture for this RFQ package will activate in <strong>Phase 4</strong>.
+            Review the requested structures list below.
+          </div>
+        </div>
+        <div class="planning-mode-banner__badge">Pending Phase 4</div>
+      `;
+      if (planningBbgTableContainer) {
+        planningBbgTableContainer.style.display = 'block';
+        planningBbgTableContainer.innerHTML = renderPlanningStructuresCard('Requested Structures — Bloomberg Benchmark Scope', structures, periods);
+      }
+    } else {
+      planningBbgBanner.style.display = 'none';
+      if (planningBbgTableContainer) planningBbgTableContainer.style.display = 'none';
+    }
+  }
+
+  if (planningSummaryBanner) {
+    if (isV2) {
+      planningSummaryBanner.style.display = 'flex';
+      planningSummaryBanner.innerHTML = `
+        <div class="planning-mode-banner__icon">📊</div>
+        <div class="planning-mode-banner__content">
+          <div class="planning-mode-banner__title">Live Comparison — Multi-Structure Planning</div>
+          <div class="planning-mode-banner__text">
+            Cross-counterparty comparison and best execution ranking for exact-strike structures will activate in <strong>Phase 5</strong>.
+            Master Excel sync for multi-structure packages is scheduled for <strong>Phase 6</strong>.
+          </div>
+        </div>
+        <div class="planning-mode-banner__badge">Pending Phase 5</div>
+      `;
+      if (planningSummaryTableContainer) {
+        planningSummaryTableContainer.style.display = 'block';
+        planningSummaryTableContainer.innerHTML = renderPlanningStructuresCard('Requested Structures Matrix — Comparison Scope', structures, periods);
+      }
+    } else {
+      planningSummaryBanner.style.display = 'none';
+      if (planningSummaryTableContainer) planningSummaryTableContainer.style.display = 'none';
+    }
+  }
+
+  if (planningAnalyticsBanner) {
+    if (isV2) {
+      planningAnalyticsBanner.style.display = 'flex';
+      planningAnalyticsBanner.innerHTML = `
+        <div class="planning-mode-banner__icon">📈</div>
+        <div class="planning-mode-banner__content">
+          <div class="planning-mode-banner__title">Executive Analytics — Multi-Structure Planning</div>
+          <div class="planning-mode-banner__text">
+            Historical pricing analytics and scoring across multi-structure packages will activate in <strong>Phase 6</strong>.
+            Select legacy RFQ sessions to view historical trend analysis.
+          </div>
+        </div>
+        <div class="planning-mode-banner__badge">Pending Phase 6</div>
+      `;
+    } else {
+      planningAnalyticsBanner.style.display = 'none';
+    }
+  }
+}
+
+function renderPlanningStructuresCard(title, structures, periods) {
+  const periodMap = new Map((periods || []).map(p => [p.period_id, p]));
+  let rowsHtml = '';
+  (structures || []).forEach((s, idx) => {
+    const p = periodMap.get(s.period_id);
+    const pLabel = p ? p.label : s.period_id;
+    const mos = p ? (p.delivery_months || []).join(', ') : '—';
+    const buy = parseFloat(s.buy_put_strike);
+    const sell = parseFloat(s.sell_put_strike);
+    const width = !isNaN(buy) && !isNaN(sell) ? (buy - sell).toFixed(2) : '—';
+
+    rowsHtml += `
+      <tr>
+        <td style="color:var(--text-muted); font-size:11px;">#${idx + 1}</td>
+        <td><code>${escHtml(s.structure_id)}</code></td>
+        <td style="font-weight:700; color:var(--text-primary);">${escHtml(pLabel)}</td>
+        <td style="font-size:11px; color:var(--text-muted); max-width:200px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escHtml(mos)}">${escHtml(mos)}</td>
+        <td class="font-mono" style="font-weight:600;">$${escHtml(s.buy_put_strike)}</td>
+        <td class="font-mono" style="font-weight:600;">$${escHtml(s.sell_put_strike)}</td>
+        <td class="font-mono" style="font-weight:700; color:var(--accent);">$${width}/bbl</td>
+        <td><span class="badge badge--planning">Planning</span></td>
+      </tr>
+    `;
+  });
+
+  return `
+    <div class="planning-structures-card">
+      <div class="planning-structures-card__header">
+        <div class="planning-structures-card__title">📐 ${escHtml(title)} (${(structures || []).length} Structures)</div>
+        <span class="text-muted" style="font-size:11px;">Brent APO Put Spread · USD/bbl</span>
+      </div>
+      <div style="overflow-x:auto;">
+        <table class="planning-structures-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Structure ID</th>
+              <th>Period</th>
+              <th>Delivery Schedule</th>
+              <th>Bought Put Strike</th>
+              <th>Sold Put Strike</th>
+              <th>Spread Width</th>
+              <th>Workflow Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${rowsHtml || '<tr><td colspan="8" style="text-align:center; padding:16px; color:var(--text-muted);">No structures defined.</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
 // Session Modal, Dynamic Tenor & Band Protection Manager
 // ================================================================
 function openSessionModal() {
@@ -1324,6 +2106,40 @@ function openSessionModal() {
   sessionDate.title = creating ? '' : 'RFQ date is immutable after creation; create a new RFQ for another date.';
   sessionCommodity.value = state.session.commodity || 'Brent (CO1)';
   sessionRfqT.value = RFQDates.time(state.session.rfq_t, '');
+
+  const isV2 = state.session?.structure_schema_version === 2;
+  if (creating) {
+    if (modeLegacyBtn) modeLegacyBtn.disabled = false;
+    if (modeFlexibleBtn) modeFlexibleBtn.disabled = false;
+    if (composerModeLockNotice) composerModeLockNotice.style.display = 'none';
+    setComposerMode(flexComposerState.mode || 'legacy');
+  } else {
+    if (isV2) {
+      if (modeLegacyBtn) {
+        modeLegacyBtn.disabled = true;
+        modeLegacyBtn.title = 'Existing multi-structure RFQ cannot be converted to legacy.';
+      }
+      if (modeFlexibleBtn) modeFlexibleBtn.disabled = false;
+      if (composerModeLockNotice) {
+        composerModeLockNotice.style.display = 'flex';
+        composerModeLockNotice.textContent = '🔒 Multi-Structure Planning RFQ: Structure format is locked.';
+      }
+      setComposerMode('flexible');
+      loadExistingFlexibleStructures();
+    } else {
+      if (modeLegacyBtn) modeLegacyBtn.disabled = false;
+      if (modeFlexibleBtn) {
+        modeFlexibleBtn.disabled = true;
+        modeFlexibleBtn.title = 'Legacy RFQs are immutable in structure format. Create a separate multi-structure RFQ.';
+      }
+      if (composerModeLockNotice) {
+        composerModeLockNotice.style.display = 'flex';
+        composerModeLockNotice.textContent = '🔒 Legacy ATM Put Spread: Format is immutable. Create a + New RFQ for multi-structure planning.';
+      }
+      setComposerMode('legacy');
+    }
+  }
+
   renderTenorTags();
   renderBandTags();
   sessionModal.classList.add('visible');
@@ -1776,6 +2592,87 @@ function applyBandPreset(preset) {
 }
 
 async function handleSaveSessionConfig() {
+  if (flexComposerState.mode === 'flexible') {
+    if (!flexComposerState.periods.length) {
+      showToast('Add at least one delivery period', 'error');
+      return;
+    }
+    if (!flexComposerState.strikePairs.length) {
+      showToast('Add at least one strike pair', 'error');
+      return;
+    }
+    const structures = buildRequestedStructures();
+    if (!structures.length) {
+      showToast('Select at least one structure in the matrix', 'error');
+      return;
+    }
+    const impact = flexComposerState.preview?.impact;
+    if (impact && !impact.can_save) {
+      showToast('Cannot save: Some structures have recorded quote evidence and cannot be removed.', 'error');
+      return;
+    }
+    if (impact?.requires_confirmation) {
+      if (!flexComposerState.impactConfirmed) {
+        showToast('Please confirm the revision changes before saving.', 'warning');
+        return;
+      }
+      if (!flexComposerState.changeReason.trim()) {
+        showToast('Please provide a revision change reason for the audit trail.', 'warning');
+        return;
+      }
+    }
+
+    const payload = {
+      structure_schema_version: 2,
+      date: sessionDate.value,
+      commodity: sessionCommodity.value || 'Brent (CO1)',
+      rfq_t: sessionRfqT.value || '',
+      delivery_periods: flexComposerState.periods,
+      requested_structures: structures,
+      preview_hash: flexComposerState.preview?.preview_hash,
+      impact_confirmed: flexComposerState.impactConfirmed,
+      change_reason: flexComposerState.changeReason.trim(),
+      creating: Boolean(state.isCreatingSession),
+    };
+
+    try {
+      const endpoint = state.isCreatingSession ? '/api/sessions/new' : '/api/session';
+      const res = await rfqFetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok || data.error) {
+        throw new Error(data.error || `RFQ update failed (${res.status})`);
+      }
+      if (data.session) {
+        setActiveSession(data.session, 'session configuration save');
+        state.isCreatingSession = false;
+        const monthPicker = $('#monthlyMonthPicker');
+        if (monthPicker) monthPicker.value = (state.session.date || '').slice(0, 7);
+        state.cumulativeSelectionKey = '';
+        state.monthlySelectedSessionIds = new Set();
+        state.approvedCPs = {};
+        (data.approved_cps || []).forEach(cp => {
+          state.approvedCPs[cp.cp_name.toUpperCase()] = cp;
+        });
+        updateSessionPill();
+        updatePlanningModeUI();
+        renderApprovedSidebar();
+        closeSessionModalFn();
+        await loadSessionList();
+        showToast(
+          `Saved ${rfqDateLabel(state.session)}: ${state.session.expected_quote_count} structures (Planning Mode)`,
+          'success'
+        );
+      }
+    } catch (e) {
+      showToast('Failed to save multi-structure RFQ: ' + e.message, 'error');
+    }
+    return;
+  }
+
   const payload = {
     date: sessionDate.value,
     commodity: sessionCommodity.value,
@@ -1900,10 +2797,16 @@ async function handleDeleteSession() {
 }
 
 function updateSessionPill() {
-  const tCount = state.session.tenors.length;
-  const expected = state.session.expected_quote_count;
-  const dStr = state.session.date ? formatDateDDMMYYYY(state.session.date) : '';
-  sessionSummaryPill.textContent = `${dStr} · ${tCount} Tenors (${expected} Explicit Pairs)`;
+  const dStr = state.session?.date ? formatDateDDMMYYYY(state.session.date) : '';
+  if (state.session?.structure_schema_version === 2) {
+    const pCount = (state.session.delivery_periods || []).length;
+    const sCount = (state.session.requested_structures || []).length;
+    sessionSummaryPill.textContent = `${dStr} · ${pCount} Periods (${sCount} Structures) [Quote review]`;
+  } else {
+    const tCount = (state.session?.tenors || []).length;
+    const expected = state.session?.expected_quote_count || 0;
+    sessionSummaryPill.textContent = `${dStr} · ${tCount} Tenors (${expected} Explicit Pairs)`;
+  }
 }
 
 // ================================================================
@@ -2042,6 +2945,15 @@ function bbgRowStatus(item) {
 }
 
 function renderBbgTable() {
+  if (state.session?.structure_schema_version === 2) {
+    updatePlanningModeUI();
+    const tabCard = $('#bbgTab .tab-card');
+    if (tabCard) tabCard.style.display = 'none';
+    return;
+  }
+  const tabCard = $('#bbgTab .tab-card');
+  if (tabCard) tabCard.style.display = 'block';
+
   const draft = ensureBbgDraft();
   bbgTableBody.innerHTML = '';
   const pairs = window.RFQStructureSorting.sortStructuresForDisplay(getSessionPairs());
@@ -2106,6 +3018,10 @@ function renderBbgTable() {
 }
 
 async function handleSaveBbgBenchmarks() {
+  if (state.session?.structure_schema_version === 2) {
+    showToast('This RFQ is in multi-structure planning mode. Bloomberg benchmark saving for exact-strike structures is pending Phase 4.', 'warning');
+    return;
+  }
   if (bbgSaveInFlight) return;
   if (!bbgDraft || !BloombergReview.sameContext(bbgDraft.context, bbgCurrentContext())) {
     showToast('The RFQ changed. Reload the benchmark table before saving.', 'error');
@@ -2443,6 +3359,9 @@ function calcLatency(rfqTStr, rfqAStr) {
 // Parser Tab (CP Quotes)
 // ================================================================
 async function handleParse() {
+  if (state.session?.structure_schema_version === 2) {
+    return handleExactParse();
+  }
   const cpName = cpSelect.value;
   const rawText = pasteArea.value.trim();
   if (!cpName || !rawText) return;
@@ -2496,6 +3415,53 @@ async function handleParse() {
   } finally {
     parseBtn.classList.remove('loading');
     parseBtn.disabled = false;
+  }
+}
+
+function showExactReviewPanel() {
+  emptyState.style.display = 'none';
+  statsRow.style.display = 'none';
+  tableContainer.style.display = 'none';
+  approveGroup.style.display = 'none';
+  errorsPanel.classList.remove('visible');
+}
+
+async function handleExactParse() {
+  if (state.isViewer || !cpSelect.value || !pasteArea.value.trim()) return;
+  const serial = ++exactParseRequest;
+  const session = state.session;
+  const cp = cpSelect.value;
+  const binding = {...revisionTokens};
+  parseBtn.disabled = true;
+  parseBtn.classList.add('loading');
+  try {
+    const res = await rfqFetch('/api/parse', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...binding, cp_name: cp, raw_text: pasteArea.value,
+        rfq_a: formatTimeString(rfqAInput.value)})});
+    const data = await res.json();
+    if (serial !== exactParseRequest || state.session.session_id !== session.session_id) return;
+    if (!res.ok || data.error) throw new Error(data.error || 'Could not parse this response');
+    state.currentParseResult = data;
+    showExactReviewPanel();
+    RFQFlexibleQuotes.render(data, {session, readOnly: Boolean(state.isViewer), approve: async payload => {
+      if (state.session.session_id !== session.session_id) throw new Error('RFQ changed. Parse again.');
+      const response = await rfqFetch('/api/approve', {method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({...data.revision_tokens, ...payload})});
+      const saved = await response.json();
+      if (!response.ok || saved.error) throw new Error(saved.error || 'Approval failed');
+      if (state.session.session_id !== session.session_id) return;
+      state.approvedCPs[saved.cp_name] = saved.response;
+      state.currentParseResult = null;
+      RFQFlexibleQuotes.saved(saved.response, session);
+      renderApprovedSidebar();
+      await loadSessionList();
+      showToast(`Saved ${saved.response.quotes.length}/${session.requested_structures.length} quotes for ${saved.cp_name}`, 'success');
+    }});
+  } catch (err) {
+    if (serial === exactParseRequest) showToast(err.message, 'error');
+  } finally {
+    parseBtn.classList.remove('loading');
+    parseBtn.disabled = state.isViewer || !(cpSelect.value && pasteArea.value.trim());
   }
 }
 
@@ -2897,6 +3863,10 @@ function handleCellEdit(e) {
 }
 
 async function handleApprove() {
+  if (state.session?.structure_schema_version === 2) {
+    showToast('This RFQ is in multi-structure planning mode. Quote approval for exact-strike structures is pending Phase 3.', 'warning');
+    return;
+  }
   if (!state.currentParseResult) return;
 
   const assessment = assessApprovalReadiness();
@@ -3009,6 +3979,8 @@ async function handleApprove() {
 }
 
 function handleClearParser() {
+  exactParseRequest++;
+  RFQFlexibleQuotes.reset();
   cpSelect.value = '';
   pasteArea.value = '';
   if (rfqAInput) {
@@ -3047,6 +4019,12 @@ function renderApprovedSidebar() {
     const item = state.approvedCPs[cp];
     const div = document.createElement('div');
     div.className = 'history-item';
+    if (state.session?.structure_schema_version === 2) {
+      div.innerHTML = `<button type="button" class="btn btn-secondary">${escHtml(cp)} · ${(item.quotes || []).length}/${state.session.requested_structures.length} quotes</button>`;
+      div.querySelector('button').addEventListener('click', () => handleLoadApprovedCP(cp));
+      historyList.appendChild(div);
+      return;
+    }
     const currentTime = item.rfq_a ? formatTimeString(item.rfq_a) : '00:00:00';
 
     div.innerHTML = `
@@ -3203,6 +4181,14 @@ function handleLoadApprovedCP(cpName) {
   if (rfqAInput && item.rfq_a) {
     rfqAInput.value = formatTimeString(item.rfq_a);
     rfqAInput.dataset.userEdited = 'true';
+  }
+
+  if (state.session?.structure_schema_version === 2) {
+    exactParseRequest++;
+    state.currentParseResult = null;
+    showExactReviewPanel();
+    RFQFlexibleQuotes.saved(item, state.session);
+    return;
   }
 
   state.currentParseResult = {
@@ -3559,6 +4545,15 @@ function renderDailyScoringTable(data, summaries, isGroupedMode = false, firstNo
 
 function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
   state.lastSummaryData = data;
+  if (data?.status === 'planning' || state.session?.structure_schema_version === 2) {
+    updatePlanningModeUI();
+    const tabCard = $('#summaryTab .tab-card');
+    if (tabCard) tabCard.style.display = 'none';
+    return;
+  }
+  const tabCard = $('#summaryTab .tab-card');
+  if (tabCard) tabCard.style.display = 'block';
+
   const rawSummaries = data.cp_summaries || [];
   const structures = window.RFQStructureSorting.sortStructuresForDisplay(data.structures || []);
   const totalStructures = structures.length;
