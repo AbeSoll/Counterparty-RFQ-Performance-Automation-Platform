@@ -49,6 +49,7 @@ from rfq_platform.application.flexible_excel import (
     export_flexible_session_to_excel,
 )
 from rfq_platform.application.flexible_quotes import approve_quotes, extract_quotes
+from rfq_platform.application.response_corpus import read_response_blocks
 from rfq_platform.application.structure_composer import (
     build_structure_matrix,
     expand_preset_period,
@@ -56,15 +57,14 @@ from rfq_platform.application.structure_composer import (
 )
 from rfq_platform.domain.rules import CANONICAL_CPS
 
-SEPT23_PATH = Path(__file__).resolve().parent.parent / "23-Sept.md"
+SEPT23_PATH = Path(__file__).resolve().parent.parent / "data/rfq-data-collection/23-Sept.md"
 
 
 def load_23_sept_raw_blocks():
-    content = SEPT23_PATH.read_text(encoding="utf-8")
-    matches = re.findall(r"\|\s*(?:<br\s*/?>)?\s*([A-Za-z0-9_/]+)\s*:\s*(.*?)(?=\n\||$)", content, re.S)
-    return {cp_name: raw.replace("<br />", "\n").strip("|\n ") for cp_name, raw in matches}
+    return {row['counterparty_label']: row['text'] for row in read_response_blocks(SEPT23_PATH)}
 
 
+@unittest.skipUnless(SEPT23_PATH.is_file(), "Optional RFQ corpus absent; use run_isolated_qa.py --response-corpus")
 class TestFlexibleRFQEndToEndUAT(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

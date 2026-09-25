@@ -1,8 +1,8 @@
 # Flexible RFQ tenors and multi-structure sessions: phased delivery plan
 
-**Status:** Phases 0–7 implementation is present. The 25 September UI recovery is verified separately in Sections 18–19: 833 tests passed, with one historical fixture-dependent failure still unresolved. This does not establish production readiness or replace Front Office sign-off.
+**Status:** Phases 0–7 implementation is present, but flexible cumulative/history remains a separate unfinished capability. Sections 20–21 record the shared UI/filter completion, real response-corpus validation and next delivery gates. Historical fixture-dependent verification remains unresolved. This does not establish production readiness or replace Front Office sign-off.
 **Owner for business sign-off:** Front Office / GCEM.  
-**Last reviewed:** 25 September 2026.
+**Last reviewed:** 26 September 2026.
 **Delivery rule:** Preserve legacy ATM behaviour and historical data; record unresolved test and attended-UAT limitations explicitly.
 
 ## 1. Requirement and boundary
@@ -682,3 +682,164 @@ Browser checks used synthetic sessions: flexible summary and price table, tenor 
 leg details, light/dark rendering, Bloomberg's two pathways, standard ATM benchmark
 rows, custom-month entry, and the centred Counterparties dialog at laptop/narrow widths.
 No live Bloomberg cursor run, OneDrive publication, commit or push was performed.
+
+## 20. Shared Bloomberg UI and counterparty analysis scope
+
+The implementation is present in commit `02f2463` (verified at this review).
+
+- Standard and Flexible Bloomberg automation use one capture-panel template via
+  `web/bbg_capture_panel.js`. Local capture, transfer/import, readiness, progress
+  and review controls share styling and behavior; the exact-strike and ATM input
+  tables intentionally retain their different financial fields.
+- `web/analysis_scope.js` provides one CP filter for Live Comparison and Executive
+  Analytics. It persists in this browser tab, across views and RFQ changes, and
+  includes Show all, Hide all and Reset. It does not deactivate a CP in the directory.
+- Backend projection removes hidden CPs BEFORE best-price, delta, wins and weighted
+  rank calculations. All currently supported daily/cumulative/history scopes use
+  the same exclusion list. Flexible cumulative is not implied by this change.
+- Saved quotes, frozen categories, benchmarks and full-panel Master Excel stay
+  unchanged. Filtered analysis exports identify their scope. All-hidden returns an
+  explicit empty state; it never falls back to the full panel. Pending/error states
+  prevent stale rankings, and unsaved FO insight edits must be saved first.
+- Isolated verification before the corpus extension: **841 passed, 398 subtests
+  passed; 1 existing missing-fixture failure**. Follow-up targeted checks: **51
+  passed, 4 subtests passed**. Synthetic browser checks covered rank recalculation,
+  Executive scope, reset/all-hidden, light/dark themes and laptop/narrow layouts;
+  no browser errors or page-wide horizontal overflow were observed in the final
+  narrow check. No operational database or Bloomberg desktop was used.
+
+## 21. Response corpus and next decisions — 26 September 2026
+
+### What the system now reads
+
+`data/rfq-data-collection` contains five Markdown files, with **68 response blocks**:
+6 August (15), 11 August (15), 24 August (13), 23 September (12), 24 September (13).
+The first block on 24 August has no CP heading: leave it unassigned until FO confirms
+the sender. Do not guess from its layout. These files are reference examples, not
+approved RFQs, executed trades or commands to run.
+
+`response_corpus.py` reads the single-column Markdown/HTML line-break wrapper,
+preserves the original block, file/line location and source hash, and keeps explicit
+empty tab cells. `scripts/audit_rfq_corpus.py` inventories the folder without touching
+SQLite. Optional `--session request.json --files 23-Sept.md 24-Sept.md` runs extraction
+against an explicitly supplied request. It never infers a request from all numeric
+pairs, imports quotes, approves trades, trains a model or sends data to a provider.
+
+The existing 23 September tests now read the relocated file; the user-owned move
+from the repository root is preserved. Isolated QA opts into copying ONLY this
+folder's Markdown examples using `--response-corpus`; operational databases remain
+excluded. Without the optional corpus, its real-data tests are explicitly skipped,
+not reported as passed. Synthetic parser safety tests still run.
+
+### Parser changes and measured findings
+
+The production Flexible parser is now `exact-quotes-v3`. Rules are structural,
+not restricted to these CP names or four example strikes. It understands explicit
+individual-put matrices in either orientation, supplementary upper-put quotes,
+slash-separated leg-price rows, expanded TOTSA headers, and timed MS follow-ups.
+Complementary net/leg evidence joins only for an unambiguous exact requested
+structure at the same explicit message time with compatible swap/field values.
+Different-time responses and conflicting observations remain separate for review.
+
+| Actual corpus | Extraction result / required review |
+|---|---|
+| 23 September, 12 CP blocks | All 16 requested structures mapped for each CP. Existing TOTSA arithmetic warnings remain. |
+| 24 September, 12 CPs other than ENGIE | All 16 requested structures mapped per CP; mapping is not approval. |
+| ENGIE, 24 September | 14/16, with 2H and Cal 87/77 absent. Missing cells stay missing, never zero. Supplied net values and available legs are retained. |
+| CIMB / JPM | Separate net and individual-leg matrices are connected by explicit tenor/strike coordinates, not row order. |
+| BNP | All 16 supplied net values differ from the supplementary Buy minus Sell values. Both are retained and approval is blocked pending review; no rounding tolerance is invented. |
+| JPM / ICBC | Respectively 7 and 2 net/leg arithmetic mismatches are flagged. This does not establish why the quoted values differ. |
+| MS | Initial and follow-up observations remain distinct, with original timestamps and conflict choice required. Two follow-up net/leg mismatches are flagged. |
+| SCB | Supplied upper-put premiums retained; lower-put premiums remain unknown. Never manufacture a supplied leg from net subtraction. |
+| ANZ | Net matrix parses. Its individual-leg matrix has no tenor labels on the rows; this portion stays unmapped for manual review. |
+
+An unusual repeated ENGIE swap reference is preserved as supplied; it is not
+automatically changed to another CP's reference. FO must verify source values.
+The older August examples add ATM matrices, rounded explicit strikes, reversed
+date labels, inline references, two widths in one sentence, and partial tenor
+responses. They remain in the corpus; the September exact-strike request must not
+be applied to August ATM messages as if they described identical structures.
+
+### What “learning” means here
+
+This is controlled parser improvement plus regression testing, NOT self-training
+or a probability that an extracted price is correct. Matched structures / requested
+structures measures coverage only. No calibrated probability can be justified from
+68 unlabelled response blocks. Unknown future layouts keep their original evidence
+and require FO mapping; no universal-format guarantee is made.
+
+Next parser gate: accumulate FO-confirmed expected values and unresolved examples,
+including field-level labels, missing cells, wrong-year/strike negatives and later
+corrections. Add a versioned rule only after value/provenance tests pass on all
+previous examples. Hold out later RFQ dates when evaluating generalisation. Any
+future statistical/AI extractor needs separate approval for data handling and
+calibration, and must still feed the same validation/FO-review gate.
+
+### Q1 — Flexible cumulative view
+
+**Possible, not currently implemented.** `renderSummaryDashboard()` disables the
+Flexible cumulative button, `require_legacy_scope()` guards the legacy cumulative
+API, and flexible Executive history currently returns an empty placeholder. Saving
+many Flexible sessions does not overwrite earlier sessions, but does not create a
+working cross-session calculation either. The earlier Phase 7 blanket completion
+statement must not be interpreted as completion of this extension.
+
+Proposed next phase, with the same Standard-style UI:
+
+1. Group comparable structures across selected RFQs using canonical economic terms,
+   not session-local IDs, display labels, or spread width alone. Match delivery
+   months/year, exact buy/sell strikes, product, unit, quote basis, settlement and
+   quantity schedule. Unknown size/conventions are disclosed, never assumed equal.
+2. Compute comparison deltas within each RFQ first. Aggregate comparable observations
+   with explicit equal-RFQ weighting and show RFQ/quote counts and missing coverage.
+   Keep single-structure history separate from an explicitly labelled package
+   performance summary; do not present raw averages of unlike premiums as comparable.
+3. Offer date/session, tenor and strike-pair filters using the existing shared CP
+   filter. Recalculate best-price/ranking after CP exclusions in each selected RFQ.
+   Pairwise cells use only shared comparable observations and display their sample
+   sizes. An absent CP response is not a zero quote or a lost trade.
+4. Reuse the Standard cumulative summary layout and optional Net & legs details.
+   Test many RFQs per day, sparse requests, disjoint CP sets, mixed years/sizes,
+   all-hidden/empty states and session revision changes before enabling the button.
+
+This phase has NOT been silently enabled by the corpus/parser work.
+
+### Q2 — Quantity (barrels per month)
+
+**Keep it, but do not add another duplicate field.** The model already stores
+`monthly_quantities_bbl`; the composer already has a quantity field for custom/month
+entry. Preset periods currently default to **500,000 bbl/month** in
+`resolvePresetPeriod()`, independently of that custom-entry input.
+
+Recommended next UI change: a single visible **RFQ default quantity (bbl/month)**
+near the delivery year, applied consistently to NEW preset and custom periods.
+Put period-specific overrides under Advanced; show a compact size summary. Require
+explicit impact review to change quantity on periods with existing quote evidence;
+do not silently rewrite saved RFQs. Backend terms already include the schedule in
+economic identity, so no second quantity source of truth is needed.
+
+For an equal monthly schedule, Q1 at 500,000 bbl/month is 1,500,000 barrels for that
+alternative. Do not sum Q1, 1H, 2H and Cal as separate executed volume. USD/bbl ranking
+remains distinct from indicative total USD cost and any future quantity-weighted
+aggregation. Neither a default quantity UI change nor a new weighting rule was
+implemented merely in response to this question.
+
+Deployment versions are paired at **2026.09.26.1**. Restart the backend and reload the
+browser together. Live Bloomberg capture and corporate OneDrive operation still
+require attended validation on the appropriate workstation.
+
+### Verification for the corpus extension
+
+- Full isolated suite, with the relocated Markdown corpus explicitly enabled:
+  **855 passed, 416 subtests passed, 1 failed** (`rfq-qa-run-qm97pv7l`). The only
+  failure remains `test_analytics_mathematical_engine_execution`, whose historical
+  `data/sessions/20260824-01.json` fixture is absent. No production database was
+  copied or synthetic historical truth substituted to conceal this gap.
+- After the final conflicting-swap guard and additional negative/value assertions:
+  targeted parser, corpus, approval HTTP, lifecycle and deployment checks:
+  **66 passed, 90 subtests passed** (`rfq-qa-run-vr3gvft4`). This is a targeted
+  follow-up, not a second all-suite run or an additive count of unique tests.
+- JS syntax checks and `git diff --check` passed. The owned synthetic browser/server
+  were closed after verification; no user process, workbook or operational RFQ
+  was altered. Newly added corpus-reader and regression files are local changes;
+  this follow-up did not create a commit or push.

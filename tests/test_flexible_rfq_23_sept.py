@@ -11,7 +11,6 @@ Tests:
 from decimal import Decimal
 import sys
 from pathlib import Path
-import re
 import unittest
 
 if str(Path(__file__).parent) not in sys.path:
@@ -19,8 +18,9 @@ if str(Path(__file__).parent) not in sys.path:
 
 from flexible_rfq_helpers import flexible_example
 from rfq_platform.application.flexible_quotes import extract_quotes, approve_quotes
+from rfq_platform.application.response_corpus import read_response_blocks
 
-SEPT23_PATH = Path(__file__).resolve().parent.parent / "23-Sept.md"
+SEPT23_PATH = Path(__file__).resolve().parent.parent / "data/rfq-data-collection/23-Sept.md"
 
 
 def load_23_sept_session():
@@ -45,11 +45,10 @@ def load_23_sept_session():
 
 
 def load_23_sept_cp_blocks():
-    content = SEPT23_PATH.read_text(encoding="utf-8")
-    matches = re.findall(r"\|\s*(?:<br\s*/?>)?\s*([A-Za-z0-9_]+)\s*:\s*(.*?)(?=\n\||$)", content, re.S)
-    return {cp_name: raw.replace("<br />", "\n").strip("|\n ") for cp_name, raw in matches}
+    return {row['counterparty_label']: row['text'] for row in read_response_blocks(SEPT23_PATH)}
 
 
+@unittest.skipUnless(SEPT23_PATH.is_file(), "Optional RFQ corpus absent; use run_isolated_qa.py --response-corpus")
 class Test23SeptRealResponses(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

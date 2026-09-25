@@ -12,7 +12,7 @@ import re
 
 from rfq_platform.domain.structures import QuoteValues, fingerprint, preset_months, validate_request
 
-VERSION = "exact-quotes-v2"
+VERSION = "exact-quotes-v3"
 MYT = timezone(timedelta(hours=8))
 FIELDS = tuple(QuoteValues.__dataclass_fields__)
 NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
@@ -77,8 +77,83 @@ def _numbers(text, count):
 
 
 def _table_labels(text, periods):
-    tokens = re.sub(r"^(Structure|Tenor)\s+", "", text, flags=re.I).split()
+    tokens = re.sub(r"^(Structures?|Strikes?|Tenor)\s+", "", text, flags=re.I).split()
     return tokens if len(tokens) >= 2 and all(resolve_periods(w, periods) for w in tokens) else []
+
+
+def _leg_tables(lines, periods):
+    """Explicit tenor/strike coordinates only. Never infer unlabelled row order.
+
+    Return individual put observations grouped by table and clock, with original
+    line references. A role (buy/sell) comes from the requested exact structure.
+    """
+    facts, recognized, invalid_groups = [], set(), set()
+    mode, headers, header_line, clock, group = None, [], None, None, 0
+    swaps = None
+    for number, raw in enumerate(lines, 1):
+        text = re.sub(r"\\([\[\]&])", r"\1", raw).strip(" []")
+        stamp = CLOCK.search(text)
+        if stamp:
+            clock = stamp.group(1)
+            text = CLOCK.sub("", text).strip(" :[]")
+        if not text:
+            continue
+        m = re.fullmatch(r"(Tenor\s+Swap\s+Ref|Swap\s+Ref\s+Strikes)\s+(.+)", text, re.I)
+        if m:
+            tokens = m[2].split()
+            if all(re.fullmatch(NUMBER + r"p?", t, re.I) for t in tokens) and len(tokens) == len(set(tokens)):
+                mode = "tenor_first" if m[1].lower().startswith("tenor") else "swap_first"
+                headers = [Decimal(t.rstrip("pP")) for t in tokens]
+                header_line, group, swaps = number, group + 1, None
+                recognized.add(number)
+                continue
+        if re.match(r"^Strike\s", text, re.I) and (labels := _table_labels(text, periods)):
+            mode, headers = "strike_first", labels
+            header_line, group, swaps = number, group + 1, None
+            recognized.add(number)
+            continue
+        single = re.fullmatch(rf"(.+?)\s+({NUMBER})\s+put\s+(\$?{NUMBER})", text, re.I)
+        if single and len(resolve_periods(single[1], periods)) == 1:
+            facts.append((group, clock, single[1], Decimal(single[2]), single[3].lstrip('$'), None, [number]))
+            recognized.add(number)
+            mode = None
+            continue
+        if mode == "strike_first" and re.match(r"^Swap\s+Ref\s", text, re.I):
+            nums = _numbers(re.sub(r"^Swap\s+Ref\s+", "", text, flags=re.I), len(headers))
+            if nums is not None:
+                if swaps is not None and [Decimal(v) if v is not None else None for v in nums] != [Decimal(v) if v is not None else None for v in swaps[1]]:
+                    invalid_groups.add(group)
+                    mode = None
+                    continue
+                swaps = (number, nums)
+                recognized.add(number)
+                continue
+        if mode in ("tenor_first", "swap_first"):
+            tokens = text.split()
+            if len(tokens) == len(headers) + 2:
+                label = tokens[0] if mode == "tenor_first" else tokens[1]
+                swap = tokens[1] if mode == "tenor_first" else tokens[0]
+                nums, ref = _numbers(' '.join(tokens[2:]), len(headers)), _numbers(swap, 1)
+                if len(resolve_periods(label, periods)) == 1 and nums is not None and ref is not None:
+                    for strike, value in zip(headers, nums):
+                        if value is not None:
+                            facts.append((group, clock, label, strike, value, ref[0], [header_line, number]))
+                    recognized.add(number)
+                    continue
+        if mode == "strike_first":
+            tokens = text.split()
+            if tokens and re.fullmatch(NUMBER, tokens[0]):
+                nums = _numbers(' '.join(tokens[1:]), len(headers))
+                if nums is not None:
+                    for idx, (label, value) in enumerate(zip(headers, nums)):
+                        if value is not None:
+                            refs = [header_line, number] + ([swaps[0]] if swaps else [])
+                            facts.append((group, clock, label, Decimal(tokens[0]), value,
+                                          swaps[1][idx] if swaps else None, refs))
+                    recognized.add(number)
+                    continue
+        mode = None  # unknown header or malformed row ends this table
+    return [fact for fact in facts if fact[0] not in invalid_groups], recognized
 
 
 def extract_quotes(raw_text, session):
@@ -93,6 +168,7 @@ def extract_quotes(raw_text, session):
     swap_pos = None
     leg_header, block_period, block_swap, source_clock = False, None, None, None
     tables, table, pending_swap = [], None, None
+    leg_facts, leg_lines = _leg_tables(lines, periods)
 
     def add(line_no, label, buy, sell, values, layout, *, evidence_lines=None, clock_value=...):
         buy_s = str(max(Decimal(buy), Decimal(sell)))
@@ -149,6 +225,11 @@ def extract_quotes(raw_text, session):
         # Markdown copies may escape the surrounding BBG table brackets.
         # Normalize only the working text; raw source evidence is unchanged.
         text = re.sub(r"\\([\[\]])", r"\1", text).strip("[] ")
+        if line_no in leg_lines:
+            header_pairs = column_periods = block_period = None
+            leg_header = False
+            table = pending_swap = None
+            continue
 
         # 1. CITI-like block header
         m_citi_header = re.search(r"(?:Net\s+Prem(?:ium)?\s+)?Lower\s+Put\s+Higher\s+Put", text, re.I)
@@ -195,7 +276,7 @@ def extract_quotes(raw_text, session):
             continue
 
         # 3. TOTSA layout: "put spread low put high put swap"
-        if re.search(r"put\s+spread\s+low\s+put\s+high\s+put\s+swap", text, re.I):
+        if re.fullmatch(r"put\s+spread\s+(?:upfront\s+premium\s+)?(?:Petronas\s+sell\s+)?low(?:er)?\s+put\s+(?:Petronas\s+buy\s+)?high(?:er)?\s+put\s+swap", text, re.I):
             leg_header = "totsa"
             header_pairs = column_periods = block_period = None
             consumed.add(line_no)
@@ -217,6 +298,13 @@ def extract_quotes(raw_text, session):
             add(line_no, p_lbl, p_parts[0], p_parts[1], dict(net_premium=net_p.lstrip('$')), "mscg_line")
             continue
         if candidates and candidates[-1]['layout'] == 'mscg_line' and text.lower().startswith("ref="):
+            detail = re.fullmatch(rf"ref=\s*({NUMBER})\s+({NUMBER})\s*\\?&\s*({NUMBER})", text, re.I)
+            previous_clock = (candidates[-1].get('quoted_at') or '')[11:19]
+            if detail and previous_clock == source_clock:
+                candidates[-1]['values'].update(swap_ref=detail[1], buy_leg_premium=detail[2], sell_leg_premium=detail[3])
+                candidates[-1]['source_lines'].append(line_no)
+                consumed.add(line_no)
+                continue
             nums = _numbers(text.split("=", 1)[1].strip(), 1)
             if nums is not None:
                 candidates[-1]["values"]["swap_ref"] = nums[0]
@@ -286,6 +374,15 @@ def extract_quotes(raw_text, session):
                     continue
 
                 nums = _numbers(rem, len(column_periods))
+                if nums is None and '\t' in raw_line:
+                    # Preserve empty cells only when actual tab separators give
+                    # their coordinates. Never pad a short space-delimited row.
+                    raw_pair = PAIR.search(raw_line)
+                    cells = raw_line[raw_pair.end():].split('\t') if raw_pair else []
+                    if cells and not cells[0].strip():
+                        cells = cells[1:]
+                    if len(cells) == len(column_periods):
+                        nums = _numbers(' '.join(cell.strip() or '-' for cell in cells), len(column_periods))
                 if nums is not None:
                     for index, label in enumerate(column_periods):
                         if nums[index] is not None:
@@ -295,8 +392,20 @@ def extract_quotes(raw_text, session):
                     continue
 
         # 6. Tenor Rows (CIMB, ANZ, MACQ, JPM, BNP)
+        # Slash-separated leg premiums are data under the prior strike header,
+        # not a new set of strike pairs. Preserve supplied net separately.
+        if header_pairs:
+            row = text.split(maxsplit=1)
+            if len(row) == 2 and resolve_periods(row[0], periods):
+                cells = row[1].split()
+                leg_cells = [re.fullmatch(rf"({NUMBER})/({NUMBER})", cell) for cell in cells]
+                if len(cells) == len(header_pairs) and all(leg_cells):
+                    for (buy, sell), cell in zip(header_pairs, leg_cells):
+                        add(line_no, row[0], buy, sell,
+                            dict(buy_leg_premium=cell[1], sell_leg_premium=cell[2]), "paired_leg_rows")
+                    continue
         pair_matches = list(PAIR.finditer(text))
-        if len(pair_matches) >= 2:
+        if len(pair_matches) >= 2 and not resolve_periods(text.split()[0], periods):
             pending_swap = None
             first_pair_pos = pair_matches[0].start()
             prefix = text[:first_pair_pos].strip()
@@ -387,6 +496,52 @@ def extract_quotes(raw_text, session):
                 else:
                     candidate['warnings'].append('Conflicting swap references; confirm before approval')
 
+    # Map explicitly located individual puts to requested structures. Conflicting
+    # repeated strike prices remain unmapped, never last-write-wins.
+    groups = {}
+    for group, clock, label, strike, value, swap, refs in leg_facts:
+        period_ids = resolve_periods(label, periods)
+        if len(period_ids) == 1:
+            groups.setdefault((group, clock, period_ids[0]), {}).setdefault(strike, []).append((value, swap, refs))
+    for (_, clock, period_id), puts in groups.items():
+        for structure in structures:
+            if structure.period_id != period_id:
+                continue
+            values, refs, ambiguous = {}, [], False
+            for field, strike in (("buy_leg_premium", structure.buy_put_strike), ("sell_leg_premium", structure.sell_put_strike)):
+                observations = puts.get(strike, [])
+                if len({(Decimal(v), Decimal(s) if s is not None else None) for v, s, _ in observations}) > 1:
+                    ambiguous = True
+                elif observations:
+                    values[field] = observations[0][0]
+                    swap = observations[0][1]
+                    if swap is not None:
+                        if values.get('swap_ref') is not None and Decimal(values['swap_ref']) != Decimal(swap):
+                            ambiguous = True
+                        values['swap_ref'] = swap
+                    refs.extend(n for _, _, ns in observations for n in ns)
+            if values and not ambiguous:
+                period = next(p for p in periods if p.period_id == period_id)
+                add(min(refs), period.label, str(structure.buy_put_strike), str(structure.sell_put_strike),
+                    values, 'individual_puts', evidence_lines=refs, clock_value=clock)
+                consumed.update(refs)
+
+    # Join a uniquely identified complementary leg block to its one net quote
+    # only at the SAME explicit message time, exact structure and swap reference.
+    # Different timestamps/contradictory supplied fields stay separate for review.
+    for leg in list(candidates):
+        if leg['layout'] not in ('paired_leg_rows', 'individual_puts') or not leg['structure_id'] or not leg['quoted_at']:
+            continue
+        peers = [q for q in candidates if q is not leg and q['structure_id'] == leg['structure_id']
+                 and q['quoted_at'] == leg['quoted_at'] and q['values'].get('net_premium') is not None]
+        if len(peers) == 1:
+            net = peers[0]
+            if all(net['values'].get(k) is None or v is None or Decimal(net['values'][k]) == Decimal(v)
+                   for k, v in leg['values'].items()):
+                net['values'].update({k: v for k, v in leg['values'].items() if v is not None})
+                net['source_lines'] = sorted(set(net['source_lines'] + leg['source_lines']))
+                candidates.remove(leg)
+
     # Exact duplicate observations collapse but preserve every source occurrence.
     unique = {}
     for candidate in candidates:
@@ -394,6 +549,10 @@ def extract_quotes(raw_text, session):
         try:
             prices = QuoteValues.from_dict(candidate['values'])
             candidate.update(values=prices.to_dict(), **prices.price_summary())
+            if prices.arithmetic_status in ('mismatch', 'invalid_leg_order_or_values'):
+                warning = 'Net and leg prices disagree; resolve before approval'
+                if warning not in candidate['warnings']:
+                    candidate['warnings'].append(warning)
         except ValueError as exc:
             candidate['arithmetic_status'] = 'invalid'
             if str(exc) not in candidate['warnings']:

@@ -17,6 +17,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--legacy-fixtures', action='store_true',
                         help='Copy tracked session JSON used by historical golden tests (never SQLite).')
+    parser.add_argument('--response-corpus', action='store_true',
+                        help='Copy only Markdown response examples from data/rfq-data-collection for parser regression.')
     parser.add_argument('--tests', nargs='+', default=['tests'])
     args = parser.parse_args()
     source = Path(__file__).resolve().parents[1]
@@ -32,7 +34,9 @@ def main():
         path = Path(relative)
         legacy_fixture = (args.legacy_fixtures and path.parent == Path('data/sessions')
                           and path.suffix == '.json')
-        if not relative or (path.parts[0] in {"data", "uat-seed", "exports", "config"} and not legacy_fixture):
+        response_fixture = (args.response_corpus and path.parent == Path('data/rfq-data-collection')
+                            and path.suffix == '.md')
+        if not relative or (path.parts[0] in {"data", "uat-seed", "exports", "config"} and not (legacy_fixture or response_fixture)):
             continue
         if path.name == ".env" or not (source / path).is_file():
             continue
