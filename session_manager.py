@@ -215,6 +215,7 @@ class SessionManager:
         selected_session_ids: Optional[Iterable[str]] = None,
         include_synthetic: bool = True,
         excluded_cps: Iterable[str] = (),
+        structure_key: str = "",
     ) -> Dict[str, Any]:
         scope = str(scope or "monthly").strip().lower()
         if scope not in {"monthly", "ytd", "custom"}:
@@ -254,7 +255,57 @@ class SessionManager:
 
         sessions = self.repository.list_range(range_from, range_to)
         selected = list(selected_session_ids or [])
-        require_legacy_scope({k: v for k, v in sessions.items() if not selected or k in selected})
+        active_scope = {k: v for k, v in sessions.items() if not selected or k in selected}
+        has_flex = any(p.get("session", {}).get("structure_schema_version") == 2 for p in active_scope.values())
+        if has_flex:
+            from rfq_platform.application.flexible_history import calculate_flexible_cumulative
+            struct_key = str(structure_key or getattr(self, '_flex_structure_key', '') or '')
+            result = calculate_flexible_cumulative(
+                active_scope,
+                structure_key=struct_key,
+                excluded_cps=excluded_cps,
+                scope=scope,
+                month=anchor_month,
+                period_label=period_label,
+                date_from=range_from,
+                date_to=range_to,
+            )
+            result["available_sessions"] = [
+                {
+                    "session_id": sid,
+                    "date": payload.get("session", {}).get("date", ""),
+                    "exercise_sequence": payload.get("session", {}).get("exercise_sequence") or 1,
+                    "approved_count": len(payload.get("approved_cps", {}) or {}),
+                    "is_flexible": payload.get("session", {}).get("structure_schema_version") == 2,
+                }
+                for sid, payload in sorted(
+                    sessions.items(),
+                    key=lambda item: (
+                        str(item[1].get("session", {}).get("date", "")),
+                        str(item[0]),
+                    ),
+                )
+            ]
+            insight_ids = selected or list(sessions)
+            selection = {sid: p.get('active_revision_id') for sid, p in sessions.items() if sid in insight_ids}
+            result['revision_selection'] = selection
+            try:
+                result['report_id'] = self.repository.record_report(
+                    selection,
+                    {
+                        'scope': scope,
+                        'date_from': range_from,
+                        'date_to': range_to,
+                        'include_synthetic': include_synthetic,
+                        'excluded_cps': sorted(excluded_cps),
+                        'structure_key': struct_key,
+                    },
+                    result
+                )
+            except Exception:
+                result['report_id'] = None
+            return result
+        require_legacy_scope(active_scope)
         insight_ids = selected or list(sessions)
         totals = {}
         for sid in dict.fromkeys(insight_ids):

@@ -366,6 +366,7 @@ def flexible_dashboard_metrics(
     session: Dict[str, Any],
     approved_cps: Any,
     query: Optional[Dict[str, Any]] = None,
+    sessions_dict: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Provide structure-aware executive metrics for /api/dashboard for Schema 2 sessions."""
     query = query or {}
@@ -490,19 +491,32 @@ def flexible_dashboard_metrics(
             },
         }
 
-    # History scope
+    # History scope — delegate to flexible_history when a structure_key is requested,
+    # or return graceful ready note when unconfigured
     if scope == "history":
-        return {
-            "status": session.get("workflow_status", "ready"),
-            "structure_schema_version": 2,
-            "rfqs": 1,
-            "rows": [],
-            "observations": [],
-            "active_pairwise_cps": session_cps(session, approved_map),
-            "pairwise": {},
-            "overlap_matrix": {},
-            "method_note": "Multi-structure planning RFQs evaluate exact-strike options; select Single RFQ Comparison mode to analyze active structures.",
-        }
+        raw_sk = query.get("structure_key", "") if query else ""
+        structure_key = raw_sk[0] if isinstance(raw_sk, list) and raw_sk else str(raw_sk or "").strip()
+        if not structure_key:
+            return {
+                "status": session.get("workflow_status", "ready"),
+                "structure_schema_version": 2,
+                "rfqs": 1,
+                "rows": [],
+                "observations": [],
+                "active_pairwise_cps": session_cps(session, approved_map),
+                "pairwise": {},
+                "overlap_matrix": {},
+                "method_note": "Multi-structure planning RFQs evaluate exact-strike options; select Single RFQ Comparison mode to analyze active structures.",
+            }
+        from rfq_platform.application.flexible_history import flexible_history
+        from rfq_platform.application.analysis_scope import excluded_from_query
+        if not sessions_dict:
+            sid = session.get("session_id", "current")
+            sessions_dict = {sid: {"session": session, "approved_cps": approved_map}}
+        excluded = excluded_from_query(query) if query else ()
+        result = flexible_history(sessions_dict, structure_key=structure_key, excluded_cps=excluded)
+        result["status"] = session.get("workflow_status", "ready")
+        return result
 
     # Daily scope (single selected structure)
     target_structure = None

@@ -888,6 +888,11 @@ async function init() {
   flexSelectAllBtn?.addEventListener('click', flexSelectAll);
   flexDeselectAllBtn?.addEventListener('click', flexDeselectAll);
 
+  $('#flexDefaultQty')?.addEventListener('input', (e) => {
+    const val = (e.target.value || '').trim();
+    if (newFlexPeriodQty && val) newFlexPeriodQty.value = val;
+  });
+
   document.querySelectorAll('.flex-period-preset').forEach(btn => {
     btn.addEventListener('click', () => {
       const preset = btn.dataset.flexPreset;
@@ -1529,6 +1534,11 @@ function loadExistingFlexibleStructures() {
   const periods = state.session?.delivery_periods || [];
   const requested = state.session?.requested_structures || [];
   $('#flexPresetYear').value = periods[0]?.delivery_months?.[0]?.slice(0, 4) || '';
+  if (periods[0]?.monthly_quantities_bbl?.[0]) {
+    const existingQty = periods[0].monthly_quantities_bbl[0];
+    if ($('#flexDefaultQty')) $('#flexDefaultQty').value = existingQty;
+    if ($('#newFlexPeriodQty')) $('#newFlexPeriodQty').value = existingQty;
+  }
 
   flexComposerState.periods = JSON.parse(JSON.stringify(periods));
   const pairMap = new Map();
@@ -1555,13 +1565,14 @@ function resolvePresetPeriod(preset, rfqDate) {
   const expanded = RFQTenorPresets.exactPeriod(preset, $('#flexPresetYear')?.value);
   const label = expanded.label;
   const months = expanded.delivery_months;
+  const defaultQty = ($('#flexDefaultQty')?.value || $('#newFlexPeriodQty')?.value || '500000').trim() || '500000';
 
   const pid = `p_${label.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
   return {
     period_id: pid,
     label,
     delivery_months: months,
-    monthly_quantities_bbl: months.map(() => '500000'),
+    monthly_quantities_bbl: months.map(() => defaultQty),
   };
 }
 
@@ -1704,7 +1715,8 @@ function normalizeMonthTokens(rawInput, fallbackYear) {
 function handleAddCustomFlexPeriod() {
   const rawLabel = (newFlexPeriodLabel?.value || '').trim();
   const rawMonths = (newFlexPeriodMonths?.value || '').trim();
-  const rawQty = (newFlexPeriodQty?.value || '').trim() || '500000';
+  const defaultQty = ($('#flexDefaultQty')?.value || '500000').trim() || '500000';
+  const rawQty = (newFlexPeriodQty?.value || '').trim() || defaultQty;
 
   if (!rawLabel) {
     showToast('Enter a period label (e.g. Q1\'27, 1H\'27, Aug27)', 'warning');
@@ -4622,8 +4634,8 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
     : 'Indicative RFQ pricing. Executive Analytics separately checks matching strikes and direct quotes.';
   $('#summaryTab').classList.toggle('summary-flexible', isFlexible);
   const monthlyButton = $('#btnViewMonthlyCumulative');
-  if (monthlyButton) { monthlyButton.disabled = isFlexible; monthlyButton.title = isFlexible ? 'Cumulative comparison is available for Standard ATM sessions only.' : ''; }
-  if (isFlexible) {
+  if (monthlyButton) { monthlyButton.disabled = false; monthlyButton.title = ''; }
+  if (isFlexible && !monthlyButton?.classList.contains('active')) {
     $('#singleDateViewContainer').style.display = 'block';
     $('#monthlyCumulativeViewContainer').style.display = 'none';
     $('#btnViewSingleDate').classList.add('active');
@@ -5015,6 +5027,10 @@ async function loadMonthlyCumulativeSummary() {
     params.set('date_to', request.dateTo);
   }
   params.set('include_synthetic', 'true');
+  const flexStructPicker = $('#flexCumulativeStructurePicker');
+  if (flexStructPicker && flexStructPicker.value) {
+    params.set('structure_key', flexStructPicker.value);
+  }
   if (state.cumulativeSelectionKey === request.key && state.monthlySelectedSessionIds.size > 0) {
     params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
   }
@@ -5571,6 +5587,7 @@ function renderMonthlyCumulativeDashboard(data) {
   syncCumulativeScopeControls();
   syncAllSortGroupButtons();
   renderMonthlySessionFilters(data);
+  renderFlexCumulativeStructurePicker(data);
 
   const statusEl = $('#monthlyRankingStatus');
   if (statusEl) {
@@ -5619,6 +5636,36 @@ function renderMonthlyCumulativeDashboard(data) {
   renderMonthlyScoringTable(rankings);
   renderMonthlyHorizontalComparison(rankings);
   renderDimensionMatrixTable(data);
+}
+
+function renderFlexCumulativeStructurePicker(data) {
+  const container = $('#flexCumulativeStructureFilter');
+  if (!container) return;
+  const choices = data.structure_choices || [];
+  if (!choices.length) {
+    container.style.display = 'none';
+    container.innerHTML = '';
+    return;
+  }
+  container.style.display = 'flex';
+  let picker = $('#flexCumulativeStructurePicker');
+  if (!picker) {
+    container.innerHTML = '<label for="flexCumulativeStructurePicker" style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-right:6px;">Structure Scope:</label>';
+    picker = document.createElement('select');
+    picker.id = 'flexCumulativeStructurePicker';
+    picker.style.cssText = 'font-size:12px;padding:5px 10px;border-radius:6px;background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border-subtle);min-width:260px;';
+    picker.addEventListener('change', () => loadMonthlyCumulativeSummary());
+    container.appendChild(picker);
+  }
+  const currentValue = picker.value || data.selected_structure_key || '';
+  picker.innerHTML = '<option value="">All structures (cross-structure performance delta)</option>';
+  choices.forEach(c => {
+    const opt = document.createElement('option');
+    opt.value = c.key;
+    opt.textContent = `${c.label}${c.cross_session_comparable ? '' : ' ⚠ (incomplete terms)'}`;
+    if (c.key === currentValue) opt.selected = true;
+    picker.appendChild(opt);
+  });
 }
 
 // ================================================================

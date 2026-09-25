@@ -335,6 +335,7 @@
 
             <!-- Quick Presets for Periods -->
             <label class="composer-year">Year for presets <input id="flexPresetYear" type="number" min="2000" max="2099" step="1" class="input-field" aria-label="Preset delivery year"></label>
+            <label class="composer-year">Default qty (bbl/month) <input id="flexDefaultQty" type="number" min="1" step="1000" value="500000" class="input-field font-mono" aria-label="Default monthly quantity"></label>
             <div class="preset-group" style="margin-bottom:8px;">
               <span class="preset-label">Presets:</span>
               <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Q1">Q1</button>
@@ -1009,6 +1010,8 @@
             </div>
             <div id="monthlySessionFilters" style="display:flex; gap:8px; flex-wrap:wrap; padding:12px 14px;">
               <span class="text-muted" style="font-size:12px;">Loading RFQ dates…</span>
+            </div>
+            <div id="flexCumulativeStructureFilter" style="display:none; padding:10px 14px; border-top:1px solid var(--border-subtle); align-items:center; gap:8px; flex-wrap:wrap; background:var(--surface-sunken);">
             </div>
           </div>
 

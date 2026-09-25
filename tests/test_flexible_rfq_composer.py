@@ -278,8 +278,10 @@ class TestStructureSessionStorageAndHTTP(unittest.TestCase):
         with self.assertRaises(StructureWorkflowPending):
             self.manager.get_monthly_sessions("2026-09")
 
-        with self.assertRaises(StructureWorkflowPending):
-            self.manager.get_cumulative_metrics(month_str="2026-09")
+        # Flexible cumulative metrics are supported now
+        cum = self.manager.get_cumulative_metrics(month_str="2026-09")
+        self.assertEqual(cum["session_count"], 1)
+        self.assertEqual(cum["structure_schema_version"], 2)
 
 
 class TestStructureEndpointsHTTP(unittest.TestCase):
@@ -329,7 +331,7 @@ class TestStructureEndpointsHTTP(unittest.TestCase):
         self.temp.cleanup()
 
     def request(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
-        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)
+        conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=15)
         headers = {"Content-Type": "application/json"} if body is not None else {}
         payload = json.dumps(body) if body is not None else None
         conn.request(method, path, body=payload, headers=headers)

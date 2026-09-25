@@ -923,7 +923,18 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 from rfq_platform.application.flexible_comparison import flexible_dashboard_metrics
                 sess = payload['session']
                 cps = payload['approved_cps']
-                result = flexible_dashboard_metrics(sess, cps, query)
+                sessions_range = None
+                raw_scope = query.get('scope', ['daily'])
+                scope_val = raw_scope[0] if isinstance(raw_scope, list) and raw_scope else str(raw_scope or 'daily')
+                if scope_val == 'history':
+                    raw_from = query.get('from', [''])[0] if isinstance(query.get('from'), list) else str(query.get('from') or '')
+                    raw_to = query.get('to', [''])[0] if isinstance(query.get('to'), list) else str(query.get('to') or '')
+                    if raw_from and raw_to:
+                        try:
+                            sessions_range = session_manager.repository.list_range(raw_from, raw_to)
+                        except Exception:
+                            sessions_range = None
+                result = flexible_dashboard_metrics(sess, cps, query, sessions_dict=sessions_range)
                 return respond_scoped(result)
             from dashboard_metrics import comparison, history, history_combined, package_summary
             query = parse_qs(urlparse(self.path).query)
@@ -2158,6 +2169,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 selected_ids.extend(part.strip() for part in raw_value.split(",") if part.strip())
             include_synthetic = query.get("include_synthetic", ["true"])[0].lower() != "false"
 
+            structure_key = query.get("structure_key", [""])[0]
             metrics = session_manager.get_cumulative_metrics(
                 scope=scope,
                 month_str=month_str,
@@ -2166,6 +2178,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 selected_session_ids=selected_ids or None,
                 include_synthetic=include_synthetic,
                 excluded_cps=excluded_from_query(query),
+                structure_key=structure_key,
             )
             return self._json_response(metrics)
         except ValueError as exc:

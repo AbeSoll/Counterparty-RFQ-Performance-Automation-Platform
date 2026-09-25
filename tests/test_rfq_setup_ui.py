@@ -103,6 +103,34 @@ assert(nodes['[data-import-trigger]'].disabled);
         result = subprocess.run(['node', '-e', script, str(WEB)], capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_quantity_default_field_in_composer(self):
+        html = (WEB / 'index.html').read_text(encoding='utf-8')
+        app = (WEB / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('id="flexDefaultQty"', html)
+        self.assertIn('id="flexCumulativeStructureFilter"', html)
+        self.assertIn('renderFlexCumulativeStructurePicker', app)
+        script = r'''
+const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert');
+const app=fs.readFileSync(process.argv[1],'utf8');
+const tenorPresets=fs.readFileSync(path.join(path.dirname(process.argv[1]),'tenor_presets.js'),'utf8');
+const source=app.slice(app.indexOf('function resolvePresetPeriod('),app.indexOf('function addFlexPeriod('));
+const context={RFQTenorPresets:{exactPeriod:(p,y)=>({label:p+"'27",delivery_months:['2027-01','2027-02','2027-03']})}};
+
+// 1. With explicit custom default quantity
+context.$=(id)=>id==='#flexDefaultQty'?{value:'750000'}:id==='#flexPresetYear'?{value:'2027'}:null;
+vm.runInNewContext(source,context);
+const periodWithQty=context.resolvePresetPeriod('Q1','2026-09-24');
+assert.deepEqual(periodWithQty.monthly_quantities_bbl,['750000','750000','750000']);
+
+// 2. Default fallback when flexDefaultQty is empty
+context.$=(id)=>id==='#flexPresetYear'?{value:'2027'}:null;
+vm.runInNewContext(source,context);
+const periodDefault=context.resolvePresetPeriod('Q1','2026-09-24');
+assert.deepEqual(periodDefault.monthly_quantities_bbl,['500000','500000','500000']);
+'''
+        result = subprocess.run(['node', '-e', script, str(WEB / 'app.js')], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()
