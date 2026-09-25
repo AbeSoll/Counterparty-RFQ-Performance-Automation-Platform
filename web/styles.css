@@ -6894,6 +6894,8 @@ button[disabled][title*="Viewer Mode"] {
    Manage Counterparties Modal & Directory (Institutional Theme)
    ================================================================ */
 dialog.cp-dialog {
+  margin: auto;
+  inset: 0;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg, 12px);
   background: var(--bg-card, #101b2a);
@@ -7984,48 +7986,95 @@ dialog.cp-dialog::backdrop {
 .flex-comp-cp-card__stats { display: flex; flex-direction: column; gap: 3px; font-size: 11px; }
 .flex-comp-cp-card__stat { display: flex; justify-content: space-between; }
 .flex-comp-cp-card__stat .label { color: var(--text-muted, #94a3b8); }
+/* Shared live comparison: progressive disclosure, then a familiar CP-column matrix. */
+.comparison-disclosure { border: 1px solid var(--border-subtle); border-radius: 8px; margin-bottom: 10px; background: var(--bg-card); }
+.comparison-disclosure > summary { cursor: pointer; padding: 12px 16px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.comparison-disclosure > .table-container { margin: 0 !important; border: 0; }
+.comparison-disclosure summary:focus-visible, .exact-price-scroll:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.exact-price-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 20px; padding: 12px 16px; border-bottom: 1px solid var(--border-subtle); }
+.exact-price-controls[hidden] { display: none; }
+.exact-price-controls label { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
+.exact-price-controls select { min-width: 135px; max-width: 220px; padding: 7px 10px; background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 6px; }
+.exact-price-controls input[type=checkbox] { accent-color: var(--accent); width: 16px; height: 16px; }
+.exact-price-help { flex-basis: 100%; color: var(--text-muted); font-size: 12px; }
+.exact-comparison-toolbar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; width: 100%; }
+.matrix-leg-math { font-variant-numeric: tabular-nums; }
+.leg-pill { display: inline-block; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--border-subtle); background: var(--bg-input); color: var(--text-primary); }
+.leg-buy::before { content: 'Buy '; color: var(--text-muted); }
+.leg-sell::before { content: 'Sell '; color: var(--text-muted); }
+.flex-benchmark-review code { font-size: 11px; overflow-wrap: anywhere; }
+.flex-benchmark-review .bbg-pathway-section { padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-radius: 8px; }
+.flex-benchmark-review .bbg-pathway-card { background: var(--bg-card) !important; }
+.flex-benchmark-review .card-header, .flex-benchmark-review .card-actions { flex-wrap: wrap; gap: 12px; }
+.exact-price-scroll { max-height: 560px; overflow: auto; }
+#matrixTable.exact-price-matrix { width: max-content; min-width: 100%; table-layout: auto; }
+#matrixTable.exact-price-matrix th, #matrixTable.exact-price-matrix td { min-width: 110px; text-align: right; vertical-align: top; padding: 12px; font-variant-numeric: tabular-nums; }
+#matrixTable.exact-price-matrix th:first-child { position: sticky; left: 0; z-index: 1; text-align: left; background: var(--bg-card); }
+#matrixTable.exact-price-matrix thead { position: sticky; top: 0; z-index: 3; background: var(--bg-card); }
+#matrixTable.exact-price-matrix thead th { vertical-align: bottom; }
+#matrixTable.exact-price-matrix--legs td { min-width: 190px; }
+.quote-net { font-size: 13px; font-variant-numeric: tabular-nums; }
+.quote-net--warning { color: var(--warning, #b45309); }
+.quote-basis.quote-net--warning { color: var(--amber); }
+.summary-flexible #summaryViewModeBar { display: none !important; }
+.analytics-legs { min-width: 150px; margin-top: 5px; font-weight: 400; }
+.analytics-legs summary { cursor: pointer; color: var(--accent); font-size: 11px; }
+.analytics-legs summary:focus-visible { outline: 2px solid var(--accent); }
+.quote-basis { display: block; font-size: 11px; font-weight: 400; color: var(--text-muted); margin-top: 4px; }
+.quote-legs { margin: 9px 0 0; font-size: 12px; font-weight: 400; color: var(--text-secondary); }
+.quote-legs > div { display: flex; justify-content: space-between; gap: 12px; margin-top: 3px; }
+.quote-legs dt { text-align: left; }
+.quote-legs dd { margin: 0; font-variant-numeric: tabular-nums; }
+.quote-legs__net { border-top: 1px solid var(--border-subtle); padding-top: 4px; color: var(--text-primary); }
+@media (max-width: 700px) { .exact-price-controls label { flex: 1 1 180px; } .exact-price-controls select { flex: 1; } }
 
-/* Exact structure comparison leg pricing math & toggle */
-.exact-price-controls { margin-bottom: 12px; }
-.leg-pill {
-  display: inline-block;
-  padding: 1px 5px;
-  border-radius: 4px;
-  font-size: 9.5px;
-  font-weight: 600;
-  font-family: var(--font-mono, monospace);
-  line-height: 1.2;
-}
-.leg-buy {
-  background: rgba(59, 130, 246, 0.15);
-  color: #60a5fa;
-  border: 1px solid rgba(59, 130, 246, 0.3);
-}
-.leg-sell {
-  background: rgba(245, 158, 11, 0.15);
-  color: #fbbf24;
-  border: 1px solid rgba(245, 158, 11, 0.3);
-}
-.leg-minus {
-  color: var(--text-muted, #94a3b8);
-  font-weight: bold;
-  padding: 0 1px;
-}
-.matrix-net-val {
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-.exact-price-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  cursor: pointer;
-  user-select: none;
-}
-
-dialog.cp-dialog {
-  margin: auto;
-  max-height: none; overflow-x: auto;
+/* RFQ setup: one scrolling form, distinct chips and optional custom schedules. */
+#sessionModal .modal-card { width: 100%; max-width: 900px; }
+#sessionModal .modal-header { background: var(--bg-card); }
+#sessionModal .modal-body { gap: 20px; padding: 24px; }
+#legacyComposerSection, #flexibleComposerSection { display: flex; flex-direction: column; gap: 28px; }
+#sessionModal #legacyComposerSection > .form-group,
+#sessionModal #flexibleComposerSection > .form-group { display: flex; flex-direction: column; gap: 12px; margin: 0; }
+#sessionModal .label-row { flex-wrap: wrap; gap: 8px 16px; }
+#sessionModal .label-row > div { flex-wrap: wrap; }
+#sessionModal .modal-body .label { margin: 0; font-size: 12px; letter-spacing: .025em; }
+#sessionModal .preset-group { gap: 8px; margin: 0; }
+#sessionModal .btn-preset { min-height: 34px; padding: 6px 12px; }
+#sessionModal .tenor-tags-container { display: flex; flex-wrap: wrap; gap: 10px; padding: 10px; }
+#sessionModal .tenor-tag { display: inline-flex; gap: 10px; align-items: center; padding: 6px 8px 6px 12px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--bg-elevated); font-size: 13px; }
+#sessionModal .tenor-tag__remove { width: 28px; height: 28px; border: 0; border-radius: 4px; background: transparent; color: var(--text-secondary); cursor: pointer; font-size: 19px; line-height: 1; }
+#sessionModal .tenor-tag__remove:hover { background: var(--bg-hover); color: var(--text-primary); }
+#sessionModal #tenorTags:empty::after { content: 'Select a preset or add a tenor.'; color: var(--text-muted); font-size: 13px; }
+#sessionModal #bandTags:empty::after { content: 'Choose a protection band or add a custom width.'; color: var(--text-muted); font-size: 13px; }
+#sessionModal :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+#sessionModal .composer-year { display: flex; align-items: center; gap: 12px; font-size: 13px; }
+#sessionModal .composer-year input { width: 100px; }
+.composer-custom { border-top: 1px solid var(--border-subtle); padding-top: 12px; }
+.composer-custom > summary, .composer-schedule > summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+.composer-custom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; align-items: end; }
+.composer-custom-grid label, .composer-strike-inputs label { display: grid; gap: 8px; min-width: 0; color: var(--text-secondary); font-size: 13px; }
+.composer-custom-grid .composer-months { grid-column: 1 / -1; }
+.composer-custom-grid > button { justify-self: start; }
+#sessionModal .composer-strike-inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto auto; gap: 12px; align-items: end; }
+#sessionModal .flex-width-badge { min-height: 40px; }
+#sessionModal .flex-matrix-container { max-height: none; overflow-x: auto; }
+#sessionModal .flex-matrix-table th, #sessionModal .flex-matrix-table td { padding: 12px 14px; }
+#sessionModal .flex-matrix-cell { min-width: 44px; min-height: 32px; }
+.flex-benchmark-review { padding: 20px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-card); }
+.flex-benchmark-review .flex-review-toolbar { justify-content: flex-start; gap: 12px; }
+.flex-benchmark-review [data-restore] { margin-left: auto; }
+.flex-benchmark-review [data-status] { margin: 12px 0; font-size: 13px; color: var(--text-secondary); }
+.flex-benchmark-review .flex-review-table table { min-width: 1000px; }
+.flex-benchmark-review .flex-review-table td { padding: 14px 10px; }
+.flex-benchmark-review .flex-review-table input[data-field] { width: 100%; min-width: 85px; max-width: 150px; }
+.flex-benchmark-review .flex-review-table input[data-field="valuation_at"] { min-width: 195px; max-width: 240px; }
+.flex-benchmark-review .flex-review-confirm { margin: 16px 0; }
+.benchmark-schedule { margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
+.benchmark-schedule summary { cursor: pointer; }
+.cp-form-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg-card); border-top: 1px solid var(--border-subtle); }
+@media (max-width: 700px) {
+  #sessionModal .modal-body { padding: 16px; }
+  #sessionModal .composer-strike-inputs, .composer-custom-grid { grid-template-columns: 1fr 1fr; }
+  #sessionModal .composer-mode-selector { grid-template-columns: 1fr; }
+  .flex-benchmark-review { padding: 12px; }
 }

@@ -422,7 +422,7 @@
   function configureScopeControls(session, view, preferTenor, preferBand) {
     const isV2 = session.structure_schema_version === 2 || Array.isArray(session.delivery_periods);
     const tenors = isV2
-      ? (session.delivery_periods || []).map(p => p.label || p.period_id)
+      ? RFQStructureSorting.sortPeriodsForDisplay(session.delivery_periods).map(p => p.label || p.period_id)
       : (session.tenors || []);
     const bands = isV2
       ? Array.from(new Set((session.requested_structures || []).map(s => {
@@ -707,9 +707,22 @@
                       <option value="uninvited" ${r.disposition==='uninvited' ? 'selected' : ''}>Not invited</option>
                     </select>
                   ` : '';
-                  const premiumCell = isNonQuoted
+                  let premiumCell = isNonQuoted
                     ? (dispSelect || '—')
                     : `<strong>${num(r.premium)}</strong>`;
+                  if (!isNonQuoted && data.structure_schema_version === 2) {
+                    const legNumber = v => v == null || v === '' || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(3);
+                    premiumCell = `<strong>${legNumber(r.premium)}</strong>`;
+                    premiumCell += `<details class="analytics-legs"><summary>Leg prices</summary>
+                      <dl class="quote-legs">
+                        <div><dt>Buy / Upper</dt><dd>${legNumber(r.buy_leg_premium)}</dd></div>
+                        <div><dt>Sell / Lower</dt><dd>${legNumber(r.sell_leg_premium)}</dd></div>
+                        <div class="quote-legs__net"><dt>Buy − Sell</dt><dd>${legNumber(r.calculated_net)}</dd></div>
+                      </dl><span class="quote-basis">Quoted net: ${legNumber(r.quoted_net)}</span>
+                      ${r.buy_leg_premium == null || r.sell_leg_premium == null ? '<span class="quote-basis">Leg breakdown not supplied</span>' : ''}
+                      </details>`;
+                    if (r.net_basis === 'derived_from_legs') premiumCell += '<span class="quote-basis">Calculated</span>';
+                  }
                   return `<tr data-cp="${esc(r.cp)}">
                     <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)} ${isdaBadge(r.cp, true, r.isda_category)}</th>
                     <td>${num(r.upper)} / ${num(r.lower)}</td>

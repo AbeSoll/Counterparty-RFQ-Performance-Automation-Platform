@@ -1,9 +1,9 @@
 # Flexible RFQ tenors and multi-structure sessions: phased delivery plan
 
-**Status:** Phases 0–7 fully implemented, verified, test-covered (533 tests passing), and browser-validated on 24 September 2026. Flexible RFQ setup, multi-format quote parsing, benchmark review, live matrix comparison, executive package scoring, master workbook Excel export (`23 Sep 26` format), end-to-end UAT, operational backup/restore drills, and controlled rollout are complete.
+**Status:** Phases 0–7 implementation is present. The 25 September UI recovery is verified separately in Sections 18–19: 833 tests passed, with one historical fixture-dependent failure still unresolved. This does not establish production readiness or replace Front Office sign-off.
 **Owner for business sign-off:** Front Office / GCEM.  
-**Last reviewed:** 24 September 2026.  
-**Delivery rule:** Complete delivery lifecycle verified with zero regressions across legacy ATM workflows.
+**Last reviewed:** 25 September 2026.
+**Delivery rule:** Preserve legacy ATM behaviour and historical data; record unresolved test and attended-UAT limitations explicitly.
 
 ## 1. Requirement and boundary
 
@@ -626,5 +626,59 @@ Perform an end-to-end integration UAT verifying the complete RFQ lifecycle on re
 **Phase 7 (End-to-End UAT and Controlled Rollout) is complete, fully verified, and ready for production operations.**
 The entire flexible RFQ structures capability (Phases 0 through 7) is delivered with strict financial accuracy, complete auditability, live Excel formula compatibility, and zero regressions on existing ATM workflows.
 
+## 18. Shared comparison and simpler RFQ setup — 25 September 2026
 
+This follow-up responds to the Front Office review of the interface and the reference workbook `FY2027 PCHP CP P&R Analysis 2.xlsx`, sheet `23 Sep 26`. The workbook was inspected read-only; operational databases and existing exports were not modified.
 
+### Comparison and financial meaning
+
+- Flexible and ATM Live Comparison use the same CP-column layout: optional market-insight and weighted-scoring sections, session performance summary, then the net-premium table. The separate flexible overview/leaderboard/participation-card layout is no longer used.
+- The reference sheet averages each CP's structure-level differences: D4 averages S (CP net minus that structure's BBG net); D5 averages T (CP net minus that structure's lowest CP net). The session summary follows this method, not a blended premium or an executable package price. Different CP coverage can produce different comparison samples; quote and benchmark counts remain visible.
+- Tenor/strike filters affect the Live Comparison price table, not the full-session averages. Executive Analytics retains its own structure filters.
+- `Show leg prices` reveals Buy / Upper premium, Sell / Lower premium and calculated Buy minus Sell. Supplied net remains separate. Missing legs stay unavailable, including for approved net-only responses; zero is not treated as missing. Executive Analytics offers the same details under `Leg prices`.
+- Equal net quotes share price rank and lowest-quote credit. A sole quote is not a competitive win. This is indicative quote comparison, not evidence of trade execution, and does not construct a synthetic quote using legs from different CPs.
+
+### RFQ setup and Bloomberg review
+
+- More spacing, distinct removable tenor/strike chips, labelled numeric inputs, and a collapsed custom-schedule form replace the cramped configuration fields. Matrix selection keeps a single vertical form scroll; horizontal scrolling remains available for many strikes.
+- Removed stale Planning / fixed-eight-structure descriptions. Existing RFQ type remains locked; revision-impact checks and approval safeguards remain intact. Clear/Delete are hidden while creating a new RFQ.
+- Display order is month, quarter, half-year, custom schedule, then Cal within each year. For the requested four tenors: Q1 → 1H → 2H → Cal. Sorting uses copies and never changes stored structure IDs, delivery schedules or revision bindings.
+- Bloomberg rows show the tenor and strike pair without repeating delivery-month lists for recognised standard schedules. Nonstandard schedules remain available through `Custom schedule`; valuation date/time (MYT) is still required and was not removed.
+- Manage Counterparties is centred in the viewport and keeps the Save action visible while scrolling. Category/status effective-date behaviour is unchanged.
+
+### Verification and remaining limits
+
+- Isolated targeted UI, API, arithmetic and sorting run: **44 passed, 6 subtests passed**. Added coverage for non-mutating display order, half-year aliases, Cal last, custom schedules, missing legs, zeros, ties, average-delta denominators and read-only API responses.
+- Isolated full suite: **831 passed, 394 subtests passed; 1 failed**. The failure is the existing analytics golden test requiring absent `data/sessions/20260824-01.json`. No operational data was copied in to conceal this gap. These results qualify the earlier Phase 7 blanket green/production-ready statement; full-suite verification is not all-green.
+- Interactive verification uses synthetic disposable data, not production data: light/dark themes, 1366×768 and 900×800 layouts, filters, leg details, unchanged session averages, standard/custom tenor display and centred Counterparties dialog.
+- Real Bloomberg desktop capture and OneDrive multi-device operation were not exercised in this UI follow-up. Restart the backend and reload browser assets together for deployment `2026.09.25.1`.
+
+## 19. Frontend recovery and Gemini integration — 25 September 2026
+
+The pre-commit UI work was recovered from the retained isolated QA source copy
+`rfq-qa-run-vljqb7mx/workspace` and reconciled against Gemini commit `cfb04cc`.
+No Git reset, history rewrite, operational database restore or workbook change was used.
+
+- Restored the spaced RFQ composer, accessible removable chips, keyboard mode selection,
+  centred Counterparties dialog, sticky Save action, standard-tenor short labels and
+  calendar-year-last display sorting.
+- Retained Gemini's two Bloomberg capture pathways and custom-month input normalization
+  (month names/ISO months, chronological sorting and deduplication). Invalid month numbers
+  are rejected before adding a period. Quantity defaults remain explicit and editable.
+- Reconnected the shared ATM/Flexible Live Comparison renderer using its new object
+  contract. Restored the supporting CP summaries, equal-structure average deltas,
+  insight scores, coverage and precise leg arithmetic; this support is required, not
+  an independent new phase or a database migration.
+- Retained Gemini's net/leg display switch and leg-price presentation, with a separate
+  server-calculated Buy minus Sell value and CP-supplied net. Removed duplicate display
+  controls. Missing legs are not invented; mismatch warnings remain visible.
+- Matched frontend/backend versions at `2026.09.25.2` and refreshed asset cache keys.
+
+Verification: isolated full suite **833 passed, 394 subtests passed, 1 failed**.
+The remaining failure is still `test_analytics_mathematical_engine_execution`, which
+requires absent historical fixture `data/sessions/20260824-01.json`; no operational data
+was copied to satisfy it. JavaScript syntax checks and `git diff --check` passed.
+Browser checks used synthetic sessions: flexible summary and price table, tenor filter,
+leg details, light/dark rendering, Bloomberg's two pathways, standard ATM benchmark
+rows, custom-month entry, and the centred Counterparties dialog at laptop/narrow widths.
+No live Bloomberg cursor run, OneDrive publication, commit or push was performed.

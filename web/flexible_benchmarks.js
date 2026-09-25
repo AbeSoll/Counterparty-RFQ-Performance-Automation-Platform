@@ -31,13 +31,15 @@ window.RFQFlexibleBenchmarks = (() => {
     });
 
     const runBtn = root.querySelector('[data-run]');
-    if (runBtn) runBtn.disabled = options.readOnly || busy || !!run?.active || !root.querySelector('[data-ready]')?.checked;
+    if (runBtn) runBtn.disabled = options.readOnly || busy || !count || count > 100 || !!run?.active || !root.querySelector('[data-ready]')?.checked;
 
     const stopBtn = root.querySelector('[data-stop]');
     if (stopBtn) stopBtn.disabled = !run?.active;
 
     const dlBtn = root.querySelector('[data-download]');
     if (dlBtn) dlBtn.disabled = options.readOnly || busy || !count || count > 100;
+    const importBtn = root.querySelector('[data-import-trigger]');
+    if (importBtn) importBtn.disabled = options.readOnly || busy || !!run?.active;
   }
 
   async function request(path, body, capture = false) {
@@ -93,7 +95,7 @@ window.RFQFlexibleBenchmarks = (() => {
       a.click();
       a.remove();
       URL.revokeObjectURL(a.href);
-      message(`Job downloaded for ${data.job.structures.length} structures. Run on BBC laptop then import result.`);
+      message(`Job downloaded for ${data.job.structures.length} structures. Run on Bloomberg laptop then import result.`);
     } catch (e) {
       message(e.message);
     } finally {
@@ -206,7 +208,7 @@ window.RFQFlexibleBenchmarks = (() => {
     const structures = RFQStructureSorting.sortExactStructuresForDisplay(config.session.requested_structures || [], config.session.delivery_periods || []);
 
     root.innerHTML = `
-      <section class="flex-quote-review bbg-panel-wrapper" aria-label="Exact-strike Bloomberg benchmarks" style="padding:4px 0 20px 0;">
+      <section class="flex-quote-review flex-benchmark-review bbg-panel-wrapper" aria-label="Exact-strike Bloomberg benchmarks">
         <!-- ═══ Title & Top Controls ═══ -->
         <div class="card-header" style="padding-bottom:12px; margin-bottom:16px; border-bottom:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
           <div>
@@ -291,8 +293,8 @@ window.RFQFlexibleBenchmarks = (() => {
                   <div style="font-size:9.5px; color:var(--text-muted);">JSON for current RFQ</div>
                 </div>
                 <div style="padding:6px 4px; background:rgba(255,255,255,0.04); border-radius:6px; border:1px solid var(--border-subtle, rgba(255,255,255,0.06));">
-                  <div style="font-weight:bold; color:var(--text-primary); margin-bottom:2px;">2. Run on BBC laptop</div>
-                  <div style="font-size:9.5px; color:var(--text-muted);">python bbg_ovml_bot.py</div>
+                  <div style="font-weight:bold; color:var(--text-primary); margin-bottom:2px;">2. Run on BBG laptop</div>
+                  <code>python bbg_ovml_bot.py run-job job.json</code>
                 </div>
                 <div style="padding:6px 4px; background:rgba(255,255,255,0.04); border-radius:6px; border:1px solid var(--border-subtle, rgba(255,255,255,0.06));">
                   <div style="font-weight:bold; color:var(--text-primary); margin-bottom:2px;">3. Import result</div>
@@ -303,10 +305,8 @@ window.RFQFlexibleBenchmarks = (() => {
                 <button class="btn btn-secondary btn-sm" type="button" data-download style="display:inline-flex; align-items:center; gap:4px;">
                   📥 Download job
                 </button>
-                <label class="btn btn-secondary btn-sm" style="display:inline-flex; align-items:center; gap:4px; cursor:pointer; margin-bottom:0;">
-                  📤 Import result
-                  <input type="file" accept=".json" data-import style="display:none;">
-                </label>
+                <button class="btn btn-secondary btn-sm" type="button" data-import-trigger>Import result</button>
+                <input type="file" accept=".json" data-import hidden aria-label="Import Bloomberg result JSON">
               </div>
               <div style="margin-top:10px; font-size:11px; color:var(--text-muted); font-style:italic;">
                 Contiguous strips of 1–12 months with equal monthly quantity.
@@ -339,7 +339,7 @@ window.RFQFlexibleBenchmarks = (() => {
         </div>
 
         <!-- ═══ Table ═══ -->
-        <div class="matrix-table-wrap" tabindex="0" aria-label="Exact benchmark values" style="margin-bottom:18px;">
+        <div class="matrix-table-wrap flex-review-table" tabindex="0" aria-label="Exact benchmark values" style="margin-bottom:18px;">
           <table class="perf-summary-table" style="width:100%;">
             <thead>
               <tr>
@@ -358,7 +358,7 @@ window.RFQFlexibleBenchmarks = (() => {
                 const p = periods.get(s.period_id) || {label: s.period_id, delivery_months: []};
                 const q = saved.get(s.structure_id) || {};
                 const schedule = RFQStructureSorting.isStandardPeriod(p) ? '' : `<details class="benchmark-schedule" style="margin-top:2px; font-size:10px; color:var(--text-muted);"><summary>Custom schedule</summary><small>${esc(p.delivery_months.join(', '))}</small></details>`;
-                const isSaved = !!(q.net_premium || q.source);
+                const isSaved = q.net_premium != null || !!q.source;
                 const statusBadge = isSaved
                   ? `<span class="badge" style="background:rgba(16,185,129,0.15); color:#34d399; border:1px solid rgba(16,185,129,0.3); font-size:10px;">${esc(q.source || 'Saved')}</span>`
                   : `<span class="badge" style="background:rgba(148,163,184,0.1); color:var(--text-muted); font-size:10px;">Not saved</span>`;
@@ -370,14 +370,12 @@ window.RFQFlexibleBenchmarks = (() => {
                     </td>
                     <td>
                       <div style="font-weight:700; color:var(--text-primary); font-size:12.5px;">${esc(p.label)} · ${esc(s.buy_put_strike)}/${esc(s.sell_put_strike)}</div>
-                      <div style="font-size:10.5px; color:var(--text-muted);">$${esc(s.width)} width</div>
                       ${schedule}
                     </td>
                     ${fields.map((f, i) => `
                       <td style="text-align:center;">
                         <input type="text"
                           class="input-field font-mono"
-                          style="text-align:center; padding:5px 8px; font-size:12px; width:100%; max-width:${f === 'valuation_at' ? '155px' : '100px'};"
                           data-field="${f}"
                           aria-label="${labels[i]} for ${esc(s.structure_id)}"
                           value="${esc(q[f])}"
@@ -477,6 +475,8 @@ window.RFQFlexibleBenchmarks = (() => {
     if (dlBtn) dlBtn.onclick = download;
     const importInput = root.querySelector('[data-import]');
     if (importInput) importInput.onchange = importResult;
+    const importTrigger = root.querySelector('[data-import-trigger]');
+    if (importTrigger) importTrigger.onclick = () => importInput?.click();
     root.querySelectorAll('[data-save]').forEach(btn => btn.onclick = save);
     const runBtn = root.querySelector('[data-run]');
     if (runBtn) runBtn.onclick = start;

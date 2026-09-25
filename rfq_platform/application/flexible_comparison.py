@@ -19,12 +19,22 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from analytics_engine import response_seconds
+from analytics_engine import (
+    SLOW_RESPONSE_SECONDS,
+    _apply_weighted_ranking,
+    _average,
+    _float,
+    _insight_score,
+    format_seconds,
+    response_seconds,
+    session_cps,
+)
 from rfq_platform.domain.counterparties import session_category
 from rfq_platform.domain.rules import CANONICAL_CPS
 from rfq_platform.domain.structures import (
     DeliveryPeriod,
     PutSpreadStructure,
+    QuoteValues,
     decimal_text,
     exact_difference,
     validate_request,
@@ -66,13 +76,17 @@ def compare_structure(
     bbg_swap_ref: Optional[str] = None
     bbg_valuation_at: Optional[str] = None
 
+    bbg_calculated_net = None
     if benchmark and benchmark.get("net_premium") is not None:
         try:
             bbg_net = Decimal(str(benchmark["net_premium"]))
+            if not bbg_net.is_finite() or bbg_net < 0:
+                raise ValueError("Invalid benchmark premium")
             bbg_buy_leg = safe_decimal_text(benchmark.get("buy_leg_premium"))
             bbg_sell_leg = safe_decimal_text(benchmark.get("sell_leg_premium"))
             bbg_swap_ref = safe_decimal_text(benchmark.get("swap_ref"))
             bbg_valuation_at = benchmark.get("valuation_at")
+            bbg_calculated_net = decimal_text(QuoteValues.from_dict(benchmark).calculated_net)
         except Exception:
             bbg_net = None
 
@@ -84,28 +98,25 @@ def compare_structure(
         if not q:
             continue
 
-        raw_net = q.get("net_premium")
-        if raw_net is None:
-            raw_net = q.get("calculated_net") or q.get("effective_net")
-        if raw_net is None:
-            continue
-
         try:
-            net_dec = Decimal(str(raw_net))
-        except Exception:
+            values = QuoteValues.from_dict(q)
+            net_dec = values.effective_net
+            if net_dec is None or net_dec < 0:
+                continue
+        except ValueError:
             continue
 
         candidates.append({
             "cp_name": cp_name,
             "effective_net": net_dec,
             "quoted_net": q.get("net_premium"),
-            "calculated_net": q.get("calculated_net"),
-            "net_basis": q.get("net_basis", "cp_supplied"),
+            "calculated_net": decimal_text(values.calculated_net),
+            "net_basis": values.price_summary()["net_basis"],
             "buy_leg_premium": q.get("buy_leg_premium"),
             "sell_leg_premium": q.get("sell_leg_premium"),
             "swap_ref": q.get("swap_ref"),
             "quoted_at": q.get("quoted_at") or cp_entry.get("first_quoted_at"),
-            "arithmetic_status": q.get("arithmetic_status", "consistent"),
+            "arithmetic_status": values.arithmetic_status,
             "response_coverage": cp_entry.get("response_coverage", "complete"),
             "source_lines": q.get("source_lines", []),
         })
@@ -119,8 +130,10 @@ def compare_structure(
     best_net = best_candidate["effective_net"] if best_candidate else None
 
     leaderboard = []
+    last_net, last_rank = None, 0
     for idx, c in enumerate(candidates):
-        rank = idx + 1
+        rank = last_rank if c["effective_net"] == last_net else idx + 1
+        last_net, last_rank = c["effective_net"], rank
         delta_best = exact_difference(c["effective_net"], best_net) if best_net is not None else None
         delta_bbg = exact_difference(c["effective_net"], bbg_net) if bbg_net is not None else None
 
@@ -166,6 +179,7 @@ def compare_structure(
             "net_premium": decimal_text(bbg_net) if bbg_net is not None else None,
             "buy_leg_premium": bbg_buy_leg,
             "sell_leg_premium": bbg_sell_leg,
+            "calculated_net": bbg_calculated_net,
             "swap_ref": bbg_swap_ref,
             "valuation_at": bbg_valuation_at,
         },
@@ -180,6 +194,7 @@ def compare_structure(
 def calculate_flexible_summary(
     session: Dict[str, Any],
     approved_cps: Any,
+    insight_scores: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Calculate the full cross-counterparty live comparison for a Schema 2 session."""
     raw_periods = session.get("delivery_periods", [])
@@ -220,8 +235,9 @@ def calculate_flexible_summary(
             "best_delta_vs_bbg": comp["best_delta_vs_bbg"],
         })
 
-        if comp["best_cp"] and comp["is_competitive"]:
-            cp_wins[comp["best_cp"]] = cp_wins.get(comp["best_cp"], 0) + 1
+        for row in comp["leaderboard"]:
+            if row["is_best"]:
+                cp_wins[row["cp_name"]] = cp_wins.get(row["cp_name"], 0) + 1
 
     # Tally CP participation across panel
     for cp_name, cp_entry in approved_map.items():
@@ -243,9 +259,91 @@ def calculate_flexible_summary(
     benchmarked_structures_count = sum(1 for r in structure_results if r["bbg_benchmark"]["available"])
     total_quotes_count = sum(r["quoted_count"] for r in structure_results)
 
+    # Compute panel-wide executive CP summaries & 5-pillar weighted scoring across all structures
+    panel_cps = session_cps(session, approved_map)
+    insight_scores = insight_scores or {}
+    summaries = []
+    total_structures = len(structures)
+
+    for cp_name in panel_cps:
+        cp_entry = approved_map.get(cp_name, {})
+        deltas_bbg: List[Decimal] = []
+        deltas_best: List[Decimal] = []
+        win_count = 0
+        eligible_count = 0
+
+        for comp in structure_results:
+            row = next((r for r in comp.get("leaderboard", []) if r.get("cp_name") == cp_name), None)
+            if row:
+                eligible_count += 1
+                if row.get("delta_vs_bbg") is not None:
+                    deltas_bbg.append(Decimal(row["delta_vs_bbg"]))
+                if row.get("delta_vs_best") is not None:
+                    deltas_best.append(Decimal(row["delta_vs_best"]))
+                if row.get("is_best"):
+                    win_count += 1
+
+        latency = response_seconds(session.get("rfq_t"), cp_entry.get("first_quoted_at") or cp_entry.get("rfq_a"), session.get("date"))
+        avg_bbg = _average(deltas_bbg)
+        avg_best = _average(deltas_best)
+        insight = _insight_score(insight_scores.get(cp_name))
+
+        summaries.append({
+            "cp_name": cp_name,
+            "isda_category": session_category(session, cp_name),
+            "has_activity": eligible_count > 0,
+            "quote_count": eligible_count,
+            "bbg_observation_count": len(deltas_bbg),
+            "best_observation_count": len(deltas_best),
+            "requested_quote_count": total_structures,
+            "coverage_pct": round((eligible_count / total_structures) * 100, 1) if total_structures else 0.0,
+            "synthetic_quote_count": 0,
+            "synthetic_excluded_count": 0,
+            "confidence": float(cp_entry.get("confidence", 0) or 0),
+            "avg_delta_bbg": _float(avg_bbg),
+            "avg_delta_best": _float(avg_best),
+            "raw_avg_delta_bbg": float(avg_bbg) if avg_bbg is not None else None,
+            "raw_avg_delta_best": float(avg_best) if avg_best is not None else None,
+            "win_count": win_count,
+            "best_quote_count": win_count,
+            "win_rate_pct": round((win_count / eligible_count) * 100, 1) if eligible_count else 0.0,
+            "rfq_a": cp_entry.get("first_quoted_at") or cp_entry.get("rfq_a"),
+            "responsiveness_sec": latency,
+            "responsiveness_str": format_seconds(latency),
+            "is_slow": latency is not None and latency > SLOW_RESPONSE_SECONDS,
+            "insight_score": float(insight) if insight is not None else None,
+            "_metric_bbg": avg_bbg,
+            "_metric_best": avg_best,
+            "_metric_best_quotes": Decimal(win_count),
+            "_metric_speed": Decimal(latency) if latency is not None else None,
+            "_metric_insight": insight,
+        })
+
+    ranked_summaries, scoring = _apply_weighted_ranking(summaries)
+
+    best_quotes = {}
+    bbg_benchmarks = {}
+    for comp in structure_results:
+        sid = comp["structure_id"]
+        best_quotes[sid] = {
+            "best_premium": float(comp["best_net"]) if comp["best_net"] is not None else None,
+            "best_cp": comp["best_cp"],
+            "best_cps": [row["cp_name"] for row in comp["leaderboard"] if row["effective_net"] == comp["best_net"]],
+            "is_shared_win": sum(row["is_best"] for row in comp["leaderboard"]) > 1,
+        }
+        bm = comp.get("bbg_benchmark", {})
+        bbg_benchmarks[sid] = {
+            "premium": float(bm["net_premium"]) if bm.get("net_premium") is not None else None,
+            "buy_leg_premium": bm.get("buy_leg_premium"),
+            "sell_leg_premium": bm.get("sell_leg_premium"),
+            "swap_ref": bm.get("swap_ref"),
+            "valuation_at": bm.get("valuation_at"),
+        }
+
     return {
         "status": "ready",
         "structure_schema_version": 2,
+        "session": dict(session),
         "session_id": session.get("session_id"),
         "rfq_date": session.get("date"),
         "structures_count": len(structures),
@@ -257,6 +355,11 @@ def calculate_flexible_summary(
         "structures": structure_results,
         "matrix": matrix_by_period,
         "active_cps": active_cps_summary,
+        "cp_summaries": ranked_summaries,
+        "best_quotes": best_quotes,
+        "bbg_benchmarks": bbg_benchmarks,
+        "approved_cps": approved_map,
+        **scoring,
     }
 
 
@@ -460,6 +563,12 @@ def flexible_dashboard_metrics(
                 "source": "Quoted",
                 "premium": float(cand["effective_net"]),
                 "raw_premium": cand["effective_net"],
+                "quoted_net": cand["quoted_net"],
+                "calculated_net": cand["calculated_net"],
+                "buy_leg_premium": cand["buy_leg_premium"],
+                "sell_leg_premium": cand["sell_leg_premium"],
+                "net_basis": cand["net_basis"],
+                "arithmetic_status": cand["arithmetic_status"],
                 "upper": decimal_text(target_structure.buy_put_strike),
                 "lower": decimal_text(target_structure.sell_put_strike),
                 "swap": cand.get("swap_ref"),
@@ -511,7 +620,7 @@ def flexible_dashboard_metrics(
 
     bbg_info = comp.get("bbg_benchmark", {})
     best_premium = float(comp["best_net"]) if comp.get("best_net") is not None else None
-    best_cps = [comp["best_cp"]] if comp.get("best_cp") else []
+    best_cps = [row["cp_name"] for row in comp["leaderboard"] if row["effective_net"] == comp["best_net"]]
 
     pair_text = f"{decimal_text(target_structure.buy_put_strike)}/{decimal_text(target_structure.sell_put_strike)}"
     period_title = target_period.label if target_period else target_structure.period_id
@@ -525,6 +634,8 @@ def flexible_dashboard_metrics(
             "raw_premium": bbg_info.get("net_premium"),
             "upper": decimal_text(target_structure.buy_put_strike),
             "lower": decimal_text(target_structure.sell_put_strike),
+            "atm_strike": decimal_text(target_structure.buy_put_strike) if bbg_info.get("available") else None,
+            "lower_strike": decimal_text(target_structure.sell_put_strike) if bbg_info.get("available") else None,
             "swap": bbg_info.get("swap_ref"),
             "timestamp": bbg_info.get("valuation_at"),
             "available": bbg_info.get("available", False),
@@ -580,4 +691,3 @@ def flexible_dashboard_metrics(
             for s in structures
         ],
     }
-

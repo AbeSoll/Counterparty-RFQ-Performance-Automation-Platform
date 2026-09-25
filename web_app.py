@@ -89,7 +89,7 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.24.3"
+DEPLOYMENT_VERSION = "2026.09.25.2"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -2090,7 +2090,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             stored = session_manager.load_session(current_session.session_id)
             sess = stored['session'] if stored else current_session.to_dict()
             cps = stored['approved_cps'] if stored else approved_cps
-            result = calculate_flexible_summary(sess, cps)
+            insight_scores = session_manager.load_insight_scores(current_session.session_id) or (stored or {}).get('insight_ratings', {})
+            result = calculate_flexible_summary(sess, cps, insight_scores=insight_scores)
             return self._json_response(result)
         try:
             query = parse_qs(urlparse(self.path).query)

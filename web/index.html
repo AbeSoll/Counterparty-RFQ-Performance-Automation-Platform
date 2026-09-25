@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20260918_cp_tabs_fix">
+  <link rel="stylesheet" href="styles.css?v=20260925ui2">
 </head>
 
 <body class="rfq-app">
@@ -189,8 +189,8 @@
     <div class="modal-card">
       <div class="modal-header">
         <div class="modal-title-block">
-          <div class="modal-title" id="sessionModalTitle">⚙️ RFQ &amp; Tenor Configuration</div>
-          <div class="modal-title__hint">Define the market structure used by parsing, benchmarking and Excel sync.</div>
+          <div class="modal-title" id="sessionModalTitle">RFQ Configuration</div>
+          <div class="modal-title__hint">Set the tenors and put spreads to request.</div>
         </div>
         <button class="modal-close" id="closeSessionModal" aria-label="Close RFQ configuration">✕</button>
       </div>
@@ -198,18 +198,18 @@
       <div class="modal-body">
         <div class="grid-2col">
           <div class="form-group">
-            <label class="label">RFQ Date</label>
+            <label class="label" for="sessionDate">RFQ Date</label>
             <input type="date" id="sessionDate" class="input-field">
           </div>
           <div class="form-group">
-            <label class="label">RFQ Blast Time (RFQ.T)</label>
+            <label class="label" for="sessionRfqT">RFQ Blast Time (RFQ.T)</label>
             <input type="text" id="sessionRfqT" class="input-field" value="16:40:21"
               placeholder="HH:MM:SS (e.g. 16:40:21)">
           </div>
         </div>
 
         <div class="form-group">
-          <label class="label">Commodity / Underlying</label>
+          <label class="label" for="sessionCommodity">Commodity / Underlying</label>
           <input type="text" id="sessionCommodity" class="input-field" value="Brent (CO1)">
         </div>
 
@@ -222,14 +222,13 @@
           <div class="composer-mode-selector" id="composerModeSelector" role="radiogroup" aria-label="RFQ Structure Mode">
             <button type="button" class="composer-mode-btn is-active" id="modeLegacyBtn" data-mode="legacy" role="radio" aria-checked="true">
               <span class="composer-mode-btn__title">Standard ATM Put Spread</span>
-              <span class="composer-mode-btn__desc">Standard ATM format (Tenors × ATM Band Widths)</span>
+              <span class="composer-mode-btn__desc">Tenors with ATM protection bands</span>
             </button>
             <button type="button" class="composer-mode-btn" id="modeFlexibleBtn" data-mode="flexible" role="radio" aria-checked="false">
               <span class="composer-mode-btn__title">
                 Flexible Multi-Structure
-                <span class="badge badge--planning" style="margin-left: 6px;">Planning</span>
               </span>
-              <span class="composer-mode-btn__desc">Arbitrary periods (1H, 2H, Cal, Custom) &amp; explicit strike pairs</span>
+              <span class="composer-mode-btn__desc">Tenors with exact buy / sell strikes</span>
             </button>
           </div>
           <div id="composerModeLockNotice" class="composer-lock-notice" style="display:none;"></div>
@@ -264,14 +263,6 @@
                 placeholder="Enter tenor e.g. Apr27, Q227, Dec28...">
               <button id="addTenorBtn" class="btn btn-primary btn-sm">+ Add Tenor</button>
             </div>
-          </div>
-
-          <div class="form-group">
-            <div class="label-row">
-              <label class="label">Explicit Tenor-Band Pairs</label>
-              <span class="text-muted">Select only structures included in this RFQ</span>
-            </div>
-            <div id="tenorBandPairSelector" class="tenor-tags-container" style="display:grid; gap:8px;"></div>
           </div>
 
           <!-- Protection Bands Manager -->
@@ -315,28 +306,35 @@
             </div>
           </div>
 
+          <div class="form-group">
+            <div class="label-row">
+              <label class="label">Requested structures</label>
+              <span class="text-muted">Select the tenor and band combinations</span>
+            </div>
+            <div id="tenorBandPairSelector" class="tenor-tags-container" style="display:grid; gap:8px;"></div>
+          </div>
+
           <!-- Summary Notice -->
           <div class="session-info-card">
-            <div class="session-info-card__title">📐 Dynamic Model Calculation</div>
+            <div class="session-info-card__title">Quotes requested per CP</div>
             <div class="session-info-card__desc">
               Expected Quotes per CP = <strong id="calcTenorCount">4</strong> Tenors × <strong
                 id="calcBandCount">2</strong> Bands = <strong class="accent" id="calcTotalExpected">8 structures</strong>.
-              All parser confidence meters, BBG benchmark tables, and Excel exporters will dynamically adapt.
             </div>
           </div>
         </div>
 
         <!-- Flexible Multi-Structure Composer (Phase 2 Planning) -->
-        <div id="flexibleComposerSection" style="display:none; flex-direction:column; gap:12px;">
+        <div id="flexibleComposerSection" style="display:none;">
           <!-- 1. Delivery Periods & Schedules -->
           <div class="form-group">
             <div class="label-row">
-              <label class="label">Delivery Periods &amp; Schedules</label>
+              <label class="label">Tenors</label>
               <span class="text-muted font-mono" id="flexPeriodCountLabel">0 periods configured</span>
             </div>
 
             <!-- Quick Presets for Periods -->
-            <label>Preset delivery year <input id="flexPresetYear" type="number" min="2000" max="2099" step="1" class="input-field" aria-label="Preset delivery year" style="width:100px;"></label>
+            <label class="composer-year">Year for presets <input id="flexPresetYear" type="number" min="2000" max="2099" step="1" class="input-field" aria-label="Preset delivery year"></label>
             <div class="preset-group" style="margin-bottom:8px;">
               <span class="preset-label">Presets:</span>
               <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Q1">Q1</button>
@@ -346,7 +344,7 @@
               <button class="btn-preset flex-period-preset" type="button" data-flex-preset="1H">1H</button>
               <button class="btn-preset flex-period-preset" type="button" data-flex-preset="2H">2H</button>
               <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Cal">Cal</button>
-              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="standard4">Standard 4 (Q1, 1H, 2H, Cal)</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="standard4">Add all four: Q1 · 1H · 2H · Cal</button>
             </div>
 
             <!-- Active Period Tags Container -->
@@ -354,23 +352,12 @@
 
             <!-- Add Custom Period Input Bar -->
             <details class="composer-custom">
-              <summary style="cursor:pointer; font-size:12px; color:var(--text-secondary); margin-bottom:8px;">▾ Add a month or custom tenor</summary>
-              <div class="flex-add-row" style="display:flex; flex-wrap:wrap; gap:8px;">
-                <label for="newFlexPeriodLabel" style="flex:1.2; font-size:11.5px; color:var(--text-secondary); display:flex; flex-direction:column; gap:3px;">
-                  Tenor
-                  <input type="text" id="newFlexPeriodLabel" class="input-field" placeholder="e.g. Aug27 or Winter27">
-                </label>
-                <label for="newFlexPeriodQty" style="flex:0.9; font-size:11.5px; color:var(--text-secondary); display:flex; flex-direction:column; gap:3px;">
-                  Quantity (bbl/month) <span class="text-muted" style="font-size:10px; font-weight:normal;">(standard: 500k)</span>
-                  <input type="number" id="newFlexPeriodQty" class="input-field font-mono" value="500000" placeholder="500000">
-                </label>
-                <label class="composer-months" for="newFlexPeriodMonths" style="flex:1.8; font-size:11.5px; color:var(--text-secondary); display:flex; flex-direction:column; gap:3px;">
-                  Delivery months <span class="text-muted" style="font-size:10px; font-weight:normal;">(auto-sorted: e.g. 2027-01, 2027-03 or Jan27, Mar27)</span>
-                  <input type="text" id="newFlexPeriodMonths" class="input-field font-mono" placeholder="e.g. 2027-01, 2027-03 or Jan27, Mar27">
-                </label>
-                <div style="display:flex; align-items:flex-end;">
-                  <button id="addFlexPeriodBtn" class="btn btn-primary btn-sm" type="button" style="height:36px;">+ Add Period</button>
-                </div>
+              <summary>Add a month or custom tenor</summary>
+              <div class="composer-custom-grid">
+                <label for="newFlexPeriodLabel">Tenor<input type="text" id="newFlexPeriodLabel" class="input-field" placeholder="e.g. Aug27 or Winter27"></label>
+                <label for="newFlexPeriodQty">Quantity (bbl/month)<input type="number" id="newFlexPeriodQty" class="input-field font-mono" value="500000" min="1"><small class="text-muted">Default: 500,000 bbl/month. Change if this RFQ differs.</small></label>
+                <label class="composer-months" for="newFlexPeriodMonths">Delivery months (custom only)<input type="text" id="newFlexPeriodMonths" class="input-field font-mono" placeholder="e.g. Jan27, Mar27 or 2027-01, 2027-03"><small class="text-muted">Automatically sorted; duplicate months count once.</small></label>
+                <button id="addFlexPeriodBtn" class="btn btn-primary btn-sm" type="button">+ Add Period</button>
               </div>
             </details>
           </div>
@@ -378,7 +365,7 @@
           <!-- 2. Exact Put Spread Strike Pairs -->
           <div class="form-group">
             <div class="label-row">
-              <label class="label">BUY / SELL STRIKES (USD/BBL)</label>
+              <label class="label">Buy / sell strikes (USD/bbl)</label>
               <span class="text-muted font-mono" id="flexStrikeCountLabel">0 pairs configured</span>
             </div>
 
@@ -396,13 +383,9 @@
             <div class="tenor-tags-container" id="flexStrikeTags" style="min-height:34px; margin-bottom:8px;"></div>
 
             <!-- Add Custom Strike Pair Input Bar -->
-            <div class="flex-add-row composer-strike-inputs" style="display:flex; align-items:center; gap:8px;">
-              <label for="newFlexBuyStrike" style="font-size:11.5px; color:var(--text-secondary);">Buy / upper strike
-                <input type="number" step="0.01" id="newFlexBuyStrike" class="input-field font-mono" placeholder="e.g. 72.00">
-              </label>
-              <label for="newFlexSellStrike" style="font-size:11.5px; color:var(--text-secondary);">Sell / lower strike
-                <input type="number" step="0.01" id="newFlexSellStrike" class="input-field font-mono" placeholder="e.g. 62.00">
-              </label>
+            <div class="flex-add-row composer-strike-inputs">
+              <label for="newFlexBuyStrike">Buy / upper strike<input type="number" step="0.01" id="newFlexBuyStrike" class="input-field font-mono" placeholder="e.g. 72.00"></label>
+              <label for="newFlexSellStrike">Sell / lower strike<input type="number" step="0.01" id="newFlexSellStrike" class="input-field font-mono" placeholder="e.g. 62.00"></label>
               <div class="flex-width-badge" id="flexWidthBadge">Width: —</div>
               <button id="addFlexStrikeBtn" class="btn btn-primary btn-sm" type="button">+ Add Strike Pair</button>
             </div>
@@ -427,7 +410,7 @@
           <!-- 4. Revision Impact Preview & Audit Trail -->
           <div class="session-info-card" id="flexImpactSection">
             <div class="session-info-card__title" style="display:flex; justify-content:space-between; align-items:center;">
-              <span>📐 Multi-Structure Configuration &amp; Revision Impact</span>
+              <span>Changes to this RFQ</span>
               <span id="flexImpactStatusBadge" class="badge badge--planning">Preview Valid</span>
             </div>
             <div class="session-info-card__desc" id="flexImpactSummary">
@@ -822,12 +805,8 @@
       <div class="tab-card">
         <div class="card-header">
           <div>
-            <div class="card-title">📊 Live Cross-Counterparty Comparison & Ranking</div>
-            <div class="card-subtitle">
-              Indicative RFQ pricing and weighted scoring. Raw price differences here are not adjusted for
-              strike or timing differences; Executive Analytics separately checks matching strikes and direct quotes.
-            </div>
-            <div class="summary-method-note">Use this view for the active-session operational ranking. Use Executive Analytics for historical BBG-relative evidence; its deltas require direct quotes with confirmed matching strikes.</div>
+            <div class="card-title">Live Comparison &amp; Ranking</div>
+            <div class="card-subtitle" id="summaryMethodNote">Indicative RFQ pricing and counterparty performance.</div>
           </div>
           <div class="card-actions">
             <button id="refreshSummaryBtn" class="btn btn-outline btn-sm">🔄 Refresh</button>
@@ -838,7 +817,7 @@
         </div>
 
         <!-- View Switcher: Single Day vs Monthly Cumulative -->
-        <div
+        <div id="summaryViewModeBar"
           style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 16px 0; padding:6px 12px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border-radius:10px; border:1px solid var(--border-subtle, rgba(255,255,255,0.08)); flex-wrap:wrap; gap:10px;">
           <div class="pill-group" id="viewModeGroup">
             <button class="pill-btn active" id="btnViewSingleDate" style="font-weight:600; padding:6px 16px;">📅 Single
@@ -911,8 +890,8 @@
               </table>
             </div>
           </div>
-          </details>
 
+          </details>
           <details class="comparison-disclosure">
             <summary>Weighted scoring breakdown</summary>
           <!-- 2. Weighted Counterparty Scoring Framework (Daily - Dedicated) -->
@@ -932,13 +911,13 @@
               </table>
             </div>
           </div>
-          </details>
 
+          </details>
           <!-- 3. Operational Executive Performance Table (Daily - Clean Raw Metrics) -->
           <div class="table-container" style="margin-bottom:20px;">
             <div class="table-header table-header--responsive">
               <div>
-                <div class="table-header__title">🏆 Executive Ranking &amp; Performance Summary (Daily - Operational Metrics)</div>
+                <div class="table-header__title">Session Performance Summary</div>
                 <div class="table-header__sub">This selection sorts this table only.</div>
               </div>
               <label class="analysis-sort-control">Sort by
@@ -1257,19 +1236,19 @@
     <script src="bbg_fields.js?v=1"></script>
     <script src="bloomberg.js?v=1"></script>
     <script src="band_colors.js?v=1"></script>
-    <script src="structure_sorting.js?v=1"></script>
+    <script src="structure_sorting.js?v=20260925ui2"></script>
     <script src="session_dropdown.js?v=2"></script>
     <script src="ranking.js?v=4"></script>
     <script src="tenor_presets.js?v=20260924p3"></script>
     <script src="date_format.js?v=2"></script>
     <script src="vendor/chart.umd.min.js"></script>
     <script src="analytics.js?v=3"></script>
-    <script src="treasury_dashboard.js?v=20260915cp2_comparison"></script>
+    <script src="treasury_dashboard.js?v=20260925ui2"></script>
   <script src="flexible_quotes.js?v=20260924p3"></script>
-  <script src="flexible_benchmarks.js?v=20260924p4"></script>
-  <script src="flexible_comparison.js?v=20260924p5"></script>
-  <script src="app.js?v=20260924p5"></script>
-  <script src="counterparties.js?v=20260918_cp_tabs_fix"></script>
+  <script src="flexible_benchmarks.js?v=20260925ui2"></script>
+  <script src="flexible_comparison.js?v=20260925ui2"></script>
+  <script src="app.js?v=20260925ui2"></script>
+  <script src="counterparties.js?v=20260925ui2"></script>
 </body>
 
 </html>

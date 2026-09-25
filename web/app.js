@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.24.3';
+const FRONTEND_VERSION = '2026.09.25.2';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -872,6 +872,17 @@ async function init() {
   // Flexible Multi-Structure Mode & Controls Listeners
   modeLegacyBtn?.addEventListener('click', () => setComposerMode('legacy'));
   modeFlexibleBtn?.addEventListener('click', () => setComposerMode('flexible'));
+  $('#composerModeSelector')?.addEventListener('keydown', event => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+    const enabled = [modeLegacyBtn, modeFlexibleBtn].filter(button => button && !button.disabled);
+    const current = enabled.indexOf(event.target);
+    if (current < 0) return;
+    event.preventDefault();
+    const direction = ['ArrowLeft', 'ArrowUp'].includes(event.key) ? -1 : 1;
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? enabled.length - 1 : (current + direction + enabled.length) % enabled.length;
+    enabled[next].click();
+    enabled[next].focus();
+  });
   addFlexPeriodBtn?.addEventListener('click', handleAddCustomFlexPeriod);
   addFlexStrikeBtn?.addEventListener('click', handleAddCustomFlexStrike);
   flexSelectAllBtn?.addEventListener('click', flexSelectAll);
@@ -1461,6 +1472,8 @@ const flexComposerState = {
 
 function setComposerMode(mode) {
   flexComposerState.mode = mode;
+  if (modeLegacyBtn) modeLegacyBtn.tabIndex = mode === 'legacy' ? 0 : -1;
+  if (modeFlexibleBtn) modeFlexibleBtn.tabIndex = mode === 'flexible' ? 0 : -1;
   if (mode === 'flexible') {
     modeFlexibleBtn?.classList.add('is-active');
     modeFlexibleBtn?.setAttribute('aria-checked', 'true');
@@ -1480,7 +1493,7 @@ function setComposerMode(mode) {
     modeLegacyBtn?.setAttribute('aria-checked', 'true');
     modeFlexibleBtn?.classList.remove('is-active');
     modeFlexibleBtn?.setAttribute('aria-checked', 'false');
-    if (legacyComposerSection) legacyComposerSection.style.display = 'block';
+    if (legacyComposerSection) legacyComposerSection.style.display = 'flex';
     if (flexibleComposerSection) flexibleComposerSection.style.display = 'none';
     updateSessionStructureCalculation();
   }
@@ -1701,7 +1714,7 @@ function handleAddCustomFlexPeriod() {
   let months = [];
   if (rawMonths) {
     months = normalizeMonthTokens(rawMonths, $('#flexPresetYear')?.value);
-    const validMonthRegex = /^\d{4}-\d{2}$/;
+    const validMonthRegex = /^\d{4}-(0[1-9]|1[0-2])$/;
     if (!months.length || !months.every(m => validMonthRegex.test(m))) {
       showToast('Delivery months must be valid months (e.g. 2027-01, 2027-02 or Jan27, Feb27)', 'error');
       return;
@@ -1886,14 +1899,13 @@ function renderFlexPeriodTags() {
   if (flexPeriodCountLabel) {
     flexPeriodCountLabel.textContent = `${flexComposerState.periods.length} periods configured`;
   }
-  flexComposerState.periods.forEach(p => {
+  RFQStructureSorting.sortPeriodsForDisplay(flexComposerState.periods).forEach(p => {
     const tag = document.createElement('span');
     tag.className = 'tenor-tag';
-    const mosCount = (p.delivery_months || []).length;
+    tag.title = `${(p.delivery_months || []).join(', ')} · ${(p.monthly_quantities_bbl || []).join(', ')} bbl/month`;
     tag.innerHTML = `
       <span style="font-weight:700;">${escHtml(p.label)}</span>
-      <span style="font-size:11px; opacity:0.8; margin-left:4px;">(${mosCount} mo${mosCount === 1 ? '' : 's'})</span>
-      <span class="tenor-tag__remove" data-pid="${escHtml(p.period_id)}" title="Remove period" aria-label="Remove ${escHtml(p.label)}">✕</span>
+      <button type="button" class="tenor-tag__remove" data-pid="${escHtml(p.period_id)}" aria-label="Remove ${escHtml(p.label)}">×</button>
     `;
     tag.querySelector('.tenor-tag__remove').addEventListener('click', () => {
       removeFlexPeriod(p.period_id);
@@ -1914,10 +1926,10 @@ function renderFlexStrikeTags() {
     const width = !isNaN(buy) && !isNaN(sell) ? (buy - sell).toFixed(2) : '—';
     const tag = document.createElement('span');
     tag.className = 'tenor-tag';
+    tag.title = `Spread width: ${width} USD/bbl`;
     tag.innerHTML = `
       <span class="font-mono" style="font-weight:700;">${escHtml(pair.buy_put_strike)} / ${escHtml(pair.sell_put_strike)}</span>
-      <span style="font-size:11px; opacity:0.8; margin-left:4px;">($${width}w)</span>
-      <span class="tenor-tag__remove" data-buy="${escHtml(pair.buy_put_strike)}" data-sell="${escHtml(pair.sell_put_strike)}" title="Remove strike pair">✕</span>
+      <button type="button" class="tenor-tag__remove" data-buy="${escHtml(pair.buy_put_strike)}" data-sell="${escHtml(pair.sell_put_strike)}" aria-label="Remove ${escHtml(pair.buy_put_strike)} / ${escHtml(pair.sell_put_strike)}">×</button>
     `;
     tag.querySelector('.tenor-tag__remove').addEventListener('click', () => {
       removeFlexStrikePair(pair.buy_put_strike, pair.sell_put_strike);
@@ -1928,7 +1940,7 @@ function renderFlexStrikeTags() {
 
 function renderFlexMatrix() {
   if (!flexMatrixContainer) return;
-  const periods = flexComposerState.periods || [];
+  const periods = RFQStructureSorting.sortPeriodsForDisplay(flexComposerState.periods);
   const pairs = flexComposerState.strikePairs || [];
 
   if (!periods.length || !pairs.length) {
@@ -1957,7 +1969,7 @@ function renderFlexMatrix() {
       <tr>
         <td>
           <div style="font-weight:700; color:var(--text-primary);">${escHtml(p.label)}</div>
-          <div style="font-size:10.5px; color:var(--text-muted);" title="${escHtml(mos)}">${(p.delivery_months || []).length} delivery months</div>
+          ${RFQStructureSorting.isStandardPeriod(p) ? '' : `<details class="composer-schedule"><summary>Custom schedule</summary><small>${escHtml(mos)}</small></details>`}
         </td>
     `;
     pairs.forEach(pair => {
@@ -1966,7 +1978,7 @@ function renderFlexMatrix() {
       tableHtml += `
         <td style="text-align:center;">
           <label class="flex-matrix-cell ${checked ? 'is-checked' : 'is-unchecked'}" style="justify-content:center;">
-            <input type="checkbox" class="flex-matrix-cb" data-key="${escHtml(key)}" ${checked ? 'checked' : ''} aria-label="Request ${escHtml(p.label)} ${escHtml(pair.buy_put_strike)}/${escHtml(pair.sell_put_strike)}">
+            <input type="checkbox" class="flex-matrix-cb" data-key="${escHtml(key)}" aria-label="Request ${escHtml(p.label)} ${escHtml(pair.buy_put_strike)}/${escHtml(pair.sell_put_strike)}" ${checked ? 'checked' : ''}>
           </label>
         </td>
       `;
@@ -2029,13 +2041,13 @@ function updatePlanningModeUI() {
 
   if (planningBbgBanner) {
     if (isV2) {
-      planningBbgBanner.style.display = 'flex';
+      planningBbgBanner.style.display = 'none';
       planningBbgBanner.innerHTML = `
         <div class="planning-mode-banner__icon">🏛️</div>
         <div class="planning-mode-banner__content">
           <div class="planning-mode-banner__title">Exact-strike benchmark review</div>
           <div class="planning-mode-banner__text">
-            Capture uses the requested strike pair and delivery months. Saved benchmarks do not activate comparison or Excel yet.
+            Capture uses the requested strike pair and delivery months. Review values before saving.
           </div>
         </div>
         <div class="planning-mode-banner__badge">Benchmark review</div>
@@ -2050,40 +2062,12 @@ function updatePlanningModeUI() {
   }
 
   if (planningSummaryBanner) {
-    if (isV2) {
-      planningSummaryBanner.style.display = 'none';
-      if (planningSummaryTableContainer) {
-        planningSummaryTableContainer.style.display = 'block';
-        if (state.lastSummaryData && (state.lastSummaryData.structure_schema_version === 2 || state.lastSummaryData.structures) && window.RFQFlexibleComparison) {
-          window.RFQFlexibleComparison.mount(planningSummaryTableContainer, state.lastSummaryData);
-        }
-      }
-    } else {
-      planningSummaryBanner.style.display = 'none';
-      if (planningSummaryTableContainer) {
-        planningSummaryTableContainer.style.display = 'none';
-        planningSummaryTableContainer.innerHTML = '';
-      }
-    }
+    planningSummaryBanner.style.display = 'none';
+    if (planningSummaryTableContainer) planningSummaryTableContainer.style.display = 'none';
   }
 
   if (planningAnalyticsBanner) {
-    if (isV2) {
-      planningAnalyticsBanner.style.display = 'flex';
-      planningAnalyticsBanner.innerHTML = `
-        <div class="planning-mode-banner__icon">📊</div>
-        <div class="planning-mode-banner__content">
-          <div class="planning-mode-banner__title">Executive Analytics — Multi-Structure Package Scoring</div>
-          <div class="planning-mode-banner__text">
-            Structure-aware pricing analytics and executive scorecard active across <strong>${structures.length} structures</strong>.
-            Slicer dropdowns dynamically filter across configured delivery periods and strike pairs.
-          </div>
-        </div>
-        <div class="planning-mode-banner__badge" style="background:rgba(16,185,129,0.15); color:#10b981; border:1px solid rgba(16,185,129,0.3);">Phase 6 Active</div>
-      `;
-    } else {
-      planningAnalyticsBanner.style.display = 'none';
-    }
+    planningAnalyticsBanner.style.display = 'none';
   }
 }
 
@@ -2145,6 +2129,8 @@ function renderPlanningStructuresCard(title, structures, periods) {
 // ================================================================
 function openSessionModal() {
   const creating = Boolean(state.isCreatingSession);
+  if (resetSessionBtn) resetSessionBtn.style.display = creating ? 'none' : '';
+  if (deleteSessionBtn) deleteSessionBtn.style.display = creating ? 'none' : '';
   sessionDate.value = state.session.date || new Date().toISOString().slice(0, 10);
   sessionDate.disabled = !creating;
   sessionDate.title = creating ? '' : 'RFQ date is immutable after creation; create a new RFQ for another date.';
@@ -2166,7 +2152,7 @@ function openSessionModal() {
       if (modeFlexibleBtn) modeFlexibleBtn.disabled = false;
       if (composerModeLockNotice) {
         composerModeLockNotice.style.display = 'flex';
-        composerModeLockNotice.textContent = '🔒 Multi-Structure Planning RFQ: Structure format is locked.';
+        composerModeLockNotice.textContent = 'RFQ type cannot be changed after creation.';
       }
       setComposerMode('flexible');
       loadExistingFlexibleStructures();
@@ -2178,7 +2164,7 @@ function openSessionModal() {
       }
       if (composerModeLockNotice) {
         composerModeLockNotice.style.display = 'flex';
-        composerModeLockNotice.textContent = '🔒 Legacy ATM Put Spread: Format is immutable. Create a + New RFQ for multi-structure planning.';
+        composerModeLockNotice.textContent = 'RFQ type cannot be changed after creation. Create a new RFQ to use exact strikes.';
       }
       setComposerMode('legacy');
     }
@@ -4596,26 +4582,35 @@ function renderDailyScoringTable(data, summaries, isGroupedMode = false, firstNo
 
 function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
   state.lastSummaryData = data;
-  if (state.session?.structure_schema_version === 2 || data?.structure_schema_version === 2) {
-    updatePlanningModeUI();
-    const tabCard = $('#summaryTab .tab-card');
-    if (tabCard) tabCard.style.display = 'none';
-    if (planningSummaryBanner) planningSummaryBanner.style.display = 'none';
-    if (planningSummaryTableContainer && window.RFQFlexibleComparison && typeof window.RFQFlexibleComparison.mount === 'function') {
-      planningSummaryTableContainer.style.display = 'block';
-      window.RFQFlexibleComparison.mount(planningSummaryTableContainer, data);
-    }
-    return;
-  }
+  const isFlexible = data?.structure_schema_version === 2;
   const tabCard = $('#summaryTab .tab-card');
   if (tabCard) tabCard.style.display = 'block';
   if (planningSummaryTableContainer) {
     planningSummaryTableContainer.style.display = 'none';
     planningSummaryTableContainer.innerHTML = '';
   }
+  const methodNote = $('#summaryMethodNote');
+  if (methodNote) methodNote.textContent = isFlexible
+    ? 'Session averages use each available structure delta once per CP, as in Excel. Coverage can differ between CPs; this is not a package price.'
+    : 'Indicative RFQ pricing. Executive Analytics separately checks matching strikes and direct quotes.';
+  $('#summaryTab').classList.toggle('summary-flexible', isFlexible);
+  const monthlyButton = $('#btnViewMonthlyCumulative');
+  if (monthlyButton) { monthlyButton.disabled = isFlexible; monthlyButton.title = isFlexible ? 'Cumulative comparison is available for Standard ATM sessions only.' : ''; }
+  if (isFlexible) {
+    $('#singleDateViewContainer').style.display = 'block';
+    $('#monthlyCumulativeViewContainer').style.display = 'none';
+    $('#btnViewSingleDate').classList.add('active');
+    monthlyButton?.classList.remove('active');
+  }
+  const exactControls = $('#exactPriceControls');
+  if (exactControls) exactControls.hidden = !isFlexible;
+  if (!isFlexible) {
+    window.RFQFlexibleComparison?.reset();
+    $('#matrixTable')?.classList.remove('exact-price-matrix', 'exact-price-matrix--legs');
+  }
 
   const rawSummaries = data.cp_summaries || [];
-  const structures = window.RFQStructureSorting.sortStructuresForDisplay(data.structures || []);
+  const structures = isFlexible ? data.structures || [] : window.RFQStructureSorting.sortStructuresForDisplay(data.structures || []);
   const totalStructures = structures.length;
   const allSummaries = getPanelSummaries(rawSummaries, totalStructures);
   const currentFilter = state.currentFilter || 'all';
@@ -4697,8 +4692,9 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
       perfHead.innerHTML = headHtml;
 
       // Metric Rows (Exact format requested by user)
-      let rBbg = '<tr><td class="metric-title" style="text-align:left;">Comp Against BBG ($/bbl)</td>';
-      let rBest = '<tr><td class="metric-title" style="text-align:left;">Comp Against Best ($/bbl)</td>';
+      let rBbg = '<tr><td class="metric-title" style="text-align:left;">Average Δ vs BBG (USD/bbl)</td>';
+      let rBest = '<tr><td class="metric-title" style="text-align:left;">Average Δ vs Best (USD/bbl)</td>';
+      let rCoverage = '<tr><td class="metric-title">Quotes / requested structures</td>';
       let rResp = '<tr><td class="metric-title" style="text-align:left;">Responsiveness (RFQ.A − RFQ.T)</td>';
       let rWon = '<tr><td class="metric-title" style="text-align:left;">Best Quote Won</td>';
       let rRank = `<tr class="rank-row"><td class="metric-title" style="text-align:left; font-weight:800; color:var(--text-primary);">Rank (${metricSortLabel(state.dailyMetricSortMode)})</td>`;
@@ -4709,13 +4705,14 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
         const formatDailyDelta = (val) => {
           if (val === null || val === undefined) return { text: '-', cls: 'delta-zero' };
           const num = Number(val);
-          if (Math.abs(num) < 0.0001) return { text: '0.00', cls: 'delta-zero' };
-          const text = (num >= 0 ? '+' : '') + num.toFixed(2);
+          if (Math.abs(num) < 0.0005) return { text: '0.000', cls: 'delta-zero' };
+          const text = (num >= 0 ? '+' : '') + num.toFixed(3);
           const cls = num <= 0 ? 'delta-neg' : 'delta-pos';
           return { text, cls };
         };
-        const dBBGFmt = formatDailyDelta(cp.avg_delta_bbg);
-        const dBestFmt = formatDailyDelta(cp.avg_delta_best);
+        const dBBGFmt = formatDailyDelta(cp.raw_avg_delta_bbg ?? cp.avg_delta_bbg);
+        const dBestFmt = formatDailyDelta(cp.raw_avg_delta_best ?? cp.avg_delta_best);
+        rCoverage += `<td class="font-mono text-center${boundaryClass}">${cp.quote_count || 0} / ${totalStructures}${isFlexible ? `<span class="quote-basis">BBG matched: ${cp.bbg_observation_count || 0}</span>` : ''}</td>`;
 
         let respClass = 'font-mono';
         if (cp.is_slow) respClass += ' resp-slow';
@@ -4734,7 +4731,7 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
       rWon += '</tr>';
       rRank += '</tr>';
 
-      perfBody.innerHTML = rBbg + rBest + rResp + rWon + rRank;
+      perfBody.innerHTML = rBbg + rBest + rCoverage + '</tr>' + rResp + rWon + rRank;
     }
   }
 
@@ -4749,6 +4746,14 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
     ? [...matrixSummaries.filter(c => c.isda_category === 'ISDA'), ...matrixSummaries.filter(c => c.isda_category !== 'ISDA')]
     : matrixSummaries;
   const firstNonIsdaMatrixIndex = isGroupedMode ? orderedMatrixSummaries.findIndex(c => c.isda_category !== 'ISDA') : -1;
+
+  if (isFlexible) {
+    window.RFQFlexibleComparison.mount({data, summaries: orderedMatrixSummaries, grouped: isGroupedMode,
+      head: matrixHead, body: matrixBody, table: $('#matrixTable'), controls: exactControls});
+    const dateBadge = $('#activeDateBadge');
+    if (dateBadge) dateBadge.textContent = rfqDateLabel(state.session);
+    return;
+  }
 
   // Build Matrix Head with CP Name AND Category Label
   let matrixHeadHtml = '';

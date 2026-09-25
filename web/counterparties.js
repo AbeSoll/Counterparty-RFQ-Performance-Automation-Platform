@@ -27,7 +27,7 @@
     <div class="cp-notice-banner">
       <span aria-hidden="true">ℹ️</span>
       <div class="cp-notice-banner__text">
-        <strong>Governance:</strong> Category & status changes apply to <em>newly created RFQs</em> from the effective date. Historical RFQs and Excel history remain sealed and immutable.
+        Changes apply to new RFQs from the effective date. Existing RFQs and Excel history stay unchanged.
       </div>
     </div>
 
@@ -108,7 +108,6 @@
               <label class="cp-field">
                 <span class="cp-label-text">
                   Stable CP Code
-                  <span class="cp-field-tip">(Primary Key)</span>
                 </span>
                 <div class="cp-input-wrap">
                   <input name="code" class="input-field mono" required maxlength="24" placeholder="e.g. MORGAN" title="Letters, numbers, slash, underscore or hyphen.">

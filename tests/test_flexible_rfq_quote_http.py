@@ -55,6 +55,30 @@ class TestExactQuoteHTTP(unittest.TestCase):
         loaded = self.manager.load_session(self.session['session_id'])
         return dict(session_id=self.session['session_id'], expected_revision_id=loaded['active_revision_id'], expected_row_version=loaded['row_version'])
 
+    def test_comparison_get_contract_is_readonly_with_optional_legs(self):
+        session, quotes = flexible_example()
+        self.manager.save_session(session, quotes)
+        stored = self.manager.load_session(session['session_id'])
+        web_app.current_session = SessionConfig.from_dict(stored['session'])
+        web_app.approved_cps = stored['approved_cps']
+        with patch('web_app.is_viewer_mode', return_value=True):
+            status, summary = self.request('/api/summary', method='GET')
+            self.assertEqual(status, 200)
+            self.assertEqual(summary['structure_schema_version'], 2)
+            self.assertEqual(len(summary['structures']), 16)
+            cp = next(c for c in summary['cp_summaries'] if c['cp_name'] == 'ANZ')
+            self.assertEqual(cp['quote_count'], 16)
+            self.assertEqual(cp['bbg_observation_count'], 1)
+            sid = session['requested_structures'][0]['structure_id']
+            status, daily = self.request('/api/dashboard?scope=daily&structure_id=' + sid, method='GET')
+            self.assertEqual(status, 200)
+            row = next(r for r in daily['rows'] if r['cp'] == 'ANZ')
+            self.assertEqual(row['calculated_net'], '2.1')
+            self.assertEqual(row['quoted_net'], '2.1')
+            self.assertEqual(row['buy_leg_premium'], '3.25')
+            self.assertEqual(row['sell_leg_premium'], '1.15')
+        self.assertEqual(stored, self.manager.load_session(session['session_id']))
+
     def parse(self, text=None):
         status, data = self.request('/api/parse', dict(self.binding(), cp_name='ANZ', raw_text=text or self.text, rfq_a='16:20:00'))
         self.assertEqual(status, 200, data)

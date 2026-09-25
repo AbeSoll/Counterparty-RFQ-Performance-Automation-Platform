@@ -37,7 +37,7 @@ class TestR4UI(unittest.TestCase):
             '💡 Input Counterparties Market Insight Score',
             'id="insightRationaleInput"',
             '⚖️ Weighted Counterparty Scoring Framework (Daily)',
-            'Executive Ranking',
+            'Session Performance Summary',
         ):
             self.assertIn(marker, self.html)
 

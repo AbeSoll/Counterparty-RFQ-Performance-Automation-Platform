@@ -11,7 +11,8 @@ const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const ctx = {window:{}, RFQStructureSorting:require(require('path').join(require('path').dirname(process.argv[1]),'structure_sorting.js'))};
 vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'),ctx);
 const api = ctx.window.RFQFlexibleComparison;
-const nodes = Object.fromEntries(['#liveExactTenor','#liveExactPair','#liveExactLegs','[data-count]'].map(x=>[x,{}]));
+const nodes = Object.fromEntries(['#liveExactTenor','#liveExactPair','[data-count]'].map(x=>[x,{}]));
+for (const id of ['#btnModeNetOnly','#btnModeShowLegs']) nodes[id] = {classList:{toggle(){}},setAttribute(){}};
 const options = {head:{}, body:{}, table:{classList:{add(){},toggle(){}}},
  controls:{querySelector:s=>nodes[s]}, grouped:false, summaries:[{cp_name:'A<script>',isda_category:'ISDA'}],
  data:{session_id:'test', periods:[{period_id:'q1',label:'Q1'},{period_id:'h1',label:'1H'}], structures:[]}};
@@ -28,13 +29,18 @@ assert(!options.body.innerHTML.includes('Buy / Upper'));
 nodes['#liveExactTenor'].onchange({target:{value:'q1'}});
 nodes['#liveExactPair'].onchange({target:{value:'72/62'}});
 assert.equal((options.body.innerHTML.match(/data-structure-id/g)||[]).length,1);
-nodes['#liveExactLegs'].onchange({target:{checked:true}});
+nodes['#btnModeShowLegs'].onclick();
 assert(options.body.innerHTML.includes('3.250'));
 assert(options.body.innerHTML.includes('1.150'));
 assert(options.body.innerHTML.includes('Buy − Sell'));
 assert(options.body.innerHTML.includes('Quoted net: 2.100'));
 assert(api.priceCell({effective_net:'0',quoted_net:'0'}).includes('Leg breakdown not supplied'));
 assert(api.priceCell({effective_net:'2.1',calculated_net:'2.1'}).includes('Calculated'));
+const mismatch = api.priceCell({effective_net:'2.2',quoted_net:'2.2',calculated_net:'2.1',buy_leg_premium:'3.25',sell_leg_premium:'1.15',arithmetic_status:'mismatch'});
+assert(mismatch.includes('Net differs'));
+assert(mismatch.includes('Buy − Sell: 2.100'));
+assert(mismatch.includes('Quoted net: 2.200'));
+assert(api.priceCell({effective_net:'2.1',quoted_net:'2.1',buy_leg_premium:'3.25'}).includes('Buy / Upper: 3.250'));
 assert.equal(JSON.stringify(options.data),original); // filters never recalculate summary
 api.mount(options); // refresh preserves selection
 assert.equal((options.body.innerHTML.match(/data-structure-id/g)||[]).length,1);

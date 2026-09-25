@@ -7,6 +7,34 @@ WEB = Path(__file__).resolve().parents[1] / 'web'
 
 
 class TestRFQSetupUI(unittest.TestCase):
+    def test_merged_app_uses_new_comparison_contract_and_matching_versions(self):
+        import re
+        app = (WEB / 'app.js').read_text(encoding='utf-8')
+        server = (WEB.parent / 'web_app.py').read_text(encoding='utf-8')
+        self.assertIn('RFQFlexibleComparison.mount({data, summaries:', app)
+        self.assertNotIn('RFQFlexibleComparison.mount(planningSummaryTableContainer', app)
+        self.assertIn('insight_scores=insight_scores', server)
+        self.assertEqual(re.search(r"FRONTEND_VERSION = '([^']+)'", app)[1],
+                         re.search(r'DEPLOYMENT_VERSION = "([^"]+)"', server)[1])
+
+    def test_gemini_month_normalization_kept_in_recovered_composer(self):
+        script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const app=fs.readFileSync(process.argv[1],'utf8');
+const source=app.slice(app.indexOf('function normalizeMonthTokens('),app.indexOf('function handleAddCustomFlexPeriod('));
+const context={}; vm.runInNewContext(source,context);
+const actual=Array.from(context.normalizeMonthTokens('July, Jan27; March 2027-02, January, 7/2027','2027'));
+assert.deepEqual(actual,['2027-01','2027-02','2027-03','2027-07']);
+const handle=app.slice(app.indexOf('function handleAddCustomFlexPeriod('),app.indexOf('function handleAddCustomFlexStrike('));
+assert(handle.includes('normalizeMonthTokens(rawMonths'));
+const invalidContext={newFlexPeriodLabel:{value:'Invalid'},newFlexPeriodMonths:{value:'2027-13'},newFlexPeriodQty:{value:'500000'},
+ $:()=>({value:'2027'}),showToast:()=>invalidContext.rejected=true,addFlexPeriod:()=>{throw Error('Invalid month accepted');}};
+vm.runInNewContext(source+'\n'+handle,invalidContext);
+invalidContext.handleAddCustomFlexPeriod(); assert(invalidContext.rejected);
+'''
+        result = subprocess.run(['node', '-e', script, str(WEB / 'app.js')], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_accessible_setup_and_shared_disclosures(self):
         html = (WEB / 'index.html').read_text(encoding='utf-8')
         app = (WEB / 'app.js').read_text(encoding='utf-8')
@@ -53,6 +81,22 @@ assert(row('custom').includes('Winter &lt;test&gt;'));
 assert(output.includes('DD/MM/YYYY HH:MM:SS'));
 assert.equal((output.match(/data-field="valuation_at"/g)||[]).length,5);
 assert.equal(JSON.stringify(session),original);
+assert(output.includes('bbg-pathway-card--primary'));
+assert(output.includes('bbg-pathway-card--secondary'));
+assert(output.includes('python bbg_ovml_bot.py run-job job.json'));
+assert(output.includes('data-import-trigger'));
+assert(nodes['[data-run]'].disabled); // no selected rows in this DOM double
+root.querySelector('[data-ready]').checked=true; root.onchange({target:{matches:()=>false}});
+assert(nodes['[data-run]'].disabled); // readiness alone is insufficient
+const selectedRows=Array.from({length:101},()=>({querySelector:()=>({checked:true})}));
+root.querySelectorAll=s=>s==='tbody tr'?selectedRows:[];
+root.onchange({target:{matches:()=>false}});
+assert(nodes['[data-run]'].disabled); // batch limit
+selectedRows.pop(); root.onchange({target:{matches:()=>false}});
+assert(!nodes['[data-run]'].disabled);
+api.mount(root,{context:{session_id:'test',revision:2},session,readOnly:true});
+assert(nodes['[data-run]'].disabled);
+assert(nodes['[data-import-trigger]'].disabled);
 '''
         result = subprocess.run(['node', '-e', script, str(WEB)], capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

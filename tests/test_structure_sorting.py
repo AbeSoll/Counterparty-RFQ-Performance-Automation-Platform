@@ -66,6 +66,28 @@ var original = JSON.stringify(structures);
 var sorted = RFQStructureSorting.sortStructuresForDisplay(structures);
 assertEqual(sorted.map(function (structure) { return structure.tenor + '|' + structure.band; }), EXPECTED, 'business display order');
 assertEqual(JSON.stringify(structures), original, 'stored structure order');
+assertEqual(RFQStructureSorting.sortTenors(["Cal'27", "2h27", "Q1 '27", "H127", "Jan27", "Q427", "Cal26"]),
+  ["Cal26", "Jan27", "Q1 '27", "Q427", "H127", "2h27", "Cal'27"], 'months then quarters then halves then Cal per year');
+var periods = [
+ {period_id:'cal', label:"Cal'27", delivery_months:['2027-01']},
+ {period_id:'h2', label:'2H27', delivery_months:['2027-07']},
+ {period_id:'q1', label:'Q127', delivery_months:['2027-01','2027-02','2027-03']},
+ {period_id:'h1', label:'1H27', delivery_months:['2027-01']}
+];
+var beforePeriods = JSON.stringify(periods);
+assertEqual(RFQStructureSorting.sortPeriodsForDisplay(periods).map(function(p){return p.period_id;}), ['q1','h1','h2','cal'], 'period order');
+var exact = [{structure_id:'a',period_id:'cal',buy_put_strike:'72',sell_put_strike:'62'},
+ {structure_id:'b',period_id:'q1',buy_put_strike:'79',sell_put_strike:'69'},
+ {structure_id:'c',period_id:'q1',buy_put_strike:'72',sell_put_strike:'65'},
+ {structure_id:'d',period_id:'q1',buy_put_strike:'72',sell_put_strike:'62'}];
+var beforeExact = JSON.stringify(exact);
+assertEqual(RFQStructureSorting.sortExactStructuresForDisplay(exact, periods).map(function(s){return s.structure_id;}), ['d','c','b','a'], 'exact identities and strikes');
+assertEqual(JSON.stringify(exact), beforeExact, 'exact stored order unchanged');
+assertEqual(JSON.stringify(periods), beforePeriods, 'period stored order unchanged');
+assertEqual(RFQStructureSorting.isStandardPeriod(periods[2]), true, 'standard quarter needs no repeated months');
+assertEqual(RFQStructureSorting.isStandardPeriod(periods[0]), false, 'partial Cal must retain custom schedule');
+assertEqual(RFQStructureSorting.isStandardPeriod({label:'Jan27',delivery_months:['2027-02']}), false, 'mislabelled month must retain schedule');
+assertEqual(RFQStructureSorting.isStandardPeriod({label:'Winter27',delivery_months:['2027-01']}), false, 'custom label must retain schedule');
 """.replace("STRUCTURES", json.dumps(structures)).replace("EXPECTED", json.dumps(expected))
 
         sorting_path = WEB / "structure_sorting.js"

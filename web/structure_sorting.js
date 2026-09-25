@@ -14,7 +14,7 @@
   var UNKNOWN_VALUE = Number.MAX_SAFE_INTEGER || 9007199254740991;
 
   function tenorSortKey(tenor) {
-    var value = String(tenor || '').trim();
+    var value = String(tenor || '').trim().replace(/[\s'’]/g, '');
     var month = value.match(/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(\d{2}|\d{4})$/i);
     if (month) {
       var yr = Number(month[2]);
@@ -27,6 +27,17 @@
       var yr = Number(quarter[2]);
       yr = yr < 100 ? 2000 + yr : yr;
       return [0, yr, 1, Number(quarter[1]), value.toLowerCase()];
+    }
+
+    var half = value.match(/^(?:([12])H|H([12]))(\d{2}|\d{4})$/i);
+    if (half) {
+      var yr = Number(half[3]);
+      return [0, yr < 100 ? 2000 + yr : yr, 2, Number(half[1] || half[2]), value.toLowerCase()];
+    }
+    var calendar = value.match(/^(?:Cal|C)(\d{2}|\d{4})$/i);
+    if (calendar) {
+      var yr = Number(calendar[1]);
+      return [0, yr < 100 ? 2000 + yr : yr, 4, 0, value.toLowerCase()];
     }
 
     return [1, UNKNOWN_VALUE, 0, 0, value.toLowerCase()];
@@ -66,61 +77,43 @@
     return (structures || []).slice().sort(compareStructures);
   }
 
-  function isStandardPeriod(period) {
-    if (!period) return false;
-    var label = String(period.label || '').trim().replace(/[\s'’]/g, '');
-    var months = period.delivery_months || [];
-    if (/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(\d{2}|\d{4})$/i.test(label) && months.length === 1) return true;
-    if (/^Q[1-4](\d{2}|\d{4})$/i.test(label) && months.length === 3) return true;
-    if (/^(?:[12]H|H[12])(\d{2}|\d{4})$/i.test(label) && months.length === 6) return true;
-    if (/^(?:Cal|C)(\d{2}|\d{4})$/i.test(label) && months.length === 12) return true;
-    return false;
+  // Display order only. Never mutate revision-bound schedules, IDs or stored rows.
+  function periodKey(period) {
+    var key = tenorSortKey(period.label);
+    if (key[0] === 0) return key;
+    var first = (period.delivery_months || []).slice().sort()[0] || '';
+    return [0, Number(first.slice(0, 4)) || UNKNOWN_VALUE, 3, first, String(period.label || '')];
   }
-
-  function periodSortKey(period) {
-    if (!period) return [1, UNKNOWN_VALUE, 0, 0, ''];
-    var label = String(period.label || '').trim().replace(/[\s'’]/g, '');
-    var months = (period.delivery_months || []).slice().sort();
-    var first = months[0] || '9999-99';
-    var ym = first.split('-');
-    var yr = Number(ym[0]) || 2099;
-    var m = Number(ym[1]) || 12;
-    var len = months.length;
-    var isCal = len === 12 || /^(?:Cal|C)/i.test(label);
-    var isStd = isStandardPeriod(period);
-    // 1: Standard sub-annual periods (Q1, 1H, 2H etc.)
-    // 2: Custom periods
-    // 3: Cal (Full annual strip)
-    var group = isCal ? 3 : (isStd ? 1 : 2);
-    return [0, yr, group, m, len, label.toLowerCase()];
-  }
-
-  function comparePeriods(a, b) {
-    var ka = periodSortKey(a), kb = periodSortKey(b);
-    for (var i = 0; i < ka.length; i++) {
-      if (ka[i] < kb[i]) return -1;
-      if (ka[i] > kb[i]) return 1;
+  function comparePeriods(left, right) {
+    var a = periodKey(left), b = periodKey(right);
+    for (var i = 0; i < a.length; i += 1) {
+      if (a[i] < b[i]) return -1;
+      if (a[i] > b[i]) return 1;
     }
     return 0;
   }
-
   function sortPeriodsForDisplay(periods) {
     return (periods || []).slice().sort(comparePeriods);
   }
-
   function sortExactStructuresForDisplay(structures, periods) {
-    var pMap = new Map((periods || []).map(function (p) { return [p.period_id, p]; }));
+    var byId = {};
+    (periods || []).forEach(function (p) { byId[p.period_id] = p; });
     return (structures || []).slice().sort(function (a, b) {
-      var pa = pMap.get(a.period_id) || { period_id: a.period_id, label: a.period_id, delivery_months: a.delivery_months };
-      var pb = pMap.get(b.period_id) || { period_id: b.period_id, label: b.period_id, delivery_months: b.delivery_months };
-      var pc = comparePeriods(pa, pb);
-      if (pc) return pc;
-      var buyDiff = Number(b.buy_put_strike || 0) - Number(a.buy_put_strike || 0);
-      if (buyDiff !== 0) return buyDiff;
-      var sellDiff = Number(b.sell_put_strike || 0) - Number(a.sell_put_strike || 0);
-      if (sellDiff !== 0) return sellDiff;
-      return String(a.structure_id || '').localeCompare(String(b.structure_id || ''));
+      var order = comparePeriods(byId[a.period_id] || {label:a.period_label}, byId[b.period_id] || {label:b.period_label});
+      return order || Number(a.buy_put_strike) - Number(b.buy_put_strike) || Number(a.sell_put_strike) - Number(b.sell_put_strike);
     });
+  }
+  function isStandardPeriod(period) {
+    var key = tenorSortKey(period.label);
+    if (key[0] !== 0) return false;
+    var count = key[2] === 0 ? 1 : key[2] === 1 ? 3 : key[2] === 2 ? 6 : 12;
+    var start = key[2] === 0 ? key[3] + 1 : key[2] === 1 ? (key[3] - 1) * 3 + 1 : key[2] === 2 ? (key[3] - 1) * 6 + 1 : 1;
+    var months = (period.delivery_months || []).slice().sort();
+    if (months.length !== count) return false;
+    for (var i = 0; i < count; i += 1) {
+      if (months[i] !== key[1] + '-' + ('0' + (start + i)).slice(-2)) return false;
+    }
+    return true;
   }
 
   return {
@@ -130,10 +123,8 @@
     bandSortValue: bandSortValue,
     compareStructures: compareStructures,
     sortStructuresForDisplay: sortStructuresForDisplay,
-    isStandardPeriod: isStandardPeriod,
-    comparePeriods: comparePeriods,
     sortPeriodsForDisplay: sortPeriodsForDisplay,
-    sortExactStructuresForDisplay: sortExactStructuresForDisplay
+    sortExactStructuresForDisplay: sortExactStructuresForDisplay,
+    isStandardPeriod: isStandardPeriod
   };
 }));
-

@@ -11,8 +11,8 @@ window.RFQFlexibleComparison = (() => {
     if (!row) return '<span class="text-muted">—</span>';
     const net = benchmark ? row.net_premium : row.effective_net;
     const supplied = benchmark ? row.net_premium : row.quoted_net;
-    const buyLeg = benchmark ? row.buy_leg_premium : row.buy_leg_premium;
-    const sellLeg = benchmark ? row.sell_leg_premium : row.sell_leg_premium;
+    const buyLeg = row.buy_leg_premium;
+    const sellLeg = row.sell_leg_premium;
     const derived = !present(supplied) && present(net);
     const mismatch = row.arithmetic_status === 'mismatch';
     const deltaBbg = row.delta_vs_bbg ? ` | Δ vs BBG: ${row.delta_vs_bbg}` : '';
@@ -35,12 +35,13 @@ window.RFQFlexibleComparison = (() => {
           <span class="leg-pill leg-sell" title="Lower Put (Sold)">${money(sellLeg)}</span>
           <span style="position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0);">Buy − Sell</span>
         </div>`;
-        if (present(supplied)) {
-          html += `<div class="matrix-quoted-note text-muted font-mono" style="font-size:9.5px; margin-top:1px;">Quoted net: ${money(supplied)}</div>`;
-        }
+        html += `<span class="quote-basis">Buy − Sell: ${money(row.calculated_net)}</span>`;
       } else {
+        if (present(buyLeg)) html += `<span class="quote-basis">Buy / Upper: ${money(buyLeg)}</span>`;
+        if (present(sellLeg)) html += `<span class="quote-basis">Sell / Lower: ${money(sellLeg)}</span>`;
         html += `<div class="matrix-leg-math text-muted" style="font-size:9.5px; margin-top:3px;">Leg breakdown not supplied</div>`;
       }
+      if (present(supplied)) html += `<span class="quote-basis">Quoted net: ${money(supplied)}</span>`;
     }
     html += '</div>';
     return html;
@@ -76,6 +77,8 @@ window.RFQFlexibleComparison = (() => {
     if (btnNet && btnLegs) {
       btnNet.classList.toggle('active', !showLegs);
       btnLegs.classList.toggle('active', showLegs);
+      btnNet.setAttribute('aria-pressed', String(!showLegs));
+      btnLegs.setAttribute('aria-pressed', String(showLegs));
     }
   }
 
@@ -89,7 +92,7 @@ window.RFQFlexibleComparison = (() => {
     if (!pairs.includes(pair)) pair = '';
     controls.hidden = false;
     controls.innerHTML = `
-      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin-bottom:12px; padding:8px 12px; background:var(--surface-sunken, rgba(0,0,0,0.15)); border-radius:8px; border:1px solid var(--border-subtle, rgba(255,255,255,0.06));">
+      <div class="exact-comparison-toolbar">
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
           <label style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px;">
             Tenor:
@@ -105,18 +108,14 @@ window.RFQFlexibleComparison = (() => {
               ${pairs.map(p => `<option value="${esc(p)}" ${p === pair ? 'selected' : ''}>${esc(p)}</option>`).join('')}
             </select>
           </label>
-          <label class="exact-price-toggle" style="display:inline-flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
-            <input type="checkbox" id="liveExactLegs" ${showLegs ? 'checked' : ''}>
-            <span>Show leg prices (Upper − Lower)</span>
-          </label>
-          <div class="pill-group" style="display:inline-flex;">
-            <button type="button" class="pill-btn ${!showLegs ? 'active' : ''}" id="btnModeNetOnly" style="font-size:11px; padding:3px 10px;">💵 Net Off Only</button>
-            <button type="button" class="pill-btn ${showLegs ? 'active' : ''}" id="btnModeShowLegs" style="font-size:11px; padding:3px 10px;">📊 Net Off &amp; Legs</button>
+          <div class="pill-group" role="group" aria-label="Price display">
+            <button type="button" class="pill-btn ${!showLegs ? 'active' : ''}" id="btnModeNetOnly" aria-pressed="${!showLegs}">Net only</button>
+            <button type="button" class="pill-btn ${showLegs ? 'active' : ''}" id="btnModeShowLegs" aria-pressed="${showLegs}">Net &amp; legs</button>
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:10px;">
           <span data-count class="text-muted font-mono" style="font-size:11.5px;" role="status"></span>
-          <span style="font-size:11px; color:var(--text-muted);">USD/bbl · Net = Upper Put − Lower Put</span>
+          <span class="exact-price-help">USD/bbl · Buy − Sell. Filters affect this table only.</span>
         </div>
       </div>
     `;

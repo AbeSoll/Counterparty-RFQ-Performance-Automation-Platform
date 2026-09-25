@@ -11,6 +11,7 @@ if str(Path(__file__).parent) not in sys.path:
 from flexible_rfq_helpers import flexible_example
 from rfq_platform.application.flexible_comparison import (
     calculate_flexible_summary,
+    flexible_dashboard_metrics,
     compare_structure,
     format_delta,
 )
@@ -31,6 +32,50 @@ class TestFlexibleComparison(unittest.TestCase):
         self.assertEqual(format_delta(Decimal("0.00")), "+0.00")
         self.assertEqual(format_delta(Decimal("0.15")), "+0.15")
         self.assertEqual(format_delta(Decimal("-0.25")), "-0.25")
+
+    def test_session_average_uses_structure_deltas_and_reports_coverage(self):
+        ids = [s['structure_id'] for s in self.session['requested_structures']]
+        self.session['benchmarks'] = [dict(structure_id=ids[0], net_premium='1.7'),
+                                      dict(structure_id=ids[1], net_premium='5')]
+        approved = {'ANZ': {'quotes': [dict(structure_id=ids[0], net_premium='1.83'),
+                                      dict(structure_id=ids[1], net_premium='5.2'),
+                                      dict(structure_id=ids[2], net_premium='3')]},
+                    'CITI': {'quotes': [dict(structure_id=ids[0], net_premium='1.79')]}}
+        summary = calculate_flexible_summary(self.session, approved)
+        anz = next(c for c in summary['cp_summaries'] if c['cp_name'] == 'ANZ')
+        self.assertAlmostEqual(anz['raw_avg_delta_bbg'], .165)  # mean(.13, .20), not mean premiums
+        self.assertEqual(anz['bbg_observation_count'], 2)  # missing benchmark is not zero
+        self.assertEqual(anz['quote_count'], 3)
+        self.assertEqual(anz['requested_quote_count'], 16)
+        self.assertAlmostEqual(anz['raw_avg_delta_best'], .04 / 3)
+
+    def test_equal_quotes_share_rank_and_best_count(self):
+        sid = self.structure.structure_id
+        quotes = {cp: {'quotes': [dict(structure_id=sid, net_premium=net)]}
+                  for cp, net in [('ANZ','2'), ('CITI','2'), ('MSCG','2.01')]}
+        summary = calculate_flexible_summary(self.session, quotes)
+        rows = summary['structures'][0]['leaderboard']
+        self.assertEqual([r['rank'] for r in rows], [1,1,3])
+        self.assertEqual([r['is_best'] for r in rows], [True,True,False])
+        self.assertEqual(summary['best_quotes'][sid]['best_cps'], ['ANZ','CITI'])
+        self.assertTrue(summary['best_quotes'][sid]['is_shared_win'])
+        daily = flexible_dashboard_metrics(self.session, quotes, {'structure_id': sid})
+        self.assertEqual(daily['best_cps'], ['ANZ', 'CITI'])
+
+    def test_leg_calculation_never_relabels_supplied_net_or_invents_legs(self):
+        sid = self.structure.structure_id
+        rows = compare_structure(self.structure, self.period, {
+            'ANZ': {'quotes': [dict(structure_id=sid, buy_leg_premium='0.3', sell_leg_premium='0.2')]},
+            'CITI': {'quotes': [dict(structure_id=sid, net_premium='0')]},
+            'MSCG': {'quotes': [dict(structure_id=sid, buy_leg_premium='0', sell_leg_premium='0')]},
+        })['leaderboard']
+        by_cp = {r['cp_name']: r for r in rows}
+        self.assertEqual(by_cp['ANZ']['calculated_net'], '0.1')
+        self.assertIsNone(by_cp['ANZ']['quoted_net'])
+        self.assertEqual(by_cp['CITI']['effective_net'], '0')
+        self.assertIsNone(by_cp['CITI']['calculated_net'])
+        self.assertIsNone(by_cp['CITI']['buy_leg_premium'])
+        self.assertEqual(by_cp['MSCG']['effective_net'], '0')
 
     def test_single_structure_ranking_lowest_net_wins(self):
         # 3 CPs: CITI (1.75), ANZ (1.70), SCBB (1.80)
