@@ -30,7 +30,6 @@ from analytics_engine import (
     session_cps,
 )
 from rfq_platform.domain.counterparties import session_category
-from rfq_platform.domain.rules import CANONICAL_CPS
 from rfq_platform.domain.structures import (
     DeliveryPeriod,
     PutSpreadStructure,
@@ -499,7 +498,7 @@ def flexible_dashboard_metrics(
             "rfqs": 1,
             "rows": [],
             "observations": [],
-            "active_pairwise_cps": list(CANONICAL_CPS),
+            "active_pairwise_cps": session_cps(session, approved_map),
             "pairwise": {},
             "overlap_matrix": {},
             "method_note": "Multi-structure planning RFQs evaluate exact-strike options; select Single RFQ Comparison mode to analyze active structures.",
@@ -548,7 +547,7 @@ def flexible_dashboard_metrics(
 
     # Build panel rows for daily view
     candidate_map = {c["cp_name"]: c for c in comp.get("leaderboard", [])}
-    panel_cps = sorted(dict.fromkeys(list(approved_map.keys()) + list(CANONICAL_CPS)))
+    panel_cps = session_cps(session, approved_map)
 
     rows = []
     for cp_name in panel_cps:

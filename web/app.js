@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.25.2';
+const FRONTEND_VERSION = '2026.09.25.3';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -4252,28 +4252,55 @@ function handleLoadApprovedCP(cpName) {
 // ================================================================
 // Summary & Comparison Matrix Tab
 // ================================================================
+let summaryRequestSequence = 0;
+let monthlyRequestSequence = 0;
+window.addEventListener('rfq-analysis-beforechange', event => {
+  if (state.insightDirtyCPs.size) {
+    event.preventDefault();
+    showToast('Save your unsaved FO Insight ratings before changing the CP filter.', 'info');
+  }
+});
+window.addEventListener('rfq-analysis-change', () => {
+  state.lastSummaryData = null;
+  state.lastMonthlyData = null;
+  state.analyticsData = null;
+  loadSummaryMatrix();
+  if ($('#analyticsTab')?.classList.contains('active')) renderAnalyticsDashboard();
+});
+
 async function loadSummaryMatrix() {
+  const sequence = ++summaryRequestSequence;
+  const scopeVersion = window.RFQAnalysisScope?.revision();
+  const sessionId = state.session.session_id;
+  const isCurrent = () => sequence === summaryRequestSequence && sessionId === state.session.session_id && scopeVersion === window.RFQAnalysisScope?.revision();
+  $('#summaryTab')?.classList.add('analysis-pending');
+  $('#summaryTab')?.classList.remove('analysis-error');
   try {
-    const sessionId = state.session.session_id;
     const detailRequest = sessionId
       ? rfqFetch(`/api/insight-ratings?session_id=${encodeURIComponent(sessionId)}`)
       : Promise.resolve(null);
-    const [res, detailRes] = await Promise.all([rfqFetch('/api/summary'), detailRequest]);
+    const [res, detailRes] = await Promise.all([rfqFetch(window.RFQAnalysisScope?.url('/api/summary') || '/api/summary'), detailRequest]);
     const data = await res.json();
+    const detail = detailRes?.ok ? await detailRes.json() : null;
+    if (!isCurrent()) return;
     if (!res.ok || data.error) {
       throw new Error(data.detail || data.error || `Summary API failed (${res.status})`);
     }
-    if (detailRes?.ok) {
-      const detail = await detailRes.json();
+    if (detail) {
       state.insightRatings = detail.ratings || {};
     }
     state.insightDirtyCPs.clear();
     if (insightRationaleInput) insightRationaleInput.value = '';
     if (insightSaveStatus) insightSaveStatus.textContent = 'No unsaved changes';
     state.analyticsData = data;
+    window.RFQAnalysisScope?.learn(data.analysis_scope, 'summary');
     renderSummaryDashboard(data);
   } catch (e) {
+    if (!isCurrent()) return;
+    $('#summaryTab')?.classList.add('analysis-error');
     showToast('Failed to load summary matrix: ' + e.message, 'error');
+  } finally {
+    if (isCurrent()) $('#summaryTab')?.classList.remove('analysis-pending');
   }
 }
 
@@ -4972,6 +4999,13 @@ function initViewModeSwitcher() {
 }
 
 async function loadMonthlyCumulativeSummary() {
+  const sequence = ++monthlyRequestSequence;
+  const scopeVersion = window.RFQAnalysisScope?.revision();
+  const sessionId = state.session.session_id;
+  const isCurrent = () => sequence === monthlyRequestSequence && scopeVersion === window.RFQAnalysisScope?.revision() && sessionId === state.session.session_id;
+  const container = $('#monthlyCumulativeViewContainer');
+  container?.classList.add('analysis-pending');
+  container?.classList.remove('analysis-error');
   syncCumulativeScopeControls();
   const request = cumulativeRequestState();
 
@@ -4985,8 +5019,10 @@ async function loadMonthlyCumulativeSummary() {
     params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
   }
   try {
-    const res = await rfqFetch(`/api/monthly-summary?${params.toString()}`);
+    const path = `/api/monthly-summary?${params.toString()}`;
+    const res = await rfqFetch(window.RFQAnalysisScope?.url(path) || path);
     const data = await res.json();
+    if (!isCurrent()) return;
     if (!res.ok || data.error) {
       throw new Error(data.error || `Monthly summary failed (${res.status})`);
     }
@@ -4997,9 +5033,14 @@ async function loadMonthlyCumulativeSummary() {
         state.monthlyAvailableSessions.map(session => session.session_id)
       );
     }
+    window.RFQAnalysisScope?.learn(data.analysis_scope, 'monthly');
     renderMonthlyCumulativeDashboard(data);
   } catch (e) {
+    if (!isCurrent()) return;
+    container?.classList.add('analysis-error');
     showToast('Failed to load monthly summary: ' + e.message, 'error');
+  } finally {
+    if (isCurrent()) container?.classList.remove('analysis-pending');
   }
 }
 

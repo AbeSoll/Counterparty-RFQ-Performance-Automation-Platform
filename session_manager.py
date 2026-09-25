@@ -214,6 +214,7 @@ class SessionManager:
         date_to: Optional[str] = None,
         selected_session_ids: Optional[Iterable[str]] = None,
         include_synthetic: bool = True,
+        excluded_cps: Iterable[str] = (),
     ) -> Dict[str, Any]:
         scope = str(scope or "monthly").strip().lower()
         if scope not in {"monthly", "ytd", "custom"}:
@@ -270,6 +271,7 @@ class SessionManager:
             period_label=period_label,
             date_from=range_from,
             date_to=range_to,
+            excluded_cps=excluded_cps,
         )
         # Always expose the full in-range RFQ catalogue so unchecked dates
         # remain visible while the calculation uses only the selection.
@@ -290,7 +292,7 @@ class SessionManager:
         ]
         selection = {sid:p['active_revision_id'] for sid,p in sessions.items() if sid in insight_ids}
         result['revision_selection'] = selection
-        result['report_id'] = self.repository.record_report(selection, {'scope':scope,'date_from':range_from,'date_to':range_to,'include_synthetic':include_synthetic}, result)
+        result['report_id'] = self.repository.record_report(selection, {'scope':scope,'date_from':range_from,'date_to':range_to,'include_synthetic':include_synthetic,'excluded_cps':sorted(excluded_cps)}, result)
         return result
 
     def save_insight_scores(

@@ -89,7 +89,7 @@ HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.25.2"
+DEPLOYMENT_VERSION = "2026.09.25.3"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -898,6 +898,17 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._handle_get_summary()
 
         if path == "/api/dashboard":
+            from rfq_platform.application.analysis_scope import excluded_from_query, project_payload, scope_metadata
+            query = parse_qs(urlparse(self.path).query)
+            excluded = excluded_from_query(query)
+            original = session_manager.load_session(current_session.session_id) or {
+                'session': current_session.to_dict(), 'approved_cps': approved_cps}
+            payload = project_payload(original, excluded)
+
+            def respond_scoped(result, originals=None):
+                result['analysis_scope'] = scope_metadata(originals if originals is not None else [original], excluded)
+                return self._json_response(result)
+
             is_schema_v2 = (
                 getattr(current_session, "_structure_contract", None) is not None
                 or getattr(current_session, "structure_schema_version", None) == 2
@@ -910,24 +921,20 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
             if is_schema_v2:
                 from rfq_platform.application.flexible_comparison import flexible_dashboard_metrics
-                query = parse_qs(urlparse(self.path).query)
-                stored = session_manager.load_session(current_session.session_id)
-                sess = stored['session'] if stored else current_session.to_dict()
-                cps = stored['approved_cps'] if stored else approved_cps
+                sess = payload['session']
+                cps = payload['approved_cps']
                 result = flexible_dashboard_metrics(sess, cps, query)
-                return self._json_response(result)
+                return respond_scoped(result)
             from dashboard_metrics import comparison, history, history_combined, package_summary
             query = parse_qs(urlparse(self.path).query)
             tenor = query.get('tenor', [''])[0]
             band = query.get('band', ['-5'])[0]
-            stored = session_manager.load_session(current_session.session_id)
-            payload = stored or {'session': current_session.to_dict(), 'approved_cps': approved_cps}
             if query.get('scope', ['daily'])[0] == 'package':
                 tenor_scope = query.get('tenor_scope', ['monthly'])[0]
                 bands = query.get('bands', [band])[0].split(',')
                 if tenor_scope not in {'monthly', 'quarterly', 'all'}:
                     return self._json_response({'error': 'tenor_scope must be monthly, quarterly, or all'}, status=400)
-                return self._json_response(package_summary(payload, tenor_scope, bands))
+                return respond_scoped(package_summary(payload, tenor_scope, bands))
             if query.get('scope', ['daily'])[0] == 'history':
                 try:
                     start = datetime.strptime(query.get('from', [''])[0], '%Y-%m-%d').date()
@@ -935,12 +942,14 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     if start > end:
                         raise ValueError('Start date must precede end date')
                     sessions = session_manager.repository.list_range(start.isoformat(), end.isoformat())
+                    originals = list(sessions.values())
+                    sessions = {sid: project_payload(p, excluded) for sid, p in sessions.items()}
                     if tenor in {'monthly', 'quarterly'}:
-                        return self._json_response(history_combined(sessions, tenor, band))
-                    return self._json_response(history(sessions, tenor, band))
+                        return respond_scoped(history_combined(sessions, tenor, band), originals)
+                    return respond_scoped(history(sessions, tenor, band), originals)
                 except ValueError as exc:
                     return self._json_response({'error': str(exc)}, status=400)
-            return self._json_response(comparison(payload, tenor, band))
+            return respond_scoped(comparison(payload, tenor, band))
 
         if path == "/api/monthly-summary":
             return self._handle_get_monthly_summary()
@@ -2075,6 +2084,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_get_summary(self):
         """GET /api/summary — calculate the active session using canonical rules."""
+        from rfq_platform.application.analysis_scope import excluded_from_query, project_payload, scope_metadata
+        query = parse_qs(urlparse(self.path).query)
+        excluded = excluded_from_query(query)
+        stored = session_manager.load_session(current_session.session_id)
+        original = stored or {'session': current_session.to_dict(), 'approved_cps': approved_cps}
+        scoped = project_payload(original, excluded)
+        analysis_scope = scope_metadata([original], excluded)
         is_schema_v2 = (
             getattr(current_session, "_structure_contract", None) is not None
             or getattr(current_session, "structure_schema_version", None) == 2
@@ -2087,11 +2103,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if is_schema_v2:
             from rfq_platform.application.flexible_comparison import calculate_flexible_summary
-            stored = session_manager.load_session(current_session.session_id)
-            sess = stored['session'] if stored else current_session.to_dict()
-            cps = stored['approved_cps'] if stored else approved_cps
+            sess = scoped['session']
+            cps = scoped['approved_cps']
             insight_scores = session_manager.load_insight_scores(current_session.session_id) or (stored or {}).get('insight_ratings', {})
             result = calculate_flexible_summary(sess, cps, insight_scores=insight_scores)
+            result['analysis_scope'] = analysis_scope
             return self._json_response(result)
         try:
             query = parse_qs(urlparse(self.path).query)
@@ -2099,14 +2115,15 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             stored = session_manager.load_session(current_session.session_id)
             insight_scores = (stored or {}).get('insight_ratings',{})
             result = calculate_session_summary(
-                stored['session'] if stored else current_session.to_dict(),
-                stored['approved_cps'] if stored else approved_cps,
+                scoped['session'],
+                scoped['approved_cps'],
                 include_synthetic=include_synthetic,
                 insight_scores=insight_scores,
             )
+            result['analysis_scope'] = analysis_scope
             if stored:
                 result['revision_selection']={current_session.session_id:stored['active_revision_id']}
-                result['report_id']=session_manager.repository.record_report(result['revision_selection'],{'scope':'daily','include_synthetic':include_synthetic},result)
+                result['report_id']=session_manager.repository.record_report(result['revision_selection'],{'scope':'daily','include_synthetic':include_synthetic,'excluded_cps':sorted(excluded)},result)
             return self._json_response(result)
         except Exception as exc:
             import traceback
@@ -2127,6 +2144,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         """GET cumulative analytics for monthly, YTD, or custom date scopes."""
         try:
             query = parse_qs(urlparse(self.path).query)
+            from rfq_platform.application.analysis_scope import excluded_from_query
             month_str = query.get("month", [""])[0]
             if not month_str:
                 month_str = current_session.date[:7] if current_session.date else datetime.now().strftime("%Y-%m")
@@ -2147,6 +2165,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 date_to=date_to,
                 selected_session_ids=selected_ids or None,
                 include_synthetic=include_synthetic,
+                excluded_cps=excluded_from_query(query),
             )
             return self._json_response(metrics)
         except ValueError as exc:

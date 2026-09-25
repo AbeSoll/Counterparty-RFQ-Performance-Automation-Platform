@@ -54,7 +54,9 @@ invalidContext.handleAddCustomFlexPeriod(); assert(invalidContext.rejected);
         script = r'''
 const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert');
 const sorting=require(path.join(process.argv[1],'structure_sorting.js'));
-const context={window:{},RFQStructureSorting:sorting};
+const html=fs.readFileSync(path.join(process.argv[1],'index.html'),'utf8');
+const shared=html.slice(html.indexOf('<div class="bbg-capture-panel">'),html.indexOf('<section id="bbgPreviewPanel"'));
+const context={window:{},RFQStructureSorting:sorting,RFQBloombergCapturePanel:{flexibleHTML:()=>shared.replace('id="importBbgAutomationResultBtn"','data-import-trigger')}};
 vm.runInNewContext(fs.readFileSync(path.join(process.argv[1],'flexible_benchmarks.js'),'utf8'),context);
 const api=context.window.RFQFlexibleBenchmarks;
 const nodes={};

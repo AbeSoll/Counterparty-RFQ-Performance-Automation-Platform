@@ -3,7 +3,7 @@ from decimal import Decimal
 from statistics import median
 from analytics_engine import _decimal, _float, _find_quote, _canonical_approved, response_seconds
 from rfq_platform.domain.counterparties import session_cps, session_category, combined_category
-from rfq_platform.domain.rules import CANONICAL_CPS, CALCULATION_VERSION, session_tenor_band_pairs
+from rfq_platform.domain.rules import CALCULATION_VERSION, session_tenor_band_pairs
 
 
 # Numeric representation tolerance only. Market drift is not a strike match.
@@ -415,7 +415,8 @@ def history_combined(sessions, tenor_scope, band):
         raise ValueError('tenor_scope must be monthly or quarterly')
 
     records = []
-    all_cps = set(CANONICAL_CPS)
+    all_cps = set()
+    scoped_rfq_ids = []
     requested_observations = 0
     status_counts = {'matched': 0, 'quoted_unmatched': 0, 'calculated': 0, 'no_response': 0}
     for sid, payload in sorted(sessions.items()):
@@ -426,6 +427,7 @@ def history_combined(sessions, tenor_scope, band):
         ]
         if not structures:
             continue
+        scoped_rfq_ids.append(sid)
         results = [comparison(payload, pair['tenor'], band) for pair in structures]
         cp_names = set(session_cps(session, _canonical_approved(payload.get('approved_cps', {}))))
         all_cps.update(cp_names)
@@ -509,7 +511,7 @@ def history_combined(sessions, tenor_scope, band):
         })
     rows.sort(key=lambda row: (row['delta'] is None, row['delta'] if row['delta'] is not None else 0, row['cp']))
 
-    rfq_ids = sorted({record['session_id'] for record in records})
+    rfq_ids = sorted(scoped_rfq_ids)
     matched_records = [record for record in records if record['raw_delta'] is not None]
     pairwise_info = _compute_pairwise_matrix(records, sorted(all_cps))
     return {

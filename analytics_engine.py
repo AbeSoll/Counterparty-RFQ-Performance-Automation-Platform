@@ -495,7 +495,15 @@ def calculate_monthly_summary(
     period_label: Optional[str] = None,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
+    excluded_cps: Iterable[str] = (),
 ) -> dict:
+    from rfq_platform.application.analysis_scope import project_payload, scope_metadata
+    selected_session_ids = tuple(selected_session_ids or ())
+    excluded_cps = tuple(excluded_cps)
+    selected_payloads = [p for sid, p in sessions.items()
+                         if not selected_session_ids or sid in selected_session_ids]
+    analysis_scope = scope_metadata(selected_payloads, excluded_cps)
+    sessions = {sid: project_payload(p, excluded_cps) for sid, p in sessions.items()}
     selected = set(selected_session_ids or [])
     chosen = [
         (session_id, payload)
@@ -634,6 +642,7 @@ def calculate_monthly_summary(
     ]
     return {
         "month": month,
+        "analysis_scope": analysis_scope,
         "scope": scope,
         "period_label": period_label or month,
         "date_from": date_from,

@@ -8,10 +8,12 @@ window.RFQFlexibleBenchmarks = (() => {
 
   const same = ctx => JSON.stringify(ctx) === contextKey;
   const selected = () => [...root.querySelectorAll('tbody tr')].filter(r => r.querySelector('[data-use]')?.checked);
-  const message = text => {
+  const message = (text, target = 'capture') => {
     if (root) {
       const el = root.querySelector('[data-status]');
       if (el) el.textContent = text;
+      const captureStatus = root.querySelector(`[data-${target}-status]`);
+      if (captureStatus) captureStatus.textContent = text;
     }
   };
   const ids = () => selected().map(r => r.dataset.id);
@@ -40,6 +42,8 @@ window.RFQFlexibleBenchmarks = (() => {
     if (dlBtn) dlBtn.disabled = options.readOnly || busy || !count || count > 100;
     const importBtn = root.querySelector('[data-import-trigger]');
     if (importBtn) importBtn.disabled = options.readOnly || busy || !!run?.active;
+    const reviewBtn = root.querySelector('[data-review]');
+    if (reviewBtn) { reviewBtn.hidden = !preview; reviewBtn.disabled = busy; }
   }
 
   async function request(path, body, capture = false) {
@@ -60,6 +64,8 @@ window.RFQFlexibleBenchmarks = (() => {
     if (!same(ctx) || version !== startVersion) throw Error('RFQ or inputs changed. Capture again; no values were applied.');
     if (data.structure_schema_version !== 2 || !data.complete || !data.preview_id) throw Error('Complete exact-structure preview required.');
     preview = data;
+    const remoteStatus = root.querySelector('[data-remote-status]');
+    if (remoteStatus) remoteStatus.textContent = 'Result loaded for review. No values saved automatically.';
     root.querySelectorAll('tbody tr').forEach(row => {
       const q = data.benchmarks[row.dataset.id];
       const useBox = row.querySelector('[data-use]');
@@ -95,7 +101,7 @@ window.RFQFlexibleBenchmarks = (() => {
       a.click();
       a.remove();
       URL.revokeObjectURL(a.href);
-      message(`Job downloaded for ${data.job.structures.length} structures. Run on Bloomberg laptop then import result.`);
+      message(`Job downloaded for ${data.job.structures.length} structures. Run on Bloomberg laptop then import result.`, 'remote');
     } catch (e) {
       message(e.message);
     } finally {
@@ -145,7 +151,7 @@ window.RFQFlexibleBenchmarks = (() => {
         if (row.querySelector('[data-use]')?.checked) {
           const statusCell = row.querySelector('[data-status-cell]');
           if (statusCell) {
-            statusCell.innerHTML = `<span class="badge" style="background:rgba(16,185,129,0.15); color:#34d399; border:1px solid rgba(16,185,129,0.3); font-size:10px;">Saved</span>`;
+            statusCell.innerHTML = `<span class="badge bbg-status-badge bbg-status-badge--saved">Saved</span>`;
           }
         }
       });
@@ -179,6 +185,12 @@ window.RFQFlexibleBenchmarks = (() => {
       const {capture} = await request('/api/bbg-capture', undefined, true);
       if (capture.run_id !== run.run_id) throw Error('Capture changed or server restarted. No values saved.');
       run.active = ['countdown','running','stopping'].includes(capture.state);
+      const progress = root.querySelector('[data-capture-progress]');
+      if (progress) {
+        progress.hidden = false;
+        progress.max = capture.total || 1;
+        progress.value = capture.completed || 0;
+      }
       message(`${capture.completed || 0}/${capture.total || 0} · ${capture.state} · ${capture.message || ''}`);
       counts();
       if (run.active) {
@@ -230,93 +242,10 @@ window.RFQFlexibleBenchmarks = (() => {
           </div>
         </div>
 
-        <!-- ═══ Section 1: Institutional 2-Column Pathway Cards ═══ -->
-        <div class="bbg-pathway-section" style="margin-bottom:20px;">
-          <div style="margin-bottom:10px;">
-            <div style="font-weight:600; font-size:13px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
-              <span>💻 Bloomberg valuation capture</span>
-            </div>
-            <div style="font-size:11.5px; color:var(--text-muted);">
-              Choose how to capture OVML benchmark valuations based on your workstation setup.
-            </div>
-          </div>
-
-          <div class="bbg-pathway-grid" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:16px;">
-            <!-- Pathway Card 1: Local Laptop -->
-            <div class="bbg-pathway-card bbg-pathway-card--primary" style="padding:16px; border-radius:10px; background:var(--surface-raised, rgba(255,255,255,0.03)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08)); position:relative;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                <div style="font-weight:700; font-size:13px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
-                  <span>💻 Capture on this laptop</span>
-                </div>
-                <span class="badge badge--success" style="font-size:10px;">✦ Recommended</span>
-              </div>
-              <p style="font-size:11.5px; color:var(--text-secondary); margin-bottom:12px; line-height:1.4;">
-                Bloomberg and this platform are running on the same machine. The bot drives the OVML screen directly.
-              </p>
-              <div style="margin-bottom:12px;">
-                <label style="display:inline-flex; align-items:flex-start; gap:8px; font-size:12px; color:var(--text-primary); cursor:pointer;">
-                  <input type="checkbox" data-ready style="margin-top:2px;">
-                  <span>Bloomberg is logged in and its calibrated OVML screen is ready. I will not use the mouse during capture.</span>
-                </label>
-              </div>
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <button class="btn btn-primary btn-sm" type="button" data-run style="display:inline-flex; align-items:center; gap:6px;">
-                  ▶ Run Bloomberg Capture
-                </button>
-                <button class="btn btn-secondary btn-sm" type="button" data-stop>
-                  ⏹ Stop capture
-                </button>
-              </div>
-              <details style="margin-top:12px; font-size:11px; color:var(--text-muted);">
-                <summary style="cursor:pointer; color:var(--accent-color, #10b981);">First-time calibration setup</summary>
-                <div style="margin-top:6px; padding:8px; background:rgba(0,0,0,0.2); border-radius:6px; font-family:monospace; font-size:11px;">
-                  python bbg_ovml_bot.py calibrate
-                </div>
-              </details>
-            </div>
-
-            <!-- Pathway Card 2: Remote / Dedicated Bloomberg Laptop -->
-            <div class="bbg-pathway-card bbg-pathway-card--secondary" style="padding:16px; border-radius:10px; background:var(--surface-raised, rgba(255,255,255,0.03)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-                <div style="font-weight:700; font-size:13px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
-                  <span>🖥️ Capture on a different Bloomberg machine</span>
-                </div>
-                <span class="badge" style="font-size:10px; background:rgba(255,255,255,0.08); color:var(--text-muted);">Advanced</span>
-              </div>
-              <p style="font-size:11.5px; color:var(--text-secondary); margin-bottom:12px; line-height:1.4;">
-                Bloomberg runs on a separate workstation. Transfer a job file, run it via CMD, and import the result.
-              </p>
-              <!-- 3-Step Flow Diagram -->
-              <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:6px; margin-bottom:12px; font-size:11px; text-align:center;">
-                <div style="padding:6px 4px; background:rgba(255,255,255,0.04); border-radius:6px; border:1px solid var(--border-subtle, rgba(255,255,255,0.06));">
-                  <div style="font-weight:bold; color:var(--text-primary); margin-bottom:2px;">1. Download job</div>
-                  <div style="font-size:9.5px; color:var(--text-muted);">JSON for current RFQ</div>
-                </div>
-                <div style="padding:6px 4px; background:rgba(255,255,255,0.04); border-radius:6px; border:1px solid var(--border-subtle, rgba(255,255,255,0.06));">
-                  <div style="font-weight:bold; color:var(--text-primary); margin-bottom:2px;">2. Run on BBG laptop</div>
-                  <code>python bbg_ovml_bot.py run-job job.json</code>
-                </div>
-                <div style="padding:6px 4px; background:rgba(255,255,255,0.04); border-radius:6px; border:1px solid var(--border-subtle, rgba(255,255,255,0.06));">
-                  <div style="font-weight:bold; color:var(--text-primary); margin-bottom:2px;">3. Import result</div>
-                  <div style="font-size:9.5px; color:var(--text-muted);">Upload result.json</div>
-                </div>
-              </div>
-              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                <button class="btn btn-secondary btn-sm" type="button" data-download style="display:inline-flex; align-items:center; gap:4px;">
-                  📥 Download job
-                </button>
-                <button class="btn btn-secondary btn-sm" type="button" data-import-trigger>Import result</button>
-                <input type="file" accept=".json" data-import hidden aria-label="Import Bloomberg result JSON">
-              </div>
-              <div style="margin-top:10px; font-size:11px; color:var(--text-muted); font-style:italic;">
-                Contiguous strips of 1–12 months with equal monthly quantity.
-              </div>
-            </div>
-          </div>
-        </div>
+        ${RFQBloombergCapturePanel.flexibleHTML()}
 
         <!-- ═══ Status Live Poller ═══ -->
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; padding:8px 12px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border-radius:8px; border:1px solid var(--border-subtle, rgba(255,255,255,0.06));">
+        <div class="bbg-review-status">
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="font-size:12px; font-weight:600; color:var(--text-primary);">Status:</span>
             <span data-status style="font-size:12px; color:var(--text-secondary);" role="status" aria-live="polite">
@@ -360,8 +289,8 @@ window.RFQFlexibleBenchmarks = (() => {
                 const schedule = RFQStructureSorting.isStandardPeriod(p) ? '' : `<details class="benchmark-schedule" style="margin-top:2px; font-size:10px; color:var(--text-muted);"><summary>Custom schedule</summary><small>${esc(p.delivery_months.join(', '))}</small></details>`;
                 const isSaved = q.net_premium != null || !!q.source;
                 const statusBadge = isSaved
-                  ? `<span class="badge" style="background:rgba(16,185,129,0.15); color:#34d399; border:1px solid rgba(16,185,129,0.3); font-size:10px;">${esc(q.source || 'Saved')}</span>`
-                  : `<span class="badge" style="background:rgba(148,163,184,0.1); color:var(--text-muted); font-size:10px;">Not saved</span>`;
+                  ? `<span class="badge bbg-status-badge bbg-status-badge--saved">${esc(q.source || 'Saved')}</span>`
+                  : `<span class="badge bbg-status-badge">Not saved</span>`;
 
                 return `
                   <tr data-id="${esc(s.structure_id)}">
@@ -394,7 +323,7 @@ window.RFQFlexibleBenchmarks = (() => {
         </div>
 
         <!-- ═══ Note, Confirm, and Action Footnote ═══ -->
-        <div style="display:flex; flex-direction:column; gap:12px; padding:14px; background:var(--surface-sunken, rgba(0,0,0,0.15)); border-radius:8px; border:1px solid var(--border-subtle, rgba(255,255,255,0.06));">
+        <div class="bbg-review-note-panel">
           <label class="flex-review-note" style="display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--text-secondary);">
             <span>Source / review note</span>
             <textarea data-note rows="2" maxlength="2000" placeholder="Source of manual values, verification or reason for a correction" class="input-field" style="padding:6px 10px; font-size:12px;"></textarea>
@@ -477,6 +406,8 @@ window.RFQFlexibleBenchmarks = (() => {
     if (importInput) importInput.onchange = importResult;
     const importTrigger = root.querySelector('[data-import-trigger]');
     if (importTrigger) importTrigger.onclick = () => importInput?.click();
+    const reviewBtn = root.querySelector('[data-review]');
+    if (reviewBtn) reviewBtn.onclick = () => root.querySelector('.flex-review-table')?.focus();
     root.querySelectorAll('[data-save]').forEach(btn => btn.onclick = save);
     const runBtn = root.querySelector('[data-run]');
     if (runBtn) runBtn.onclick = start;

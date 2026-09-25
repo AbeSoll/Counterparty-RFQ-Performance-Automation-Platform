@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20260925ui2">
+  <link rel="stylesheet" href="styles.css?v=20260925ui3">
 </head>
 
 <body class="rfq-app">
@@ -638,8 +638,7 @@
 
 
         <!-- BOP / OVML capture and review panel -->
-        <div class="bbg-capture-panel"
-          style="background:var(--surface-sunken, rgba(0,0,0,0.15)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08)); border-radius:10px; padding:18px; margin-bottom:18px;">
+        <div class="bbg-capture-panel">
           <div class="bbg-panel-header">
             <div class="bbg-panel-header__title">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5m0 14h16"></path><rect x="7" y="11" width="3" height="5" rx="1"></rect><rect x="12" y="8" width="3" height="8" rx="1"></rect><rect x="17" y="6" width="3" height="10" rx="1"></rect></svg>
@@ -800,6 +799,7 @@
     <!-- TAB 3: LIVE COMPARISON & RANKINGS                        -->
     <!-- ======================================================== -->
     <div class="tab-pane" id="summaryTab">
+      <div data-analysis-scope></div>
       <div id="planningSummaryBanner" class="planning-mode-banner" style="display:none;"></div>
       <div id="planningSummaryTableContainer" style="display:none; margin-bottom:18px;"></div>
       <div class="tab-card">
@@ -1234,21 +1234,23 @@
   </div>
 
     <script src="bbg_fields.js?v=1"></script>
+    <script src="bbg_capture_panel.js?v=20260925ui3"></script>
+    <script src="analysis_scope.js?v=20260925ui3"></script>
     <script src="bloomberg.js?v=1"></script>
     <script src="band_colors.js?v=1"></script>
-    <script src="structure_sorting.js?v=20260925ui2"></script>
+    <script src="structure_sorting.js?v=20260925ui3"></script>
     <script src="session_dropdown.js?v=2"></script>
     <script src="ranking.js?v=4"></script>
     <script src="tenor_presets.js?v=20260924p3"></script>
     <script src="date_format.js?v=2"></script>
     <script src="vendor/chart.umd.min.js"></script>
     <script src="analytics.js?v=3"></script>
-    <script src="treasury_dashboard.js?v=20260925ui2"></script>
+    <script src="treasury_dashboard.js?v=20260925ui3"></script>
   <script src="flexible_quotes.js?v=20260924p3"></script>
-  <script src="flexible_benchmarks.js?v=20260925ui2"></script>
-  <script src="flexible_comparison.js?v=20260925ui2"></script>
-  <script src="app.js?v=20260925ui2"></script>
-  <script src="counterparties.js?v=20260925ui2"></script>
+  <script src="flexible_benchmarks.js?v=20260925ui3"></script>
+  <script src="flexible_comparison.js?v=20260925ui3"></script>
+  <script src="app.js?v=20260925ui3"></script>
+  <script src="counterparties.js?v=20260925ui3"></script>
 </body>
 
 </html>

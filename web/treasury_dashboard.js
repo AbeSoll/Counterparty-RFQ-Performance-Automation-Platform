@@ -272,7 +272,7 @@
   function mount() {
     if (mounted) return;
     mounted = true;
-    el('analyticsTab').innerHTML = `<section class="pbi-dashboard">
+    el('analyticsTab').innerHTML = `<div data-analysis-scope></div><section class="pbi-dashboard">
       <!-- Power BI Slicer Bar -->
       <div class="pbi-slicer-bar">
         <div class="pbi-slicer-left">
@@ -504,6 +504,7 @@
       ['Exported at',new Date().toISOString()],
       ['Mode',lastView],
       ['Scope',lastData.scope ? JSON.stringify(lastData.scope) : ''],
+      ['Counterparty analysis scope',JSON.stringify(lastData.analysis_scope || {})],
       ['Method',lastData.method_note || methodText(lastData)],
       ['Calculation version',lastData.calculation_version || method.calculation_version || ''],
       []
@@ -1827,6 +1828,7 @@
   window.TreasuryDashboard={
     async render(session) {
       mount();
+      window.RFQAnalysisScope?.mount();
       if(session) this.session=session;
       session=this.session || {};
       const urlParams = readUrlParams();
@@ -1862,9 +1864,13 @@
       const params=new URLSearchParams({scope:history?'history':'daily',tenor:el('tdTenor').value,band:el('tdBand').value,from:el('tdFrom').value,to:el('tdTo').value});
 
       try {
-        const res=await fetch('/api/dashboard?'+params); const data=await res.json();
+        const path = '/api/dashboard?'+params;
+        const scopeVersion = window.RFQAnalysisScope?.revision();
+        const res=await fetch(window.RFQAnalysisScope?.url(path) || path); const data=await res.json();
+        if(scopeVersion !== window.RFQAnalysisScope?.revision()) return;
         if(token!==sequence) return;
         if(!res.ok || data.error) throw Error(data.error || 'Analytics request failed');
+        window.RFQAnalysisScope?.learn(data.analysis_scope, 'analytics');
         // Make the current response authoritative before either renderer uses
         // helpers such as getCpClassification(). This also prevents first-load
         // category labels and tooltips from falling back to Unclassified.
