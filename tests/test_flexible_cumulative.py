@@ -14,7 +14,7 @@ if str(pathlib.Path(__file__).parent) not in sys.path:
     sys.path.insert(0, str(pathlib.Path(__file__).parent))
 
 from cp_parser.models import SessionConfig
-from flexible_rfq_helpers import flexible_example
+from flexible_rfq_helpers import flexible_example, legacy_example
 from rfq_platform.application.flexible_history import calculate_flexible_cumulative, flexible_history
 from rfq_platform.application.structure_composer import (
     apply_configuration,
@@ -173,6 +173,77 @@ class TestFlexibleCumulativeParity(unittest.TestCase):
         # All available sessions in month remain in available_sessions
         self.assertEqual(len(cum["available_sessions"]), 2)
 
+    def test_mixed_modes_require_explicit_scope_and_never_silently_drop_standard(self):
+        session, cps = legacy_example()
+        session.update(session_id='20260922-01', date='2026-09-22')
+        self.manager.save_session(session, cps)
+        # Mixed month with analysis_mode=None defaults to standard so standard sessions are never dropped
+        standard_default = self.manager.get_cumulative_metrics(month_str='2026-09')
+        self.assertEqual(standard_default['selected_session_ids'], ['20260922-01'])
+        self.assertEqual(len(standard_default['available_sessions']), 3)
+
+        standard = self.manager.get_cumulative_metrics(month_str='2026-09', analysis_mode='standard')
+        self.assertEqual(standard['selected_session_ids'], ['20260922-01'])
+        self.assertEqual(len(standard['available_sessions']), 3)
+
+        flex = self.manager.get_cumulative_metrics(month_str='2026-09', analysis_mode='flexible')
+        self.assertEqual(len(flex['available_sessions']), 3)
+        self.assertNotIn('20260922-01', flex['revision_selection'])
+
+        # Selecting a mixed batch without analysis_mode raises error
+        with self.assertRaisesRegex(ValueError, 'mixed RFQ modes'):
+            self.manager.get_cumulative_metrics(month_str='2026-09',
+                                                selected_session_ids=['20260922-01', '20260924-01'])
+
+        with self.assertRaisesRegex(ValueError, 'outside'):
+            self.manager.get_cumulative_metrics(month_str='2026-09', analysis_mode='flexible',
+                                                selected_session_ids=['20260922-01'])
+
+    def test_empty_flexible_month_keeps_flexible_contract(self):
+        data = self.manager.get_cumulative_metrics(month_str='2026-08', analysis_mode='flexible')
+        self.assertEqual(data['structure_schema_version'], 2)
+        self.assertEqual(data['session_count'], 0)
+
+    def test_equal_rfq_weighting_not_quote_count_and_official_five_pillars(self):
+        first, cps1 = flexible_example(net_only=True)
+        second, cps2 = copy.deepcopy(first), copy.deepcopy(cps1)
+        first.update(session_id='first', rfq_t='16:00:00')
+        second.update(session_id='second', rfq_t='16:00:00')
+        # One observation with delta 1 vs sixteen with delta 3: mean must be 2, not 49/17.
+        first['requested_structures'] = first['requested_structures'][:1]
+        cps1['ANZ']['quotes'] = cps1['ANZ']['quotes'][:1]
+        for session, cps, delta in [(first, cps1, 1), (second, cps2, 3)]:
+            session['benchmarks'] = []
+            cps['ANZ']['first_quoted_at'] = '16:10:00'
+            for q in cps['ANZ']['quotes']:
+                q['net_premium'] = str(Decimal('1') + delta)
+                session['benchmarks'].append(dict(q, net_premium='1'))
+        sessions = {'first': dict(session=first, approved_cps=cps1, insight_ratings={'ANZ': {'score': 4}}),
+                    'second': dict(session=second, approved_cps=cps2, insight_ratings={'ANZ': {'score': 2}})}
+        result = calculate_flexible_cumulative(sessions)
+        row = next(r for r in result['rankings'] if r['cp_name'] == 'ANZ')
+        self.assertEqual(row['raw_avg_delta_bbg'], 2)
+        self.assertEqual(result['summary']['avg_market_delta_bbg'], 2)
+        self.assertEqual(row['insight_score'], 3)
+        self.assertIsNone(row['avg_delta_best'])  # Sole CP is not competitive evidence.
+        self.assertEqual(result['configured_weights'], {'bbg': .2, 'best': .2, 'best_quotes': .2, 'responsiveness': .3, 'insight': .1})
+        hidden = calculate_flexible_cumulative(sessions, excluded_cps=['ANZ'])
+        self.assertEqual(hidden['summary']['active_cps_count'], 0)
+        self.assertIsNone(hidden['summary']['avg_market_delta_bbg'])
+
+    def test_unknown_terms_cannot_merge_across_rfqs(self):
+        sessions = {}
+        for sid in ['one', 'two']:
+            session, cps = flexible_example()
+            for s in session['requested_structures']:
+                s.pop('settlement_convention')
+            sessions[sid] = dict(session=session, approved_cps=cps)
+        data = calculate_flexible_cumulative(sessions)
+        self.assertEqual(len(data['structure_choices']), 32)
+        self.assertTrue(all(not c['cross_session_comparable'] for c in data['structure_choices']))
+        selected = calculate_flexible_cumulative(sessions, structure_key=data['structure_choices'][0]['key'])
+        self.assertEqual(selected['session_count'], 1)
+
 
 class TestFlexibleCumulativeHTTP(unittest.TestCase):
     def setUp(self):
@@ -236,6 +307,62 @@ class TestFlexibleCumulativeHTTP(unittest.TestCase):
         )
         self.assertEqual(status2, 200)
         self.assertEqual(data2["selected_structure_key"], choice_key)
+
+    def test_history_all_scope_and_empty_range_and_bad_dates(self):
+        status, data = self.request('GET', '/api/dashboard?scope=history&from=2026-09-01&to=2026-09-30')
+        self.assertEqual(status, 200)
+        self.assertEqual(data['rfqs'], 1)
+        self.assertTrue(data['structure_choices'])
+        self.assertFalse(data['premium_comparable'])
+        status, data = self.request('GET', '/api/dashboard?scope=history&from=2026-08-01&to=2026-08-31')
+        self.assertEqual(status, 200)
+        self.assertEqual(data['rfqs'], 0)
+        for query in ['from=bad&to=bad', 'from=2026-09-30&to=2026-09-01',
+                      'from=2026-09-01&to=2026-09-30&structure_key=unknown']:
+            status, data = self.request('GET', '/api/dashboard?scope=history&' + query)
+            self.assertEqual(status, 400)
+            self.assertTrue(data['error'])
+
+    def test_history_scope_cp_catalogue_includes_noncurrent_rfqs(self):
+        session, cps = flexible_example()
+        session.update(session_id='20260923-01', date='2026-09-23')
+        cps['CITI'] = dict(cps.pop('ANZ'), cp_name='CITI')
+        self.manager.save_session(session, cps)
+        status, data = self.request('GET', '/api/dashboard?scope=history&from=2026-09-01&to=2026-09-30&exclude_cp=ANZ')
+        self.assertEqual(status, 200)
+        self.assertEqual(data['rfqs'], 2)
+        self.assertNotIn('ANZ', [r['cp'] for r in data['rows']])
+        self.assertIn('CITI', [r['cp'] for r in data['rows']])
+
+    def test_regression_bug_a_mixed_mode_month_preserves_standard_sessions(self):
+        # Add a standard session into September 2026
+        legacy_sess, legacy_cps = legacy_example()
+        legacy_sess.update(session_id='20260921-01', date='2026-09-21')
+        self.manager.save_session(legacy_sess, legacy_cps)
+
+        # Standard mode should find the standard session and have all available sessions
+        std = self.manager.get_cumulative_metrics(month_str='2026-09', analysis_mode='standard')
+        self.assertIn('20260921-01', std['selected_session_ids'])
+        self.assertGreaterEqual(len(std['available_sessions']), 2)
+
+        # Default mode (None) on mixed month defaults gracefully to standard, never dropping standard results
+        default_res = self.manager.get_cumulative_metrics(month_str='2026-09')
+        self.assertIn('20260921-01', default_res['selected_session_ids'])
+        self.assertGreaterEqual(len(default_res['available_sessions']), 2)
+
+        # Flexible mode computes flex sessions without dropping any sessions from available_sessions
+        flex = self.manager.get_cumulative_metrics(month_str='2026-09', analysis_mode='flexible')
+        self.assertNotIn('20260921-01', flex['revision_selection'])
+        self.assertGreaterEqual(len(flex['available_sessions']), 2)
+
+    def test_regression_bug_b_history_scope_no_structure_key_returns_table_data(self):
+        # GET /api/dashboard with scope=history and no structure_key must return non-empty table rows and choices
+        status, data = self.request('GET', '/api/dashboard?scope=history&from=2026-09-01&to=2026-09-30')
+        self.assertEqual(status, 200)
+        self.assertGreater(len(data['rows']), 0, "Historical table rows must not be empty when structure_key is omitted")
+        self.assertGreater(len(data['observations']), 0, "Historical observations must not be empty")
+        self.assertGreater(len(data['structure_choices']), 0, "Structure choices must be provided for user selection")
+        self.assertFalse(data['premium_comparable'], "Cross-structure performance view must not pool raw premiums")
 
 
 if __name__ == "__main__":

@@ -929,13 +929,19 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 if scope_val == 'history':
                     raw_from = query.get('from', [''])[0] if isinstance(query.get('from'), list) else str(query.get('from') or '')
                     raw_to = query.get('to', [''])[0] if isinstance(query.get('to'), list) else str(query.get('to') or '')
-                    if raw_from and raw_to:
-                        try:
-                            sessions_range = session_manager.repository.list_range(raw_from, raw_to)
-                        except Exception:
-                            sessions_range = None
-                result = flexible_dashboard_metrics(sess, cps, query, sessions_dict=sessions_range)
-                return respond_scoped(result)
+                    try:
+                        start = datetime.strptime(raw_from, '%Y-%m-%d').date()
+                        end = datetime.strptime(raw_to, '%Y-%m-%d').date()
+                        if start > end:
+                            raise ValueError('Start date must precede end date')
+                        sessions_range = session_manager.repository.list_range(start.isoformat(), end.isoformat())
+                    except ValueError as exc:
+                        return self._json_response({'error': str(exc)}, status=400)
+                try:
+                    result = flexible_dashboard_metrics(sess, cps, query, sessions_dict=sessions_range)
+                except ValueError as exc:
+                    return self._json_response({'error': str(exc)}, status=400)
+                return self._json_response(result) if scope_val == 'history' else respond_scoped(result)
             from dashboard_metrics import comparison, history, history_combined, package_summary
             query = parse_qs(urlparse(self.path).query)
             tenor = query.get('tenor', [''])[0]
@@ -953,6 +959,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     if start > end:
                         raise ValueError('Start date must precede end date')
                     sessions = session_manager.repository.list_range(start.isoformat(), end.isoformat())
+                    sessions = {sid: p for sid, p in sessions.items() if p.get('session', {}).get('structure_schema_version') != 2}
                     originals = list(sessions.values())
                     sessions = {sid: project_payload(p, excluded) for sid, p in sessions.items()}
                     if tenor in {'monthly', 'quarterly'}:
@@ -2170,6 +2177,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             include_synthetic = query.get("include_synthetic", ["true"])[0].lower() != "false"
 
             structure_key = query.get("structure_key", [""])[0]
+            raw_analysis_mode = query.get('analysis_mode', [None])[0]
             metrics = session_manager.get_cumulative_metrics(
                 scope=scope,
                 month_str=month_str,
@@ -2179,6 +2187,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 include_synthetic=include_synthetic,
                 excluded_cps=excluded_from_query(query),
                 structure_key=structure_key,
+                analysis_mode=raw_analysis_mode,
             )
             return self._json_response(metrics)
         except ValueError as exc:

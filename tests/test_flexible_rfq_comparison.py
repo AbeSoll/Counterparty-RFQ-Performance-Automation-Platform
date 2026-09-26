@@ -15,7 +15,7 @@ from rfq_platform.application.flexible_comparison import (
     compare_structure,
     format_delta,
 )
-from rfq_platform.domain.structures import DeliveryPeriod, PutSpreadStructure
+from rfq_platform.domain.structures import DeliveryPeriod, PutSpreadStructure, preset_months
 
 
 class TestFlexibleComparison(unittest.TestCase):
@@ -278,6 +278,68 @@ class TestFlexibleComparison(unittest.TestCase):
         # ANZ won 1 competitive structure
         self.assertEqual(summary["active_cps"][0]["cp_name"], "ANZ")
         self.assertEqual(summary["active_cps"][0]["best_execution_count"], 1)
+
+    def test_compare_structure_volume_allocation_and_barrel_calculations(self):
+        sid = self.structure.structure_id
+        period_with_qty = DeliveryPeriod("p_qty", "Q1'27", preset_months("Q127"), monthly_quantities_bbl=["500000", "500000", "500000"])
+        approved = {
+            "ANZ": {
+                "quotes": [{
+                    "structure_id": sid,
+                    "net_premium": "2.00",
+                    "buy_leg_premium": "2.50",
+                    "sell_leg_premium": "0.50",
+                    "upper_volume_allocation_pct": "50",
+                    "lower_volume_allocation_pct": "50",
+                }]
+            }
+        }
+        bm = {
+            "structure_id": sid,
+            "net_premium": "1.95",
+            "upper_volume_allocation_pct": "60",
+            "lower_volume_allocation_pct": "40",
+            "valuation_at": "2026-09-23T16:30:00+08:00",
+        }
+        comp = compare_structure(self.structure, period_with_qty, approved, bm)
+        self.assertEqual(comp["default_monthly_quantity_bbl"], "500000")
+
+        # Candidate quote verification
+        row = comp["leaderboard"][0]
+        self.assertEqual(row["upper_volume_allocation_pct"], "50")
+        self.assertEqual(row["lower_volume_allocation_pct"], "50")
+        self.assertEqual(row["upper_leg_barrels"], "250000")
+        self.assertEqual(row["lower_leg_barrels"], "250000")
+        self.assertEqual(row["default_monthly_quantity_bbl"], "500000")
+
+        # BBG benchmark verification
+        bbg = comp["bbg_benchmark"]
+        self.assertEqual(bbg["upper_volume_allocation_pct"], "60")
+        self.assertEqual(bbg["lower_volume_allocation_pct"], "40")
+        self.assertEqual(bbg["upper_leg_barrels"], "300000")
+        self.assertEqual(bbg["lower_leg_barrels"], "200000")
+        self.assertEqual(bbg["default_monthly_quantity_bbl"], "500000")
+
+    def test_calculate_flexible_summary_populates_barrels_and_volume_allocations(self):
+        # Attach quantities to periods in self.session
+        self.session["delivery_periods"][0]["monthly_quantities_bbl"] = ["500000", "500000", "500000"]
+        ids = [s["structure_id"] for s in self.session["requested_structures"]]
+        approved = {
+            "CITI": {
+                "quotes": [{
+                    "structure_id": ids[0],
+                    "net_premium": "2.10",
+                    "upper_volume_allocation_pct": "50",
+                    "lower_volume_allocation_pct": "50",
+                }]
+            }
+        }
+        summary = calculate_flexible_summary(self.session, approved)
+        s0 = summary["structures"][0]
+        self.assertEqual(s0["default_monthly_quantity_bbl"], "500000")
+        self.assertEqual(s0["leaderboard"][0]["upper_leg_barrels"], "250000")
+        self.assertEqual(s0["leaderboard"][0]["lower_leg_barrels"], "250000")
+
 
 
 if __name__ == "__main__":

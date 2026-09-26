@@ -80,10 +80,12 @@ class TestFlexibleAnalyticsDomain(unittest.TestCase):
         self.assertIn("avg_delta_best", anz_rank)
         self.assertIn("rank", anz_rank)
 
-    def test_history_scope_graceful_note(self):
+    def test_history_scope_returns_performance_without_pooling_premiums(self):
         result = flexible_dashboard_metrics(self.session, self.responses, {"scope": ["history"]})
         self.assertEqual(result["status"], "ready")
-        self.assertEqual(result["rows"], [])
+        self.assertGreater(len(result["rows"]), 0)
+        self.assertFalse(result['premium_comparable'])
+        self.assertTrue(all(r['mean_premium'] is None for r in result['rows']))
         self.assertIn("method_note", result)
 
     def test_empty_session_handling(self):
@@ -139,6 +141,14 @@ class TestFlexibleAnalyticsHTTP(unittest.TestCase):
         self.assertEqual(data["scope"]["mode"], "package")
         self.assertIn("package_stats", data)
         self.assertIn("rankings", data)
+
+    def test_regression_bug_b_history_scope_with_empty_session_and_sessions_dict(self):
+        # Even when active session has no structures, history scope using sessions_dict must return table data
+        sessions_dict = {"s1": {"session": self.session, "approved_cps": self.responses}}
+        result = flexible_dashboard_metrics({}, {}, {"scope": "history"}, sessions_dict=sessions_dict)
+        self.assertEqual(result["status"], "ready")
+        self.assertGreater(len(result["rows"]), 0, "Historical table rows must not be empty")
+        self.assertGreater(len(result["structure_choices"]), 0, "Structure choices must be populated")
 
 
 if __name__ == "__main__":

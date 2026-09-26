@@ -2,8 +2,8 @@
    Matches the institutional 2-column pathway layout of the standard ATM tab. */
 window.RFQFlexibleBenchmarks = (() => {
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const fields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref', 'valuation_at'];
-  const labels = ['BBG net', 'Buy leg (optional)', 'Sell leg (optional)', 'Swap ref', 'Valuation date/time (MYT)'];
+  const fields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref', 'upper_volume_pct', 'lower_volume_pct', 'valuation_at'];
+  const labels = ['BBG net', 'Buy leg (optional)', 'Sell leg (optional)', 'Swap ref', 'Upper Put Vol %', 'Lower Put Vol %', 'Valuation date/time (MYT)'];
   let root, options, contextKey, preview = null, version = 0, busy = false, run = null;
 
   const same = ctx => JSON.stringify(ctx) === contextKey;
@@ -17,7 +17,12 @@ window.RFQFlexibleBenchmarks = (() => {
     }
   };
   const ids = () => selected().map(r => r.dataset.id);
-  const rowValues = row => Object.fromEntries(fields.map(f => [f, row.querySelector(`[data-field="${f}"]`)?.value?.trim() || null]));
+  const rowValues = row => {
+    const vals = Object.fromEntries(fields.map(f => [f, row.querySelector(`[data-field="${f}"]`)?.value?.trim() || null]));
+    if (vals.upper_volume_pct != null) vals.upper_volume_allocation_pct = vals.upper_volume_pct;
+    if (vals.lower_volume_pct != null) vals.lower_volume_allocation_pct = vals.lower_volume_pct;
+    return vals;
+  };
 
   function counts() {
     if (!root || !options) return;
@@ -73,7 +78,10 @@ window.RFQFlexibleBenchmarks = (() => {
       if (!q) return;
       fields.forEach(f => {
         const inp = row.querySelector(`[data-field="${f}"]`);
-        if (inp) inp.value = q[f] ?? '';
+        if (inp) {
+          const val = q[f] ?? (f === 'upper_volume_pct' ? q.upper_volume_allocation_pct : f === 'lower_volume_pct' ? q.lower_volume_allocation_pct : '');
+          inp.value = val ?? '';
+        }
       });
       const statusCell = row.querySelector('[data-status-cell]');
       if (statusCell) {
@@ -278,6 +286,8 @@ window.RFQFlexibleBenchmarks = (() => {
                 <th style="min-width:110px; text-align:center;">BUY LEG (OPTIONAL)</th>
                 <th style="min-width:110px; text-align:center;">SELL LEG (OPTIONAL)</th>
                 <th style="min-width:110px; text-align:center;">SWAP REF ($/BBL)</th>
+                <th style="min-width:110px; text-align:center;">UPPER PUT VOL %</th>
+                <th style="min-width:110px; text-align:center;">LOWER PUT VOL %</th>
                 <th style="min-width:160px; text-align:center;">VALUATION DATE/TIME (MYT)</th>
                 <th style="min-width:110px; text-align:center;">STATUS</th>
               </tr>
@@ -301,17 +311,20 @@ window.RFQFlexibleBenchmarks = (() => {
                       <div style="font-weight:700; color:var(--text-primary); font-size:12.5px;">${esc(p.label)} · ${esc(s.buy_put_strike)}/${esc(s.sell_put_strike)}</div>
                       ${schedule}
                     </td>
-                    ${fields.map((f, i) => `
-                      <td style="text-align:center;">
-                        <input type="text"
-                          class="input-field font-mono"
-                          data-field="${f}"
-                          aria-label="${labels[i]} for ${esc(s.structure_id)}"
-                          value="${esc(q[f])}"
-                          placeholder="${f === 'valuation_at' ? 'DD/MM/YYYY HH:MM:SS' : '—'}"
-                          ${f === 'valuation_at' ? '' : 'inputmode="decimal"'}>
-                      </td>
-                    `).join('')}
+                    ${fields.map((f, i) => {
+                      const val = q[f] ?? (f === 'upper_volume_pct' ? q.upper_volume_allocation_pct : f === 'lower_volume_pct' ? q.lower_volume_allocation_pct : '');
+                      return `
+                        <td style="text-align:center;">
+                          <input type="text"
+                            class="input-field bbg-cell font-mono"
+                            data-field="${f}"
+                            aria-label="${labels[i]} for ${esc(s.structure_id)}"
+                            value="${esc(val)}"
+                            placeholder="${f === 'valuation_at' ? 'DD/MM/YYYY HH:MM:SS' : (f.includes('volume') ? '50%' : '—')}"
+                            ${f === 'valuation_at' ? '' : 'inputmode="decimal"'}>
+                        </td>
+                      `;
+                    }).join('')}
                     <td style="text-align:center;">
                       <div data-status-cell>${statusBadge}</div>
                     </td>

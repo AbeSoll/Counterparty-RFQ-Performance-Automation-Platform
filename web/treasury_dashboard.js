@@ -291,6 +291,10 @@
             <label for="tdBand" class="pbi-slicer-label" id="tdBandLabel">ATM Spread Width</label>
             <select id="tdBand" class="pbi-select"></select>
           </div>
+          <div class="pbi-slicer-field" id="tdExactScopeField" hidden>
+            <label for="tdExactScope" class="pbi-slicer-label">Structure scope</label>
+            <select id="tdExactScope" class="pbi-select"><option value="">All structures · performance only</option></select>
+          </div>
           <div class="pbi-slicer-field">
             <label class="pbi-slicer-label">Analysis Metric</label>
             <div class="pbi-metric-slicer" id="tdMetricSlicer">
@@ -382,7 +386,10 @@
       }
     });
 
-    ['tdScope','tdTenor','tdBand','tdFrom','tdTo'].forEach(id=>el(id).addEventListener('change',()=>window.TreasuryDashboard.render()));
+    ['tdScope','tdTenor','tdBand','tdFrom','tdTo','tdExactScope'].forEach(id=>el(id).addEventListener('change',()=> {
+      if (['tdFrom','tdTo'].includes(id)) el('tdExactScope').value = '';
+      window.TreasuryDashboard.render();
+    }));
     el('tdRefresh').addEventListener('click',()=>window.TreasuryDashboard.render());
     el('tdExport')?.addEventListener('click', exportVisibleCsv);
     el('tdPrint')?.addEventListener('click', () => window.print());
@@ -421,6 +428,13 @@
 
   function configureScopeControls(session, view, preferTenor, preferBand) {
     const isV2 = session.structure_schema_version === 2 || Array.isArray(session.delivery_periods);
+    const exactHistory = isV2 && view === 'history';
+    el('tdTenor').parentElement.hidden = exactHistory;
+    el('tdBand').parentElement.hidden = exactHistory;
+    el('tdExactScopeField').hidden = !exactHistory;
+    el('tdMetricPremium').disabled = exactHistory && !el('tdExactScope').value;
+    if (el('tdMetricPremium').disabled && activeMetric === 'premium') activeMetric = 'bbg';
+    updateMetricUI();
     const tenors = isV2
       ? RFQStructureSorting.sortPeriodsForDisplay(session.delivery_periods).map(p => p.label || p.period_id)
       : (session.tenors || []);
@@ -428,7 +442,7 @@
       ? Array.from(new Set((session.requested_structures || []).map(s => {
           const buy = parseFloat(s.buy_put_strike);
           const sell = parseFloat(s.sell_put_strike);
-          return !isNaN(buy) && !isNaN(sell) ? `${buy.toFixed(0)}/${sell.toFixed(0)}` : `${s.buy_put_strike}/${s.sell_put_strike}`;
+          return !isNaN(buy) && !isNaN(sell) ? `${buy}/${sell}` : `${s.buy_put_strike}/${s.sell_put_strike}`;
         })))
       : (session.bands || ['-5','-10']);
     el('tdTenorLabel').textContent = view === 'history' ? 'Historical Scope' : 'Tenor Scope';
@@ -1191,8 +1205,18 @@
 
   function historical(data) {
     destroy();
-    const isBestMetric = activeMetric === 'best';
-    const isPremiumMetric = activeMetric === 'premium';
+    let isBestMetric = activeMetric === 'best';
+    let isPremiumMetric = activeMetric === 'premium';
+    if (isPremiumMetric && !data.premium_comparable) {
+      activeMetric = (data.rows && data.rows.some(r => r.delta != null)) ? 'bbg' : 'best';
+      isPremiumMetric = false;
+      isBestMetric = activeMetric === 'best';
+      updateMetricUI();
+    } else if (!isPremiumMetric && !isBestMetric && data.rows && data.rows.length && data.rows.every(r => r.delta == null) && data.rows.some(r => r.delta_best != null)) {
+      activeMetric = 'best';
+      isBestMetric = true;
+      updateMetricUI();
+    }
     const quotedObservations=data.observations.filter(r=>r.source==='Quoted' && Number.isFinite(Number(r.premium)) && Number(r.premium)>0);
     const observations=isPremiumMetric
       ? quotedObservations
@@ -1834,6 +1858,7 @@
       const urlParams = readUrlParams();
 
       if(session.session_id!==this.sessionId) {
+        el('tdExactScope').value = '';
         this.sessionId=session.session_id;
         const initialView = (!initialParamsApplied && urlParams.view && ['daily','history'].includes(urlParams.view)) ? urlParams.view : el('tdScope').value;
         if (!initialParamsApplied && urlParams.view && ['daily','history'].includes(urlParams.view)) el('tdScope').value = urlParams.view;
@@ -1862,6 +1887,12 @@
       el('tdContext').textContent = contextText;
 
       const params=new URLSearchParams({scope:history?'history':'daily',tenor:el('tdTenor').value,band:el('tdBand').value,from:el('tdFrom').value,to:el('tdTo').value});
+      const exactHistory = history && session.structure_schema_version === 2;
+      if (exactHistory) {
+        params.delete('tenor'); params.delete('band');
+        params.set('structure_key', el('tdExactScope').value);
+        el('tdContext').textContent = `${formatDate(el('tdFrom').value)} to ${formatDate(el('tdTo').value)} · ${el('tdExactScope').selectedOptions[0]?.textContent || 'All structures · performance only'}`;
+      }
 
       try {
         const path = '/api/dashboard?'+params;
@@ -1875,6 +1906,11 @@
         // helpers such as getCpClassification(). This also prevents first-load
         // category labels and tooltips from falling back to Unclassified.
         lastData=data;
+        if (exactHistory) {
+          el('tdExactScope').innerHTML = '<option value="">All structures · performance only</option>' +
+            (data.structure_choices || []).map(c => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join('');
+          el('tdExactScope').value = data.selected_structure_key || '';
+        }
         if(history) {
           historical(data);
         } else {

@@ -15,6 +15,10 @@ from rfq_platform.domain.structures import QuoteValues, fingerprint, preset_mont
 VERSION = "exact-quotes-v3"
 MYT = timezone(timedelta(hours=8))
 FIELDS = tuple(QuoteValues.__dataclass_fields__)
+ALLOWED_QUOTE_FIELDS = set(FIELDS) | {
+    "upper_volume_allocation_pct", "lower_volume_allocation_pct",
+    "upper_put_volume_pct", "lower_put_volume_pct"
+}
 NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
 PAIR = re.compile(rf"({NUMBER})p?\s*/\s*({NUMBER})p?(?:\s*ps|\s*put\s*spread)?", re.I)
 CLOCK = re.compile(r"\b([0-2]\d:[0-5]\d:[0-5]\d)\b")
@@ -609,7 +613,7 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         else:
             original_values, lines = candidate["values"], candidate["source_lines"]
         supplied = selection.get("values", original_values)
-        if not isinstance(supplied, dict) or set(supplied) - set(FIELDS):
+        if not isinstance(supplied, dict) or set(supplied) - ALLOWED_QUOTE_FIELDS:
             raise ValueError("Only net, optional leg premiums and swap reference can be edited")
         values = QuoteValues.from_dict(supplied)
         if values.effective_net is None or values.arithmetic_status in ("mismatch", "invalid_leg_order_or_values"):
@@ -619,8 +623,9 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         reason = selection.get("reason", "")
         if not isinstance(reason, str) or len(reason) > 1000:
             raise ValueError("Quote change reason must be text of at most 1,000 characters")
+        orig_dict = QuoteValues.from_dict(original_values).to_dict() if original_values else {}
         needs_reason = manual or (candidate and (candidate["structure_id"] != structure_id or
-            candidate["conflict"] or values.to_dict() != {k: original_values.get(k) for k in FIELDS}))
+            candidate["conflict"] or values.to_dict() != orig_dict))
         replacing = any(q["structure_id"] == structure_id for q in (previous or {}).get("quotes", []))
         if (needs_reason or replacing) and not reason.strip():
             raise ValueError("Explain each manual mapping, correction, conflict choice or replacement")

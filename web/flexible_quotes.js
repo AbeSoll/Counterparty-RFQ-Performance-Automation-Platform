@@ -1,7 +1,7 @@
 /* Exact-strike quote review. DOM edits stay local until explicit approval. */
 window.RFQFlexibleQuotes = (() => {
-  const fields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref'];
-  const labels = ['Quoted net', 'Buy leg', 'Sell leg', 'Swap ref'];
+const fields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref', 'upper_volume_pct', 'lower_volume_pct'];
+const labels = ['Quoted net', 'Buy leg', 'Sell leg', 'Swap ref', 'Upper Put Vol %', 'Lower Put Vol %'];
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
   const root = () => document.getElementById('flexQuoteReview');
   let draft = null;
@@ -72,7 +72,10 @@ window.RFQFlexibleQuotes = (() => {
       <td><select data-structure aria-label="Requested structure for ${escape(id || 'manual quote')}">${structureOptions(candidate.structure_id)}</select><small class="flex-quote-status">${escape(status)}</small>
       <small data-arithmetic></small>
       <small>${manual ? '' : escape(candidate.period_label + ' · ' + candidate.buy_put_strike + '/' + candidate.sell_put_strike + ' in source')}</small></td>
-      ${fields.map((f, i) => `<td><input type="text" inputmode="decimal" data-price="${f}" aria-label="${labels[i]} for ${escape(id || 'manual quote')}" value="${escape(candidate.values?.[f])}" placeholder="—">${i === 0 ? '<small data-calculated></small>' : ''}</td>`).join('')}
+      ${fields.map((f, i) => {
+        const val = candidate.values?.[f] ?? (f === 'upper_volume_pct' ? candidate.values?.upper_volume_allocation_pct : f === 'lower_volume_pct' ? candidate.values?.lower_volume_allocation_pct : '');
+        return `<td><input type="text" inputmode="decimal" data-price="${f}" aria-label="${labels[i]} for ${escape(id || 'manual quote')}" value="${escape(val)}" placeholder="${f.includes('volume') ? '50%' : '—'}">${i === 0 ? '<small data-calculated></small>' : ''}</td>`;
+      }).join('')}
       <td>${evidence}</td>
       <td><input type="text" data-reason aria-label="Review reason for ${escape(id || 'manual quote')}" placeholder="Required for changes" maxlength="1000"></td>`;
     updateRow(tr);
@@ -82,6 +85,8 @@ window.RFQFlexibleQuotes = (() => {
   function selections() {
     return [...root().querySelectorAll('tbody tr')].filter(tr => tr.querySelector('[data-use]').checked).map(tr => {
       const values = Object.fromEntries(fields.map(f => [f, tr.querySelector(`[data-price="${f}"]`).value.trim() || null]));
+      if (values.upper_volume_pct != null) values.upper_volume_allocation_pct = values.upper_volume_pct;
+      if (values.lower_volume_pct != null) values.lower_volume_allocation_pct = values.lower_volume_pct;
       const choice = { structure_id: tr.querySelector('[data-structure]').value, values,
         reason: tr.querySelector('[data-reason]').value.trim() };
       if (tr.dataset.candidateId) choice.candidate_id = tr.dataset.candidateId;
@@ -108,7 +113,7 @@ window.RFQFlexibleQuotes = (() => {
     panel.innerHTML = `<div class="flex-review-heading"><div><h3>${escape(data.cp_name)} · Review exact-strike quotes</h3>
       <p>USD/bbl · Buy − sell = net · Leg prices optional</p></div><span data-count role="status"></span></div>
       <div class="flex-review-table" tabindex="0" aria-label="Exact-strike quote review table"><table><thead><tr><th>Use</th><th>Delivery period · strikes</th>
-      <th>Quoted net</th><th>Buy leg</th><th>Sell leg</th><th>Swap ref</th><th>Source</th><th>Review reason</th></tr></thead><tbody></tbody></table></div>
+      <th>Quoted net</th><th>Buy leg</th><th>Sell leg</th><th>Swap ref</th><th>Upper Put Vol %</th><th>Lower Put Vol %</th><th>Source</th><th>Review reason</th></tr></thead><tbody></tbody></table></div>
       <div class="flex-review-toolbar"><button type="button" class="btn btn-secondary" data-manual>Add manual mapping</button>
       <label>Show period <select data-period aria-label="Filter review by period"><option value="">All periods</option>${options.session.delivery_periods.map(p => `<option value="${escape(p.period_id)}">${escape(p.label)}</option>`).join('')}</select></label></div>
       <details class="flex-review-source"><summary>Original message & unmapped text (${data.unmapped_lines.length})</summary>
@@ -171,12 +176,19 @@ window.RFQFlexibleQuotes = (() => {
     const structures = new Map(session.requested_structures.map(s => [s.structure_id, s]));
     const periods = new Map(session.delivery_periods.map(p => [p.period_id, p]));
     panel.innerHTML = `<div class="flex-review-heading"><h3>${escape(record.cp_name)} · Saved quotes</h3><span>${record.quotes.length} / ${session.requested_structures.length} requested</span></div>
-      <div class="flex-review-table" tabindex="0"><table><thead><tr><th>Period · strikes</th><th>Net</th><th>Buy leg</th><th>Sell leg</th><th>Swap ref</th><th>Message time</th><th>Status</th></tr></thead><tbody>${record.quotes.map(q => {
+      <div class="flex-review-table" tabindex="0"><table><thead><tr><th>Period · strikes</th><th>Net</th><th>Buy leg</th><th>Sell leg</th><th>Swap ref</th><th>Upper Put Vol %</th><th>Lower Put Vol %</th><th>Message time</th><th>Status</th></tr></thead><tbody>${record.quotes.map(q => {
         const s = structures.get(q.structure_id);
         const calculated = q.net_basis === 'derived_from_legs';
         const net = q.effective_net ?? q.net_premium;
         const basis = calculated ? 'Calculated from legs' : q.net_basis === 'supplied' ? 'Supplied net' : 'Previously recorded net';
-        return `<tr><td>${escape(periods.get(s?.period_id)?.label)} · ${escape(s?.buy_put_strike)}/${escape(s?.sell_put_strike)}</td><td>${escape(net ?? '—')}<small>${basis}</small></td>${fields.slice(1).map(f => `<td>${escape(q[f] ?? '—')}</td>`).join('')}<td>${escape(q.quoted_at ? q.quoted_at.slice(11, 19) + ' MYT' : '—')}</td><td>${escape(q.review_status)}</td></tr>`;
+        return `<tr><td>${escape(periods.get(s?.period_id)?.label)} · ${escape(s?.buy_put_strike)}/${escape(s?.sell_put_strike)}</td><td>${escape(net ?? '—')}<small>${basis}</small></td>${fields.slice(1).map(f => {
+          const val = q[f] ?? (f === 'upper_volume_pct' ? q.upper_volume_allocation_pct : f === 'lower_volume_pct' ? q.lower_volume_allocation_pct : null);
+          if (val != null && f.includes('volume')) {
+            const bbl = f.startsWith('upper') ? q.upper_leg_barrels : q.lower_leg_barrels;
+            return `<td>${escape(val)}%${bbl ? `<br><small class="text-muted">${Number(bbl).toLocaleString()} bbl</small>` : ''}</td>`;
+          }
+          return `<td>${escape(val ?? '—')}</td>`;
+        }).join('')}<td>${escape(q.quoted_at ? q.quoted_at.slice(11, 19) + ' MYT' : '—')}</td><td>${escape(q.review_status)}</td></tr>`;
       }).join('')}</tbody></table></div><p class="flex-review-footnote">USD/bbl · ${escape(record.response_coverage || 'Saved response')}. Parse a new response to add or revise quotes; earlier evidence is retained.</p>
       <details class="flex-review-source"><summary>Saved source evidence</summary>${(record.source_messages || [{raw_text: record.raw_text}]).map(m => `<p>${escape(m.reviewed_at || '')} · ${escape(m.review_note || '')}</p><pre>${escape(m.raw_text)}</pre>`).join('')}</details>`;
   }

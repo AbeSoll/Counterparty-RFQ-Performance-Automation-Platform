@@ -206,6 +206,27 @@ class PutSpreadStructure:
         return fingerprint(self.economic_terms(period), "rfq-economic-structure-v2")
 
 
+def calculate_leg_barrels(
+    monthly_quantity_bbl: Decimal | int | str | None,
+    volume_pct: Decimal | int | str | None,
+) -> Decimal | None:
+    """Calculate leg barrels: (Monthly Quantity * Leg Volume %).
+
+    volume_pct is expressed as percentage (e.g. 50 or 50.0 for 50%).
+    Result = monthly_quantity_bbl * (volume_pct / 100).
+    """
+    if monthly_quantity_bbl is None or volume_pct is None:
+        return None
+    try:
+        qty = Decimal(str(monthly_quantity_bbl))
+        pct = Decimal(str(volume_pct).rstrip("%"))
+        with localcontext() as ctx:
+            ctx.prec = 50
+            return (qty * pct) / Decimal(100)
+    except Exception:
+        return None
+
+
 @dataclass(frozen=True)
 class QuoteValues:
     """Supplied financial values only. Calculated net never replaces quoted net."""
@@ -213,13 +234,55 @@ class QuoteValues:
     buy_leg_premium: Decimal | None = None
     sell_leg_premium: Decimal | None = None
     swap_ref: Decimal | None = None
+    upper_volume_pct: Decimal | None = None
+    lower_volume_pct: Decimal | None = None
 
-    def __post_init__(self):
-        for field in self.__dataclass_fields__:
-            number = decimal_value(getattr(self, field), field, optional=True)
+    def __init__(
+        self,
+        net_premium: Decimal | str | None = None,
+        buy_leg_premium: Decimal | str | None = None,
+        sell_leg_premium: Decimal | str | None = None,
+        swap_ref: Decimal | str | None = None,
+        upper_volume_pct: Decimal | str | None = None,
+        lower_volume_pct: Decimal | str | None = None,
+        *,
+        upper_volume_allocation_pct: Decimal | str | None = None,
+        lower_volume_allocation_pct: Decimal | str | None = None,
+        upper_put_volume_pct: Decimal | str | None = None,
+        lower_put_volume_pct: Decimal | str | None = None,
+    ):
+        upper_vol = upper_volume_pct if upper_volume_pct is not None else (
+            upper_volume_allocation_pct if upper_volume_allocation_pct is not None else upper_put_volume_pct
+        )
+        lower_vol = lower_volume_pct if lower_volume_pct is not None else (
+            lower_volume_allocation_pct if lower_volume_allocation_pct is not None else lower_put_volume_pct
+        )
+
+        for field, raw_val in (
+            ("net_premium", net_premium),
+            ("buy_leg_premium", buy_leg_premium),
+            ("sell_leg_premium", sell_leg_premium),
+            ("swap_ref", swap_ref),
+            ("upper_volume_pct", upper_vol),
+            ("lower_volume_pct", lower_vol),
+        ):
+            val = raw_val
+            if isinstance(val, str):
+                val = val.strip().rstrip('%')
+                if not val:
+                    val = None
+            number = decimal_value(val, field, optional=True)
             if field != "swap_ref" and number is not None and number < 0:
                 raise ValueError(f"{field} cannot be negative for this bought put-spread quote")
             object.__setattr__(self, field, number)
+
+    @property
+    def upper_volume_allocation_pct(self):
+        return self.upper_volume_pct
+
+    @property
+    def lower_volume_allocation_pct(self):
+        return self.lower_volume_pct
 
     @property
     def calculated_net(self):
@@ -232,12 +295,27 @@ class QuoteValues:
         """Review/display value; its availability alone does not imply eligibility."""
         return self.net_premium if self.net_premium is not None else self.calculated_net
 
-    def price_summary(self):
-        return dict(calculated_net=decimal_text(self.calculated_net),
-                    effective_net=decimal_text(self.effective_net),
-                    net_basis=('supplied' if self.net_premium is not None else
-                               'derived_from_legs' if self.calculated_net is not None else 'unavailable'),
-                    arithmetic_status=self.arithmetic_status)
+    def upper_leg_barrels(self, monthly_quantity_bbl: Decimal | int | str | None) -> Decimal | None:
+        return calculate_leg_barrels(monthly_quantity_bbl, self.upper_volume_pct)
+
+    def lower_leg_barrels(self, monthly_quantity_bbl: Decimal | int | str | None) -> Decimal | None:
+        return calculate_leg_barrels(monthly_quantity_bbl, self.lower_volume_pct)
+
+    def price_summary(self, monthly_quantity_bbl=None):
+        res = dict(
+            calculated_net=decimal_text(self.calculated_net),
+            effective_net=decimal_text(self.effective_net),
+            net_basis=('supplied' if self.net_premium is not None else
+                       'derived_from_legs' if self.calculated_net is not None else 'unavailable'),
+            arithmetic_status=self.arithmetic_status,
+        )
+        upper_bbl = self.upper_leg_barrels(monthly_quantity_bbl) if monthly_quantity_bbl else None
+        lower_bbl = self.lower_leg_barrels(monthly_quantity_bbl) if monthly_quantity_bbl else None
+        if upper_bbl is not None:
+            res['upper_leg_barrels'] = decimal_text(upper_bbl)
+        if lower_bbl is not None:
+            res['lower_leg_barrels'] = decimal_text(lower_bbl)
+        return res
 
     @property
     def arithmetic_status(self):
@@ -251,7 +329,22 @@ class QuoteValues:
 
     @classmethod
     def from_dict(cls, row):
-        return cls(**{field: row.get(field) for field in cls.__dataclass_fields__})
+        if not isinstance(row, dict):
+            return cls()
+        data = {field: row.get(field) for field in cls.__dataclass_fields__}
+        if data.get("upper_volume_pct") is None:
+            data["upper_volume_pct"] = (
+                row.get("upper_volume_pct") or
+                row.get("upper_volume_allocation_pct") or
+                row.get("upper_put_volume_pct")
+            )
+        if data.get("lower_volume_pct") is None:
+            data["lower_volume_pct"] = (
+                row.get("lower_volume_pct") or
+                row.get("lower_volume_allocation_pct") or
+                row.get("lower_put_volume_pct")
+            )
+        return cls(**data)
 
     def to_dict(self):
         return {field: decimal_text(getattr(self, field)) for field in self.__dataclass_fields__}

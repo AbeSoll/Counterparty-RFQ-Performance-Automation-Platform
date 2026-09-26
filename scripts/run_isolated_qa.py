@@ -20,6 +20,8 @@ def main():
     parser.add_argument('--response-corpus', action='store_true',
                         help='Copy only Markdown response examples from data/rfq-data-collection for parser regression.')
     parser.add_argument('--tests', nargs='+', default=['tests'])
+    parser.add_argument('--unittest', action='store_true',
+                        help='Run unittest discover -s tests -p test_*.py in the isolated copy.')
     args = parser.parse_args()
     source = Path(__file__).resolve().parents[1]
     root = Path(tempfile.mkdtemp(prefix="rfq-qa-run-"))
@@ -60,6 +62,8 @@ def main():
                "--junitxml=" + str(root / "pytest.xml"), "--cov=.",
                "--cov-report=json:" + str(root / "coverage.json"),
                "--cov-report=term:skip-covered"]
+    if args.unittest:
+        command = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]
     with (root / "pytest.log").open("w", encoding="utf-8") as log:
         result = subprocess.run(command, cwd=workspace, env=env, stdout=log, stderr=subprocess.STDOUT)
     print((root / "pytest.log").read_text(encoding="utf-8"), flush=True)

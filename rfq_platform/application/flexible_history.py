@@ -113,8 +113,8 @@ def _records(sessions, structure_key='', excluded_cps=()):
             cp_metrics[cp] = dict(
                 avg_delta_bbg=record['delta'],
                 avg_delta_best=record['delta_best'],
-                raw_avg_delta_bbg=record['delta'],
-                raw_avg_delta_best=record['delta_best'],
+                raw_avg_delta_bbg=_float(delta, 9),
+                raw_avg_delta_best=_float(delta_best, 9),
                 speed_minutes=seconds / 60 if seconds is not None else None,
                 quote_count=len(details),
                 win_count=wins,

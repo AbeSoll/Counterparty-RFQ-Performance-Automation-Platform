@@ -17,6 +17,11 @@ from rfq_platform.application.screen_automation import (
 
 MAX_BATCH = 100  # transport/attended-capture bound, not a session business limit
 PRICE_FIELDS = tuple(QuoteValues.__dataclass_fields__)
+ALLOWED_BENCHMARK_FIELDS = {
+    'structure_id', *PRICE_FIELDS,
+    'upper_volume_allocation_pct', 'lower_volume_allocation_pct',
+    'upper_put_volume_pct', 'lower_put_volume_pct', 'valuation_at'
+}
 
 
 def period_screen_inputs(period):
@@ -201,7 +206,7 @@ def reviewed_exact_benchmarks(session, body, preview, *, reviewer, reviewed_at):
     if preview and (preview.get('complete') is not True or preview.get('structure_schema_version') != 2):
         raise ValueError('Only a complete exact-structure preview can be saved')
     for row in rows:
-        if not isinstance(row, dict) or set(row) - {'structure_id', *PRICE_FIELDS, 'valuation_at'}:
+        if not isinstance(row, dict) or set(row) - ALLOWED_BENCHMARK_FIELDS:
             raise ValueError('Unsupported benchmark review fields')
         key = row.get('structure_id')
         if key not in structures or key in seen:

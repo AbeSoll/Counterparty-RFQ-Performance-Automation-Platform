@@ -890,13 +890,14 @@ async function init() {
 
   $('#flexDefaultQty')?.addEventListener('input', (e) => {
     const val = (e.target.value || '').trim();
-    if (newFlexPeriodQty && val) newFlexPeriodQty.value = val;
+    if (newFlexPeriodQty) newFlexPeriodQty.value = val;
   });
 
   document.querySelectorAll('.flex-period-preset').forEach(btn => {
     btn.addEventListener('click', () => {
       const preset = btn.dataset.flexPreset;
       const rfqDate = sessionDate?.value || state.session?.date;
+      try {
       if (preset === 'standard4') {
         ['Q1', '1H', '2H', 'Cal'].forEach(p => {
           addFlexPeriod(resolvePresetPeriod(p, rfqDate));
@@ -904,6 +905,7 @@ async function init() {
       } else if (preset) {
         addFlexPeriod(resolvePresetPeriod(preset, rfqDate));
       }
+      } catch (error) { showToast(error.message, 'warning'); }
     });
   });
 
@@ -1534,11 +1536,12 @@ function loadExistingFlexibleStructures() {
   const periods = state.session?.delivery_periods || [];
   const requested = state.session?.requested_structures || [];
   $('#flexPresetYear').value = periods[0]?.delivery_months?.[0]?.slice(0, 4) || '';
-  if (periods[0]?.monthly_quantities_bbl?.[0]) {
-    const existingQty = periods[0].monthly_quantities_bbl[0];
-    if ($('#flexDefaultQty')) $('#flexDefaultQty').value = existingQty;
-    if ($('#newFlexPeriodQty')) $('#newFlexPeriodQty').value = existingQty;
-  }
+  const sizes = periods.flatMap(p => p.monthly_quantities_bbl || []);
+  const uniform = periods.every(p => p.monthly_quantities_bbl?.length === p.delivery_months.length)
+    && sizes.length && sizes.every(q => Number(q) === Number(sizes[0]));
+  const existingQty = uniform ? sizes[0] : '';
+  if ($('#flexDefaultQty')) $('#flexDefaultQty').value = existingQty;
+  if ($('#newFlexPeriodQty')) $('#newFlexPeriodQty').value = existingQty;
 
   flexComposerState.periods = JSON.parse(JSON.stringify(periods));
   const pairMap = new Map();
@@ -1565,7 +1568,10 @@ function resolvePresetPeriod(preset, rfqDate) {
   const expanded = RFQTenorPresets.exactPeriod(preset, $('#flexPresetYear')?.value);
   const label = expanded.label;
   const months = expanded.delivery_months;
-  const defaultQty = ($('#flexDefaultQty')?.value || $('#newFlexPeriodQty')?.value || '500000').trim() || '500000';
+  const defaultQty = ($('#flexDefaultQty')?.value ?? $('#newFlexPeriodQty')?.value ?? '500000').trim();
+  if (!defaultQty || !Number.isFinite(Number(defaultQty)) || Number(defaultQty) <= 0) {
+    throw new Error('Enter a positive default quantity for new tenors. Existing quantities are unchanged.');
+  }
 
   const pid = `p_${label.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
   return {
@@ -1715,8 +1721,12 @@ function normalizeMonthTokens(rawInput, fallbackYear) {
 function handleAddCustomFlexPeriod() {
   const rawLabel = (newFlexPeriodLabel?.value || '').trim();
   const rawMonths = (newFlexPeriodMonths?.value || '').trim();
-  const defaultQty = ($('#flexDefaultQty')?.value || '500000').trim() || '500000';
+  const defaultQty = ($('#flexDefaultQty')?.value ?? '500000').trim();
   const rawQty = (newFlexPeriodQty?.value || '').trim() || defaultQty;
+  if (!rawQty || !Number.isFinite(Number(rawQty)) || Number(rawQty) <= 0) {
+    showToast('Enter a positive quantity for this new tenor.', 'warning');
+    return;
+  }
 
   if (!rawLabel) {
     showToast('Enter a period label (e.g. Q1\'27, 1H\'27, Aug27)', 'warning');
@@ -4941,7 +4951,7 @@ function cumulativeRequestState() {
     monthStr,
     dateFrom,
     dateTo,
-    key: `${scope}|${monthStr}|${scope === 'custom' ? dateFrom : ''}|${scope === 'custom' ? dateTo : ''}`,
+    key: `${state.session?.structure_schema_version === 2 ? 'flexible' : 'standard'}|${scope}|${monthStr}|${scope === 'custom' ? dateFrom : ''}|${scope === 'custom' ? dateTo : ''}`,
   };
 }
 
@@ -5027,8 +5037,11 @@ async function loadMonthlyCumulativeSummary() {
     params.set('date_to', request.dateTo);
   }
   params.set('include_synthetic', 'true');
+  const flexible = state.session?.structure_schema_version === 2;
+  params.set('analysis_mode', flexible ? 'flexible' : 'standard');
   const flexStructPicker = $('#flexCumulativeStructurePicker');
-  if (flexStructPicker && flexStructPicker.value) {
+  if (flexStructPicker && state.cumulativeSelectionKey !== request.key) flexStructPicker.value = '';
+  if (flexible && flexStructPicker && flexStructPicker.value) {
     params.set('structure_key', flexStructPicker.value);
   }
   if (state.cumulativeSelectionKey === request.key && state.monthlySelectedSessionIds.size > 0) {
@@ -5591,7 +5604,7 @@ function renderMonthlyCumulativeDashboard(data) {
 
   const statusEl = $('#monthlyRankingStatus');
   if (statusEl) {
-    statusEl.textContent = '';
+    statusEl.textContent = data.structure_schema_version === 2 ? data.method_note || '' : '';
   }
 
   const summary = data.summary || {};
@@ -5601,7 +5614,7 @@ function renderMonthlyCumulativeDashboard(data) {
   const statAvgDelta = $('#statMonthlyAvgDelta');
   const statAvgSpeed = $('#statMonthlyAvgSpeed');
 
-  if (statSessions) statSessions.textContent = `${summary.total_sessions || 0} Pricing Days`;
+  if (statSessions) statSessions.textContent = `${summary.total_sessions || 0} RFQs`;
   if (statStructs) statStructs.textContent = `${summary.total_structures || 0} Structures`;
   if (statCPs) {
     const rankedCPCount = Array.isArray(data.rankings) ? data.rankings.length : 0;
@@ -5626,10 +5639,14 @@ function renderMonthlyCumulativeDashboard(data) {
   const deltaCard = $('#marketAvgDeltaCard');
   const speedCard = $('#marketAvgSpeedCard');
   if (deltaCard) {
-    deltaCard.title = `Formula: Sum(CP premium - matching BBG premium) / eligible quotes. Current scope: ${Number(summary.market_delta_sum || 0).toFixed(4)} / ${summary.market_delta_observation_count || 0}.`;
+    deltaCard.title = data.structure_schema_version === 2
+      ? 'Equal RFQ average of panel means. Each CP mean uses its eligible exact-structure BBG deltas within that RFQ.'
+      : `Formula: Sum(CP premium - matching BBG premium) / eligible quotes. Current scope: ${Number(summary.market_delta_sum || 0).toFixed(4)} / ${summary.market_delta_observation_count || 0}.`;
   }
   if (speedCard) {
-    speedCard.title = `Formula: Sum CP response minutes / CP-date responses. Current scope: ${Number(summary.market_speed_total_mins || 0).toFixed(4)} / ${summary.market_speed_observation_count || 0}.`;
+    speedCard.title = data.structure_schema_version === 2
+      ? 'Equal RFQ average of panel response-time means.'
+      : `Formula: Sum CP response minutes / CP-date responses. Current scope: ${Number(summary.market_speed_total_mins || 0).toFixed(4)} / ${summary.market_speed_observation_count || 0}.`;
   }
 
   const rankings = data.rankings || [];

@@ -34,6 +34,7 @@ from rfq_platform.domain.structures import (
     DeliveryPeriod,
     PutSpreadStructure,
     QuoteValues,
+    calculate_leg_barrels,
     decimal_text,
     exact_difference,
     validate_request,
@@ -64,9 +65,20 @@ def compare_structure(
     period: DeliveryPeriod,
     approved_quotes_by_cp: Dict[str, Dict[str, Any]],
     benchmark: Optional[Dict[str, Any]] = None,
+    default_monthly_quantity: Optional[Decimal | int | str] = None,
 ) -> Dict[str, Any]:
     """Calculate the live comparison leaderboard for a single exact structure."""
     sid = structure.structure_id
+
+    # Resolve default monthly quantity (from param or delivery period)
+    default_monthly_qty: Optional[Decimal] = None
+    if default_monthly_quantity is not None:
+        try:
+            default_monthly_qty = Decimal(str(default_monthly_quantity))
+        except Exception:
+            default_monthly_qty = None
+    if default_monthly_qty is None and period.monthly_quantities_bbl and len(period.monthly_quantities_bbl) > 0:
+        default_monthly_qty = period.monthly_quantities_bbl[0]
 
     # BBG Benchmark valuation for this exact structure
     bbg_net: Optional[Decimal] = None
@@ -74,6 +86,10 @@ def compare_structure(
     bbg_sell_leg: Optional[str] = None
     bbg_swap_ref: Optional[str] = None
     bbg_valuation_at: Optional[str] = None
+    bbg_upper_vol_pct: Optional[Decimal] = None
+    bbg_lower_vol_pct: Optional[Decimal] = None
+    bbg_upper_leg_barrels: Optional[Decimal] = None
+    bbg_lower_leg_barrels: Optional[Decimal] = None
 
     bbg_calculated_net = None
     if benchmark and benchmark.get("net_premium") is not None:
@@ -85,7 +101,12 @@ def compare_structure(
             bbg_sell_leg = safe_decimal_text(benchmark.get("sell_leg_premium"))
             bbg_swap_ref = safe_decimal_text(benchmark.get("swap_ref"))
             bbg_valuation_at = benchmark.get("valuation_at")
-            bbg_calculated_net = decimal_text(QuoteValues.from_dict(benchmark).calculated_net)
+            bm_values = QuoteValues.from_dict(benchmark)
+            bbg_calculated_net = decimal_text(bm_values.calculated_net)
+            bbg_upper_vol_pct = bm_values.upper_volume_allocation_pct
+            bbg_lower_vol_pct = bm_values.lower_volume_allocation_pct
+            bbg_upper_leg_barrels = bm_values.upper_leg_barrels(default_monthly_qty)
+            bbg_lower_leg_barrels = bm_values.lower_leg_barrels(default_monthly_qty)
         except Exception:
             bbg_net = None
 
@@ -105,6 +126,11 @@ def compare_structure(
         except ValueError:
             continue
 
+        upper_vol = values.upper_volume_allocation_pct
+        lower_vol = values.lower_volume_allocation_pct
+        upper_bbl = values.upper_leg_barrels(default_monthly_qty)
+        lower_bbl = values.lower_leg_barrels(default_monthly_qty)
+
         candidates.append({
             "cp_name": cp_name,
             "effective_net": net_dec,
@@ -114,6 +140,13 @@ def compare_structure(
             "buy_leg_premium": q.get("buy_leg_premium"),
             "sell_leg_premium": q.get("sell_leg_premium"),
             "swap_ref": q.get("swap_ref"),
+            "upper_volume_pct": decimal_text(upper_vol),
+            "lower_volume_pct": decimal_text(lower_vol),
+            "upper_volume_allocation_pct": decimal_text(upper_vol),
+            "lower_volume_allocation_pct": decimal_text(lower_vol),
+            "upper_leg_barrels": decimal_text(upper_bbl),
+            "lower_leg_barrels": decimal_text(lower_bbl),
+            "default_monthly_quantity_bbl": decimal_text(default_monthly_qty),
             "quoted_at": q.get("quoted_at") or cp_entry.get("first_quoted_at"),
             "arithmetic_status": values.arithmetic_status,
             "response_coverage": cp_entry.get("response_coverage", "complete"),
@@ -146,6 +179,13 @@ def compare_structure(
             "buy_leg_premium": safe_decimal_text(c["buy_leg_premium"]),
             "sell_leg_premium": safe_decimal_text(c["sell_leg_premium"]),
             "swap_ref": safe_decimal_text(c["swap_ref"]),
+            "upper_volume_pct": c["upper_volume_pct"],
+            "lower_volume_pct": c["lower_volume_pct"],
+            "upper_volume_allocation_pct": c["upper_volume_allocation_pct"],
+            "lower_volume_allocation_pct": c["lower_volume_allocation_pct"],
+            "upper_leg_barrels": c["upper_leg_barrels"],
+            "lower_leg_barrels": c["lower_leg_barrels"],
+            "default_monthly_quantity_bbl": c["default_monthly_quantity_bbl"],
             "delta_vs_best": format_delta(delta_best),
             "delta_vs_bbg": format_delta(delta_bbg),
             "delta_vs_best_num": float(delta_best) if delta_best is not None else None,
@@ -180,8 +220,16 @@ def compare_structure(
             "sell_leg_premium": bbg_sell_leg,
             "calculated_net": bbg_calculated_net,
             "swap_ref": bbg_swap_ref,
+            "upper_volume_pct": decimal_text(bbg_upper_vol_pct),
+            "lower_volume_pct": decimal_text(bbg_lower_vol_pct),
+            "upper_volume_allocation_pct": decimal_text(bbg_upper_vol_pct),
+            "lower_volume_allocation_pct": decimal_text(bbg_lower_vol_pct),
+            "upper_leg_barrels": decimal_text(bbg_upper_leg_barrels),
+            "lower_leg_barrels": decimal_text(bbg_lower_leg_barrels),
+            "default_monthly_quantity_bbl": decimal_text(default_monthly_qty),
             "valuation_at": bbg_valuation_at,
         },
+        "default_monthly_quantity_bbl": decimal_text(default_monthly_qty),
         "best_cp": best_candidate["cp_name"] if best_candidate else None,
         "best_net": decimal_text(best_net) if best_net is not None else None,
         "best_delta_vs_bbg": best_delta_vs_bbg,
@@ -210,6 +258,7 @@ def calculate_flexible_summary(
     period_map = {p.period_id: p for p in periods}
     benchmarks_list = session.get("benchmarks", [])
     benchmarks_by_sid = {b["structure_id"]: b for b in benchmarks_list if isinstance(b, dict) and "structure_id" in b}
+    session_default_qty = session.get("default_monthly_quantity") or session.get("monthly_quantity_bbl") or session.get("default_quantity")
 
     structure_results = []
     matrix_by_period: Dict[str, List[Dict[str, Any]]] = {p.period_id: [] for p in periods}
@@ -219,7 +268,7 @@ def calculate_flexible_summary(
     for s in structures:
         p = period_map[s.period_id]
         bm = benchmarks_by_sid.get(s.structure_id)
-        comp = compare_structure(s, p, approved_map, bm)
+        comp = compare_structure(s, p, approved_map, bm, default_monthly_quantity=session_default_qty)
         structure_results.append(comp)
         matrix_by_period[p.period_id].append({
             "structure_id": s.structure_id,
@@ -232,6 +281,7 @@ def calculate_flexible_summary(
             "best_net": comp["best_net"],
             "bbg_net": comp["bbg_benchmark"]["net_premium"],
             "best_delta_vs_bbg": comp["best_delta_vs_bbg"],
+            "default_monthly_quantity_bbl": comp.get("default_monthly_quantity_bbl"),
         })
 
         for row in comp["leaderboard"]:
@@ -383,6 +433,20 @@ def flexible_dashboard_metrics(
                 name = item.get("cp_name") or item.get("name") or f"CP_{idx+1}"
                 approved_map[name] = item
 
+    # History scope — evaluated across sessions_dict (or current session)
+    if scope == "history":
+        raw_sk = query.get("structure_key", "") if query else ""
+        structure_key = raw_sk[0] if isinstance(raw_sk, list) and raw_sk else str(raw_sk or "").strip()
+        from rfq_platform.application.flexible_history import flexible_history
+        from rfq_platform.application.analysis_scope import excluded_from_query
+        if sessions_dict is None:
+            sid = session.get("session_id", "current")
+            sessions_dict = {sid: {"session": session, "approved_cps": approved_map}}
+        excluded = excluded_from_query(query) if query else ()
+        result = flexible_history(sessions_dict, structure_key=structure_key, excluded_cps=excluded)
+        result["status"] = session.get("workflow_status", "ready")
+        return result
+
     # Parse structures and periods
     raw_periods = session.get("delivery_periods") or []
     raw_structures = session.get("requested_structures") or []
@@ -490,34 +554,6 @@ def flexible_dashboard_metrics(
                 "panel_participating": summary["panel_cp_count"],
             },
         }
-
-    # History scope — delegate to flexible_history when a structure_key is requested,
-    # or return graceful ready note when unconfigured
-    if scope == "history":
-        raw_sk = query.get("structure_key", "") if query else ""
-        structure_key = raw_sk[0] if isinstance(raw_sk, list) and raw_sk else str(raw_sk or "").strip()
-        if not structure_key:
-            return {
-                "status": session.get("workflow_status", "ready"),
-                "structure_schema_version": 2,
-                "rfqs": 1,
-                "rows": [],
-                "observations": [],
-                "active_pairwise_cps": session_cps(session, approved_map),
-                "pairwise": {},
-                "overlap_matrix": {},
-                "method_note": "Multi-structure planning RFQs evaluate exact-strike options; select Single RFQ Comparison mode to analyze active structures.",
-            }
-        from rfq_platform.application.flexible_history import flexible_history
-        from rfq_platform.application.analysis_scope import excluded_from_query
-        if not sessions_dict:
-            sid = session.get("session_id", "current")
-            sessions_dict = {sid: {"session": session, "approved_cps": approved_map}}
-        excluded = excluded_from_query(query) if query else ()
-        result = flexible_history(sessions_dict, structure_key=structure_key, excluded_cps=excluded)
-        result["status"] = session.get("workflow_status", "ready")
-        return result
-
     # Daily scope (single selected structure)
     target_structure = None
     target_period = None

@@ -216,6 +216,7 @@ class SessionManager:
         include_synthetic: bool = True,
         excluded_cps: Iterable[str] = (),
         structure_key: str = "",
+        analysis_mode: Optional[str] = None,
     ) -> Dict[str, Any]:
         scope = str(scope or "monthly").strip().lower()
         if scope not in {"monthly", "ytd", "custom"}:
@@ -253,13 +254,60 @@ class SessionManager:
                 f"{parsed_to.strftime('%d %b %Y')}"
             )
 
-        sessions = self.repository.list_range(range_from, range_to)
+        all_in_range = self.repository.list_range(range_from, range_to)
         selected = list(selected_session_ids or [])
+        if analysis_mode not in (None, "standard", "flexible"):
+            raise ValueError('analysis_mode must be standard or flexible')
+
+        # Full catalogue of in-range sessions so all dates remain visible in both modes
+        full_available_sessions = [
+            {
+                "session_id": sid,
+                "date": payload.get("session", {}).get("date", ""),
+                "exercise_sequence": payload.get("session", {}).get("exercise_sequence") or 1,
+                "approved_count": len(payload.get("approved_cps", {}) or {}),
+                "is_flexible": payload.get("session", {}).get("structure_schema_version") == 2,
+            }
+            for sid, payload in sorted(
+                all_in_range.items(),
+                key=lambda item: (
+                    str(item[1].get("session", {}).get("date", "")),
+                    str(item[0]),
+                ),
+            )
+        ]
+
+        # Determine effective analysis mode
+        if analysis_mode:
+            mode = analysis_mode
+        elif selected:
+            selected_flex = [all_in_range.get(sid, {}).get("session", {}).get("structure_schema_version") == 2 for sid in selected if sid in all_in_range]
+            if selected_flex and all(selected_flex):
+                mode = "flexible"
+            elif selected_flex and not any(selected_flex):
+                mode = "standard"
+            elif any(selected_flex) and not all(selected_flex):
+                raise ValueError('Select standard or flexible analysis_mode; mixed RFQ modes cannot be combined')
+            else:
+                mode = "flexible" if structure_key else ("flexible" if all(p.get("session", {}).get("structure_schema_version") == 2 for p in all_in_range.values()) and all_in_range else "standard")
+        elif structure_key:
+            mode = "flexible"
+        elif all(p.get("session", {}).get("structure_schema_version") == 2 for p in all_in_range.values()) and all_in_range:
+            mode = "flexible"
+        else:
+            mode = "standard"
+
+        sessions = {
+            sid: p for sid, p in all_in_range.items()
+            if (p.get('session', {}).get('structure_schema_version') == 2) == (mode == 'flexible')
+        }
+        if set(selected) - sessions.keys():
+            raise ValueError('Selected RFQs are outside this date range or structure mode')
         active_scope = {k: v for k, v in sessions.items() if not selected or k in selected}
-        has_flex = any(p.get("session", {}).get("structure_schema_version") == 2 for p in active_scope.values())
-        if has_flex:
+
+        if mode == 'flexible':
             from rfq_platform.application.flexible_history import calculate_flexible_cumulative
-            struct_key = str(structure_key or getattr(self, '_flex_structure_key', '') or '')
+            struct_key = str(structure_key or '').strip()
             result = calculate_flexible_cumulative(
                 active_scope,
                 structure_key=struct_key,
@@ -270,27 +318,11 @@ class SessionManager:
                 date_from=range_from,
                 date_to=range_to,
             )
-            result["available_sessions"] = [
-                {
-                    "session_id": sid,
-                    "date": payload.get("session", {}).get("date", ""),
-                    "exercise_sequence": payload.get("session", {}).get("exercise_sequence") or 1,
-                    "approved_count": len(payload.get("approved_cps", {}) or {}),
-                    "is_flexible": payload.get("session", {}).get("structure_schema_version") == 2,
-                }
-                for sid, payload in sorted(
-                    sessions.items(),
-                    key=lambda item: (
-                        str(item[1].get("session", {}).get("date", "")),
-                        str(item[0]),
-                    ),
-                )
-            ]
-            insight_ids = selected or list(sessions)
+            result["available_sessions"] = full_available_sessions
+            insight_ids = result['selected_session_ids']
             selection = {sid: p.get('active_revision_id') for sid, p in sessions.items() if sid in insight_ids}
             result['revision_selection'] = selection
-            try:
-                result['report_id'] = self.repository.record_report(
+            result['report_id'] = self.repository.record_report(
                     selection,
                     {
                         'scope': scope,
@@ -299,12 +331,13 @@ class SessionManager:
                         'include_synthetic': include_synthetic,
                         'excluded_cps': sorted(excluded_cps),
                         'structure_key': struct_key,
+                        'analysis_mode': 'flexible',
                     },
                     result
                 )
-            except Exception:
-                result['report_id'] = None
             return result
+        if structure_key:
+            raise ValueError('structure_key requires flexible analysis_mode')
         require_legacy_scope(active_scope)
         insight_ids = selected or list(sessions)
         totals = {}
@@ -324,26 +357,10 @@ class SessionManager:
             date_to=range_to,
             excluded_cps=excluded_cps,
         )
-        # Always expose the full in-range RFQ catalogue so unchecked dates
-        # remain visible while the calculation uses only the selection.
-        result["available_sessions"] = [
-            {
-                "session_id": session_id,
-                "date": payload.get("session", {}).get("date", ""),
-                "exercise_sequence": payload.get("session", {}).get("exercise_sequence") or 1,
-                "approved_count": len(payload.get("approved_cps", {}) or {}),
-            }
-            for session_id, payload in sorted(
-                sessions.items(),
-                key=lambda item: (
-                    str(item[1].get("session", {}).get("date", "")),
-                    str(item[0]),
-                ),
-            )
-        ]
+        result["available_sessions"] = full_available_sessions
         selection = {sid:p['active_revision_id'] for sid,p in sessions.items() if sid in insight_ids}
         result['revision_selection'] = selection
-        result['report_id'] = self.repository.record_report(selection, {'scope':scope,'date_from':range_from,'date_to':range_to,'include_synthetic':include_synthetic,'excluded_cps':sorted(excluded_cps)}, result)
+        result['report_id'] = self.repository.record_report(selection, {'scope':scope,'date_from':range_from,'date_to':range_to,'include_synthetic':include_synthetic,'excluded_cps':sorted(excluded_cps),'analysis_mode':'standard'}, result)
         return result
 
     def save_insight_scores(

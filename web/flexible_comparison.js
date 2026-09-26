@@ -13,11 +13,18 @@ window.RFQFlexibleComparison = (() => {
     const supplied = benchmark ? row.net_premium : row.quoted_net;
     const buyLeg = row.buy_leg_premium;
     const sellLeg = row.sell_leg_premium;
+    const upperVol = row.upper_volume_pct ?? row.upper_volume_allocation_pct;
+    const lowerVol = row.lower_volume_pct ?? row.lower_volume_allocation_pct;
+    const upperBbl = row.upper_leg_barrels;
+    const lowerBbl = row.lower_leg_barrels;
     const derived = !present(supplied) && present(net);
     const mismatch = row.arithmetic_status === 'mismatch';
     const deltaBbg = row.delta_vs_bbg ? ` | Δ vs BBG: ${row.delta_vs_bbg}` : '';
     const deltaBest = row.delta_vs_best ? ` | Δ vs Best: ${row.delta_vs_best}` : '';
-    const tooltip = `Net Off: $${money(net)}${present(buyLeg) ? ` (Upper: $${money(buyLeg)} − Lower: $${money(sellLeg)})` : ''}${deltaBbg}${deltaBest}`;
+    const volText = (present(upperVol) || present(lowerVol))
+      ? ` | Vol: Upper ${upperVol ?? 50}%${upperBbl ? ` (${Number(upperBbl).toLocaleString()} bbl)` : ''} / Lower ${lowerVol ?? 50}%${lowerBbl ? ` (${Number(lowerBbl).toLocaleString()} bbl)` : ''}`
+      : '';
+    const tooltip = `Net Off: $${money(net)}${present(buyLeg) ? ` (Upper: $${money(buyLeg)} − Lower: $${money(sellLeg)})` : ''}${volText}${deltaBbg}${deltaBest}`;
 
     let html = `<div class="quote-cell-wrap" title="${esc(tooltip)}" style="display:flex; flex-direction:column; align-items:center; justify-content:center;">`;
     html += `<div><span class="matrix-net-val font-mono${mismatch ? ' quote-net--warning' : ''}">${money(net)}</span>`;
@@ -41,6 +48,13 @@ window.RFQFlexibleComparison = (() => {
         if (present(sellLeg)) html += `<span class="quote-basis">Sell / Lower: ${money(sellLeg)}</span>`;
         html += `<div class="matrix-leg-math text-muted" style="font-size:9.5px; margin-top:3px;">Leg breakdown not supplied</div>`;
       }
+      if (present(upperVol) || present(lowerVol)) {
+        html += `<div class="matrix-vol-alloc font-mono" style="display:flex; align-items:center; justify-content:center; gap:4px; margin-top:2px; font-size:9.5px; color:var(--text-secondary);" title="Volume Allocation %">
+          <span title="Upper Put Volume %">Vol: ${upperVol ?? 50}%${upperBbl ? ` (${Number(upperBbl).toLocaleString()} bbl)` : ''}</span>
+          <span>/</span>
+          <span title="Lower Put Volume %">${lowerVol ?? 50}%${lowerBbl ? ` (${Number(lowerBbl).toLocaleString()} bbl)` : ''}</span>
+        </div>`;
+      }
       if (present(supplied)) html += `<span class="quote-basis">Quoted net: ${money(supplied)}</span>`;
     }
     html += '</div>';
@@ -63,7 +77,7 @@ window.RFQFlexibleComparison = (() => {
     if (grouped && summaries.length) headers = `<tr><th colspan="3"></th>${isda ? `<th colspan="${isda}" class="group-header-isda">ISDA CP</th>` : ''}${non ? `<th colspan="${non}" class="group-header-nonisda">NON-ISDA CP</th>` : ''}</tr>`;
     head.innerHTML = headers + `<tr><th scope="col">Tenor</th><th scope="col">Upper / Lower strike</th><th scope="col" class="matrix-bbg-cell">BBG net</th>${summaries.map((c, i) => `<th scope="col" class="${boundary(i)}">${esc(c.cp_name)}${!grouped ? `<span class="quote-basis">${esc(c.isda_category)}</span>` : ''}</th>`).join('')}</tr>`;
     body.innerHTML = rows.map(s => `<tr data-structure-id="${esc(s.structure_id)}"><th scope="row" title="${esc(s.delivery_months.join(', '))}">${esc(s.period_label)}</th>
-      <td class="quote-strikes">${esc(s.buy_put_strike)} / ${esc(s.sell_put_strike)}</td>
+      <td class="quote-strikes">${esc(s.buy_put_strike)} / ${esc(s.sell_put_strike)}${s.default_monthly_quantity_bbl ? `<br><small class="text-muted font-mono" style="font-size:9.5px;">${Number(s.default_monthly_quantity_bbl).toLocaleString()} bbl/m</small>` : ''}</td>
       <td class="matrix-bbg-cell">${s.bbg_benchmark?.available ? priceCell(s.bbg_benchmark, true) : '<span class="text-muted">—</span>'}</td>
       ${summaries.map((cp, i) => { const q = s.leaderboard.find(r => r.cp_name === cp.cp_name); return `<td class="${q?.is_best ? 'matrix-best-cell' : ''}${boundary(i)}">${priceCell(q)}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${3 + summaries.length}" class="empty-hint">No requested structures match these filters.</td></tr>`;
     table.classList.add('exact-price-matrix');

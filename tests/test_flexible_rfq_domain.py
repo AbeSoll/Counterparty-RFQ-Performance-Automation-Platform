@@ -3,7 +3,14 @@ from decimal import Decimal, localcontext
 import unittest
 
 from flexible_rfq_helpers import flexible_example, legacy_example
-from rfq_platform.domain.structures import DeliveryPeriod, PutSpreadStructure, QuoteValues, preset_months, validate_request
+from rfq_platform.domain.structures import (
+    DeliveryPeriod,
+    PutSpreadStructure,
+    QuoteValues,
+    calculate_leg_barrels,
+    preset_months,
+    validate_request,
+)
 from rfq_platform.domain.structure_snapshot import flexible_payload, flexible_content_hash, structure_read_model
 
 
@@ -105,6 +112,44 @@ class TestQuoteContract(unittest.TestCase):
         self.assertEqual(values.net_premium, Decimal('6'))
         self.assertEqual(values.arithmetic_status, 'mismatch')
         self.assertEqual(QuoteValues(buy_leg_premium='6.50', sell_leg_premium='1.50').arithmetic_status, 'derived_only')
+
+    def test_volume_allocation_percentage_parsing_and_validation(self):
+        # Explicit percentage parsing and string stripping
+        values = QuoteValues(net_premium='2.10', upper_volume_allocation_pct='50%', lower_volume_allocation_pct='50%')
+        self.assertEqual(values.upper_volume_allocation_pct, Decimal('50'))
+        self.assertEqual(values.lower_volume_allocation_pct, Decimal('50'))
+
+        # Dict alias parsing (upper_put_volume_pct / lower_put_volume_pct)
+        from_dict_values = QuoteValues.from_dict({
+            'net_premium': '2.10',
+            'upper_put_volume_pct': '60',
+            'lower_put_volume_pct': '40',
+        })
+        self.assertEqual(from_dict_values.upper_volume_allocation_pct, Decimal('60'))
+        self.assertEqual(from_dict_values.lower_volume_allocation_pct, Decimal('40'))
+
+        # Negative percentages rejected
+        with self.assertRaises(ValueError):
+            QuoteValues(upper_volume_allocation_pct='-10')
+
+    def test_calculate_leg_barrels_with_arbitrary_precision(self):
+        # 500k bbl at 50% = 250k bbl
+        self.assertEqual(calculate_leg_barrels(500000, 50), Decimal('250000'))
+        self.assertEqual(calculate_leg_barrels('500000', '50%'), Decimal('250000'))
+        # 750k bbl at 33.3333%
+        self.assertEqual(calculate_leg_barrels('750000', '33.3333'), Decimal('249999.7500'))
+        # Missing values return None safely
+        self.assertIsNone(calculate_leg_barrels(None, 50))
+        self.assertIsNone(calculate_leg_barrels(500000, None))
+        self.assertIsNone(calculate_leg_barrels('invalid', 50))
+
+    def test_quote_values_leg_barrels_helpers_and_price_summary(self):
+        values = QuoteValues(net_premium='2.10', upper_volume_allocation_pct='60', lower_volume_allocation_pct='40')
+        self.assertEqual(values.upper_leg_barrels(500000), Decimal('300000'))
+        self.assertEqual(values.lower_leg_barrels(500000), Decimal('200000'))
+        summary = values.price_summary(monthly_quantity_bbl=500000)
+        self.assertEqual(summary.get('upper_leg_barrels'), '300000')
+        self.assertEqual(summary.get('lower_leg_barrels'), '200000')
 
     def test_net_only_can_be_reviewed_and_retains_absent_legs(self):
         session, responses = flexible_example(net_only=True)
