@@ -1,4 +1,4 @@
-﻿# CLAUDE.md — Counterparty RFQ Performance Automation Platform
+# CLAUDE.md — Counterparty RFQ Performance Automation Platform
 **Group Corporate Treasury & Tax (GCEM) — Crude Oil Brent Hedging Desk**  
 **Platform Version:** 2026.09.27.2  
 **Handover Date:** 27 September 2026  
@@ -214,7 +214,7 @@ Recently completed (Phase 5 — High Severity Audit):
 
 Potential future work (discuss with operator first):
 - Delete Flexible Quote API (currently disabled — backend not implemented).
-- Medium-priority audit findings from `SYSTEM_AUDIT_REPORT.md` Sections 6-20.
+- Medium-priority audit findings from `.agents/docs/SYSTEM_AUDIT_REPORT.md` Sections 6-20.
 
 ---
 
@@ -253,6 +253,7 @@ MIN_formula = f"MIN(N${r_start}:N${r_start+block_rows-1})"
 
 ---
 
-For full audit history, see `SYSTEM_AUDIT_REPORT.md`.
-For backlog status, see `SYSTEM_BACKLOG.md`.
-For architecture diagrams, see `SYSTEM_ARCHITECTURE.md`.
+For full audit history, see `.agents/docs/SYSTEM_AUDIT_REPORT.md`.
+For backlog status, see `.agents/docs/SYSTEM_BACKLOG.md`.
+For architecture diagrams, see `.agents/docs/SYSTEM_ARCHITECTURE.md`.
+For regression checklist, see `.agents/docs/REGRESSION_CHECKLIST.md`.
