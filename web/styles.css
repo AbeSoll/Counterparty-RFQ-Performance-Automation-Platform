@@ -7934,7 +7934,17 @@ dialog.cp-dialog::backdrop {
 .flex-review-table th, .flex-review-table td { padding: 10px 8px; text-align: left; border-bottom: 1px solid var(--border-subtle); }
 .flex-review-table input[data-price] { width: 82px; text-align: right; font-variant-numeric: tabular-nums; }
 .flex-review-table select[data-structure] { min-width: 200px; }
-.flex-review-table input[data-reason] { width: 160px; }
+.flex-review-table input.is-modified { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, var(--bg-card)); }
+.flex-change-confirm { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.flex-review-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg-card); z-index: 2; }
+#flexQuoteReview { min-width: 0; min-height: 0; padding-bottom: 24px; }
+.flex-quote-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 20px; }
+.flex-quote-metrics .stat-card__value { font-size: 20px; }
+.flex-net, .matrix-net-val { font-weight: 700; font-variant-numeric: tabular-nums; }
+.quote-legs { font-size: 11px; margin-top: 4px; white-space: nowrap; }
+.history-item__open { display: flex; align-items: center; gap: 8px; flex: 1; border: 0; padding: 4px 0; background: transparent; color: inherit; cursor: pointer; text-align: left; }
+.history-item__open:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.history-item__time { font-size: 11px; color: var(--text-secondary); }
 .flex-quote-review input[type=text], .flex-quote-review select, .flex-quote-review textarea { background: var(--bg-input, var(--bg-card)); color: var(--text-primary); border: 1px solid var(--border-subtle); border-radius: 5px; padding: 7px; font: inherit; }
 .flex-review-table small { display: block; max-width: 240px; white-space: normal; margin-top: 5px; }
 .flex-quote-status { color: var(--text-secondary); }
@@ -8014,6 +8024,7 @@ dialog.cp-dialog::backdrop {
 .leg-pill { display: inline-block; padding: 3px 6px; border-radius: 4px; border: 1px solid var(--border-subtle); background: var(--bg-input); color: var(--text-primary); }
 .leg-buy::before { content: 'Buy '; color: var(--text-muted); }
 .leg-sell::before { content: 'Sell '; color: var(--text-muted); }
+.matrix-leg-math .leg-pill::before { content: none; }
 .flex-benchmark-review code { font-size: 11px; overflow-wrap: anywhere; }
 .flex-benchmark-review .bbg-pathway-section { padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-radius: 8px; }
 .flex-benchmark-review .card-header, .flex-benchmark-review .card-actions { flex-wrap: wrap; gap: 12px; }

@@ -33,14 +33,15 @@ nodes['#btnModeShowLegs'].onclick();
 assert(options.body.innerHTML.includes('3.250'));
 assert(options.body.innerHTML.includes('1.150'));
 assert(options.body.innerHTML.includes('Buy − Sell'));
-assert(options.body.innerHTML.includes('Quoted net: 2.100'));
-assert(api.priceCell({effective_net:'0',quoted_net:'0'}).includes('Leg breakdown not supplied'));
-assert(api.priceCell({effective_net:'2.1',calculated_net:'2.1'}).includes('Calculated'));
+assert(!options.body.innerHTML.includes('Quoted net:'));
+assert(!options.body.innerHTML.includes('Buy − Sell:'));
+assert(api.priceCell({effective_net:'0',quoted_net:'0'}).includes('Buy — · Sell —'));
+assert(api.priceCell({effective_net:'2.1',calculated_net:'2.1'}).includes('Net calculated from leg prices'));
 const mismatch = api.priceCell({effective_net:'2.2',quoted_net:'2.2',calculated_net:'2.1',buy_leg_premium:'3.25',sell_leg_premium:'1.15',arithmetic_status:'mismatch'});
 assert(mismatch.includes('Net differs'));
-assert(mismatch.includes('Buy − Sell: 2.100'));
-assert(mismatch.includes('Quoted net: 2.200'));
-assert(api.priceCell({effective_net:'2.1',quoted_net:'2.1',buy_leg_premium:'3.25'}).includes('Buy / Upper: 3.250'));
+assert(mismatch.includes('Calculated 2.100'));
+assert(mismatch.includes('Quoted 2.200'));
+assert(api.priceCell({effective_net:'2.1',quoted_net:'2.1',buy_leg_premium:'3.25'}).includes('Buy 3.250 · Sell —'));
 assert.equal(JSON.stringify(options.data),original); // filters never recalculate summary
 api.mount(options); // refresh preserves selection
 assert.equal((options.body.innerHTML.match(/data-structure-id/g)||[]).length,1);

@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.26.1';
+const FRONTEND_VERSION = '2026.09.27.1';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -2853,7 +2853,8 @@ function updateSessionPill() {
   if (state.session?.structure_schema_version === 2) {
     const pCount = (state.session.delivery_periods || []).length;
     const sCount = (state.session.requested_structures || []).length;
-    sessionSummaryPill.textContent = `${dStr} · ${pCount} Periods (${sCount} Structures) [Quote review]`;
+    sessionSummaryPill.textContent = `${dStr} · ${pCount} Tenors · ${sCount} Structures`;
+    sessionSummaryPill.title = 'Configure RFQ tenors and structures';
   } else {
     const tCount = (state.session?.tenors || []).length;
     const expected = state.session?.expected_quote_count || 0;
@@ -3478,6 +3479,7 @@ async function handleParse() {
 }
 
 function showExactReviewPanel() {
+  if (planningParserBanner) planningParserBanner.style.display = 'none';
   emptyState.style.display = 'none';
   statsRow.style.display = 'none';
   tableContainer.style.display = 'none';
@@ -4079,8 +4081,17 @@ function renderApprovedSidebar() {
     const div = document.createElement('div');
     div.className = 'history-item';
     if (state.session?.structure_schema_version === 2) {
-      div.innerHTML = `<button type="button" class="btn btn-secondary">${escHtml(cp)} · ${(item.quotes || []).length}/${state.session.requested_structures.length} quotes</button>`;
+      const arrival = item.rfq_a || item.first_quoted_at?.slice(11, 19) || '—';
+      div.innerHTML = `<button type="button" class="history-item__left history-item__open"><span class="history-item__cp">${escHtml(cp)}</span><span class="history-item__info">${(item.quotes || []).length}/${state.session.requested_structures.length} quotes</span></button><span class="history-item__time font-mono">${escHtml(arrival)}</span>`;
       div.querySelector('button').addEventListener('click', () => handleLoadApprovedCP(cp));
+      if (!state.isViewer) {
+        const remove = document.createElement('button');
+        remove.type = 'button'; remove.className = 'history-item__remove';
+        remove.textContent = '✕'; remove.setAttribute('aria-label', `Remove ${cp} quotes from RFQ`);
+        remove.disabled = true;
+        remove.title = 'Flexible quote removal is not supported by the current revision API';
+        div.appendChild(remove);
+      }
       historyList.appendChild(div);
       return;
     }
@@ -4246,7 +4257,12 @@ function handleLoadApprovedCP(cpName) {
     exactParseRequest++;
     state.currentParseResult = null;
     showExactReviewPanel();
-    RFQFlexibleQuotes.saved(item, state.session);
+    RFQFlexibleQuotes.saved(item, state.session, {edit: state.isViewer ? null : () => {
+      pasteArea.value = item.raw_text || '';
+      parseBtn.disabled = !pasteArea.value.trim();
+      if (pasteArea.value.trim()) handleParse();
+      else pasteArea.focus();
+    }});
     return;
   }
 

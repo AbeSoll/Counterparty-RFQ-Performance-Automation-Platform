@@ -5,6 +5,30 @@ import unittest
 
 
 class TestFlexibleQuoteUI(unittest.TestCase):
+    def test_saved_table_is_compact_without_mutating_evidence(self):
+        script = r'''
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const panel = {innerHTML:'', replaceChildren(){this.innerHTML='';}};
+const ctx = {window:{}, document:{getElementById(){return panel;}}};
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
+const record = {cp_name:'ANZ', quotes:[{structure_id:'s1', effective_net:'2.1',
+    net_basis:'derived_from_legs', buy_leg_premium:'3.25', sell_leg_premium:'1.15',
+    upper_volume_pct:'50', lower_volume_pct:'50', review_status:'approved'}], raw_text:'source'};
+const session = {requested_structures:[{structure_id:'s1',period_id:'p1',buy_put_strike:'80',sell_put_strike:'70'}],
+    delivery_periods:[{period_id:'p1',label:'Q1 31'}]};
+const before = JSON.stringify(record);
+ctx.window.RFQFlexibleQuotes.saved(record, session);
+assert.equal(JSON.stringify(record), before);
+assert(panel.innerHTML.includes('<th>Net</th>'));
+assert(!/VOL %|Supplied net|Calculated from legs/.test(panel.innerHTML));
+assert.equal((panel.innerHTML.match(/stat-card__label/g)||[]).length,5);
+assert(panel.innerHTML.includes('Net derived from reviewed leg prices'));
+assert(panel.innerHTML.includes('Saved source evidence'));
+'''
+        result = subprocess.run(['node', '-e', script, str(Path(__file__).resolve().parents[1] / 'web/flexible_quotes.js')],
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_price_preview_is_exact_and_distinguishes_supplied_from_calculated(self):
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert');

@@ -595,7 +595,7 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         raise ValueError("Review note must be text of at most 2,000 characters")
     message_id = fingerprint({"text": draft["raw_text"], "parsed_at": draft["parsed_at"]}, VERSION)
     for selection in selections:
-        if not isinstance(selection, dict) or set(selection) - {"candidate_id", "source_line", "structure_id", "values", "reason"}:
+        if not isinstance(selection, dict) or set(selection) - {"candidate_id", "source_line", "structure_id", "values", "reason", "change_confirmed"}:
             raise ValueError("Unsupported quote review fields")
         structure_id = selection.get("structure_id")
         if structure_id not in requested or structure_id in seen:
@@ -627,15 +627,19 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         needs_reason = manual or (candidate and (candidate["structure_id"] != structure_id or
             candidate["conflict"] or values.to_dict() != orig_dict))
         replacing = any(q["structure_id"] == structure_id for q in (previous or {}).get("quotes", []))
-        if (needs_reason or replacing) and not reason.strip():
-            raise ValueError("Explain each manual mapping, correction, conflict choice or replacement")
+        confirmed = selection.get('change_confirmed', False)
+        if type(confirmed) is not bool:
+            raise ValueError('Change confirmation must be a boolean')
+        if (needs_reason or replacing) and not reason.strip() and not confirmed:
+            raise ValueError("Confirm each manual mapping, correction, conflict choice or replacement")
         quote_rows.append(dict(structure_id=structure_id, **values.to_dict(), **values.price_summary(), review_status="approved",
             terms_confirmed=True, reviewed_by=reviewer, reviewed_at=reviewed_at,
             received_at=draft["received_at"], quoted_at=candidate.get("quoted_at") if candidate else None,
             timestamp_basis=candidate.get('timestamp_basis') if candidate else None,
             quote_type="unspecified", source_message_id=message_id,
             source_evidence=dict(source_lines=lines, candidate=deepcopy(candidate), original_values=original_values),
-            review_method="manual_mapping" if manual else "reviewed_extraction", review_reason=reason.strip()))
+            review_method="manual_mapping" if manual else "reviewed_extraction", review_reason=reason.strip(),
+            change_confirmed=confirmed))
     # Missing/excluded rows are never silently accepted, declined or zero-filled.
     excluded = len(seen) < len(requested) or len(selections) < len(candidates) or draft["result"]["unmapped_lines"]
     if excluded and not note.strip():

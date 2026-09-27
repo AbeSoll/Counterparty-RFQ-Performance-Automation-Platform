@@ -27,7 +27,6 @@
     return s;
   };
   let distributionObserver = null;
-  let selectedPanelCps = null;
   function destroy() { distributionObserver?.disconnect(); distributionObserver = null; charts.forEach(c=>c.destroy()); charts=[]; }
 
   const CP_PALETTE = [
@@ -1447,7 +1446,7 @@
     `;
 
     const panelCps = data.active_pairwise_cps || sortedMatched.map(r=>r.cp);
-    const activeCpsList = selectedPanelCps == null ? panelCps : panelCps.filter(cp => selectedPanelCps.has(cp));
+    const activeCpsList = panelCps; // Server already applied the master counterparty scope.
 
     const winrateCardHtml = `
       <article class="pbi-card pbi-matrix-card">
@@ -1480,10 +1479,6 @@
     `;
 
     const pairwiseViewHtml = `
-      <details class="pbi-panel-filter">
-        <summary>Choose counterparties (${activeCpsList.length} / ${panelCps.length})</summary>
-        <div class="pbi-panel-options">${panelCps.map(cp => `<label><input type="checkbox" data-panel-cp="${esc(cp)}" ${activeCpsList.includes(cp) ? 'checked' : ''}> ${esc(cp)}</label>`).join('')}</div>
-      </details>
       <div class="pbi-pairwise-toolbar">
         <div class="pbi-pairwise-mode-selector" role="group" aria-label="Matrix Display Mode">
           <button type="button" class="pbi-mode-btn ${activePairwiseMode === 'winrate' ? 'is-active' : ''}" data-pwmode="winrate">
@@ -1572,17 +1567,6 @@
     }
 
     if (activeHistorySubView === 'pairwise') {
-      el('tdResults').querySelectorAll('[data-panel-cp]').forEach(input => {
-        input.addEventListener('change', () => {
-          selectedPanelCps = new Set(activeCpsList);
-          if (input.checked) selectedPanelCps.add(input.dataset.panelCp);
-          else selectedPanelCps.delete(input.dataset.panelCp);
-          const cp = input.dataset.panelCp;
-          historical(data);
-          el('tdResults').querySelector('.pbi-panel-filter').open = true;
-          [...el('tdResults').querySelectorAll('[data-panel-cp]')].find(n => n.dataset.panelCp === cp)?.focus();
-        });
-      });
       el('tdResults').querySelectorAll('[data-pair-a]').forEach(button => {
         button.addEventListener('click', () => {
           const a = button.dataset.pairA, b = button.dataset.pairB;

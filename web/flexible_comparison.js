@@ -31,31 +31,28 @@ window.RFQFlexibleComparison = (() => {
     if (row.is_best) html += '<span class="matrix-best-star" title="Lowest net spread (Rank 1)"> ★</span>';
     html += '</div>';
 
-    if (derived) html += '<span class="quote-basis" style="font-size:9px; margin-top:1px;">Calculated</span>';
+    if (derived) html += '<span class="quote-basis" title="Net calculated from leg prices" aria-label="Net calculated from leg prices">≈</span>';
     if (mismatch) html += '<span class="quote-basis quote-net--warning" style="font-size:9px; margin-top:1px;">Net differs</span>';
 
     if (showLegs) {
       if (present(buyLeg) && present(sellLeg)) {
         html += `<div class="matrix-leg-math font-mono" style="display:flex; align-items:center; justify-content:center; gap:2px; margin-top:3px; font-size:10px;" title="Buy − Sell">
-          <span class="leg-pill leg-buy" title="Upper Put (Bought)">${money(buyLeg)}</span>
+          <span class="leg-pill leg-buy" title="Upper Put (Bought)">Buy ${money(buyLeg)}</span>
           <span class="leg-minus" style="font-weight:bold; color:var(--text-muted);" title="Buy − Sell">−</span>
-          <span class="leg-pill leg-sell" title="Lower Put (Sold)">${money(sellLeg)}</span>
+          <span class="leg-pill leg-sell" title="Lower Put (Sold)">Sell ${money(sellLeg)}</span>
           <span style="position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0);">Buy − Sell</span>
         </div>`;
-        html += `<span class="quote-basis">Buy − Sell: ${money(row.calculated_net)}</span>`;
       } else {
-        if (present(buyLeg)) html += `<span class="quote-basis">Buy / Upper: ${money(buyLeg)}</span>`;
-        if (present(sellLeg)) html += `<span class="quote-basis">Sell / Lower: ${money(sellLeg)}</span>`;
-        html += `<div class="matrix-leg-math text-muted" style="font-size:9.5px; margin-top:3px;">Leg breakdown not supplied</div>`;
+        html += `<div class="quote-legs text-muted" title="${present(buyLeg) || present(sellLeg) ? 'Partial leg prices' : 'Net only; leg prices unavailable'}">Buy ${money(buyLeg)} · Sell ${money(sellLeg)}</div>`;
       }
-      if (present(upperVol) || present(lowerVol)) {
+      if (benchmark && (present(upperVol) || present(lowerVol))) {
         html += `<div class="matrix-vol-alloc font-mono" style="display:flex; align-items:center; justify-content:center; gap:4px; margin-top:2px; font-size:9.5px; color:var(--text-secondary);" title="Volume Allocation %">
           <span title="Upper Put Volume %">Vol: ${upperVol ?? 50}%${upperBbl ? ` (${Number(upperBbl).toLocaleString()} bbl)` : ''}</span>
           <span>/</span>
           <span title="Lower Put Volume %">${lowerVol ?? 50}%${lowerBbl ? ` (${Number(lowerBbl).toLocaleString()} bbl)` : ''}</span>
         </div>`;
       }
-      if (present(supplied)) html += `<span class="quote-basis">Quoted net: ${money(supplied)}</span>`;
+      if (mismatch) html += `<span class="quote-basis quote-net--warning">Calculated ${money(row.calculated_net)} · Quoted ${money(supplied)}</span>`;
     }
     html += '</div>';
     return html;
@@ -129,7 +126,7 @@ window.RFQFlexibleComparison = (() => {
         </div>
         <div style="display:flex; align-items:center; gap:10px;">
           <span data-count class="text-muted font-mono" style="font-size:11.5px;" role="status"></span>
-          <span class="exact-price-help">USD/bbl · Buy − Sell. Filters affect this table only.</span>
+          <span class="exact-price-help">USD/bbl · Buy / Sell leg prices · — unavailable · ≈ calculated net. Filters affect this table only.</span>
         </div>
       </div>
     `;

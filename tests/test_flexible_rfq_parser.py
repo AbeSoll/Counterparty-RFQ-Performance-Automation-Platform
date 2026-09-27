@@ -104,7 +104,7 @@ class TestExactQuoteParsing(unittest.TestCase):
         sid = self.session['requested_structures'][0]['structure_id']
         body = dict(terms_confirmed=True, review_note='Partial response reviewed', selections=[
             dict(source_line=1, structure_id=sid, values=dict(net_premium='2.10'))])
-        with self.assertRaisesRegex(ValueError, 'Explain'):
+        with self.assertRaisesRegex(ValueError, 'Confirm'):
             self.approve(draft, body)
         body['selections'][0]['reason'] = 'FO confirmed numeric column roles with the CP'
         result = self.approve(draft, body)
@@ -147,6 +147,25 @@ class TestExactQuoteParsing(unittest.TestCase):
         saved = self.approve(draft, body)
         with self.assertRaisesRegex(ValueError, 'replacement'):
             self.approve(draft, body, saved)
+
+    def test_confirmation_replaces_typed_reason_without_losing_evidence(self):
+        draft = self.draft()
+        body = self.body(draft)
+        choice = body['selections'][0]
+        original = draft['result']['candidates'][0]['values']
+        choice['values'] = dict(original, net_premium='2.123')
+        with self.assertRaises(ValueError):
+            self.approve(draft, body)
+        choice['change_confirmed'] = 'true'
+        with self.assertRaises(ValueError):
+            self.approve(draft, body)
+        choice['change_confirmed'] = True
+        saved = self.approve(draft, body)
+        row = next(q for q in saved['quotes'] if q['structure_id'] == choice['structure_id'])
+        self.assertEqual(row['net_premium'], '2.123')
+        self.assertTrue(row['change_confirmed'])
+        self.assertEqual(row['source_evidence']['original_values'], original)
+        self.assertEqual(row['review_reason'], '')
 
 
 if __name__ == '__main__':
