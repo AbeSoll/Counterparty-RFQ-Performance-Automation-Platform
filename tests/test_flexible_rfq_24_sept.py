@@ -45,11 +45,13 @@ class Test24SeptResponses(unittest.TestCase):
         self.assertIn('1.54', evidence)
         self.assertIn('2.34', evidence)
 
-    def test_partial_leg_never_invents_other_leg(self):
+    def test_partial_leg_auto_derives_missing_sell_leg(self):
         for q in self.parse('SCB')['candidates']:
             self.assertIsNotNone(q['values']['buy_leg_premium'])
-            self.assertIsNone(q['values']['sell_leg_premium'])
-            self.assertIsNone(q['calculated_net'])
+            self.assertIsNotNone(q['values']['sell_leg_premium'])
+            expected_sell = Decimal(q['values']['buy_leg_premium']) - Decimal(q['values']['net_premium'])
+            self.assertEqual(Decimal(q['values']['sell_leg_premium']), expected_sell)
+            self.assertEqual(q['arithmetic_status'], 'consistent')
 
     def test_anz_adjacent_unlabelled_leg_matrix_preserves_disagreements(self):
         result = self.parse('ANZ')

@@ -113,6 +113,37 @@ class TestQuoteContract(unittest.TestCase):
         self.assertEqual(values.arithmetic_status, 'mismatch')
         self.assertEqual(QuoteValues(buy_leg_premium='6.50', sell_leg_premium='1.50').arithmetic_status, 'derived_only')
 
+    def test_auto_derive_missing_legs(self):
+        # 1. Net & Buy present -> derive Sell
+        v1 = QuoteValues(net_premium='1.53', buy_leg_premium='2.29', auto_derive=True)
+        self.assertEqual(v1.sell_leg_premium, Decimal('0.76'))
+        self.assertEqual(v1.calculated_net, Decimal('1.53'))
+        self.assertEqual(v1.arithmetic_status, 'consistent')
+
+        # 2. Net & Sell present -> derive Buy
+        v2 = QuoteValues(net_premium='1.53', sell_leg_premium='0.76', auto_derive=True)
+        self.assertEqual(v2.buy_leg_premium, Decimal('2.29'))
+        self.assertEqual(v2.calculated_net, Decimal('1.53'))
+        self.assertEqual(v2.arithmetic_status, 'consistent')
+
+        # 3. Buy & Sell present, net missing -> does not derive net if derive_net=False
+        v3 = QuoteValues(buy_leg_premium='2.29', sell_leg_premium='0.76', auto_derive=True, derive_net=False)
+        self.assertIsNone(v3.net_premium)
+        self.assertEqual(v3.arithmetic_status, 'derived_only')
+
+        # 4. Buy & Sell present, net missing -> derives net if derive_net=True
+        v4 = QuoteValues(buy_leg_premium='2.29', sell_leg_premium='0.76', auto_derive=True, derive_net=True)
+        self.assertEqual(v4.net_premium, Decimal('1.53'))
+        self.assertEqual(v4.arithmetic_status, 'consistent')
+
+        # 5. Buy < Net -> does not derive negative sell
+        v5 = QuoteValues(net_premium='2.50', buy_leg_premium='1.50', auto_derive=True)
+        self.assertIsNone(v5.sell_leg_premium)
+
+        # 6. derive_missing classmethod dict roundtrip
+        d = QuoteValues.derive_missing({'net_premium': '1.53', 'buy_leg_premium': '2.29'})
+        self.assertEqual(d['sell_leg_premium'], '0.76')
+
     def test_volume_allocation_percentage_parsing_and_validation(self):
         # Explicit percentage parsing and string stripping
         values = QuoteValues(net_premium='2.10', upper_volume_allocation_pct='50%', lower_volume_allocation_pct='50%')

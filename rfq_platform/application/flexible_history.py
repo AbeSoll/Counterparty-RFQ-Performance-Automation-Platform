@@ -1,7 +1,7 @@
 """Read-only flexible cumulative performance and exact-economic-structure history.
 
 Normalize deltas within each RFQ, then weight RFQs equally. Never pool raw
-premiums from different risks. Incomplete economic terms stay RFQ-local.
+premiums from different risks. Incomplete terms allow performance filtering only.
 """
 from collections import defaultdict
 from decimal import Decimal
@@ -32,7 +32,7 @@ def _eligible(row):
 
 
 def _catalogue(sessions):
-    """Identity excludes labels/local IDs; unknown terms cannot match across RFQs."""
+    """Group identical terms across RFQs without claiming unknown terms comparable."""
     choices, entries = {}, {}
     for sid, payload in sorted(sessions.items()):
         session = payload['session']
@@ -42,21 +42,46 @@ def _catalogue(sessions):
         for structure in structures:
             period = periods[structure.period_id]
             incomplete = not (period.monthly_quantities_bbl and structure.quote_basis and structure.settlement_convention)
-            economic = structure.economic_key(period)
-            key = fingerprint([economic, sid] if incomplete else [economic], 'rfq-history-scope-v1')
+            period_label = period.label.replace('CAL', 'Cal')
+            buy_strike = decimal_text(structure.buy_put_strike)
+            sell_strike = decimal_text(structure.sell_put_strike)
+            key = fingerprint([period_label, buy_strike, sell_strike], 'rfq-history-scope-v1')
             quantity = period.monthly_quantities_bbl
             size = (f'{decimal_text(quantity[0])} bbl/month' if quantity and len(set(quantity)) == 1 else
                     'Variable monthly size' if quantity else 'Size unconfirmed')
-            label = f'{period.label} · {decimal_text(structure.buy_put_strike)}/{decimal_text(structure.sell_put_strike)} · {size}'
-            if incomplete:
-                label += f' · {sid} (terms incomplete)'
-            choice = choices.setdefault(key, dict(key=key, label=label, period_label=period.label,
-                delivery_months=list(period.delivery_months), buy_put_strike=decimal_text(structure.buy_put_strike),
-                sell_put_strike=decimal_text(structure.sell_put_strike), quantity_label=size,
-                economic_terms=structure.economic_terms(period), cross_session_comparable=not incomplete,
-                session_ids=[]))
-            choice['session_ids'].append(sid)
+            label = f'{period_label} · {buy_strike}/{sell_strike} Put Spread'
+            if key not in choices:
+                choices[key] = dict(
+                    key=key,
+                    label=label,
+                    period_label=period_label,
+                    delivery_months=list(period.delivery_months),
+                    buy_put_strike=buy_strike,
+                    sell_put_strike=sell_strike,
+                    quantity_label=size,
+                    economic_terms=structure.economic_terms(period),
+                    cross_session_comparable=not incomplete,
+                    session_ids=[sid],
+                    _sizes={size} if not incomplete else set(),
+                    _terms={fingerprint(structure.economic_terms(period), 'rfq-econ-terms-v1')} if not incomplete else set(),
+                )
+            else:
+                choice = choices[key]
+                if sid not in choice['session_ids']:
+                    choice['session_ids'].append(sid)
+                if incomplete:
+                    choice['cross_session_comparable'] = False
+                else:
+                    choice['_sizes'].add(size)
+                    choice['_terms'].add(fingerprint(structure.economic_terms(period), 'rfq-econ-terms-v1'))
+                    if len(choice['_sizes']) > 1 or len(choice['_terms']) > 1:
+                        choice['cross_session_comparable'] = False
+                        if len(choice['_sizes']) > 1:
+                            choice['quantity_label'] = 'Variable monthly size'
             entries[sid].append((structure, period, key))
+    for c in choices.values():
+        c.pop('_sizes', None)
+        c.pop('_terms', None)
     return sorted(choices.values(), key=lambda c: (c['delivery_months'][0][:4], len(c['delivery_months']),
                    c['delivery_months'], Decimal(c['buy_put_strike']), Decimal(c['sell_put_strike']), c['key'])), entries
 
@@ -66,6 +91,7 @@ def _records(sessions, structure_key='', excluded_cps=()):
     choices, entries = _catalogue(flex)
     if structure_key and structure_key not in {c['key'] for c in choices}:
         raise ValueError('Selected structure is not in this date/session scope; choose a structure again.')
+    premium_comparable = any(c['key'] == structure_key and c['cross_session_comparable'] for c in choices)
     records, session_rows, used = [], [], {}
     for sid, original in sorted(flex.items()):
         scoped = [(s, p, k) for s, p, k in entries[sid] if not structure_key or k == structure_key]
@@ -96,7 +122,7 @@ def _records(sessions, structure_key='', excluded_cps=()):
             seconds = response_seconds(session.get('rfq_t'), clean.get(cp, {}).get('first_quoted_at') or
                                        clean.get(cp, {}).get('rfq_a'), session.get('date')) if details else None
             delta, delta_best = _average(bbg), _average(best)
-            premium = _average(premiums) if structure_key else None
+            premium = _average(premiums) if premium_comparable else None
             wins = sum(r['is_best'] for r in details)
             record = dict(session_id=sid, date=session.get('date'), exercise_sequence=session.get('exercise_sequence', 1),
                 cp=cp, isda_category=session_category(session, cp), source='Quoted' if details else 'Unavailable',
@@ -209,7 +235,7 @@ def flexible_history(sessions, *, structure_key='', excluded_cps=()):
     observations = [{k: v for k, v in r.items() if k != 'insight_score'} for r in records]
     return dict(structure_schema_version=2, calculation_version=VERSION, rows=rows, observations=observations,
         rfqs=len(session_rows), structure_choices=choices, selected_structure_key=structure_key,
-        premium_comparable=bool(structure_key), method_note=NOTE,
+        premium_comparable=any(c['key'] == structure_key and c['cross_session_comparable'] for c in choices), method_note=NOTE,
         scope=dict(mode='flexible_history', structure_key=structure_key),
         method=dict(mode='flexible_history', weighting='equal_per_rfq_after_equal_per_structure',
                     eligibility='approved_exact_structure_quotes; pairwise common structures within RFQ', scope=structure_key or 'performance_only'),

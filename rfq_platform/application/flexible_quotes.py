@@ -275,6 +275,7 @@ def extract_quotes(raw_text, session):
         if len(period_ids) == 1 and len(matched) == 1:
             candidate.update(structure_id=matched[0], mapping_status="matched")
         try:
+            values = QuoteValues.derive_missing(values, derive_net=False)
             prices = QuoteValues.from_dict(values)
             candidate.update(values=prices.to_dict(), **prices.price_summary())
             if prices.effective_net is None:
@@ -622,6 +623,7 @@ def extract_quotes(raw_text, session):
             if all(net['values'].get(k) is None or v is None or Decimal(net['values'][k]) == Decimal(v)
                    for k, v in leg['values'].items()):
                 net['values'].update({k: v for k, v in leg['values'].items() if v is not None})
+                net['values'] = QuoteValues.derive_missing(net['values'], derive_net=False)
                 net['source_lines'] = sorted(set(net['source_lines'] + leg['source_lines']))
                 candidates.remove(leg)
 
@@ -632,12 +634,17 @@ def extract_quotes(raw_text, session):
     for candidate in candidates:
         # Late table metadata has the same decimal contract as inline values.
         try:
+            candidate['values'] = QuoteValues.derive_missing(candidate['values'], derive_net=False)
             prices = QuoteValues.from_dict(candidate['values'])
             candidate.update(values=prices.to_dict(), **prices.price_summary())
             if prices.arithmetic_status in ('mismatch', 'invalid_leg_order_or_values'):
                 warning = 'Net and leg prices disagree; resolve before approval'
                 if warning not in candidate['warnings']:
                     candidate['warnings'].append(warning)
+            elif prices.arithmetic_status == 'consistent':
+                warning = 'Net and leg prices disagree; resolve before approval'
+                if warning in candidate['warnings']:
+                    candidate['warnings'].remove(warning)
         except ValueError as exc:
             candidate['arithmetic_status'] = 'invalid'
             if str(exc) not in candidate['warnings']:
@@ -701,6 +708,7 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         supplied = selection.get("values", original_values)
         if not isinstance(supplied, dict) or set(supplied) - ALLOWED_QUOTE_FIELDS:
             raise ValueError("Only net, optional leg premiums and swap reference can be edited")
+        supplied = QuoteValues.derive_missing(supplied, derive_net=False)
         values = QuoteValues.from_dict(supplied)
         if values.effective_net is None or values.arithmetic_status in ("mismatch", "invalid_leg_order_or_values"):
             raise ValueError("Resolve missing net or conflicting leg prices before approval; no tolerance is assumed")
@@ -768,7 +776,8 @@ def revise_saved_quotes(record, session, edits, *, reviewer, reviewed_at):
             raise ValueError('Only quote prices, volumes and swap reference can be edited')
         quote = quotes[key]
         before = {field: quote.get(field) for field in FIELDS}
-        values = QuoteValues.from_dict({**before, **changes})
+        new_values = QuoteValues.derive_missing({**before, **changes}, derive_net=False)
+        values = QuoteValues.from_dict(new_values)
         if values.effective_net is None or values.arithmetic_status in ('mismatch', 'invalid_leg_order_or_values'):
             raise ValueError('Resolve missing net or conflicting leg prices before re-approval')
         if values.to_dict() == QuoteValues.from_dict(before).to_dict():

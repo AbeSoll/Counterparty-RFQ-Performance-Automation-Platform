@@ -5703,23 +5703,36 @@ function renderFlexCumulativeStructurePicker(data) {
     return;
   }
   container.style.display = 'flex';
+  container.style.alignItems = 'center';
+  container.style.flexWrap = 'wrap';
+  container.style.gap = '8px';
+  container.style.minWidth = '0';
   let picker = $('#flexCumulativeStructurePicker');
   if (!picker) {
-    container.innerHTML = '<label for="flexCumulativeStructurePicker" style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-right:6px;">Structure Scope:</label>';
+    container.innerHTML = '<label for="flexCumulativeStructurePicker" style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-right:6px;white-space:nowrap;">Structure Scope:</label>';
     picker = document.createElement('select');
     picker.id = 'flexCumulativeStructurePicker';
-    picker.style.cssText = 'font-size:12px;padding:5px 10px;border-radius:6px;background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border-subtle);min-width:260px;';
+    picker.style.cssText = 'font-size:12px;padding:6px 10px;border-radius:6px;background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border-subtle);width:340px;max-width:100%;min-width:0;text-overflow:ellipsis;';
     picker.addEventListener('change', () => loadMonthlyCumulativeSummary());
     container.appendChild(picker);
   }
   const currentValue = picker.value || data.selected_structure_key || '';
   picker.innerHTML = '<option value="">All structures (cross-structure performance delta)</option>';
+  const groups = new Map();
   choices.forEach(c => {
+    const tenor = c.period_label;
+    if (!groups.has(tenor)) {
+      const group = document.createElement('optgroup');
+      group.label = tenor;
+      groups.set(tenor, group);
+      picker.appendChild(group);
+    }
     const opt = document.createElement('option');
     opt.value = c.key;
-    opt.textContent = `${c.label}${c.cross_session_comparable ? '' : ' ⚠ (incomplete terms)'}`;
+    opt.textContent = `${c.buy_put_strike}/${c.sell_put_strike} Put Spread${c.cross_session_comparable ? '' : ' ⚠ (incomplete terms)'}`;
+    opt.title = c.cross_session_comparable ? c.label : `${c.label}: incomplete terms; performance deltas only, not raw premium comparisons.`;
     if (c.key === currentValue) opt.selected = true;
-    picker.appendChild(opt);
+    groups.get(tenor).appendChild(opt);
   });
 }
 

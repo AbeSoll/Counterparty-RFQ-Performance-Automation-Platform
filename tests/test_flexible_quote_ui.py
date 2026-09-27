@@ -78,6 +78,13 @@ for (const values of [{}, {buy_leg_premium:'3'}, {net_premium:'NaN'}, {net_premi
 }
 s = summary({buy_leg_premium:'0.1234567890123456789012345678',sell_leg_premium:'0.0000000000000000000000000001'});
 assert.equal(s.calculated, '0.1234567890123456789012345677');
+// Auto-derivation checks for 2-out-of-3
+let d1 = summary({net_premium:'1.53', buy_leg_premium:'2.29'});
+assert.deepEqual(d1.derived, {field:'sell_leg_premium', value:'0.76'});
+let d2 = summary({net_premium:'1.53', sell_leg_premium:'0.76'});
+assert.deepEqual(d2.derived, {field:'buy_leg_premium', value:'2.29'});
+let d3 = summary({buy_leg_premium:'2.29', sell_leg_premium:'0.76'});
+assert.deepEqual(d3.derived, {field:'net_premium', value:'1.53'});
 console.log('Exact decimal UI preview assertions passed');
 '''
         result = subprocess.run(['node', '-e', script, str(Path(__file__).resolve().parents[1] / 'web/flexible_quotes.js')],

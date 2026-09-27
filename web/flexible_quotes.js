@@ -41,22 +41,43 @@ window.RFQFlexibleQuotes = (() => {
         if (scale) text = (text.slice(0, -scale) + '.' + text.slice(-scale)).replace(/0+$/, '').replace(/\.$/, '');
         return (negative ? '-' : '') + text;
       };
+      let derived = null;
+      if (net && buy && !sell) {
+        if (atScale(buy) >= atScale(net)) {
+          derived = {field: 'sell_leg_premium', value: asText(atScale(buy) - atScale(net))};
+        }
+      } else if (net && sell && !buy) {
+        derived = {field: 'buy_leg_premium', value: asText(atScale(net) + atScale(sell))};
+      } else if (buy && sell && !net) {
+        if (atScale(buy) >= atScale(sell)) {
+          derived = {field: 'net_premium', value: asText(atScale(buy) - atScale(sell))};
+        }
+      }
       const calculated = delta === null ? null : asText(delta);
-      if (delta !== null && delta < 0n) return {label:'Sell leg exceeds buy leg — review required', calculated, blocked:true};
-      if (net && delta !== null && atScale(net) !== delta) return {label:'Quoted net differs from legs — review required', calculated, blocked:true};
-      if (net) return {label:delta === null ? 'Quoted net · legs optional' : 'Quoted net matches legs', calculated, effective:asText(atScale(net)), blocked:false};
-      if (delta !== null) return {label:'Calculated from legs · no quoted net supplied', calculated, effective:calculated, blocked:false};
-      return {label:'Enter quoted net or both leg prices', calculated:null, blocked:true};
-    } catch (_) { return {label:'Enter valid non-negative decimal prices', calculated:null, blocked:true}; }
+      if (delta !== null && delta < 0n) return {label:'Sell leg exceeds buy leg — review required', calculated, derived, blocked:true};
+      if (net && delta !== null && atScale(net) !== delta) return {label:'Quoted net differs from legs — review required', calculated, derived, blocked:true};
+      if (net) return {label:delta === null ? 'Quoted net · legs optional' : 'Quoted net matches legs', calculated, effective:asText(atScale(net)), derived, blocked:false};
+      if (delta !== null) return {label:'Calculated from legs · no quoted net supplied', calculated, effective:calculated, derived, blocked:false};
+      return {label:'Enter quoted net or both leg prices', calculated:null, derived, blocked:true};
+    } catch (_) { return {label:'Enter valid non-negative decimal prices', calculated:null, derived:null, blocked:true}; }
   }
 
-  function updateRow(tr) {
-    const values = Object.fromEntries(fields.map(f => {
+  function updateRow(tr, autoDerive = false) {
+    let values = Object.fromEntries(fields.map(f => {
       const input = tr.querySelector(`[data-price="${f}"]`);
       return [f, tr.dataset.saved === 'true' && !input.classList.contains('modified')
         ? tr.originalValues[f] : input.value];
     }));
-    const summary = priceSummary(values);
+    let summary = priceSummary(values);
+    if (autoDerive && summary.derived) {
+      const targetInput = tr.querySelector(`[data-price="${summary.derived.field}"]`);
+      if (targetInput && !targetInput.value.trim()) {
+        targetInput.value = summary.derived.value;
+        targetInput.classList.add('modified');
+        values[summary.derived.field] = summary.derived.value;
+        summary = priceSummary(values);
+      }
+    }
     tr.dataset.priceBlocked = String(summary.blocked);
     tr.querySelector('[data-arithmetic]').textContent = summary.blocked ? summary.label : '';
     tr.querySelector('[data-arithmetic]').title = summary.label;
@@ -170,7 +191,7 @@ window.RFQFlexibleQuotes = (() => {
     panel.oninput = event => {
       if (event.target.matches('[data-price]')) {
         event.target.classList.add('modified');
-        updateRow(event.target.closest('tr'));
+        updateRow(event.target.closest('tr'), true);
         panel.querySelector('[data-confirm]').checked = false;
         updateCount();
       }
@@ -253,7 +274,7 @@ window.RFQFlexibleQuotes = (() => {
       panel.oninput = event => {
         if (!event.target.matches('[data-price]')) return;
         event.target.classList.add('modified');
-        updateRow(event.target.closest('tr'));
+        updateRow(event.target.closest('tr'), true);
         button.disabled = !panel.querySelector('.editable.modified') ||
           [...panel.querySelectorAll('tbody tr')].some(tr => tr.dataset.priceBlocked === 'true');
       };

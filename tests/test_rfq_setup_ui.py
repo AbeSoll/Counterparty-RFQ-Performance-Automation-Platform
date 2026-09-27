@@ -7,6 +7,41 @@ WEB = Path(__file__).resolve().parents[1] / 'web'
 
 
 class TestRFQSetupUI(unittest.TestCase):
+    def test_cumulative_picker_groups_choices_and_preserves_selection(self):
+        script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const app=fs.readFileSync(process.argv[1],'utf8');
+const source=app.slice(app.indexOf('function renderFlexCumulativeStructurePicker('),app.indexOf('// Export Handlers (Excel)'));
+let picker, loads=0;
+const element=tag=>({tag,style:{},children:[],value:'',
+  set innerHTML(value){this.children=[];this.value='';},
+  appendChild(child){this.children.push(child);if(child.id)picker=child;},
+  addEventListener(event,fn){this[event]=fn;}});
+const container=element('div');
+const context={$:id=>id==='#flexCumulativeStructureFilter'?container:picker,
+  document:{createElement:element},loadMonthlyCumulativeSummary:()=>loads++};
+vm.runInNewContext(source,context);
+const choices=["Q1'27","1H'27","2H'27","Cal'27"].flatMap((period,i)=>
+  ['72/62','72/65','79/69','87/77'].map((pair,j)=>({key:`${i}-${j}`,period_label:period,
+    buy_put_strike:pair.split('/')[0],sell_put_strike:pair.split('/')[1],
+    label:`${period} · ${pair} Put Spread`,cross_session_comparable:i!==0})));
+context.renderFlexCumulativeStructurePicker({structure_choices:choices,selected_structure_key:'1-2'});
+assert.deepEqual(picker.children.map(g=>g.label),["Q1'27","1H'27","2H'27","Cal'27"]);
+assert(picker.children.every(g=>g.tag==='optgroup'&&g.children.length===4));
+assert.equal(picker.children[0].children[0].textContent,'72/62 Put Spread ⚠ (incomplete terms)');
+assert(picker.children[1].children[2].selected);
+const original=picker; picker.value='2-1';
+context.renderFlexCumulativeStructurePicker({structure_choices:choices});
+assert.strictEqual(picker,original);
+assert(picker.children[2].children[1].selected);
+picker.change(); assert.equal(loads,1);
+assert(picker.style.cssText.includes('max-width:100%'));
+context.renderFlexCumulativeStructurePicker({structure_choices:[]});
+assert.equal(container.style.display,'none');
+'''
+        result = subprocess.run(['node', '-e', script, str(WEB / 'app.js')], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_flexible_summary_view_switcher_is_visible_and_operational(self):
         html = (WEB / 'index.html').read_text(encoding='utf-8')
         css = (WEB / 'styles.css').read_text(encoding='utf-8')

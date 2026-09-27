@@ -231,7 +231,7 @@ class TestFlexibleCumulativeParity(unittest.TestCase):
         self.assertEqual(hidden['summary']['active_cps_count'], 0)
         self.assertIsNone(hidden['summary']['avg_market_delta_bbg'])
 
-    def test_unknown_terms_cannot_merge_across_rfqs(self):
+    def test_incomplete_terms_share_filter_but_never_pool_raw_premiums(self):
         sessions = {}
         for sid in ['one', 'two']:
             session, cps = flexible_example()
@@ -239,10 +239,37 @@ class TestFlexibleCumulativeParity(unittest.TestCase):
                 s.pop('settlement_convention')
             sessions[sid] = dict(session=session, approved_cps=cps)
         data = calculate_flexible_cumulative(sessions)
-        self.assertEqual(len(data['structure_choices']), 32)
+        self.assertEqual(len(data['structure_choices']), 16)
         self.assertTrue(all(not c['cross_session_comparable'] for c in data['structure_choices']))
+        for choice in data['structure_choices']:
+            self.assertEqual(choice['session_ids'], ['one', 'two'])
+            self.assertTrue(choice['label'].endswith(' Put Spread'))
+            self.assertNotIn('bbl/month', choice['label'])
+            self.assertNotIn('incomplete', choice['label'])
         selected = calculate_flexible_cumulative(sessions, structure_key=data['structure_choices'][0]['key'])
-        self.assertEqual(selected['session_count'], 1)
+        self.assertEqual(selected['session_count'], 2)
+        self.assertEqual(selected['summary']['total_structures'], 2)
+        history = flexible_history(sessions, structure_key=data['structure_choices'][0]['key'])
+        self.assertFalse(history['premium_comparable'])
+        self.assertTrue(all(r['premium'] is None for r in history['observations']))
+
+    def test_complete_terms_deduplicate_by_economic_structure(self):
+        session, cps = flexible_example()
+        sessions = {sid: dict(session=copy.deepcopy(session), approved_cps=copy.deepcopy(cps))
+                    for sid in ['one', 'two']}
+        data = calculate_flexible_cumulative(sessions)
+        self.assertEqual(len(data['structure_choices']), 16)
+        history = flexible_history(sessions, structure_key=data['structure_choices'][0]['key'])
+        self.assertTrue(history['premium_comparable'])
+        self.assertEqual(history['rfqs'], 2)
+        for period in sessions['two']['session']['delivery_periods']:
+            period['monthly_quantities_bbl'] = ['1000000'] * len(period['delivery_months'])
+        changed = calculate_flexible_cumulative(sessions)
+        self.assertEqual(len(changed['structure_choices']), 16)
+        self.assertFalse(changed['structure_choices'][0]['cross_session_comparable'])
+        history_changed = flexible_history(sessions, structure_key=changed['structure_choices'][0]['key'])
+        self.assertFalse(history_changed['premium_comparable'])
+        self.assertEqual(history_changed['rfqs'], 2)
 
 
 class TestFlexibleCumulativeHTTP(unittest.TestCase):

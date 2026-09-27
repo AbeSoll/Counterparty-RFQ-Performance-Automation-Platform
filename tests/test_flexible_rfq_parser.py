@@ -62,6 +62,28 @@ class TestExactQuoteParsing(unittest.TestCase):
                          {'P_Q1_87_77', 'P_CAL_72_62', 'P_CAL_79_69'})
 
     @unittest.skipUnless(SEPT24.is_file(), 'Optional 24-Sept response corpus absent')
+    def test_exact_scb_24_sept_auto_derives_missing_sell_legs(self):
+        raw = next(block['text'] for block in read_response_blocks(SEPT24)
+                   if block['counterparty_label'] == 'SCB')
+        session = load_23_sept_session()
+        session['date'] = '2026-09-24'
+        result = extract_quotes(raw, session)
+        self.assertEqual(len(result['candidates']), 16)
+        self.assertEqual(result['missing_structure_ids'], [])
+        q = next(q for q in result['candidates'] if q['structure_id'] == 'P_Q1_72_62')
+        self.assertEqual(Decimal(q['values']['net_premium']), Decimal('1.53'))
+        self.assertEqual(Decimal(q['values']['buy_leg_premium']), Decimal('2.29'))
+        self.assertEqual(Decimal(q['values']['sell_leg_premium']), Decimal('0.76'))
+        self.assertEqual(q['arithmetic_status'], 'consistent')
+        self.assertTrue(all(
+            q['values']['net_premium'] is not None and
+            q['values']['buy_leg_premium'] is not None and
+            q['values']['sell_leg_premium'] is not None and
+            q['arithmetic_status'] == 'consistent'
+            for q in result['candidates']
+        ))
+
+    @unittest.skipUnless(SEPT24.is_file(), 'Optional 24-Sept response corpus absent')
     def test_ordered_put_rows_need_adjacent_complete_reconciling_table(self):
         raw = next(block['text'] for block in read_response_blocks(SEPT24)
                    if block['counterparty_label'] == 'ANZ')

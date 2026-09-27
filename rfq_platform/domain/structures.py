@@ -63,6 +63,12 @@ def exact_difference(left, right):
         return left - right
 
 
+def exact_sum(left, right):
+    with localcontext() as context:
+        context.prec = 100
+        return left + right
+
+
 def canonical_json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
@@ -250,6 +256,8 @@ class QuoteValues:
         lower_volume_allocation_pct: Decimal | str | None = None,
         upper_put_volume_pct: Decimal | str | None = None,
         lower_put_volume_pct: Decimal | str | None = None,
+        auto_derive: bool = False,
+        derive_net: bool = False,
     ):
         upper_vol = upper_volume_pct if upper_volume_pct is not None else (
             upper_volume_allocation_pct if upper_volume_allocation_pct is not None else upper_put_volume_pct
@@ -257,6 +265,15 @@ class QuoteValues:
         lower_vol = lower_volume_pct if lower_volume_pct is not None else (
             lower_volume_allocation_pct if lower_volume_allocation_pct is not None else lower_put_volume_pct
         )
+
+        if auto_derive:
+            derived = self.derive_missing(
+                dict(net_premium=net_premium, buy_leg_premium=buy_leg_premium, sell_leg_premium=sell_leg_premium),
+                derive_net=derive_net,
+            )
+            net_premium = derived["net_premium"]
+            buy_leg_premium = derived["buy_leg_premium"]
+            sell_leg_premium = derived["sell_leg_premium"]
 
         for field, raw_val in (
             ("net_premium", net_premium),
@@ -328,7 +345,27 @@ class QuoteValues:
         return "consistent" if self.net_premium == self.calculated_net else "mismatch"
 
     @classmethod
-    def from_dict(cls, row):
+    def derive_missing(cls, data: dict, *, derive_net: bool = False) -> dict:
+        """Derive missing 3rd value when 2 out of 3 (net, buy, sell) are present."""
+        if not isinstance(data, dict):
+            return data
+        res = dict(data)
+        net_d = decimal_value(res.get("net_premium"), "net_premium", optional=True)
+        buy_d = decimal_value(res.get("buy_leg_premium"), "buy_leg_premium", optional=True)
+        sell_d = decimal_value(res.get("sell_leg_premium"), "sell_leg_premium", optional=True)
+
+        if net_d is not None and buy_d is not None and sell_d is None:
+            if buy_d >= net_d:
+                res["sell_leg_premium"] = decimal_text(exact_difference(buy_d, net_d))
+        elif net_d is not None and sell_d is not None and buy_d is None:
+            res["buy_leg_premium"] = decimal_text(exact_sum(net_d, sell_d))
+        elif derive_net and buy_d is not None and sell_d is not None and net_d is None:
+            if buy_d >= sell_d:
+                res["net_premium"] = decimal_text(exact_difference(buy_d, sell_d))
+        return res
+
+    @classmethod
+    def from_dict(cls, row, *, auto_derive: bool = False, derive_net: bool = False):
         if not isinstance(row, dict):
             return cls()
         data = {field: row.get(field) for field in cls.__dataclass_fields__}
@@ -344,6 +381,8 @@ class QuoteValues:
                 row.get("lower_volume_allocation_pct") or
                 row.get("lower_put_volume_pct")
             )
+        if auto_derive:
+            data = cls.derive_missing(data, derive_net=derive_net)
         return cls(**data)
 
     def to_dict(self):
