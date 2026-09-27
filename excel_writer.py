@@ -779,7 +779,16 @@ class RFQExcelWriter:
 
 
     def _build_live_summary_xml(self, metrics: dict) -> str:
-        """Build a dependency-free Live_Summary snapshot from canonical metrics."""
+        """Build a dependency-free Live_Summary snapshot from canonical metrics.
+
+        NOTE (Architectural Contract - BCK-01):
+        By default in production, export_monthly_package() preserves the original
+        'Live Summary' / 'Live_Summary' worksheet identically from the template workbook
+        (verified by test_monthly_excel_export.py: assertEqual(orig_live_summary, live_summary_xml)),
+        relying on Excel's calculation engine to evaluate cross-sheet formulas upon opening.
+        This method is preserved for standalone value-snapshot export modes where external
+        formula recalculation is unavailable.
+        """
 
         def column_letter(number: int) -> str:
             letters = ""

@@ -7937,7 +7937,8 @@ dialog.cp-dialog::backdrop {
 .flex-review-table .editable:hover { border-color: var(--border-subtle); background: var(--bg-input); }
 .flex-review-table .editable:focus { outline: none; border-color: var(--accent); background: var(--bg-input); box-shadow: 0 0 0 2px var(--accent-glow); }
 .flex-review-table .editable.modified, .flex-review-table input.is-modified { border-color: var(--amber) !important; background: var(--amber-bg) !important; color: var(--amber) !important; }
-.flex-review-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg-card); z-index: 2; }
+.flex-review-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg-card); z-index: 2; display: flex; }
+.flex-review-actions .btn-primary { flex: 1; width: 100%; justify-content: center; padding: 12px 20px; font-size: 13.5px; font-weight: 700; }
 #flexQuoteReview { min-width: 0; min-height: 0; padding-bottom: 24px; overflow-y: auto; }
 .flex-quote-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
 .flex-quote-metrics .stat-card__value { font-size: 20px; }

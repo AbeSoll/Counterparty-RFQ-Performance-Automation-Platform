@@ -36,6 +36,16 @@ class LegacySQLiteSessionRepository:
         finally:
             connection.close()
 
+    def checkpoint_wal(self, mode: str = "PASSIVE") -> tuple[int, int, int]:
+        """Perform a WAL checkpoint (PASSIVE, FULL, RESTART, or TRUNCATE)."""
+        valid_modes = {"PASSIVE", "FULL", "RESTART", "TRUNCATE"}
+        mode_upper = mode.upper().strip()
+        if mode_upper not in valid_modes:
+            mode_upper = "PASSIVE"
+        with self._connection() as connection:
+            row = connection.execute(f"PRAGMA wal_checkpoint({mode_upper})").fetchone()
+            return tuple(row) if row else (0, 0, 0)
+
     def _initialise(self) -> None:
         with self._connection() as connection:
             # This legacy initializer is also used by migration tests/tools.

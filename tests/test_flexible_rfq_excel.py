@@ -166,6 +166,34 @@ class TestFlexibleExcelExport(unittest.TestCase):
                 except Exception:
                     pass
 
+    def test_export_with_dynamic_counterparties(self):
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tf:
+            out_file = Path(tf.name)
+
+        try:
+            custom_cps = ["ANZ", "CITI", "JPM"]
+            generated = export_flexible_session_to_excel(
+                self.session,
+                self.approved_cps,
+                output_path=out_file,
+                counterparties=custom_cps,
+            )
+            self.assertEqual(generated, out_file)
+            wb = openpyxl.load_workbook(out_file, data_only=False)
+            ws = wb[flexible_sheet_name(self.session)]
+
+            # Check header row 3 contains only the 3 counterparties
+            for idx, cp in enumerate(custom_cps):
+                self.assertEqual(ws.cell(3, 4 + idx).value, cp)
+            # Verify rank formula references up to col F (D to F)
+            self.assertIn("$D$5:$F$5", ws.cell(8, 4).value)
+        finally:
+            if out_file.exists():
+                try:
+                    out_file.unlink()
+                except Exception:
+                    pass
+
 
 if __name__ == "__main__":
     unittest.main()

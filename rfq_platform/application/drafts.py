@@ -2,10 +2,13 @@
 from __future__ import annotations
 
 import copy
+import logging
 import secrets
 import time
 from threading import RLock
 from typing import Any, Callable
+
+logger = logging.getLogger(__name__)
 
 
 class ParseDraftStore:
@@ -17,6 +20,8 @@ class ParseDraftStore:
         self._clock = clock or time.monotonic
         self._drafts: dict[str, dict[str, Any]] = {}
         self._lock = RLock()
+        self._expired_count = 0
+        self._evicted_count = 0
 
     def _prune_locked(self, now: float) -> None:
         expired = [
@@ -24,7 +29,12 @@ class ParseDraftStore:
             if float(draft["expires_at_monotonic"]) <= now
         ]
         for key in expired:
-            self._drafts.pop(key, None)
+            draft = self._drafts.pop(key, None)
+            self._expired_count += 1
+            if draft is not None:
+                age = now - float(draft.get("created_at_monotonic", now))
+                logger.debug("Pruned expired draft parse_id=%s (age=%.1fs)", key, age)
+
         if len(self._drafts) > self.max_entries:
             oldest = sorted(
                 self._drafts,
@@ -32,6 +42,19 @@ class ParseDraftStore:
             )
             for key in oldest[: len(self._drafts) - self.max_entries]:
                 self._drafts.pop(key, None)
+                self._evicted_count += 1
+                logger.info("Evicted LRU draft parse_id=%s exceeding capacity max_entries=%d", key, self.max_entries)
+
+    def stats(self) -> dict[str, int]:
+        """Return operational metrics for store observability."""
+        with self._lock:
+            return {
+                "active_entries": len(self._drafts),
+                "max_entries": self.max_entries,
+                "ttl_seconds": self.ttl_seconds,
+                "total_expired": self._expired_count,
+                "total_evicted": self._evicted_count,
+            }
 
     def put(self, draft: dict[str, Any]) -> str:
         now = float(self._clock())

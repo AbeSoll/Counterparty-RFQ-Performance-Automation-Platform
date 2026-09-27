@@ -57,49 +57,60 @@ STRUCTURE_TENORS = ["Jan27", "Feb27", "Mar27", "Q127"]
 STRUCTURE_BANDS = ["-5", "-10"]
 
 
-def get_september_schedule():
-    """Return list of (session_date, sequence, rfq_t, archetype)."""
-    # 22 weekdays in Sep 2026
-    weekdays = [date(2026, 9, d) for d in range(1, 31) if date(2026, 9, d).weekday() < 5]
+def get_september_schedule(year: int = 2026, month: int = 9):
+    """Return list of (session_date, rfq_t, archetype). Defaults to September 2026."""
+    import calendar
+    num_days = calendar.monthrange(year, month)[1]
+    weekdays = [date(year, month, d) for d in range(1, num_days + 1) if date(year, month, d).weekday() < 5]
     schedule = []
 
-    # Map each weekday to session count and archetypes
-    # 10 days with 1 session, 9 days with 2 sessions, 3 days with 3 sessions = 38 sessions total
-    day_archetypes = {
-        # Week 1
-        1: [("10:30:00", "best_vs_best"), ("16:30:00", "cross_tier")],
-        2: [("16:30:00", "secondary_battle")],
-        3: [("10:30:00", "cross_tier"), ("16:30:00", "best_vs_best")],
-        4: [("16:00:00", "secondary_battle")],
-        # Week 2
-        7: [("10:30:00", "cross_tier"), ("16:30:00", "best_vs_best")],
-        8: [("16:30:00", "secondary_battle")],
-        9: [("10:30:00", "best_vs_best"), ("16:30:00", "cross_tier"), ("20:30:00", "secondary_battle")],
-        10: [("10:30:00", "secondary_battle"), ("16:30:00", "best_vs_best")],
-        11: [("16:00:00", "cross_tier")],
-        # Week 3
-        14: [("10:30:00", "best_vs_best"), ("16:30:00", "secondary_battle")],
-        15: [("16:30:00", "cross_tier")],
-        16: [("10:30:00", "cross_tier"), ("16:30:00", "best_vs_best")],
-        17: [("10:30:00", "secondary_battle"), ("16:30:00", "best_vs_best"), ("20:30:00", "cross_tier")],
-        18: [("16:00:00", "secondary_battle")],
-        # Week 4
-        21: [("10:30:00", "cross_tier"), ("16:30:00", "best_vs_best")],
-        22: [("16:30:00", "secondary_battle")],
-        23: [("10:30:00", "best_vs_best"), ("16:30:00", "cross_tier")],
-        24: [("10:30:00", "secondary_battle"), ("16:30:00", "best_vs_best"), ("20:30:00", "secondary_battle")],
-        25: [("16:00:00", "cross_tier")],
-        # Week 5
-        28: [("10:30:00", "best_vs_best"), ("16:30:00", "cross_tier")],
-        29: [("16:30:00", "secondary_battle")],
-        30: [("10:30:00", "cross_tier"), ("16:30:00", "best_vs_best")],
-    }
+    if year == 2026 and month == 9:
+        # Map each weekday to session count and archetypes
+        # 10 days with 1 session, 9 days with 2 sessions, 3 days with 3 sessions = 38 sessions total
+        day_archetypes = {
+            # Week 1
+            1: [("10:30:00", "best_vs_best"), ("16:30:00", "cross_tier")],
+            2: [("16:30:00", "secondary_battle")],
+            3: [("10:30:00", "cross_tier"), ("16:30:00", "best_vs_best")],
+            4: [("16:00:00", "secondary_battle")],
+            # Week 2
+            7: [("10:30:00", "cross_tier"), ("16:30:00", "best_vs_best")],
+            8: [("16:30:00", "secondary_battle")],
+            9: [("10:30:00", "best_vs_best"), ("16:30:00", "cross_tier"), ("20:30:00", "secondary_battle")],
+            10: [("10:30:00", "secondary_battle"), ("16:30:00", "best_vs_best")],
+            11: [("16:00:00", "cross_tier")],
+            # Week 3
+            14: [("10:30:00", "best_vs_best"), ("16:30:00", "secondary_battle")],
+            15: [("16:30:00", "cross_tier")],
+            16: [("10:30:00", "cross_tier"), ("16:30:00", "best_vs_best")],
+            17: [("10:30:00", "secondary_battle"), ("16:30:00", "best_vs_best"), ("20:30:00", "cross_tier")],
+            18: [("16:00:00", "secondary_battle")],
+            # Week 4
+            21: [("10:30:00", "cross_tier"), ("16:30:00", "best_vs_best")],
+            22: [("16:30:00", "secondary_battle")],
+            23: [("10:30:00", "best_vs_best"), ("16:30:00", "cross_tier")],
+            24: [("10:30:00", "secondary_battle"), ("16:30:00", "best_vs_best"), ("20:30:00", "secondary_battle")],
+            25: [("16:00:00", "cross_tier")],
+            # Week 5
+            28: [("10:30:00", "best_vs_best"), ("16:30:00", "cross_tier")],
+            29: [("16:30:00", "secondary_battle")],
+            30: [("10:30:00", "cross_tier"), ("16:30:00", "best_vs_best")],
+        }
 
-    for current_date in weekdays:
-        day_num = current_date.day
-        sessions_for_day = day_archetypes.get(day_num, [("16:30:00", "cross_tier")])
-        for t_str, archetype in sessions_for_day:
-            schedule.append((current_date, t_str, archetype))
+        for current_date in weekdays:
+            day_num = current_date.day
+            sessions_for_day = day_archetypes.get(day_num, [("16:30:00", "cross_tier")])
+            for t_str, archetype in sessions_for_day:
+                schedule.append((current_date, t_str, archetype))
+    else:
+        # Generalized dynamic archetype distribution for parameterized test/fiscal months
+        archetype_cycle = ["best_vs_best", "cross_tier", "secondary_battle"]
+        for idx, current_date in enumerate(weekdays):
+            arch1 = archetype_cycle[idx % len(archetype_cycle)]
+            schedule.append((current_date, "10:30:00", arch1))
+            if idx % 2 == 0:
+                arch2 = archetype_cycle[(idx + 1) % len(archetype_cycle)]
+                schedule.append((current_date, "16:30:00", arch2))
 
     return schedule
 
@@ -130,20 +141,20 @@ def select_panel_for_archetype(archetype, rng):
         return sorted(set(t1 + t2 + t3))
 
 
-def generate_september_dataset(db_path=None, seed=202609):
-    """Generate and commit 38 RFQ sessions for September 2026."""
+def generate_september_dataset(db_path=None, seed=202609, year: int = 2026, month: int = 9):
+    """Generate and commit RFQ sessions for the specified fiscal month (defaults to September 2026)."""
     rng = random.Random(seed)
     sm = SessionManager(db_path=db_path)
 
     # Backup database first
     actual_db = sm.db_path
-    backup_path = actual_db.parent / f"{actual_db.name}.bak_before_sep2026"
+    backup_path = actual_db.parent / f"{actual_db.name}.bak_before_{year}_{month:02d}"
     if actual_db.exists() and not backup_path.exists():
         shutil.copy2(actual_db, backup_path)
         print(f"[Backup] Database backed up to {backup_path}")
 
-    schedule = get_september_schedule()
-    print(f"[Plan] Generating {len(schedule)} sessions across September 2026...")
+    schedule = get_september_schedule(year=year, month=month)
+    print(f"[Plan] Generating {len(schedule)} sessions across {year}-{month:02d}...")
 
     generated_session_ids = []
 

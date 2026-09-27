@@ -29,7 +29,7 @@ CP_ALIASES = {
     "CITIBANK": "CITI", "CIMB": "CIMB/I", "CIMB/I": "CIMB/I",
     "CIMBI": "CIMB/I", "JPM": "JPM", "JP MORGAN": "JPM",
     "JPMORGAN": "JPM", "MACQ": "MACQ", "MACQUARIE": "MACQ",
-    "MLIL": "MLIL", "BOFA": "MLIL", "BAML": "MLIL", "MERRILL": "MLIL",
+    "MLIL": "MLIL", "MLI": "MLIL", "BOFA": "MLIL", "BAML": "MLIL", "MERRILL": "MLIL",
     "MSCG": "MSCG", "MS": "MSCG", "MORGAN STANLEY": "MSCG", "PTLCL": "MSCG",
     "SCB": "SCBB/S", "SCBB": "SCBB/S", "SCBB/S": "SCBB/S", "SCBBS": "SCBB/S",
     "SCB/S": "SCBB/S", "STANDARD CHARTERED": "SCBB/S", "TOTSA": "TOTSA",

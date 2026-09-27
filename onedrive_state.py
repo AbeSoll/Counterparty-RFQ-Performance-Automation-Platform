@@ -188,21 +188,38 @@ def validate_database(path: Path, *, immutable: bool = False) -> dict[str, Any]:
     }
 
 
-def _sqlite_backup(source: Path, destination: Path) -> None:
+def _sqlite_backup(source: Path, destination: Path, *, max_retries: int = 5) -> None:
     source = Path(source).resolve()
     destination = Path(destination).resolve()
     if not source.is_file():
         raise OneDriveStateError(f"Source database does not exist: {source}")
     destination.parent.mkdir(parents=True, exist_ok=True)
     destination.unlink(missing_ok=True)
-    try:
-        with closing(_read_only_connection(source)) as source_db:
-            with closing(sqlite3.connect(destination, timeout=30)) as destination_db:
-                source_db.backup(destination_db)
-                destination_db.commit()
-    except sqlite3.Error as exc:
-        destination.unlink(missing_ok=True)
-        raise OneDriveStateError(f"SQLite backup failed: {exc}") from exc
+
+    last_exc = None
+    for attempt in range(max_retries):
+        try:
+            with closing(_read_only_connection(source)) as source_db:
+                with closing(sqlite3.connect(destination, timeout=30)) as destination_db:
+                    # Stepwise backup copies in bounded pages and sleeps briefly between
+                    # page blocks, relinquishing locks so concurrent writers can commit.
+                    source_db.backup(destination_db, pages=100, sleep=0.01)
+                    destination_db.commit()
+            return
+        except sqlite3.OperationalError as exc:
+            last_exc = exc
+            err_msg = str(exc).lower()
+            if "locked" in err_msg or "busy" in err_msg:
+                time.sleep(0.05 * (2 ** attempt))
+                continue
+            destination.unlink(missing_ok=True)
+            raise OneDriveStateError(f"SQLite backup failed: {exc}") from exc
+        except sqlite3.Error as exc:
+            destination.unlink(missing_ok=True)
+            raise OneDriveStateError(f"SQLite backup failed: {exc}") from exc
+
+    destination.unlink(missing_ok=True)
+    raise OneDriveStateError(f"SQLite backup failed after {max_retries} attempts: {last_exc}") from last_exc
 
 
 def _unlink_sqlite_family(path: Path) -> None:

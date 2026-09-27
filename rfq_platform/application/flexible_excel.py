@@ -18,6 +18,10 @@ Key Design Principles:
    - RANK: `=IF({col}5="","",RANK({col}5,$D$5:$R$5,1))`
    - # best quote: `=COUNTIFS($L$17:$L${last_row},{col}3,$T$17:$T${last_row},0)`
 4. Exact Decimal Arithmetic & Provenance: Values are formatted with exact financial precision.
+5. Excel Fidelity & Prototype Cloning (BCK-11):
+   - Uses `openpyxl.copy_worksheet` to clone formatting, column widths, and fonts
+     from prototype sheet ('23 Sep 26'). Raw zip manipulation would corrupt complex style indices.
+   - Excel automatically recalculates dynamic formulas upon file open.
 """
 from __future__ import annotations
 
@@ -38,35 +42,16 @@ from rfq_platform.domain.structures import (
     decimal_text,
     validate_request,
 )
+from rfq_platform.domain.rules import (
+    CANONICAL_CPS,
+    CP_ALIASES as DOMAIN_CP_ALIASES,
+    canonical_cp_name,
+)
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
-CANONICAL_15_CPS = [
-    "ANZ", "BNP", "CITI", "CIMB/I", "JPM",
-    "MACQ", "MLIL", "MSCG", "SCBB/S", "TOTSA",
-    "NATIXIS", "ENGIE", "SUMI", "MERC", "ICBC",
-]
-
-CP_ALIASES = {
-    "CIMB": "CIMB/I",
-    "CIMB/I": "CIMB/I",
-    "BOFA": "MLIL",
-    "MLI": "MLIL",
-    "MLIL": "MLIL",
-    "MS": "MSCG",
-    "MSCG": "MSCG",
-    "PTLCL": "MSCG",
-    "SCB": "SCBB/S",
-    "SCBB": "SCBB/S",
-    "SCBB/S": "SCBB/S",
-    "SCB/S": "SCBB/S",
-    "TOTAL": "TOTSA",
-    "TOTSA": "TOTSA",
-    "SUMITOMO": "SUMI",
-    "SUMI": "SUMI",
-    "MERCURIA": "MERC",
-    "MERC": "MERC",
-}
+CANONICAL_15_CPS = list(CANONICAL_CPS)
+CP_ALIASES = dict(DOMAIN_CP_ALIASES)
 
 
 def find_flexible_template() -> Path:
@@ -121,12 +106,15 @@ def populate_flexible_sheet(
     ws: Any,
     session_data: Dict[str, Any],
     approved_cps: Any,
+    counterparties: Optional[List[str]] = None,
 ) -> None:
     """Populate a worksheet with exact flexible structure blocks and formulas."""
     raw_periods = session_data.get("delivery_periods", [])
     raw_structures = session_data.get("requested_structures", [])
     periods, structures = validate_request(raw_periods, raw_structures)
     period_map = {p.period_id: p for p in periods}
+
+    active_cps = list(counterparties or session_data.get("counterparties") or CANONICAL_15_CPS)
 
     # Normalize approved CPs mapping
     if isinstance(approved_cps, list):
@@ -150,9 +138,10 @@ def populate_flexible_sheet(
     num_structures = len(structures)
     last_row = 17 + num_structures * 15 - 1
 
-    # 1. Update Top Summary Table (Rows 3-10, Columns D to R = 15 CPs)
+    # 1. Update Top Summary Table (Rows 3-10, Columns D to R = CPs)
     ws.cell(1, 1).value = "DONE"
-    for idx, cp_name in enumerate(CANONICAL_15_CPS):
+    last_col_letter = get_column_letter(3 + len(active_cps))
+    for idx, cp_name in enumerate(active_cps):
         col_idx = 4 + idx  # Col D = 4
         col_letter = get_column_letter(col_idx)
 
@@ -161,7 +150,7 @@ def populate_flexible_sheet(
         ws.cell(5, col_idx).value = f'=IFERROR(AVERAGEIF($L$17:$L${last_row},{col_letter}3,$T$17:$T${last_row}),"")'
         ws.cell(6, col_idx).value = f'=IFERROR(AVERAGEIF($L$17:$L${last_row},{col_letter}3,$W$17:$W${last_row}),"")'
         ws.cell(7, col_idx).value = f'=COUNTIFS($L$17:$L${last_row},{col_letter}3,$N$17:$N${last_row},"<>")'
-        ws.cell(8, col_idx).value = f'=IF({col_letter}5="","",RANK({col_letter}5,$D$5:$R$5,1))'
+        ws.cell(8, col_idx).value = f'=IF({col_letter}5="","",RANK({col_letter}5,$D$5:${last_col_letter}$5,1))'
         ws.cell(10, col_idx).value = f'=COUNTIFS($L$17:$L${last_row},{col_letter}3,$T$17:$T${last_row},0)'
 
     # 2. Populate Structure Blocks (15 rows per structure starting at Row 17)
@@ -187,8 +176,8 @@ def populate_flexible_sheet(
         ws.cell(r_start, 10).value = bm_swap
         ws.cell(r_start, 11).value = bm_time
 
-        # 15 CP Rows for this structure
-        for i, cp_name in enumerate(CANONICAL_15_CPS):
+        # CP Rows for this structure
+        for i, cp_name in enumerate(active_cps):
             r = r_start + i
 
             # Sub-headers
@@ -198,14 +187,16 @@ def populate_flexible_sheet(
             ws.cell(r, 11).value = rfq_t_time
             ws.cell(r, 12).value = cp_name
 
-            # Lookup quotes for this CP (checking aliases)
+            # Lookup quotes for this CP (checking canonical name & aliases)
             cp_entry = approved_map.get(cp_name)
             if not cp_entry:
-                # Check alias mapping
-                for alt_name, target in CP_ALIASES.items():
-                    if target == cp_name and alt_name in approved_map:
-                        cp_entry = approved_map[alt_name]
-                        break
+                c_name = canonical_cp_name(cp_name)
+                cp_entry = approved_map.get(c_name)
+                if not cp_entry:
+                    for alt_name, target in CP_ALIASES.items():
+                        if target == cp_name and alt_name in approved_map:
+                            cp_entry = approved_map[alt_name]
+                            break
 
             q = None
             if cp_entry:
@@ -247,6 +238,7 @@ def export_flexible_session_to_excel(
     approved_cps: Any,
     output_path: Optional[Path] = None,
     template_path: Optional[Path] = None,
+    counterparties: Optional[List[str]] = None,
 ) -> Path:
     """Export a flexible multi-structure session to a master Excel workbook copy."""
     src_template = Path(template_path or find_flexible_template()).resolve()
@@ -275,7 +267,7 @@ def export_flexible_session_to_excel(
         ws.title = target_sheet
 
     # Populate data & formulas
-    populate_flexible_sheet(ws, session_data, approved_cps)
+    populate_flexible_sheet(ws, session_data, approved_cps, counterparties=counterparties)
 
     # Move active sheet to target
     wb.active = wb.sheetnames.index(target_sheet)

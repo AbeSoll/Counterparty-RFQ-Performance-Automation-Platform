@@ -323,6 +323,29 @@ class TestOneDriveLocalState(unittest.TestCase):
             self.assertEqual(payload_op["runtime_role"], "operator")
             self.assertFalse(payload_op["is_read_only"])
 
+    def test_sqlite_backup_retry_on_locked_error(self):
+        import sqlite3
+        from onedrive_state import _sqlite_backup
+        attempts = 0
+
+        class MockConn:
+            def backup(self, target, pages=100, sleep=0.01):
+                nonlocal attempts
+                attempts += 1
+                if attempts < 3:
+                    raise sqlite3.OperationalError("database is locked")
+
+            def commit(self):
+                pass
+
+            def close(self):
+                pass
+
+        dest = self.shared_dir / "retry_test.db"
+        with patch("onedrive_state._read_only_connection", return_value=MockConn()):
+            _sqlite_backup(self.source_manager.db_path, dest, max_retries=5)
+        self.assertEqual(attempts, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -96,6 +96,15 @@ class TestSeptemberDataGeneration(unittest.TestCase):
             con.close()
             del sm
 
+    def test_parameterized_fiscal_month_generation(self):
+        # Verify that schedules can be generated for arbitrary future fiscal months
+        oct_schedule = get_september_schedule(year=2026, month=10)
+        self.assertGreater(len(oct_schedule), 20)
+        for s_date, rfq_t, archetype in oct_schedule:
+            self.assertEqual(s_date.month, 10)
+            self.assertEqual(s_date.year, 2026)
+            self.assertLess(s_date.weekday(), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

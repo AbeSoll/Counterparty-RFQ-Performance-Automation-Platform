@@ -12,6 +12,7 @@ Usage:
 from __future__ import annotations
 
 import copy
+import gzip
 import hashlib
 import io
 import json
@@ -68,8 +69,7 @@ from rfq_platform.application.screen_automation import (
     validate_screen_automation_result,
 )
 from rfq_platform.infrastructure.local_capture import LocalCaptureRunner, CaptureBusy
-from workbook_import.service import WorkbookImportService
-from workbook_import.models import ImportFailure, Limits
+from workbook_import.models import ImportFailure
 from workbook_import.http import upload_part, json_body
 from revision_store import mutation_expected
 from onedrive_state import OneDriveSnapshotPublisher, OneDriveStateError, default_shared_directory
@@ -88,6 +88,7 @@ from rfq_platform.application.flexible_benchmarks import create_exact_job, revie
 HOST = os.environ.get("RFQ_BIND_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
+MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
 DEPLOYMENT_VERSION = "2026.09.27.1"
 API_CONTRACT_VERSION = "5"
@@ -111,6 +112,8 @@ def get_local_capture_runner():
 def get_workbook_import_service():
     global workbook_import_service
     if workbook_import_service is None:
+        from workbook_import.service import WorkbookImportService
+        from workbook_import.models import Limits
         workbook_import_service = WorkbookImportService(
             session_manager.db_path, session_manager.db_path.parent / "workbook_sources", Limits.from_environment()
         )
@@ -808,6 +811,17 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(WEB_DIR), **kwargs)
 
+    def translate_path(self, path: str) -> str:
+        """Secure path translation enforcing boundary strictly within WEB_DIR."""
+        translated = super().translate_path(path)
+        try:
+            resolved = Path(translated).resolve()
+            if not resolved.is_relative_to(WEB_DIR.resolve()):
+                return str(WEB_DIR / "404_not_found")
+            return str(resolved)
+        except (ValueError, RuntimeError):
+            return str(WEB_DIR / "404_not_found")
+
     def end_headers(self):
         """Prevent mixed frontend releases after a local server restart."""
         path = urlparse(self.path).path.lower()
@@ -1000,6 +1014,16 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     @synchronized
     def do_POST(self):
         path = urlparse(self.path).path
+
+        try:
+            cl = int(self.headers.get("Content-Length", 0) or 0)
+        except (ValueError, TypeError):
+            cl = 0
+        if cl > MAX_BODY_BYTES:
+            return self._json_response({
+                "error": f"Payload size exceeds limit ({MAX_BODY_BYTES} bytes)",
+                "code": "payload_too_large",
+            }, status=413)
 
         if not workbook_import_enabled() and is_workbook_import_api(path):
             return self._json_response({
@@ -2434,8 +2458,16 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     # ------------------------------------------------------------------ #
 
     def _read_body(self) -> dict:
-        if getattr(self,'_cached_body',None) is not None: return self._cached_body
-        length = int(self.headers.get("Content-Length", 0))
+        if getattr(self, '_cached_body', None) is not None:
+            return self._cached_body
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+        except (ValueError, TypeError):
+            length = 0
+        if length <= 0:
+            return {}
+        if length > MAX_BODY_BYTES:
+            length = MAX_BODY_BYTES
         raw = self.rfile.read(length)
         try:
             return json.loads(raw)
@@ -2443,12 +2475,23 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return {}
 
     def _json_response(self, data: dict, status: int = 200):
-        if isinstance(data,dict) and status<400 and not urlparse(self.path).path.startswith(('/api/workbook-','/api/import-', '/api/bbg-status', '/api/bbg-bop-extract', '/api/bbg-screen-')):
-            stored=session_manager.load_session(current_session.session_id)
-            data={**data,'revision_tokens':{'session_id':current_session.session_id,'expected_revision_id':(stored or {}).get('active_revision_id'),'expected_row_version':(stored or {}).get('row_version',0)}}
+        if isinstance(data, dict) and status < 400 and not urlparse(self.path).path.startswith(('/api/workbook-', '/api/import-', '/api/bbg-status', '/api/bbg-bop-extract', '/api/bbg-screen-')):
+            stored = session_manager.load_session(current_session.session_id)
+            data = {**data, 'revision_tokens': {'session_id': current_session.session_id, 'expected_revision_id': (stored or {}).get('active_revision_id'), 'expected_row_version': (stored or {}).get('row_version', 0)}}
         body = json.dumps(data, indent=2, default=str).encode("utf-8")
+
+        is_gzipped = False
+        accept_encoding = self.headers.get("Accept-Encoding", "") if hasattr(self, "headers") and self.headers else ""
+        if "gzip" in accept_encoding and len(body) > 10240:
+            compressed = gzip.compress(body)
+            if len(compressed) < len(body):
+                body = compressed
+                is_gzipped = True
+
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
+        if is_gzipped:
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(body)))
         if ALLOWED_ORIGIN:
             self.send_header("Access-Control-Allow-Origin", ALLOWED_ORIGIN)
@@ -2498,6 +2541,9 @@ def main():
             sys.exit(2)
     display_host = "localhost" if HOST in {"127.0.0.1", "::1"} else HOST
     url = f"http://{display_host}:{port}"
+    if HOST not in {"127.0.0.1", "localhost", "::1"}:
+        print(f"  [SECURITY WARNING] Server bound to external interface: {HOST}")
+        print(f"  Ensure firewall rules restrict access to authorized operators only.")
     print(f"\n{'='*60}")
     print(f"  RFQ Review Dashboard")
     print(f"  {url}")

@@ -93,3 +93,49 @@ def test_unknown_get_route_is_json_404(api):
     assert headers['Content-Type'].startswith('application/json')
     assert isinstance(body.get('error'), str)
 
+
+def test_static_path_traversal_is_blocked(api):
+    connection = http.client.HTTPConnection('127.0.0.1', api.server.server_port, timeout=5)
+    try:
+        connection.request('GET', '/../../../../../../Windows/win.ini')
+        response = connection.getresponse()
+        assert response.status == 404
+    finally:
+        connection.close()
+
+
+def test_body_size_limit_enforced(api, monkeypatch):
+    import web_app
+    monkeypatch.setattr(web_app, 'MAX_BODY_BYTES', 100)
+    oversized = b'{"data": "' + (b'x' * 200) + b'"}'
+    status, _, body = request(api, 'POST', '/api/sessions/load', raw=oversized)
+    assert status == 413
+    assert body.get('code') == 'payload_too_large'
+
+
+def test_json_response_gzip_compression():
+    import gzip
+    import io
+    from unittest.mock import Mock
+    from web_app import DashboardHandler
+
+    handler = Mock(spec=DashboardHandler)
+    handler.path = "/api/test"
+    handler.headers = {"Accept-Encoding": "gzip, deflate"}
+    handler.wfile = io.BytesIO()
+    sent_headers = {}
+    handler.send_header = lambda k, v: sent_headers.__setitem__(k, v)
+    handler.send_response = lambda s: None
+    handler.end_headers = lambda: None
+
+    # Payload larger than 10KB
+    large_payload = {"items": ["item_" + str(i) * 50 for i in range(500)]}
+    DashboardHandler._json_response(handler, large_payload)
+
+    assert sent_headers.get("Content-Encoding") == "gzip"
+    compressed_bytes = handler.wfile.getvalue()
+    decompressed = gzip.decompress(compressed_bytes)
+    result = json.loads(decompressed)
+    assert result["items"] == large_payload["items"]
+    assert "revision_tokens" in result
+

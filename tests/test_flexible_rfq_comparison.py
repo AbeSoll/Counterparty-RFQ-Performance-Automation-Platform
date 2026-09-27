@@ -340,6 +340,25 @@ class TestFlexibleComparison(unittest.TestCase):
         self.assertEqual(s0["leaderboard"][0]["upper_leg_barrels"], "250000")
         self.assertEqual(s0["leaderboard"][0]["lower_leg_barrels"], "250000")
 
+    def test_package_scope_includes_five_pillar_ranking_attributes(self):
+        ids = [s["structure_id"] for s in self.session["requested_structures"]]
+        self.session["benchmarks"] = [
+            {"structure_id": ids[0], "net_premium": "1.70", "swap_ref": "85.00"}
+        ]
+        approved = {
+            "ANZ": {"quotes": [{"structure_id": ids[0], "net_premium": "1.75"}], "first_quoted_at": "2026-09-23T17:00:00+08:00"},
+            "CITI": {"quotes": [{"structure_id": ids[0], "net_premium": "1.72"}], "first_quoted_at": "2026-09-23T16:55:00+08:00"},
+        }
+        res = flexible_dashboard_metrics(self.session, approved, query={"scope": "package"})
+        self.assertEqual(res["scope"]["mode"], "package")
+        self.assertEqual(len(res["rankings"]), 2)
+        top_cp = res["rankings"][0]
+        self.assertIn("rank_bbg", top_cp)
+        self.assertIn("rank_best", top_cp)
+        self.assertIn("rank_wins", top_cp)
+        self.assertIn("rank_resp", top_cp)
+        self.assertIn("weighted_score", top_cp)
+        self.assertIn("performance_tier", top_cp)
 
 
 if __name__ == "__main__":

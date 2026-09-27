@@ -146,7 +146,7 @@ window.RFQFlexibleQuotes = (() => {
       ${data.unmapped_lines.length ? `<p>Inspect unmapped lines: ${data.unmapped_lines.map(l => l.source_line).join(', ')}. Use manual mapping only when the meaning is confirmed.</p>` : ''}</details>
       <label class="flex-review-confirm"><input type="checkbox" data-confirm> I checked the selected structures, USD/bbl units, quote time and terms against the original message.</label>
       <p class="flex-review-error" data-error role="alert"></p>
-      <div class="flex-review-actions"><button type="button" class="btn btn-primary" data-save disabled style="flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:700;">✓ Approve selected quotes</button></div>`;
+      <div class="flex-review-actions"><button type="button" class="btn btn-primary" data-save disabled>✓ Approve selected quotes</button></div>`;
     const tbody = panel.querySelector('tbody');
     data.candidates.forEach(c => tbody.appendChild(row(c)));
     if (!data.candidates.length) tbody.appendChild(row({}, true));

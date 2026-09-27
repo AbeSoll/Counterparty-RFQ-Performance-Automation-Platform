@@ -521,6 +521,19 @@ def flexible_dashboard_metrics(
         for idx, r in enumerate(rankings):
             r["rank"] = idx + 1
 
+        # Enrich with official 5-pillar ranking attributes from summary
+        cp_summaries_map = {c["cp_name"]: c for c in summary.get("cp_summaries", [])}
+        for r in rankings:
+            s_data = cp_summaries_map.get(r["cp_name"])
+            if s_data:
+                r["rank_bbg"] = s_data.get("rank_bbg")
+                r["rank_best"] = s_data.get("rank_best")
+                r["rank_wins"] = s_data.get("rank_best_quotes") or s_data.get("rank_wins")
+                r["rank_resp"] = s_data.get("rank_resp")
+                r["rank_insight"] = s_data.get("rank_insight")
+                r["weighted_score"] = s_data.get("weighted_score")
+                r["performance_tier"] = s_data.get("performance_tier")
+
         return {
             "status": session.get("workflow_status", "ready"),
             "structure_schema_version": 2,

@@ -135,6 +135,7 @@ def cleanup(path, backup_dir):
         if protected_fingerprints(db) != fingerprints or db.execute('PRAGMA foreign_key_check').fetchone():
             raise ValueError('Protected evidence changed; cleanup rolled back.')
         db.commit()
+        db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
         return {'database': str(path), 'backup': str(backup), 'removed': selected,
                 'protected_data_unchanged': True, 'after': audit_connection(db)}
     except BaseException:
