@@ -1,13 +1,17 @@
 """Synthetic exact-structure extraction/review, isolated from live pricing data."""
 from copy import deepcopy
+from decimal import Decimal
 from pathlib import Path
 import unittest
 
 from flexible_rfq_helpers import flexible_example
 from rfq_platform.application.flexible_quotes import extract_quotes, approve_quotes, resolve_periods
+from rfq_platform.application.response_corpus import read_response_blocks
 from rfq_platform.domain.structures import DeliveryPeriod
+from test_flexible_rfq_23_sept import load_23_sept_session
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'flexible_rfq'
+SEPT24 = Path(__file__).resolve().parents[1] / 'data/rfq-data-collection/24-Sept.md'
 
 
 class TestExactQuoteParsing(unittest.TestCase):
@@ -31,6 +35,59 @@ class TestExactQuoteParsing(unittest.TestCase):
                     else:
                         self.assertIsNone(candidate['values']['buy_leg_premium'])
                         self.assertIsNone(candidate['values']['sell_leg_premium'])
+
+    @unittest.skipUnless(SEPT24.is_file(), 'Optional 24-Sept response corpus absent')
+    def test_exact_anz_24_sept_unlabelled_put_table_joins_all_structures(self):
+        raw = next(block['text'] for block in read_response_blocks(SEPT24)
+                   if block['counterparty_label'] == 'ANZ')
+        session = load_23_sept_session()
+        session['date'] = '2026-09-24'
+        result = extract_quotes(raw, session)
+        self.assertEqual(len(result['candidates']), 16)
+        self.assertEqual(result['missing_structure_ids'], [])
+        self.assertTrue(all(q['mapping_status'] == 'matched' and
+                            q['values']['net_premium'] is not None and
+                            q['values']['buy_leg_premium'] is not None and
+                            q['values']['sell_leg_premium'] is not None
+                            for q in result['candidates']))
+        q = next(q for q in result['candidates'] if q['structure_id'] == 'P_Q1_72_62')
+        self.assertEqual([Decimal(q['values'][field]) for field in
+                          ('net_premium', 'buy_leg_premium', 'sell_leg_premium')],
+                         list(map(Decimal, ('1.39', '2.40', '1.01'))))
+        self.assertEqual(q['arithmetic_status'], 'consistent')
+        self.assertGreaterEqual(len(q['source_lines']), 3)
+        self.assertEqual(sum(q['arithmetic_status'] == 'consistent' for q in result['candidates']), 13)
+        self.assertEqual({q['structure_id'] for q in result['candidates']
+                          if q['arithmetic_status'] == 'mismatch'},
+                         {'P_Q1_87_77', 'P_CAL_72_62', 'P_CAL_79_69'})
+
+    @unittest.skipUnless(SEPT24.is_file(), 'Optional 24-Sept response corpus absent')
+    def test_ordered_put_rows_need_adjacent_complete_reconciling_table(self):
+        raw = next(block['text'] for block in read_response_blocks(SEPT24)
+                   if block['counterparty_label'] == 'ANZ')
+        session = load_23_sept_session()
+        session['date'] = '2026-09-24'
+        lines = raw.splitlines()
+        header = next(i for i, line in enumerate(lines) if line.startswith('87 PUT'))
+        put_table = lines[header:]
+        without_puts = lines[:header]
+        net_header = next(i for i, line in enumerate(without_puts) if line.startswith('TENOR SWAP REF'))
+        before = without_puts[:net_header] + put_table + without_puts[net_header:]
+        result = extract_quotes('\n'.join(before), session)
+        self.assertEqual(sum(q['values']['buy_leg_premium'] is not None for q in result['candidates']), 16)
+
+        p_header = lines.copy()
+        p_header[header] = p_header[header].replace(' PUT', 'p')
+        result = extract_quotes('\n'.join(p_header), session)
+        self.assertEqual(sum(q['values']['buy_leg_premium'] is not None for q in result['candidates']), 16)
+
+        short = lines[:-1]
+        result = extract_quotes('\n'.join(short), session)
+        self.assertTrue(all(q['values']['buy_leg_premium'] is None for q in result['candidates']))
+
+        separated = lines[:header] + ['Unrelated quote narrative'] + lines[header:]
+        result = extract_quotes('\n'.join(separated), session)
+        self.assertTrue(all(q['values']['buy_leg_premium'] is None for q in result['candidates']))
 
     def draft(self, text=None):
         raw = text if text is not None else self.text

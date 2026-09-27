@@ -51,10 +51,23 @@ class Test24SeptResponses(unittest.TestCase):
             self.assertIsNone(q['values']['sell_leg_premium'])
             self.assertIsNone(q['calculated_net'])
 
-    def test_anz_unlabelled_leg_matrix_remains_manual(self):
+    def test_anz_adjacent_unlabelled_leg_matrix_preserves_disagreements(self):
         result = self.parse('ANZ')
-        self.assertTrue(all(q['values']['buy_leg_premium'] is None for q in result['candidates']))
-        self.assertTrue(any('7.62' in line['text'] for line in result['unmapped_lines']))
+        self.assertEqual(len(result['candidates']), 16)
+        self.assertTrue(all(q['values']['buy_leg_premium'] is not None and
+                            q['values']['sell_leg_premium'] is not None for q in result['candidates']))
+        self.assertEqual(sum(q['arithmetic_status'] == 'consistent' for q in result['candidates']), 13)
+        self.assertEqual(sum(q['arithmetic_status'] == 'mismatch' for q in result['candidates']), 3)
+        self.assertFalse(any('7.62' in line['text'] for line in result['unmapped_lines']))
+        mismatch = next(q for q in result['candidates'] if q['structure_id'] == 'P_Q1_87_77')
+        self.assertEqual(Decimal(mismatch['values']['net_premium']), Decimal('3.44'))
+        self.assertEqual(Decimal(mismatch['calculated_net']), Decimal('3.43'))
+        draft = dict(result=result, raw_text=self.blocks['ANZ'], cp_name='ANZ', rfq_a='17:53:48',
+                     received_at='2026-09-24T17:53:48+08:00', parsed_at='2026-09-24T18:30:00+08:00', base_revision_id='test')
+        body = dict(terms_confirmed=True, review_note='', selections=[dict(
+            candidate_id=mismatch['candidate_id'], structure_id=mismatch['structure_id'])])
+        with self.assertRaisesRegex(ValueError, 'conflicting leg prices'):
+            approve_quotes(draft, body, self.session, None, reviewer='test', reviewed_at='2026-09-24T18:31:00+08:00')
 
     def test_net_and_legs_disagreements_remain_visible_and_block_approval(self):
         for cp, mismatches in [('JPM', 7), ('BNP', 16), ('ICBC', 2)]:

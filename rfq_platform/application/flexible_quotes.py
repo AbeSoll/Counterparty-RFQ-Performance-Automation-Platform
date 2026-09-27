@@ -12,7 +12,7 @@ import re
 
 from rfq_platform.domain.structures import QuoteValues, fingerprint, preset_months, validate_request
 
-VERSION = "exact-quotes-v3"
+VERSION = "exact-quotes-v4"
 MYT = timezone(timedelta(hours=8))
 FIELDS = tuple(QuoteValues.__dataclass_fields__)
 ALLOWED_QUOTE_FIELDS = set(FIELDS) | {
@@ -86,7 +86,7 @@ def _table_labels(text, periods):
 
 
 def _leg_tables(lines, periods):
-    """Explicit tenor/strike coordinates only. Never infer unlabelled row order.
+    """Read explicitly labelled put tables; adjacent ordered tables join later.
 
     Return individual put observations grouped by table and clock, with original
     line references. A role (buy/sell) comes from the requested exact structure.
@@ -158,6 +158,85 @@ def _leg_tables(lines, periods):
                     continue
         mode = None  # unknown header or malformed row ends this table
     return [fact for fact in facts if fact[0] not in invalid_groups], recognized
+
+
+def _merge_ordered_put_table(lines, periods, candidates, consumed):
+    """Join an adjacent unlabelled outright-put matrix to ordered net rows.
+
+    Row order is evidence only when both tables are contiguous, their row counts
+    agree, tenors are unique, and each row has a reconciling requested spread.
+    Disagreeing prices remain visible as mismatches, never corrected or approved.
+    """
+    visible = [(number, CLOCK.sub('', raw).strip(' :[]'))
+               for number, raw in enumerate(lines, 1) if CLOCK.sub('', raw).strip(' :[]')]
+    net_rows = {}
+    for candidate in candidates:
+        if candidate['layout'] == 'tenor_rows' and candidate['values'].get('net_premium') is not None:
+            net_rows.setdefault(candidate['source_lines'][0], []).append(candidate)
+
+    def is_spread_header(text):
+        return len(PAIR.findall(text)) >= 2
+
+    for header_index, (header_line, header) in enumerate(visible):
+        strikes = re.findall(rf'({NUMBER})\s*(?:PUT|P)\b', header, re.I)
+        if (len(strikes) < 2 or len(set(map(Decimal, strikes))) != len(strikes)
+                or re.sub(rf'{NUMBER}\s*(?:PUT|P)\b', '', header, flags=re.I).strip()):
+            continue
+        row_index, put_rows = header_index + 1, []
+        while row_index < len(visible):
+            line_no, text = visible[row_index]
+            values = _numbers(text, len(strikes))
+            if values is None or any(value is None for value in values):
+                break
+            put_rows.append((line_no, {Decimal(strike): value for strike, value in zip(strikes, values)}))
+            row_index += 1
+        if not put_rows:
+            continue
+
+        ordered_lines = []
+        # The spread header must immediately border the put table on either side.
+        before = header_index - 1
+        while before >= 0 and visible[before][0] in net_rows:
+            ordered_lines.insert(0, visible[before][0])
+            before -= 1
+        if before < 0 or not is_spread_header(visible[before][1]):
+            ordered_lines = []
+        if not ordered_lines and row_index < len(visible) and is_spread_header(visible[row_index][1]):
+            after = row_index + 1
+            while after < len(visible) and visible[after][0] in net_rows:
+                ordered_lines.append(visible[after][0])
+                after += 1
+        if len(ordered_lines) != len(put_rows):
+            continue
+
+        period_ids, matches = [], []
+        for net_line, (_, puts) in zip(ordered_lines, put_rows):
+            quotes = net_rows[net_line]
+            resolved = resolve_periods(quotes[0]['period_label'], periods)
+            if len(resolved) != 1 or any(q['structure_id'] is None for q in quotes):
+                break
+            period_ids.append(resolved[0])
+            matches.append(sum(
+                q['buy_put_strike'] is not None and
+                Decimal(q['values']['net_premium']) == Decimal(puts[Decimal(q['buy_put_strike'])]) - Decimal(puts[Decimal(q['sell_put_strike'])])
+                for q in quotes
+                if Decimal(q['buy_put_strike']) in puts and Decimal(q['sell_put_strike']) in puts
+            ))
+        if (len(period_ids) != len(put_rows) or len(set(period_ids)) != len(period_ids)
+                or len(matches) != len(put_rows) or any(count == 0 for count in matches)):
+            continue
+
+        for net_line, (put_line, puts) in zip(ordered_lines, put_rows):
+            for quote in net_rows[net_line]:
+                buy, sell = Decimal(quote['buy_put_strike']), Decimal(quote['sell_put_strike'])
+                if buy not in puts or sell not in puts:
+                    continue
+                values = quote['values']
+                if values.get('buy_leg_premium') is not None or values.get('sell_leg_premium') is not None:
+                    continue
+                values.update(buy_leg_premium=puts[buy], sell_leg_premium=puts[sell])
+                quote['source_lines'] = sorted(set(quote['source_lines'] + [header_line, put_line]))
+                consumed.update((header_line, put_line))
 
 
 def extract_quotes(raw_text, session):
@@ -545,6 +624,8 @@ def extract_quotes(raw_text, session):
                 net['values'].update({k: v for k, v in leg['values'].items() if v is not None})
                 net['source_lines'] = sorted(set(net['source_lines'] + leg['source_lines']))
                 candidates.remove(leg)
+
+    _merge_ordered_put_table(lines, periods, candidates, consumed)
 
     # Exact duplicate observations collapse but preserve every source occurrence.
     unique = {}

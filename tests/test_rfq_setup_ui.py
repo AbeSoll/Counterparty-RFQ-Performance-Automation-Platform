@@ -7,6 +7,45 @@ WEB = Path(__file__).resolve().parents[1] / 'web'
 
 
 class TestRFQSetupUI(unittest.TestCase):
+    def test_flexible_summary_view_switcher_is_visible_and_operational(self):
+        html = (WEB / 'index.html').read_text(encoding='utf-8')
+        css = (WEB / 'styles.css').read_text(encoding='utf-8')
+        app = (WEB / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('id="summaryViewModeBar"', html)
+        self.assertIn('id="btnViewSingleDate"', html)
+        self.assertIn('id="btnViewMonthlyCumulative"', html)
+        self.assertNotIn('.summary-flexible #summaryViewModeBar { display: none !important; }', css)
+        self.assertIn("monthPicker.value = session.date.slice(0, 7);", app)
+        script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const app=fs.readFileSync(process.argv[1],'utf8');
+const source=app.slice(app.indexOf('function defaultCumulativeMonth('),app.indexOf('async function loadMonthlyCumulativeSummary('));
+const element=()=>({style:{display:''},value:'',classList:{values:new Set(),add(x){this.values.add(x)},remove(x){this.values.delete(x)},contains(x){return this.values.has(x)}},addEventListener(){}});
+const nodes=Object.fromEntries(['#btnViewSingleDate','#btnViewMonthlyCumulative','#singleDateViewContainer','#monthlyCumulativeViewContainer','#monthlyMonthPicker'].map(id=>[id,element()]));
+let loads=0;
+const context={state:{session:{date:'2026-09-24'},monthlySelectedSessionIds:new Set(),hiddenMonthlyRows:new Set()},$:(id)=>nodes[id]||null,window:{},loadMonthlyCumulativeSummary:()=>loads++};
+vm.runInNewContext(source,context);
+context.syncCumulativeScopeControls=()=>{};
+context.initViewModeSwitcher();
+nodes['#btnViewMonthlyCumulative'].onclick();
+assert.equal(nodes['#singleDateViewContainer'].style.display,'none');
+assert.equal(nodes['#monthlyCumulativeViewContainer'].style.display,'block');
+assert.equal(nodes['#monthlyMonthPicker'].value,'2026-09');
+assert(nodes['#btnViewMonthlyCumulative'].classList.contains('active'));
+assert.equal(loads,1);
+nodes['#btnViewSingleDate'].onclick();
+assert.equal(nodes['#singleDateViewContainer'].style.display,'block');
+assert.equal(nodes['#monthlyCumulativeViewContainer'].style.display,'none');
+assert(nodes['#btnViewSingleDate'].classList.contains('active'));
+context.state.session={date:'2026-10-02',structure_schema_version:2};
+nodes['#monthlyMonthPicker'].value='';
+nodes['#btnViewMonthlyCumulative'].onclick();
+assert.equal(nodes['#monthlyMonthPicker'].value,'2026-10');
+assert.equal(loads,2);
+'''
+        result = subprocess.run(['node', '-e', script, str(WEB / 'app.js')], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_merged_app_uses_new_comparison_contract_and_matching_versions(self):
         import re
         app = (WEB / 'app.js').read_text(encoding='utf-8')

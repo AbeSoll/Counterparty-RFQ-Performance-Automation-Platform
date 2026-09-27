@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.27.3';
+const FRONTEND_VERSION = '2026.09.28.1';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -1289,6 +1289,11 @@ function setActiveSession(session, source) {
     document.getElementById('cpPanelCount').textContent = count;
   }
   if (sessionChanged) {
+    const monthPicker = $('#monthlyMonthPicker');
+    if (monthPicker && /^\d{4}-\d{2}-\d{2}$/.test(session?.date || '')) {
+      monthPicker.value = session.date.slice(0, 7);
+    }
+    resetCumulativeSelection();
     handleClearParser();
     state.insightRatings = {};
     state.insightDirtyCPs.clear();
