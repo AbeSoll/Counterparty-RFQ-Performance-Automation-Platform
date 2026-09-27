@@ -50,6 +50,47 @@ def _average(values: Iterable[Decimal]) -> Optional[Decimal]:
     return sum(items, Decimal("0")) / Decimal(len(items)) if items else None
 
 
+# PB-01: Numeric representation tolerance for strike matching against Bloomberg benchmarks
+STRIKE_MATCH_TOLERANCE = Decimal("0.0001")
+
+
+def _is_benchmark_comparable(quote: Any, benchmark: Any, band: Optional[Any] = None) -> bool:
+    """Validate strike parity between a counterparty quote and Bloomberg benchmark (PB-01).
+
+    If both quote and benchmark provide strikes, they must match within STRIKE_MATCH_TOLERANCE (0.0001).
+    If strikes differ beyond tolerance or width mismatches the requested band, comparison is rejected.
+    """
+    if not isinstance(quote, Mapping) or not isinstance(benchmark, Mapping):
+        return True
+
+    q_atm = _decimal(quote.get("atm_strike"))
+    q_lower = _decimal(quote.get("lower_strike"))
+    b_atm = _decimal(benchmark.get("atm_strike"))
+    b_lower = _decimal(benchmark.get("lower_strike"))
+
+    # If both sides specify ATM strike, ensure they match within tolerance
+    if q_atm is not None and b_atm is not None:
+        if abs(q_atm - b_atm) > STRIKE_MATCH_TOLERANCE:
+            return False
+
+    # If both sides specify lower strike, ensure they match within tolerance
+    if q_lower is not None and b_lower is not None:
+        if abs(q_lower - b_lower) > STRIKE_MATCH_TOLERANCE:
+            return False
+
+    # If band is specified and quote strikes are present, verify width matches band
+    if band is not None and q_atm is not None and q_lower is not None:
+        try:
+            expected_width = abs(Decimal(str(band)))
+            actual_width = abs(q_atm - q_lower)
+            if abs(actual_width - expected_width) > STRIKE_MATCH_TOLERANCE:
+                return False
+        except Exception:
+            pass
+
+    return True
+
+
 def performance_tier(weighted_score: Any) -> str:
     """Classify a lower-is-better weighted rank score using approved thresholds."""
     score = _decimal(weighted_score)
@@ -249,7 +290,11 @@ def calculate_session_summary(
             eligible_count += 1
             benchmark = bbg.get(structure["key"], {}) or {}
             bbg_premium = _decimal(benchmark.get("premium"))
-            if bbg_premium is not None and bbg_premium > 0:
+            if (
+                bbg_premium is not None
+                and bbg_premium > 0
+                and _is_benchmark_comparable(quote, benchmark, structure.get("band"))
+            ):
                 deltas_bbg.append(premium - bbg_premium)
             best = best_quotes.get(structure["key"])
             if best:
@@ -583,7 +628,8 @@ def calculate_monthly_summary(
             key = structure["key"]
             best = result["best_quotes"].get(key)
             best_premium = _decimal(best.get("best_premium")) if best else None
-            bbg_premium = _decimal((bbg.get(key, {}) or {}).get("premium"))
+            bbg_benchmark = bbg.get(key, {}) or {}
+            bbg_premium = _decimal(bbg_benchmark.get("premium"))
             for cp, cp_data in approved.items():
                 quote = _find_quote(cp_data, structure["tenor"], structure["band"], include_synthetic)
                 if quote is None or cp not in accum:
@@ -591,7 +637,11 @@ def calculate_monthly_summary(
                 premium = _decimal(quote.get("premium"))
                 if premium is None:
                     continue
-                if bbg_premium is not None and bbg_premium > 0:
+                if (
+                    bbg_premium is not None
+                    and bbg_premium > 0
+                    and _is_benchmark_comparable(quote, bbg_benchmark, structure.get("band"))
+                ):
                     accum[cp]["delta_bbg"].append(premium - bbg_premium)
                 if best_premium is not None:
                     accum[cp]["delta_best"].append(premium - best_premium)

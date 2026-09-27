@@ -52,7 +52,8 @@ window.RFQFlexibleBenchmarks = (() => {
   }
 
   async function request(path, body, capture = false) {
-    const response = await fetch(path, {
+    const fetchFn = window.rfqFetch || window.fetch;
+    const response = await fetchFn(path, {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
         ...(capture ? {'X-RFQ-Capture':'1'} : {}),
@@ -154,6 +155,7 @@ window.RFQFlexibleBenchmarks = (() => {
       });
       if (!same(ctx)) throw Error('Saved for the original RFQ; current session was not changed.');
       if (typeof options.saved === 'function') options.saved(data);
+      window.dispatchEvent(new CustomEvent('rfq:session-updated', { detail: { source: 'flexible-benchmarks', data } }));
       message(`Saved ${data.benchmark_count} total benchmarks successfully.`);
       root.querySelectorAll('tbody tr').forEach(row => {
         if (row.querySelector('[data-use]')?.checked) {

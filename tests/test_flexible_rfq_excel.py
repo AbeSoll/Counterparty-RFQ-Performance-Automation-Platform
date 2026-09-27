@@ -194,6 +194,60 @@ class TestFlexibleExcelExport(unittest.TestCase):
                 except Exception:
                     pass
 
+    def test_export_truncates_residual_rows_from_prototype(self):
+        """EX-02: Verify that exporting a session with fewer structures deletes residual prototype rows."""
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tf:
+            out_file = Path(tf.name)
+
+        try:
+            truncated_session = dict(self.session)
+            truncated_session["requested_structures"] = self.session["requested_structures"][:2]
+            export_flexible_session_to_excel(
+                truncated_session,
+                self.approved_cps,
+                output_path=out_file,
+            )
+            wb = openpyxl.load_workbook(out_file, data_only=False)
+            ws = wb[flexible_sheet_name(truncated_session)]
+
+            # 2 structures * 15 rows + 16 header rows = row 46
+            self.assertEqual(ws.max_row, 46)
+            # Ensure row 47 is empty / does not exist
+            self.assertIsNone(ws.cell(47, 12).value)
+        finally:
+            if out_file.exists():
+                try:
+                    out_file.unlink()
+                except Exception:
+                    pass
+
+    def test_flexible_live_summary_formula_integrity(self):
+        """GAP-01: Verify Live Summary formula count is preserved after flexible export."""
+        with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tf:
+            out_file = Path(tf.name)
+
+        try:
+            export_flexible_session_to_excel(
+                self.session,
+                self.approved_cps,
+                output_path=out_file,
+            )
+            wb = openpyxl.load_workbook(out_file, data_only=False)
+            self.assertIn("Live Summary", wb.sheetnames)
+            ws = wb["Live Summary"]
+            formulas = sum(
+                1 for row in ws.iter_rows(values_only=True)
+                for cell in row if str(cell).startswith("=")
+            )
+            self.assertGreaterEqual(formulas, 2800)
+        finally:
+            if out_file.exists():
+                try:
+                    out_file.unlink()
+                except Exception:
+                    pass
+
 
 if __name__ == "__main__":
     unittest.main()
+

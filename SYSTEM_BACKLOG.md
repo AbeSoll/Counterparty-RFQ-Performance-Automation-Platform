@@ -26,6 +26,14 @@
 | **BCK-14** | Testing Maintenance | **LOW** | Hardcoded `2026-09-23` and `2026-09-24` dates in UAT seed fixtures require manual roll-forward for future fiscal years. | `scripts/generate_september_rfq_data.py`, `tests/test_september_data_generation.py` | Parameterized fixture generator with dynamic relative fiscal dates (`year`, `month`). | `Completed` |
 | **BCK-15** | Database Maintenance | **LOW** | SQLite database WAL journal mode lacked automated maintenance script for periodic vacuuming and checkpointing. | `database.py`, `scripts/database_maintenance.py` | Added `checkpoint_wal` method and automated `PRAGMA wal_checkpoint(TRUNCATE)` in maintenance cleanup. | `Completed` |
 | **BCK-16** | Performance | **INFO** | HTTP server does not compress JSON responses (e.g., multi-month cumulative payload ~150KB). | `web_app.py` | Implemented transparent gzip response compression for payloads exceeding 10KB when accepted by client. | `Completed` |
+| **AUD-01** (EX-02) | Excel / Data Integrity | **HIGH** | Flexible Excel prototype sheet clones retained stale rows when session had fewer structures than prototype. | `rfq_platform/application/flexible_excel.py` | Truncated residual rows beyond `last_row` via `delete_rows`; added unit test. | `Completed` |
+| **AUD-02** (PB-01) | Business Logic / Pricing | **HIGH** | Analytics engine paired quotes with Bloomberg benchmarks without validating strike parity or structure width. | `analytics_engine.py` | Added `_is_benchmark_comparable` checking strike match within 0.0001 tolerance and band width; added unit tests. | `Completed` |
+| **AUD-03** (FE-01) | Frontend / Reliability | **HIGH** | Reset session handler wiped in-memory state and displayed green success toast even on HTTP error/conflict. | `web/app.js` | Enforced `!res.ok || data.error` validation before clearing local state; surfaced error toast. | `Completed` |
+| **AUD-04** (FE-04) | Frontend / UX | **HIGH** | `loadSessionList` caught fetch exceptions and logged silently to console, leaving picker frozen without feedback. | `web/app.js` | Added operator toast notification on session list fetch failure. | `Completed` |
+| **AUD-05** (FE-22) | Concurrency / Security | **HIGH** | `/api/bbg-benchmark` used raw `fetch` without concurrency token binding, risking silent overwrite race conditions. | `web/app.js`, `web/flexible_benchmarks.js` | Enforced `rfqFetch` token binding and revision validation. | `Completed` |
+| **AUD-06** (FE-09) | Frontend / Workflow | **HIGH** | Flexible mode quote approval and benchmark saves lacked matrix refresh event dispatching. | `web/app.js`, `web/flexible_benchmarks.js` | Added `rfq:session-updated` event dispatch and global listener to refresh summary matrix. | `Completed` |
+| **AUD-07** (GAP-01) | Testing / Verification | **HIGH** | Flexible Excel export lacked automated formula integrity test for master `Live Summary` sheet. | `tests/test_flexible_rfq_excel.py` | Added `test_flexible_live_summary_formula_integrity` verifying >=2,800 formulas preserved. | `Completed` |
+| **AUD-08** (DD-07) | Data Governance | **HIGH** | Test and operational Excel exports were generated in untracked workspace directories. | `.gitignore` | Added `exports/*.xlsx` to `.gitignore` to prevent operational pricing workbooks from leaking into git. | `Completed` |
 
 ---
 
@@ -55,4 +63,14 @@
  ├── [DONE] BCK-13: Draft store eviction structured logging & stats
  ├── [DONE] BCK-16: HTTP response gzip compression
  └── [PEND] BCK-05: Decompose web_app.py into modular blueprints (Optional future refactor)
+
+[Phase 5: High-Priority Audit Remediations] (Completed / Verified)
+ ├── [DONE] AUD-01 (EX-02): Flexible Excel prototype row truncation & leak prevention
+ ├── [DONE] AUD-02 (PB-01): BBG-delta strike & width parity enforcement in analytics_engine
+ ├── [DONE] AUD-03 (FE-01): Prevent false success on session reset error
+ ├── [DONE] AUD-04 (FE-04): Error toast notifications for session list failures
+ ├── [DONE] AUD-05 (FE-22): Concurrency token enforcement on benchmark save
+ ├── [DONE] AUD-06 (FE-09): Session update event dispatching for flexible quotes & benchmarks
+ ├── [DONE] AUD-07 (GAP-01): Live Summary formula count automated integrity test
+ └── [DONE] AUD-08 (DD-07): Operational Excel export gitignore exclusion
 ```

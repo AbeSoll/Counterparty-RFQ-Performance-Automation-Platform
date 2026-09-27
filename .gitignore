@@ -55,6 +55,7 @@ data/workbooks/
 data/workbook-backups/
 
 # Local maintenance evidence and SQLite backups
+exports/*.xlsx
 exports/maintenance-backups/
 exports/maintenance-reports/
 

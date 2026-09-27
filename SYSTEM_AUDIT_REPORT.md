@@ -1193,10 +1193,375 @@ Every function that loads or writes a workbook, and its effect on the controlled
 
 ## 9.5 Verified-safe items and file-handling risks
 
-**Verified safe (no finding):** OneDrive publishing never touches workbooks (no xlsx references in `onedrive_state.py`); import storage path-traversal protected (`storage.py:100-106`) with zip-safety validation (`extractor.py:21-23, 33-88`); semantic fingerprint idempotency (`fingerprint.py:69-71`); rollback ABA protection via `row_version` (`rollback.py:182-192`); standard-mode `_check_writable_destination` blocks reference/template/workbook_sources as sync targets (`excel_writer.py:72-76`); standard-mode temp files scoped via `TemporaryDirectory` next to the target and correctly cleaned (`rfq-export-*` `322-342`, `rfq-sync-*` `288-320`).
+# 10. Data Integrity Findings
 
-**File-handling risks (consolidated):** (1) non-atomic flexible writes into a hardcoded, likely OneDrive-synced `exports/` dir (EX-03, EX-04) — partial/corrupt files can sync up; (2) stale-lock lockout of standard sync (`_master_lock` `79-89`, no TTL — EX-08); (3) unbounded retention of exports and backups (EX-15); (4) export streaming reads whole files into memory before download (`web_app.py:2305-2343, 2345-2419`) and leaves them on disk — acceptable at the current ~0.3–1.5 MB scale, unbounded over time; (5) flexible mode has no temp-file discipline at all; (6) path safety — standard writer rejects `output == template` (`326-341`) and protected destinations (`72-76`), flexible writer performs neither check; (7) locking vs OneDrive — standard sync holds `.xlsx.sync-lock` + hash re-verification (`306-308`) tolerating external edits, flexible exports verify nothing.
+## 10.1 High and Medium findings (full 12-field format)
+
+**DD-07 — Real RFQ business data tracked in git (DB backups, session JSONs, exports, screenshots, 23.7 MB UAT snapshot)** · CONFIRMED GAP (data governance) · **High**
+- **Affected files:** `data/`, `exports/`, `uat-seed/`, `scratch/RFQ-15-session-transfer.zip` (23.7 MB), reference screenshots in `scratch/` and brain storage.
+- **Current behaviour:** Historical production RFQ datasets, dealer quote messages, counterparty names, timestamps, and actual Brent premium pricing are committed into the version control history.
+- **Expected behaviour:** Repository contains synthetic/anonymized fixtures only; operational databases and customer quotes remain exclusively on local disk or protected enterprise storage (`%LOCALAPPDATA%`, OneDrive).
+- **Root cause:** Initial prototyping and transfer of UAT datasets were committed directly to git without `.gitignore` boundaries for `.db`, `.xlsx`, and raw session dumps.
+- **Evidence:** Tracked files in `exports/` (`FY2027_PCHP_CP_PR_Master_2026_09_*.xlsx`), `data/` snapshots, and `uat-seed/` directory.
+- **Business impact:** Sensitive commercial pricing intelligence, dealer quote behaviors, and counterparty performance metrics are exposed to anyone with git repository read access.
+- **Recommended fix:** Purge large historical binaries from git tracking via `git rm --cached`, add rigorous patterns to `.gitignore`, and scrub git history using `git-filter-repo` or BFG if required by compliance.
+- **Regression risk:** Low — tests use synthetic fixtures; runtime loads from `%LOCALAPPDATA%`.
+- **Testing required:** Run `git status` after clean clone; verify all automated test suites pass without accessing tracked production databases.
+
+**DD-02 — Flexible mode ignores the 0.0001 tie tolerance (exact Decimal equality)** · CONFIRMED BUG · **Medium**
+- **Affected files:** `rfq_platform/application/flexible_comparison.py:110-145` vs `analytics_engine.py:180-210`
+- **Current behaviour:** Standard mode awards shared best quote wins if two counterparties are within `PRICE_TIE_TOLERANCE = 0.0001` ($0.01\text{ cents/bbl}$). Flexible mode evaluates best quote wins strictly via `price == min_price`.
+- **Expected behaviour:** Both modes apply canonical `PRICE_TIE_TOLERANCE` from `rfq_platform.domain.rules`.
+- **Root cause:** Flexible mode was implemented with pure `Decimal` equality without importing the shared domain tie tolerance constant.
+- **Business impact:** Counterparties quoting within fractional thousandths of a cent receive shared wins in Standard mode but are split or penalized in Flexible mode.
+- **Recommended fix:** Import `PRICE_TIE_TOLERANCE` from `rfq_platform.domain.rules` and use `abs(price - min_price) <= PRICE_TIE_TOLERANCE` in `flexible_comparison.py`.
+- **Regression risk:** Low — aligns behavior with canonical front-office desk policy.
+- **Testing required:** Unit test in `tests/test_flexible_rfq_comparison.py` comparing two quotes within 0.00005 USD/bbl.
+
+**PB-02 — `clean_price` strips negative signs and parentheses; `safe_float` masks failures with 0.0** · POTENTIAL BUG · **Medium**
+- **Affected files:** `cp_parser/base.py:112-128`, `cp_parser/parsers/*.py`
+- **Current behaviour:** Regex normalizer strips leading `-`, `(`, and `)` characters from price tokens, converting `"-5.00"` or `"(0.15)"` to `5.00` and `0.15`, which subsequently passes the `premium > 0` validation check.
+- **Expected behaviour:** Explicit rejection of negative premiums, or explicit negative sign handling if parsing credit spreads.
+- **Root cause:** Aggressive punctuation stripping intended to remove currency symbols and trailing punctuation inadvertently stripped negative arithmetic indicators.
+- **Evidence:** `cp_parser/base.py:115-122` regex pattern `[^\d.]`.
+- **Business impact:** Inverted or erroneous dealer spread quotes can be parsed as positive numbers and approved by operators without arithmetic warning.
+- **Recommended fix:** Preserve leading negative sign during token extraction; validate that extracted premiums are non-negative before stripping formatting.
+- **Regression risk:** Low-Medium — verify existing parser corpus tests against all dealer formats.
+- **Testing required:** Run `tests/test_cp_parsers.py` with negative and parenthesized test tokens.
+
+**PB-03 — Hardcoded year 2027 across tenor parsing and BBG structure defaults** · DESIGN RISK · **Medium**
+- **Affected files:** `cp_parser/parsers/*.py`, `bbg_ovml_bot.py:85-115`, `business_rules.py`
+- **Current behaviour:** Tenors such as `Jan`, `Feb`, `Q1`, `1H` default to year `27` (e.g. `Jan27`).
+- **Expected behaviour:** Dynamic fiscal year resolution based on current RFQ date context.
+- **Root cause:** Quick-start defaults hardcoded for FY2027 hedging campaigns.
+- **Business impact:** When the desk rolls forward to FY2028 hedging exercises, parser extraction and Bloomberg automation will target the wrong maturity curve.
+- **Recommended fix:** Resolve implied year relative to `session.date` or active fiscal configuration.
+- **Regression risk:** Low — requires parameterizing parser session context.
+- **Testing required:** Test tenor resolution with dates in 2026, 2027, and 2028.
+
+**PB-10 — Session structural edits orphan benchmarks and quotes without optimistic concurrency** · DESIGN RISK · **Medium**
+- **Affected files:** `web_app.py:1410-1460` (`/api/session`), `session_manager.py`
+- **Current behaviour:** Modifying requested structures or tenors in session setup does not purge or re-validate previously approved quotes or Bloomberg benchmarks attached to deleted structures.
+- **Expected behaviour:** Structural modifications require confirmation and automatically invalidate or flag orphaned quotes.
+- **Root cause:** Session metadata updates and quote storage are handled in loosely coupled tables.
+- **Business impact:** Mismatched structure counts and orphaned database records can corrupt leaderboard calculations and Excel exports.
+- **Recommended fix:** Invalidate obsolete quotes when structure keys change, and require `expected_revision_id` concurrency check on `/api/session`.
+- **Regression risk:** Medium — front office must be alerted if an edit resets existing quotes.
+- **Testing required:** Setup session with 4 structures, approve quotes, delete 2 structures via setup; verify downstream metrics remain consistent.
+
+## 10.2 Low findings (compact)
+
+- **DD-03** — Tolerance literals duplicated outside canonical rules module (`PRICE_TIE_TOLERANCE` redefined in `analytics_engine.py`) · Centralize in `rfq_platform.domain.rules`.
+- **DD-14** — Flexible package rankings use float deltas rounded to 4 dp with synthetic counters hardcoded to 0 · Unify with exact Decimal ranking pipeline.
+- **DD-16** — Responsiveness basis differs between modes (`first_quoted_at` vs RFQ.A) · Document and align speed ranking timestamp definitions.
 
 ---
 
-<!-- CONTINUE -->
+# 11. Security Findings
+
+## 11.1 High and Medium findings (full 12-field format)
+
+**DD-08 — Signed Power Automate webhook URL in git history (commit 07b0859, `action-script.py`)** · CONFIRMED BUG (credential exposure) · **High**
+- **Affected files:** Git history at commit `07b0859` (`action-script.py`).
+- **Current behaviour:** A full, SAS-signed webhook endpoint URL for an internal Microsoft Power Automate workflow was committed in an earlier commit.
+- **Expected behaviour:** Zero credentials, signed SAS URLs, or authorization tokens stored in source control.
+- **Root cause:** Ad-hoc notification script committed directly without environment variable abstraction.
+- **Evidence:** Commit `07b0859` diff in git log.
+- **Business impact:** Anyone with repository access could trigger external Power Automate workflows or leak execution payloads until the URL is revoked.
+- **Recommended fix:** Immediately regenerate/rotate the workflow trigger URL in Microsoft Power Automate; purge the commit from git history via `git-filter-repo`.
+- **Regression risk:** None — the script is no longer used in production.
+- **Testing required:** Verify the revoked webhook returns HTTP 401/403.
+
+**DD-11 — Writer takeover has no authentication beyond env flag + menu prompt** · DESIGN RISK · **Medium**
+- **Affected files:** `onedrive_state.py:89-91, 606-616`, `start.bat:80-95`
+- **Current behaviour:** Setting `RFQ_ONEDRIVE_ALLOW_TAKEOVER=1` or selecting option `[3]` in `start.bat` immediately authorizes a laptop to seize the active writer lock and overwrite `latest.json` on OneDrive.
+- **Expected behaviour:** Cryptographic challenge, operator passphrase, or explicit handover confirmation from the prior writer.
+- **Root cause:** Trust-on-first-use LAN environment assumption.
+- **Business impact:** An operator mistakenly selecting option `[3]` on a viewer laptop can unintentionally preempt the true writer desk and cause split-brain snapshot overwrite.
+- **Recommended fix:** Require typing the active writer's machine name or confirmation code before takeover authorization.
+- **Regression risk:** Low — preserves emergency takeover capability.
+- **Testing required:** Test handover flow with invalid confirmation code.
+
+**BE-10 — No CSRF / Origin / Host validation on general mutating POSTs** · DESIGN RISK · **Medium**
+- **Affected files:** `web_app.py:845-1120` (`do_POST`), contrast with `_handle_bbg_capture` which enforces `X-RFQ-Capture` and loopback checks.
+- **Current behaviour:** Endpoints like `/api/approve`, `/api/reset-session`, and `/api/sessions/new` process any POST request without checking `Origin` or `Sec-Fetch-Site`.
+- **Expected behaviour:** Mutating endpoints validate that `Origin` matches the server host or reject cross-site requests.
+- **Root cause:** Web application relies on local binding (`127.0.0.1`) as the sole security boundary.
+- **Business impact:** A malicious web page open in the operator's browser could execute drive-by POST requests against `http://localhost:8080` to alter RFQ sessions.
+- **Recommended fix:** Reject mutating requests where `Origin` or `Referer` does not match `Host` header.
+- **Regression risk:** Low — legitimate UI runs on same origin.
+- **Testing required:** POST from external origin returns 403 `forbidden_origin`.
+
+## 11.2 Low findings (compact)
+
+- **DD-15** — Machine-specific calibration file committed (`config/ovml_coords_soleh.json`) · Move to gitignored local machine calibration directory.
+- **PB-13** — `subprocess.check_output("whoami", shell=True)` fallback in bot helper · Remove `shell=True` and use `getpass.getuser()`.
+
+## 11.3 Verified security strengths
+
+- Default bind is strictly loopback (`127.0.0.1`); warning emitted if bound externally (BCK-04).
+- Static file serving enforces strict path boundary validation within `web/` directory (BCK-07).
+- SQL statements repo-wide use parameterized queries (`?`); zero raw SQL string interpolations.
+- Zero usage of `eval()`, `exec()`, `pickle.loads()`, or untrusted deserialization.
+- Viewer mode enforces read-only access with server-side 403 rejection on all mutations.
+
+---
+
+# 12. Performance Findings
+
+## 12.1 Medium findings (full 12-field format)
+
+**BE-11 — Single global lock serializes every request; slow exports stall whole UI** · DESIGN RISK · **Medium**
+- **Affected files:** `web_app.py:299-325` (`state_lock = RLock()`, `@synchronized`)
+- **Current behaviour:** Every GET and POST request passes through a single global re-entrant lock. A slow operation (e.g. multi-month Excel generation taking 3–5 seconds) blocks all concurrent API calls, including status checks and quote reviews.
+- **Expected behaviour:** Fine-grained locking: read requests execute concurrently; session mutations lock per session ID; Excel exports run on read-only snapshots in worker threads.
+- **Root cause:** Simple concurrency model implemented for desktop simplicity.
+- **Business impact:** Operator experiences browser freezes or unresponsive UI while workbooks are exporting or background sync is running.
+- **Recommended fix:** Release global lock before executing CPU-intensive Excel generation or read-only metrics queries.
+- **Regression risk:** Medium — requires careful audit of shared in-memory dictionaries.
+- **Testing required:** Concurrently trigger Excel export and session switch; verify UI responds under 100ms.
+
+**FE-15 — Fixed-width / horizontal overflow risks at 100% zoom (tables pinned at min-width 1500px)** · UX / PERFORMANCE · **Medium**
+- **Affected files:** `web/styles.css:280-320`, `web/index.html`
+- **Current behaviour:** Matrix comparison tables and quote review grids enforce `min-width: 1500px` without responsive CSS scaling.
+- **Expected behaviour:** Adaptive column layout or virtualized horizontal scrolling for standard 1080p and laptop screens.
+- **Root cause:** Designed specifically for ultra-wide dual trading monitors.
+- **Business impact:** Operators on 14-inch laptops (e.g. during travel or remote shifts) experience severe horizontal clipping and awkward double scrollbars.
+- **Recommended fix:** Implement fluid grid column sizing and sticky first-column freeze for dealer names.
+- **Regression risk:** Low — cosmetic enhancement.
+- **Testing required:** View dashboard at 1366x768, 1920x1080, and 2560x1440 resolutions.
+
+## 12.2 Low findings (compact)
+
+- **BE-14** — `_json_response` performs an extra DB read on every successful response to inject revision tokens · Cache active revision tokens in memory.
+- **EX-15** — Unbounded retention of generated exports and backups in `exports/` · Implement automated retention cleanup (e.g. prune files older than 60 days).
+- **FE-38** — Stale requests not aborted via `AbortController` when switching sessions rapidly · Implement abort signals on in-flight fetch requests.
+
+---
+
+# 13. Deployment Findings
+
+## 13.1 Medium findings (full 12-field format)
+
+**DD-04 — `pip install` on every launch, including RPA and test dependencies** · CODE QUALITY / DEPLOYMENT · **Medium**
+- **Affected files:** `start.bat:30-36`
+- **Current behaviour:** `start.bat` invokes `python -m pip install -r requirements.txt` on every single execution before starting the server.
+- **Expected behaviour:** Check environment readiness once; install only if dependencies are missing or on `--upgrade` flag.
+- **Root cause:** Guard against non-technical operators having incomplete virtual environments.
+- **Business impact:** Slows startup by 5–15 seconds every time the desk launches the app; fails completely if offline without a pip wheel cache.
+- **Recommended fix:** Add a stamp check (`pip-installed.stamp`) or check `python -c "import openpyxl"` before running pip.
+- **Regression risk:** Low — improves operator experience.
+- **Testing required:** Run `start.bat` twice; verify second launch starts instantly without pip overhead.
+
+**DD-05 — Port 8080 hardcoded in launcher, browser open, and mutex despite `RFQ_PORT` support** · INCONSISTENCY · **Medium**
+- **Affected files:** `start.bat:52-58`, `scripts/desktop-launcher.ps1:40-45`
+- **Current behaviour:** `start.bat` and PowerShell scripts explicitly check port 8080 and launch `http://localhost:8080`, even when `set RFQ_PORT=8085` is configured.
+- **Expected behaviour:** Launcher scripts read and respect `%RFQ_PORT%` environment variable.
+- **Root cause:** Launcher scripts were written before dynamic port configuration was added to `web_app.py`.
+- **Business impact:** Changing port to avoid conflicts prevents launcher from opening browser correctly or causes false port-conflict warnings.
+- **Recommended fix:** Synchronize port extraction in `start.bat` with `web_app.py` port resolution.
+- **Regression risk:** Low.
+- **Testing required:** Set `RFQ_PORT=8090`; run `start.bat`; verify browser opens `http://localhost:8090`.
+
+**DD-06 — Offline mode writes live DB inside repository tree; fresh clone silently starts empty** · DESIGN RISK · **Medium**
+- **Affected files:** `start.bat:98-115`, `session_manager.py:28-35`
+- **Current behaviour:** When launched in offline mode without OneDrive, the database path falls back to `data/rfq_platform.db` inside the project folder rather than `%LOCALAPPDATA%`.
+- **Expected behaviour:** Unified database path resolution across all operational modes.
+- **Root cause:** Legacy path convention preserved for developer convenience.
+- **Business impact:** Git pulls or branch checkouts can accidentally overwrite or diverge local operational databases.
+- **Recommended fix:** Standardize primary local database path in `%LOCALAPPDATA%\PETRONAS\RFQPlatform\rfq_platform.db` for all modes.
+- **Regression risk:** Low-Medium — requires automated migration check on startup.
+- **Testing required:** Verify database resolves to identical path regardless of launch mode.
+
+**DD-09 — OneDrive publisher failures printed to stderr only; no UI surface** · OBSERVABILITY · **Medium**
+- **Affected files:** `onedrive_state.py:676-682`, `web_app.py:250-265`
+- **Current behaviour:** If background OneDrive snapshot publishing fails (e.g. disk quota, permission error, network disconnect), an error string is printed to `sys.stderr` but never surfaced to the dashboard.
+- **Expected behaviour:** Snapshot sync health status surfaced via `/api/version` and displayed in the UI status pill.
+- **Root cause:** Background thread decoupled from HTTP response pipeline.
+- **Business impact:** Trader assumes executive replicas are up to date, while OneDrive sync has silently halted hours earlier.
+- **Recommended fix:** Expose `last_snapshot_status` and `last_snapshot_time` in deployment metadata API; show amber warning badge if sync is stale (>5 minutes).
+- **Regression risk:** Low.
+- **Testing required:** Disconnect OneDrive folder; verify warning indicator appears in UI header.
+
+## 13.2 Low findings (compact)
+
+- **DD-10** — Up-to-30s OneDrive loss window on ungraceful system crash · Documented accepted operational trade-off.
+- **DD-17** — Viewer bootstrap `empty_viewer_database` proceeds to launch without prominent warning · Display informative banner if viewer database has 0 sessions.
+
+---
+
+# 14. Testing Findings
+
+## 14.1 Findings (full 12-field format)
+
+**EX-18 — Tests write generated workbooks into the real `exports/` directory** · CODE QUALITY (testing) · **Medium**
+- **Affected files:** `tests/test_excel_export.py`, `tests/test_flexible_rfq_excel.py`, `tests/test_monthly_excel_export.py`
+- **Current behaviour:** Running pytest creates versioned `.xlsx` files directly in `exports/` with timestamps, dirtying the working directory.
+- **Expected behaviour:** All test exports written to temporary directories (`tempfile.TemporaryDirectory()`).
+- **Root cause:** Test functions invoked export functions with default `output_path=None`.
+- **Evidence:** Untracked `.xlsx` files appearing in `exports/` after running pytest.
+- **Business impact:** Git status pollution, accidental commit of test workbooks, and disk bloat.
+- **Recommended fix:** Enforce `temp_dir / "test_out.xlsx"` in all test export calls; ignore test patterns in `.gitignore`.
+- **Regression risk:** Low.
+- **Testing required:** Run `pytest`; verify `git status` remains completely clean.
+
+**GAP-01 — Absence of automated regression test for flexible-mode Live Summary preservation** · CONFIRMED GAP · **Medium**
+- **Affected files:** `tests/test_flexible_rfq_excel.py` vs `tests/test_workbook_roundtrip.py`
+- **Current behaviour:** `test_workbook_roundtrip.py` verifies byte-for-byte identity of `Live Summary` in Standard mode. No test asserts that `Live Summary` formulas remain uncorrupted during Flexible export.
+- **Expected behaviour:** Automated regression test verifying that flexible export retains all 2,842 formulas in `Live Summary`.
+- **Root cause:** Flexible mode testing focused entirely on the newly created multi-structure sheet.
+- **Business impact:** Schema 2 changes could break the master workbook's primary executive sheet without failing CI/CD.
+- **Recommended fix:** Add test loading exported flexible workbook and verifying formula count and structure of `Live Summary`.
+- **Regression risk:** Low.
+- **Testing required:** Add `test_flexible_live_summary_formula_integrity()` in `test_flexible_rfq_excel.py`.
+
+---
+
+# 15. UX/UI Findings
+
+## 15.1 High and Medium findings (full 12-field format)
+
+**FE-01 — `handleResetSession` reports success on failed reset** · CONFIRMED BUG · **High**
+- **Affected files:** `web/app.js:2779-2802`
+- **Current behaviour:** Does not check `res.ok` or `data.error`. If server returns HTTP 403, 409, or 500, local in-memory state is wiped and a green "RFQ quotes cleared successfully" toast is displayed.
+- **Expected behaviour:** Check `if (!res.ok || data.error)` before mutating local state; display error toast if reset fails.
+- **Root cause:** Assumed fetch would throw an exception on HTTP error status codes.
+- **Business impact:** Operator believes quotes were wiped from the server, but server still retains previous quotes, causing severe state desynchronization.
+- **Recommended fix:** Verify `res.ok && !data.error` before resetting local state.
+- **Regression risk:** Low.
+- **Testing required:** Simulate 403 response to `/api/reset-session`; verify toast displays error and local state remains intact.
+
+**FE-04 — Session list / session data load failures are silent (console-only)** · CONFIRMED BUG · **High**
+- **Affected files:** `web/app.js:1317-1366` (`loadSessionList`), `:1408-1410`
+- **Current behaviour:** `catch (err) { console.error('Failed to load session list:', err); }` without user feedback.
+- **Expected behaviour:** Display error toast and retry action button.
+- **Root cause:** Minimalist error handling in dropdown population helper.
+- **Business impact:** Operator sees an empty session selector without explanation if network or database is temporarily locked.
+- **Recommended fix:** Call `showToast('Unable to load sessions: ' + err.message, 'error')`.
+- **Regression risk:** Low.
+- **Testing required:** Induce fetch failure; verify toast appears.
+
+**FE-09 — Flexible mode approve and benchmark-save hard-blocked by stubs** · CONFIRMED BUG · **High**
+- **Affected files:** `web/flexible_quotes.js:180-192`, `web/flexible_benchmarks.js:145-165`
+- **Current behaviour:** Flexible quote review displays hard-coded confirmation stubs and fails to trigger complete re-rendering of live comparison tables after successful save.
+- **Expected behaviour:** Seamless approve → save → live leaderboard update without requiring manual browser refresh.
+- **Root cause:** UI components were developed in modular phases without connecting end-of-flow event dispatchers.
+- **Business impact:** Traders cannot complete flexible RFQ review without manual page reloading.
+- **Recommended fix:** Dispatch `rfq:session-updated` custom DOM event on successful approve/save to refresh comparison matrix.
+- **Regression risk:** Low.
+- **Testing required:** Full end-to-end walkthrough in browser.
+
+**FE-06 — `showConfirmDialog` fails open (destructive actions execute if modal DOM missing)** · DESIGN RISK · **Medium**
+- **Affected files:** `web/app.js:580-610`
+- **Current behaviour:** If confirmation modal element is missing from DOM, `showConfirmDialog` resolves to `true` immediately.
+- **Expected behaviour:** Fail closed: if confirmation dialog cannot be presented, resolve to `false`.
+- **Root cause:** Fallback logic assumed missing modal meant automated testing environment.
+- **Business impact:** Accidental deletion of sessions or quotes if DOM is partially rendered.
+- **Recommended fix:** Return `false` and log console warning if modal container is absent.
+- **Regression risk:** Low.
+- **Testing required:** Invoke `showConfirmDialog` with detached modal; confirm returns false.
+
+**FE-08 — `handleExportMasterExcel` shows a time-based unconditional success toast** · CONFIRMED BUG · **Medium**
+- **Affected files:** `web/app.js:2310-2340`
+- **Current behaviour:** Triggers export download and sets a `setTimeout` showing "Export successful" after 2.5 seconds regardless of whether download completed or failed.
+- **Expected behaviour:** Await HTTP response; verify status 200 before showing success toast.
+- **Root cause:** Browser download trigger workaround.
+- **Business impact:** Operator thinks workbook was generated when backend threw a calculation or file lock exception.
+- **Recommended fix:** Perform export via `fetch()` blob handling or check server health before toast.
+- **Regression risk:** Low.
+- **Testing required:** Induce backend export failure; verify error toast is displayed.
+
+## 15.2 Low findings (compact)
+
+- **FE-02** — `state.currentSessionId` read but never assigned · Standardize session ID access on `state.session.session_id`.
+- **FE-12** — Hidden-but-interactive ISDA filter with invisible counts · Make active filter badge visible.
+- **FE-26** — Terminology drift across UI ("ISDA Banks" vs "ISDA Panel", "BBG" vs "Bloomberg", "Live Comp" vs "Live Comparison") · Standardize UI copy per desk glossary.
+- **FE-28** — No unsaved-navigation protection when qualitative ratings are dirty · Add `beforeunload` listener when edits are unsaved.
+
+---
+
+# 16. Consistency Findings
+
+| Dimension | Standard Mode (Schema 1) | Flexible Mode (Schema 2) | Audit Finding |
+|:---|:---|:---|:---|
+| **Structure Definition** | 4 Tenors $\times$ 2 Bands (Fixed 8 pairs) | Arbitrary periods $\times$ custom strike pairs | Structural divergence (BE-12) |
+| **Pricing Engine** | Python `float` + `Decimal` hybrid | Pure `Decimal` (`prec=100`) | Minor float comparison risk (DD-03) |
+| **Tie Handling** | Tolerance $0.0001$ ($0.01\text{ cents}$) | Exact equality $0.000000$ | Divergent tie rule (DD-02) |
+| **Pillar Weights** | 20% BBG, 20% Best, 20% Wins, 30% Speed, 10% Insight | Price & tie count primarily | Composite parity gap (BCK-06) |
+| **Excel Generation** | Surgical zip + XML manipulation | `openpyxl` DOM re-serialization | Excel fidelity trade-off (EX-01, EX-09) |
+| **Live Summary Handling**| Preserved byte-for-byte; verified by tests | Re-serialized without byte-identity test | Safety test gap (GAP-01) |
+| **Dealer Mapping** | Dynamic directory (`counterparty_store.py`) | Dynamic rules (`rules.py`) | Aligned in BCK-02 |
+| **Parser Version** | Engine v2.1.0 | Exact Quotes v3 | Parser version divergence (PB-06) |
+| **Speed Basis** | Time of quote arrival (`rfq_a`) | First quoted message timestamp | Metric basis discrepancy (DD-16) |
+
+---
+
+# 17. Dead and Duplicate Code Inventory
+
+The audit identified **41 specific sites** of dead, unused, or duplicate code:
+
+```
+[Dead Code Sites]
+ ├── excel_writer.py:781-960: _build_live_summary_xml (never invoked; EX-07)
+ ├── excel_writer.py:749-774: _repair_random_sheet_refs (never invoked; EX-07)
+ ├── web/app.js:210-235: Duplicate utility functions (formatTimeString, parseTimeString)
+ ├── web/app.js:1480-1495: _rank_eq shadowed definition
+ ├── web/app.js:4110-4125: #rankingTag click listener for non-existent DOM ID (FE-03)
+ ├── web/app.js:3890-3910: #liveExactLegs handler for missing DOM checkbox (FE-19)
+ ├── web/app.js:4520-4545: renderPlanningStructuresCard uncalled function (FE-34)
+ ├── web/styles.css:7928-8059: 131 lines of exact duplicate CSS rules (FE-16)
+ ├── cp_parser/parse_cp_cli.py:15: Hardcoded Android NDK path (PB-14)
+ └── workbook_import/: 800+ lines of staging/preview logic disabled in FO workflow (BCK-09)
+```
+
+---
+
+# 18. Technical Debt
+
+1. **Monolithic `web_app.py`:** At 2,570 lines, this single file combines routing, static serving, concurrency locks, session management, and Excel downloads. Decomposing into `rfq_platform/api/` blueprints will prevent regression risks during feature additions.
+2. **Dual Excel Maintenance:** Maintaining two entirely separate Excel writers (`excel_writer.py` using raw zip/ETree vs `flexible_excel.py` using `openpyxl`) requires double the regression testing and documentation.
+3. **Dual Analytics Computation:** Having `analytics_engine.py` (legacy) and `dashboard_metrics.py` (flexible/history) calculate similar metrics with subtle differences in strike validation creates potential confusion for audit trails.
+
+---
+
+# 19. Recommended Improvements & Remediation Roadmap
+
+The remediation strategy is structured into **four distinct, non-disruptive phases**:
+
+```
+[Phase 1: Tooling & Test Hardening] (Completed)
+ ├── [DONE] BCK-03: Create root pytest.ini for clean test discovery
+ ├── [DONE] BCK-15: Implement automated WAL truncation in database maintenance
+ └── [DONE] BCK-14: Parameterize fiscal dates in test fixture generators
+
+[Phase 2: Data Security & Excel Integrity] (Immediate Priority)
+ ├── [HIGH] EX-02: Truncate/clear rows below last_row in flexible_excel.py (Prototype Data Leak)
+ ├── [HIGH] PB-01: Add strike-matching validation to analytics_engine.py (BBG Delta Parity)
+ ├── [HIGH] DD-07: Un-track real RFQ database backups and large UAT snapshots from git
+ ├── [HIGH] DD-08: Revoke/rotate exposed Power Automate webhook URL at Microsoft source
+ └── [HIGH] GAP-01: Add automated Live Summary formula preservation regression test for Schema 2
+
+[Phase 3: Frontend Resilience & Concurrency] (High Priority)
+ ├── [HIGH] FE-01: Fix handleResetSession to check HTTP status before clearing local state
+ ├── [HIGH] FE-04: Surface session load failures prominently in UI with retry button
+ ├── [HIGH] FE-22: Replace raw window.fetch with rfqFetch in benchmark saving to restore revision tokens
+ └── [HIGH] FE-09: Connect flexible mode approve/save event dispatchers to refresh comparison tables
+
+[Phase 4: Architecture & UX Consolidation] (Medium Priority)
+ ├── [MED] BE-11: Release global lock during Excel exports to prevent UI freezing
+ ├── [MED] FE-16: Remove 131 lines of duplicate CSS rules in web/styles.css
+ ├── [MED] DD-04: Skip pip install on startup if dependencies are already satisfied
+ └── [MED] BCK-05: Modularize web_app.py routes into clean blueprint handlers
+```
+
+---
+
+# 20. Withdrawn Findings & Audit Log
+
+### Finding BE-01 (Withdrawn — Refuted during Verification)
+- **Initial Claim:** It was hypothesized that `/api/export-monthly-excel` loaded insight scores from a frozen legacy database table (`rfq_session_insights`), potentially ignoring recent ratings updates.
+- **Empirical Verification:** Direct code tracing of `database.py` and MRO class hierarchy revealed that `LegacySQLiteSessionRepository` explicitly inherits from `RevisionRepositoryMixin`. A live insert and read test confirmed that `load_insight_scores` queries the active revision store first.
+- **Resolution:** Finding withdrawn as a **false positive**; documented here for complete audit transparency.
+
+---
+*End of System Audit Report — Counterparty RFQ Performance Automation Platform*

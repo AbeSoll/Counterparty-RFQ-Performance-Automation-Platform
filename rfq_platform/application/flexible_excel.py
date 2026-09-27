@@ -232,6 +232,12 @@ def populate_flexible_sheet(
             ws.cell(r, 20).value = f'=IF(N{r}="","",N{r}-MIN(N${r_start}:N${r_start+14}))'
             ws.cell(r, 23).value = f'=IF(R{r}="NA","",IF(R{r}="","",R{r}-Q{r}))'
 
+    # EX-02: Eliminate prototype data leaks by truncating residual rows
+    # cloned from prototype sheets that had more structures than current session.
+    if ws.max_row > last_row:
+        ws.delete_rows(last_row + 1, ws.max_row - last_row)
+
+
 
 def export_flexible_session_to_excel(
     session_data: Dict[str, Any],

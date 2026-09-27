@@ -1362,6 +1362,7 @@ async function loadSessionList() {
     }
   } catch (err) {
     console.error('Failed to load session list:', err);
+    showToast('Failed to load session list: ' + (err.message || err), 'error');
   }
 }
 
@@ -2788,6 +2789,10 @@ async function handleResetSession() {
   try {
     const res = await rfqFetch('/api/reset-session', { method: 'POST' });
     const data = await res.json();
+    if (!res.ok || data.error) {
+      showToast(data.error || 'Reset failed (' + res.status + ')', 'error');
+      return;
+    }
     state.approvedCPs = {};
     state.session.bbg_benchmarks = {};
     renderApprovedSidebar();
@@ -2797,7 +2802,7 @@ async function handleResetSession() {
     await loadSessionList();
     showToast('RFQ quotes cleared successfully', 'success');
   } catch (e) {
-    showToast('Reset failed', 'error');
+    showToast('Reset failed: ' + (e.message || e), 'error');
   }
 }
 
@@ -3102,8 +3107,9 @@ async function handleSaveBbgBenchmarks() {
   saveBbgBtn.disabled = true;
   bbgTableBody.querySelectorAll('input').forEach(input => { input.disabled = true; });
   try {
-    // Keep the original RFQ binding; a late save response must not update another session's tokens.
-    const res = await window.fetch('/api/bbg-benchmark', {
+    // Keep the original RFQ binding; rfqFetch enforces expected_revision_id concurrency token.
+    const fetchFn = typeof rfqFetch === 'function' ? rfqFetch : window.fetch;
+    const res = await fetchFn('/api/bbg-benchmark', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -3119,6 +3125,9 @@ async function handleSaveBbgBenchmarks() {
     bbgDraft = null;
     bbgPreview = null;
     renderBbgTable();
+    state.lastSummaryData = null;
+    state.analyticsData = null;
+    window.dispatchEvent(new CustomEvent('rfq:session-updated', { detail: { source: 'bbg-benchmarks', data } }));
     if (data.excel_sync) updateMasterSyncBadge(data.excel_sync);
     if (data.excel_sync?.locked || data.excel_sync?.success === false) {
       showToast(`Saved ${data.benchmark_count} benchmarks. Excel sync is pending: ${data.excel_sync.message || 'retry from the Excel status badge'}`, 'warning');
@@ -3515,7 +3524,10 @@ async function handleExactParse() {
       state.currentParseResult = null;
       RFQFlexibleQuotes.saved(saved.response, session);
       renderApprovedSidebar();
+      state.lastSummaryData = null;
+      state.analyticsData = null;
       await loadSessionList();
+      window.dispatchEvent(new CustomEvent('rfq:session-updated', { detail: { source: 'flexible-quotes', cp_name: saved.cp_name } }));
       showToast(`Saved ${saved.response.quotes.length}/${session.requested_structures.length} quotes for ${saved.cp_name}`, 'success');
     }});
   } catch (err) {
@@ -4303,6 +4315,13 @@ window.addEventListener('rfq-analysis-change', () => {
   state.lastMonthlyData = null;
   state.analyticsData = null;
   loadSummaryMatrix();
+  if ($('#analyticsTab')?.classList.contains('active')) renderAnalyticsDashboard();
+});
+window.addEventListener('rfq:session-updated', () => {
+  state.lastSummaryData = null;
+  state.lastMonthlyData = null;
+  state.analyticsData = null;
+  if ($('#summaryTab')?.classList.contains('active')) loadSummaryMatrix();
   if ($('#analyticsTab')?.classList.contains('active')) renderAnalyticsDashboard();
 });
 

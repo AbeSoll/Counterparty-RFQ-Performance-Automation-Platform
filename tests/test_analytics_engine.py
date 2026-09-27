@@ -333,6 +333,90 @@ class TestAnalyticsEngine(unittest.TestCase):
         self.assertEqual(performance_tier(7), "Tier 2 (Competitive)")
         self.assertEqual(performance_tier("7.01"), "Tier 3 (Follower)")
 
+    def test_pb01_strike_mismatch_excludes_benchmark_delta(self):
+        """PB-01: Quotes with mismatched strikes must not compute benchmark deltas."""
+        session = {
+            "date": "2026-08-11",
+            "rfq_t": "10:00:00",
+            "tenors": ["Jan27"],
+            "bands": ["-5"],
+            "bbg_benchmarks": {
+                "Jan27|-5": {
+                    "premium": 1.0,
+                    "atm_strike": 74.5,
+                    "lower_strike": 69.5,
+                },
+            },
+        }
+        # ANZ has matching strikes; BNP has mismatched strikes
+        approved = {
+            "ANZ": {
+                "rfq_a": "10:01:00",
+                "quotes": [
+                    {
+                        "tenor": "Jan27",
+                        "band": "-5",
+                        "premium": 1.2,
+                        "atm_strike": 74.5,
+                        "lower_strike": 69.5,
+                    },
+                ],
+            },
+            "BNP": {
+                "rfq_a": "10:01:00",
+                "quotes": [
+                    {
+                        "tenor": "Jan27",
+                        "band": "-5",
+                        "premium": 1.1,
+                        "atm_strike": 75.0,  # Mismatched strike!
+                        "lower_strike": 70.0,
+                    },
+                ],
+            },
+        }
+        result = calculate_session_summary(session, approved)
+        rows = {row["cp_name"]: row for row in result["cp_summaries"]}
+
+        # ANZ matched -> avg_delta_bbg is 0.2
+        self.assertAlmostEqual(rows["ANZ"]["avg_delta_bbg"], 0.2, places=4)
+        # BNP mismatched -> avg_delta_bbg is None (excluded!)
+        self.assertIsNone(rows["BNP"]["avg_delta_bbg"])
+
+    def test_pb01_band_width_mismatch_excludes_benchmark_delta(self):
+        """PB-01: Quotes whose strike width differs from band width must not compute benchmark deltas."""
+        session = {
+            "date": "2026-08-11",
+            "rfq_t": "10:00:00",
+            "tenors": ["Jan27"],
+            "bands": ["-5"],
+            "bbg_benchmarks": {
+                "Jan27|-5": {
+                    "premium": 1.0,
+                    "atm_strike": 75.0,
+                    "lower_strike": 70.0,
+                },
+            },
+        }
+        approved = {
+            "CITI": {
+                "rfq_a": "10:01:00",
+                "quotes": [
+                    {
+                        "tenor": "Jan27",
+                        "band": "-5",
+                        "premium": 1.05,
+                        "atm_strike": 75.0,
+                        "lower_strike": 67.0,  # Width is 8, not 5!
+                    },
+                ],
+            },
+        }
+        result = calculate_session_summary(session, approved)
+        row = result["cp_summaries"][0]
+        self.assertIsNone(row["avg_delta_bbg"])
+
 
 if __name__ == "__main__":
     unittest.main()
+
