@@ -55,40 +55,34 @@ STRIKE_MATCH_TOLERANCE = Decimal("0.0001")
 
 
 def _is_benchmark_comparable(quote: Any, benchmark: Any, band: Optional[Any] = None) -> bool:
-    """Validate strike parity between a counterparty quote and Bloomberg benchmark (PB-01).
+    """Use the same direct, verified-strike eligibility as the dashboard."""
+    return _benchmark_mismatch_reason(quote, benchmark, band) is None
 
-    If both quote and benchmark provide strikes, they must match within STRIKE_MATCH_TOLERANCE (0.0001).
-    If strikes differ beyond tolerance or width mismatches the requested band, comparison is rejected.
-    """
+
+def _benchmark_mismatch_reason(quote, benchmark, band):
+    """Shared Standard BBG eligibility; missing evidence is not a strike match."""
     if not isinstance(quote, Mapping) or not isinstance(benchmark, Mapping):
-        return True
-
-    q_atm = _decimal(quote.get("atm_strike"))
-    q_lower = _decimal(quote.get("lower_strike"))
-    b_atm = _decimal(benchmark.get("atm_strike"))
-    b_lower = _decimal(benchmark.get("lower_strike"))
-
-    # If both sides specify ATM strike, ensure they match within tolerance
-    if q_atm is not None and b_atm is not None:
-        if abs(q_atm - b_atm) > STRIKE_MATCH_TOLERANCE:
-            return False
-
-    # If both sides specify lower strike, ensure they match within tolerance
-    if q_lower is not None and b_lower is not None:
-        if abs(q_lower - b_lower) > STRIKE_MATCH_TOLERANCE:
-            return False
-
-    # If band is specified and quote strikes are present, verify width matches band
-    if band is not None and q_atm is not None and q_lower is not None:
-        try:
-            expected_width = abs(Decimal(str(band)))
-            actual_width = abs(q_atm - q_lower)
-            if abs(actual_width - expected_width) > STRIKE_MATCH_TOLERANCE:
-                return False
-        except Exception:
-            pass
-
-    return True
+        return 'missing_strikes'
+    if quote.get('is_synthetic'):
+        return 'calculated'
+    strikes = [_decimal(obj.get(key)) for obj in (quote, benchmark)
+               for key in ('atm_strike', 'lower_strike')]
+    if any(value is None or value <= 0 for value in strikes):
+        return 'missing_strikes'
+    q_atm, q_lower, b_atm, b_lower = strikes
+    width = _decimal(band)
+    if width is None or width == 0:
+        return 'structure_mismatch'
+    width = abs(width)
+    if (abs((q_atm - q_lower) - width) > STRIKE_MATCH_TOLERANCE
+            or abs((b_atm - b_lower) - width) > STRIKE_MATCH_TOLERANCE):
+        return 'structure_mismatch'
+    if (abs(q_atm - b_atm) > STRIKE_MATCH_TOLERANCE
+            or abs(q_lower - b_lower) > STRIKE_MATCH_TOLERANCE):
+        return 'strike_mismatch'
+    if quote.get('strike_source') in {'inferred', 'assumed', 'rfq_context', 'benchmark'}:
+        return 'assumed_terms'
+    return None
 
 
 def performance_tier(weighted_score: Any) -> str:

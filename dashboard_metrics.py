@@ -2,12 +2,12 @@
 from decimal import Decimal
 from statistics import median
 from analytics_engine import _decimal, _float, _find_quote, _canonical_approved, response_seconds
+from analytics_engine import _benchmark_mismatch_reason, STRIKE_MATCH_TOLERANCE
 from rfq_platform.domain.counterparties import session_cps, session_category, combined_category
 from rfq_platform.domain.rules import CALCULATION_VERSION, session_tenor_band_pairs
 
 
 # Numeric representation tolerance only. Market drift is not a strike match.
-STRIKE_MATCH_TOLERANCE = Decimal('0.0001')
 
 
 def _positive_decimal(value):
@@ -240,25 +240,8 @@ def comparison(payload, tenor, band):
         same = False
         mismatch_reason = None
         if direct and premium is not None and bp is not None:
-            q_atm = _positive_decimal(q.get('atm_strike'))
-            q_lower = _positive_decimal(q.get('lower_strike'))
-            b_atm = _positive_decimal(benchmark.get('atm_strike'))
-            b_lower = _positive_decimal(benchmark.get('lower_strike'))
-
-            if None not in (q_atm, q_lower, b_atm, b_lower):
-                expected_width = abs(Decimal(str(band)))
-                actual_width = q_atm - q_lower
-                if (abs(actual_width - expected_width) > STRIKE_MATCH_TOLERANCE
-                        or abs((b_atm - b_lower) - expected_width) > STRIKE_MATCH_TOLERANCE):
-                    mismatch_reason = 'structure_mismatch'
-                elif not (_same_strike(q_atm, b_atm) and _same_strike(q_lower, b_lower)):
-                    mismatch_reason = 'strike_mismatch'
-                elif q.get('strike_source') in {'inferred', 'assumed', 'rfq_context', 'benchmark'}:
-                    mismatch_reason = 'assumed_terms'
-                else:
-                    same = True
-            else:
-                mismatch_reason = 'missing_strikes'
+            mismatch_reason = _benchmark_mismatch_reason(q, benchmark, band)
+            same = mismatch_reason is None
 
         delta = premium - bp if same else None
 

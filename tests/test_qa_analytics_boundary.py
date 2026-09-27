@@ -46,8 +46,8 @@ def _minimal_session(**overrides):
             {"tenor": "Feb27", "band": "-5"},
         ],
         "bbg_benchmarks": {
-            "Jan27|-5": {"premium": 2.0},
-            "Feb27|-5": {"premium": 2.0},
+            "Jan27|-5": {"premium": 2.0, "atm_strike": 80.0, "lower_strike": 75.0},
+            "Feb27|-5": {"premium": 2.0, "atm_strike": 80.0, "lower_strike": 75.0},
         },
     }
     base.update(overrides)
@@ -57,8 +57,8 @@ def _minimal_session(**overrides):
 def _cp_response(rfq_a="10:05:00", premiums=None, synthetic=False):
     premiums = premiums or [2.0, 2.0]
     quotes = [
-        {"tenor": "Jan27", "band": "-5", "premium": premiums[0], "is_synthetic": synthetic},
-        {"tenor": "Feb27", "band": "-5", "premium": premiums[1], "is_synthetic": synthetic},
+        {"tenor": "Jan27", "band": "-5", "premium": premiums[0], "is_synthetic": synthetic, "atm_strike": 80.0, "lower_strike": 75.0},
+        {"tenor": "Feb27", "band": "-5", "premium": premiums[1], "is_synthetic": synthetic, "atm_strike": 80.0, "lower_strike": 75.0},
     ]
     return {"rfq_a": rfq_a, "quotes": quotes}
 
@@ -258,7 +258,8 @@ class TestSessionSummary:
 
     def test_bbg_delta_calculation(self):
         session = _minimal_session(bbg_benchmarks={
-            "Jan27|-5": {"premium": 2.0}, "Feb27|-5": {"premium": 2.5}
+            "Jan27|-5": {"premium": 2.0, "atm_strike": 80.0, "lower_strike": 75.0},
+            "Feb27|-5": {"premium": 2.5, "atm_strike": 80.0, "lower_strike": 75.0},
         })
         approved = {"ANZ": _cp_response(premiums=[2.1, 2.6])}
         result = calculate_session_summary(session, approved)

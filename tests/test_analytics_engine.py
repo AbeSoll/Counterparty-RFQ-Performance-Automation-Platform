@@ -139,6 +139,12 @@ class TestAnalyticsEngine(unittest.TestCase):
             },
         }
 
+        # Precision is tested on comparable quotes, not quotes with missing terms.
+        for benchmark in session['bbg_benchmarks'].values():
+            benchmark.update(atm_strike=80, lower_strike=75)
+        for cp in approved.values():
+            for quote in cp['quotes']:
+                quote.update(atm_strike=80, lower_strike=75)
         result = calculate_monthly_summary(
             "2026-08",
             {"20260811-01": {"session": session, "approved_cps": approved}},
@@ -298,15 +304,15 @@ class TestAnalyticsEngine(unittest.TestCase):
             "date": "2026-08-30",
             "rfq_t": "10:00:00",
             "tenor_band_pairs": [{"tenor": "Jan27", "band": "-5"}],
-            "bbg_benchmarks": {"Jan27|-5": {"premium": 1.0}},
+            "bbg_benchmarks": {"Jan27|-5": {"premium": 1.0, "atm_strike": 80, "lower_strike": 75}},
         }
         approved = {
             "ANZ": {
-                "quotes": [{"tenor": "Jan27", "band": "-5", "premium": 1.0}],
+                "quotes": [{"tenor": "Jan27", "band": "-5", "premium": 1.0, "atm_strike": 80, "lower_strike": 75}],
             },
             "BNP": {
                 "rfq_a": "10:02:00",
-                "quotes": [{"tenor": "Jan27", "band": "-5", "premium": 1.0}],
+                "quotes": [{"tenor": "Jan27", "band": "-5", "premium": 1.0, "atm_strike": 80, "lower_strike": 75}],
             },
         }
         result = calculate_session_summary(

@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.27.1';
+const FRONTEND_VERSION = '2026.09.27.2';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -30,7 +30,8 @@ async function rfqFetch(url, options = {}) {
   if (response.ok && (path === '/api/session' || path === '/api/sessions/load' || path === '/api/sessions/new' || revisionMutations.has(path) || path === '/api/parse')) {
     const data = await response.clone().json();
     if (path === '/api/parse') parseRevisionTokens = data.revision_tokens;
-    else if (data.revision_tokens) revisionTokens = data.revision_tokens;
+    // Benchmark handlers adopt tokens only after checking their original draft context.
+    else if (data.revision_tokens && path !== '/api/bbg-benchmark') revisionTokens = data.revision_tokens;
     if (data.review_url) window.location.assign(data.review_url);
   }
   return response;
@@ -1318,6 +1319,9 @@ async function loadSessionList() {
   try {
     const res = await rfqFetch('/api/sessions');
     const data = await res.json();
+    if (!res.ok || data.error || !Array.isArray(data.sessions)) {
+      throw new Error(data.error || `Unable to load sessions (${res.status})`);
+    }
     if (data.sessions && sessionSelect) {
       sessionSelect.innerHTML = '';
       const displaySessions = window.RFQSessionDropdown.withDisplaySequences(data.sessions);
@@ -1444,6 +1448,9 @@ async function loadSessionData() {
   try {
     const res = await rfqFetch('/api/session');
     const data = await res.json();
+    if (!res.ok || data.error || !data.session || !Array.isArray(data.approved_cps)) {
+      throw new Error(data.error || `Unable to load RFQ (${res.status})`);
+    }
     if (data.session) {
       setActiveSession(data.session, 'initial session load');
       updateSessionPill();
@@ -1460,6 +1467,7 @@ async function loadSessionData() {
     }
   } catch (e) {
     console.error('Failed to load session:', e);
+    showToast('Failed to load RFQ: ' + (e.message || e), 'error');
   }
 }
 

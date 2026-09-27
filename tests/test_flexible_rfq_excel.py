@@ -222,7 +222,20 @@ class TestFlexibleExcelExport(unittest.TestCase):
                     pass
 
     def test_flexible_live_summary_formula_integrity(self):
-        """GAP-01: Verify Live Summary formula count is preserved after flexible export."""
+        """Compare exact cells/formulas, not merely a minimum formula count."""
+        def signature(cell):
+            value = cell.value
+            # Array/data-table formulas are objects: compare their formula text,
+            # ranges and attributes rather than Python object identity.
+            if cell.data_type == 'f' and not isinstance(value, str):
+                value = (type(value).__name__, vars(value))
+            return value, cell.number_format
+        source = openpyxl.load_workbook(find_flexible_template(), data_only=False)
+        original = source['Live Summary']
+        expected_cells = {c.coordinate: signature(c) for row in original for c in row
+                          if c.value is not None}
+        expected_merges = sorted(str(r) for r in original.merged_cells.ranges)
+        source.close()
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tf:
             out_file = Path(tf.name)
 
@@ -240,6 +253,10 @@ class TestFlexibleExcelExport(unittest.TestCase):
                 for cell in row if str(cell).startswith("=")
             )
             self.assertGreaterEqual(formulas, 2800)
+            self.assertEqual({c.coordinate: signature(c) for row in ws for c in row
+                              if c.value is not None}, expected_cells)
+            self.assertEqual(sorted(str(r) for r in ws.merged_cells.ranges), expected_merges)
+            wb.close()
         finally:
             if out_file.exists():
                 try:

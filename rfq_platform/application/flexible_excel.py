@@ -35,6 +35,7 @@ from typing import Any, Dict, List, Optional
 
 import openpyxl
 from openpyxl.utils import get_column_letter
+from openpyxl.cell.cell import MergedCell
 
 from rfq_platform.domain.structures import (
     DeliveryPeriod,
@@ -136,7 +137,24 @@ def populate_flexible_sheet(
     rfq_t_time = _parse_time_val(session_data.get("rfq_t", "16:52:00")) or time(16, 52, 0)
 
     num_structures = len(structures)
-    last_row = 17 + num_structures * 15 - 1
+    block_rows = max(15, len(active_cps))
+    last_row = 17 + num_structures * block_rows - 1
+
+    # Cloning copies values as well as styles. Clear the target's entire data body,
+    # including unused CP slots, leg columns, comments and old summary columns.
+    # Other worksheets (including Live Summary) are not touched here.
+    for row in ws.iter_rows(min_row=17, max_row=max(last_row, ws.max_row)):
+        for cell in row:
+            if not isinstance(cell, MergedCell):
+                cell.value = None
+                cell.comment = None
+                cell.hyperlink = None
+    for row in ws.iter_rows(min_row=3, max_row=10, min_col=4):
+        for cell in row:
+            if not isinstance(cell, MergedCell):
+                cell.value = None
+                cell.comment = None
+                cell.hyperlink = None
 
     # 1. Update Top Summary Table (Rows 3-10, Columns D to R = CPs)
     ws.cell(1, 1).value = "DONE"
@@ -155,7 +173,7 @@ def populate_flexible_sheet(
 
     # 2. Populate Structure Blocks (15 rows per structure starting at Row 17)
     for k, s in enumerate(structures):
-        r_start = 17 + k * 15
+        r_start = 17 + k * block_rows
         p = period_map[s.period_id]
         bm = benchmarks_by_sid.get(s.structure_id)
 
@@ -229,7 +247,7 @@ def populate_flexible_sheet(
 
             # Formulas
             ws.cell(r, 19).value = f'=IF(OR(N{r}="",I${r_start}=""),"",N{r}-I${r_start})'
-            ws.cell(r, 20).value = f'=IF(N{r}="","",N{r}-MIN(N${r_start}:N${r_start+14}))'
+            ws.cell(r, 20).value = f'=IF(N{r}="","",N{r}-MIN(N${r_start}:N${r_start+block_rows-1}))'
             ws.cell(r, 23).value = f'=IF(R{r}="NA","",IF(R{r}="","",R{r}-Q{r}))'
 
     # EX-02: Eliminate prototype data leaks by truncating residual rows
