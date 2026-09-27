@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=20260927clean2">
+  <link rel="stylesheet" href="styles.css?v=20260927parity3">
 </head>
 
 <body class="rfq-app">
@@ -546,13 +546,6 @@
               <div class="stat-card__sub" id="statCoverageBreakdown">Synth: 0 · Miss: 0</div>
             </div>
             <div class="stat-card">
-              <div class="stat-card__label">Confidence</div>
-              <div class="stat-card__value" id="statConfidence">0%</div>
-              <div class="confidence-bar">
-                <div class="confidence-bar__fill" id="confidenceBar" style="width:0%"></div>
-              </div>
-            </div>
-            <div class="stat-card">
               <div class="stat-card__label">Review Status</div>
               <div class="stat-card__value" id="statReviewStatusWrap">
                 <span class="review-badge ready" id="statReviewStatus">Ready</span>
@@ -666,7 +659,7 @@
               <div class="bbg-progress-wrap" id="bbgProgressWrap">
                 <progress id="bbgCaptureProgress" max="1" value="0" hidden aria-label="Bloomberg capture progress"></progress>
               </div>
-              <p id="bbgLocalCaptureStatus" class="bbg-pathway-card__status" role="status" aria-live="polite">Tick the checkbox above, then press Run Bloomberg Capture.</p>
+              <p id="bbgLocalCaptureStatus" class="bbg-pathway-card__status" role="status" aria-live="polite">Not running. Confirm Bloomberg is ready to enable capture. Captured values must be reviewed and saved.</p>
 
               <div class="bbg-capture-controls">
                 <button id="runBbgCaptureBtn" class="btn btn-sm btn-primary" type="button" disabled>
@@ -684,7 +677,7 @@
                 <summary>First-time calibration setup</summary>
                 <p>Run this command once per user/screen layout:</p>
                 <code>python bbg_ovml_bot.py calibrate</code>
-                <p>After calibration, you only need to tick the checkbox above and click Run — no CMD required.</p>
+                <p>Calibration records cursor positions for this screen layout. After that, confirm Bloomberg is ready and click Run. Capture stages values; Save Benchmark persists them.</p>
               </details>
             </section>
 
@@ -737,7 +730,7 @@
                 </button>
                 <input id="bbgAutomationResultFile" type="file" accept="application/json,.json" hidden>
               </div>
-              <p id="bbgAutomationStatus" class="bbg-automation__status" role="status" aria-live="polite">No automation result loaded.</p>
+              <p id="bbgAutomationStatus" class="bbg-automation__status" role="status" aria-live="polite">No result imported. Import stages values for review; Save Benchmark persists them.</p>
             </section>
 
           </div>
@@ -1249,10 +1242,10 @@
     <script src="vendor/chart.umd.min.js"></script>
     <script src="analytics.js?v=3"></script>
     <script src="treasury_dashboard.js?v=20260927clean1"></script>
-  <script src="flexible_quotes.js?v=20260927clean2"></script>
-  <script src="flexible_benchmarks.js?v=20260925ui3"></script>
+  <script src="flexible_quotes.js?v=20260927parity3"></script>
+  <script src="flexible_benchmarks.js?v=20260927parity3"></script>
   <script src="flexible_comparison.js?v=20260927clean1"></script>
-  <script src="app.js?v=20260927audit2"></script>
+  <script src="app.js?v=20260927parity3"></script>
   <script src="counterparties.js?v=20260925ui3"></script>
 </body>
 

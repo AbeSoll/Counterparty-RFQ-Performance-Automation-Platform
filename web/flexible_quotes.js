@@ -6,12 +6,18 @@ window.RFQFlexibleQuotes = (() => {
   const root = () => document.getElementById('flexQuoteReview');
   let draft = null;
   let context = null;
-  function metrics(data, session, saved = false) {
-    const count = saved ? data.quotes.length : new Set(data.candidates.filter(c => c.mapping_status === 'matched' && !c.conflict).map(c => c.structure_id)).size;
+  function metrics(data, session, saved = false, options = {}) {
+    const count = Number(data.coverage?.direct_count ?? (saved ? data.quotes.length : new Set(data.candidates.filter(c => c.mapping_status === 'matched' && !c.conflict).map(c => c.structure_id)).size));
     const total = session.requested_structures.length;
+    const status = saved ? 'Approved' : 'Review Required';
     const cells = [['Counterparty', data.cp_name], ['Direct Coverage', `${count}/${total}`],
-      ['Review Status', saved ? 'Approved' : 'Review required']];
-    return `<div class="stats-row flex-quote-metrics">${cells.map(([label, value]) => `<div class="stat-card"><div class="stat-card__label">${label}</div><div class="stat-card__value" title="${escape(value)}">${escape(value)}</div></div>`).join('')}</div>`;
+      ['Review Status', status], ['Turnaround Latency', options.latency || '—']];
+    return `<div class="stats-row flex-quote-metrics">${cells.map(([label, value]) => {
+      const valueClass = label === 'Counterparty' ? ' accent' : label === 'Turnaround Latency' ? ' green' : '';
+      const sub = label === 'Direct Coverage' ? `${Math.max(0, total - count)} without direct quote` :
+        label === 'Review Status' ? (saved ? 'Saved in active RFQ' : 'Review quotes before approval') : '';
+      return `<div class="stat-card"><div class="stat-card__label">${label}</div><div class="stat-card__value${valueClass}" title="${escape(value)}">${label === 'Review Status' ? `<span class="review-badge ${saved ? 'ready' : 'review'}">${escape(value)}</span>` : escape(value)}</div>${sub ? `<div class="stat-card__sub">${escape(sub)}</div>` : ''}</div>`;
+    }).join('')}</div>`;
   }
 
   // Exact decimal preview only; the backend remains authoritative on approval.
@@ -45,7 +51,11 @@ window.RFQFlexibleQuotes = (() => {
   }
 
   function updateRow(tr) {
-    const values = Object.fromEntries(fields.map(f => [f, tr.querySelector(`[data-price="${f}"]`).value]));
+    const values = Object.fromEntries(fields.map(f => {
+      const input = tr.querySelector(`[data-price="${f}"]`);
+      return [f, tr.dataset.saved === 'true' && !input.classList.contains('modified')
+        ? tr.originalValues[f] : input.value];
+    }));
     const summary = priceSummary(values);
     tr.dataset.priceBlocked = String(summary.blocked);
     tr.querySelector('[data-arithmetic]').textContent = summary.blocked ? summary.label : '';
@@ -86,7 +96,7 @@ window.RFQFlexibleQuotes = (() => {
       </td>
       <td style="vertical-align:top;">
         <input class="editable font-mono" style="color:var(--accent); font-weight:700; font-size:13px;" type="text" inputmode="decimal" data-price="net_premium" aria-label="Net for ${escape(id || 'manual quote')}" value="${escape(candidate.values?.net_premium ?? '')}" placeholder="—">
-        <div data-calculated style="font-size:10.5px; color:var(--text-secondary); font-family:var(--font-mono); text-align:right; margin-top:2px;"></div>
+        <div data-calculated style="font-size:10.5px; color:var(--text-secondary); font-family:var(--font-mono); text-align:center; margin-top:2px;"></div>
       </td>
       <td style="vertical-align:top;">
         <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="buy_leg_premium" aria-label="Buy leg for ${escape(id || 'manual quote')}" value="${escape(candidate.values?.buy_leg_premium ?? '')}" placeholder="—">
@@ -131,7 +141,7 @@ window.RFQFlexibleQuotes = (() => {
     context = options;
     const panel = root();
     panel.hidden = false;
-    panel.innerHTML = `${metrics(data, options.session)}
+    panel.innerHTML = `${metrics(data, options.session, false, options)}
       <div class="table-container" style="margin-bottom:16px;">
         <div class="table-header"><div><div class="table-header__title">${escape(data.cp_name)} · Review Quotes</div>
           <div class="table-header__sub">USD/bbl · Buy − sell = net · Leg prices optional</div></div>
@@ -200,7 +210,7 @@ window.RFQFlexibleQuotes = (() => {
     panel.hidden = false;
     const structures = new Map(session.requested_structures.map(s => [s.structure_id, s]));
     const periods = new Map(session.delivery_periods.map(p => [p.period_id, p]));
-    panel.innerHTML = `${metrics(record, session, true)}
+    panel.innerHTML = `${metrics(record, session, true, options)}
       <div class="table-container" style="margin-bottom:16px;">
         <div class="table-header"><div><div class="table-header__title">${escape(record.cp_name)} · Saved Quotes</div>
           <div class="table-header__sub">USD/bbl · ${escape(record.response_coverage || 'Saved response')}</div></div>
@@ -210,12 +220,13 @@ window.RFQFlexibleQuotes = (() => {
           const calculated = q.net_basis === 'derived_from_legs';
           const net = q.effective_net ?? q.net_premium;
           const basis = calculated ? 'Net derived from reviewed leg prices' : 'Net recorded from source';
-          return `<tr>
+          return `<tr data-id="${escape(q.structure_id)}" data-saved="true">
             <td style="font-weight:700; color:var(--text-primary);">${escape(periods.get(s?.period_id)?.label)} · ${escape(s?.buy_put_strike)}/${escape(s?.sell_put_strike)}</td>
-            <td class="font-mono flex-net" style="color:var(--accent); font-weight:700; font-size:13px; text-align:right;" title="${basis}">${escape(net ?? '—')}${q.arithmetic_status === 'mismatch' ? '<small class="quote-net--warning" style="display:block; font-size:10.5px;">Net differs</small>' : ''}</td>
-            ${fields.slice(1).map(f => {
-              const val = q[f];
-              return `<td class="font-mono" style="text-align:right; font-weight:600; color:var(--text-primary);">${escape(val ?? '—')}</td>`;
+            ${fields.map((f, index) => {
+              const val = index === 0 ? net : q[f];
+              return `<td class="font-mono flex-net" title="${index === 0 ? basis : labels[index]}">${options.update
+                ? `<input class="editable font-mono" type="text" inputmode="decimal" data-price="${f}" aria-label="${labels[index]} for ${escape(q.structure_id)}" value="${escape(val ?? '')}" placeholder="—">`
+                : escape(val ?? '—')}${index === 0 ? '<div data-arithmetic class="flex-quote-edit-error"></div><div data-calculated></div>' : ''}</td>`;
             }).join('')}
             <td class="font-mono" style="font-size:11.5px; color:var(--text-muted);">${escape(q.quoted_at ? q.quoted_at.slice(11, 19) + ' MYT' : '—')}</td>
             <td style="font-size:12px; color:var(--text-secondary);">${escape(q.review_status)}</td>
@@ -226,13 +237,40 @@ window.RFQFlexibleQuotes = (() => {
         <div class="approval-status__title">Approved &amp; Verified</div>
         <ul class="approval-status__reasons"><li>This counterparty's quotes have been reviewed and approved for the active RFQ.</li></ul>
       </div>
-      <details class="flex-review-source"><summary>Saved source evidence</summary>${(record.source_messages || [{raw_text: record.raw_text}]).map(m => `<pre>${escape(m.raw_text)}</pre>`).join('')}</details>`;
-    if (options.edit) {
+      <details class="flex-review-source"><summary>Saved source evidence</summary>${(record.source_messages || [{raw_text: record.raw_text}]).map(m => `<pre>${escape(m.raw_text)}</pre>`).join('')}</details>
+      <p class="flex-review-error" data-edit-error role="alert"></p>`;
+    if (options.update) {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'btn btn-primary';
       button.style.cssText = 'flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:700;';
-      button.textContent = `✓ Update / Re-approve for ${record.cp_name}`; button.onclick = options.edit;
+      button.textContent = `✓ Update / Re-approve for ${record.cp_name}`;
+      button.disabled = true;
       panel.appendChild(button);
+      panel.querySelectorAll('tbody tr').forEach(tr => {
+        tr.originalValues = record.quotes.find(q => q.structure_id === tr.dataset.id);
+        updateRow(tr);
+      });
+      panel.oninput = event => {
+        if (!event.target.matches('[data-price]')) return;
+        event.target.classList.add('modified');
+        updateRow(event.target.closest('tr'));
+        button.disabled = !panel.querySelector('.editable.modified') ||
+          [...panel.querySelectorAll('tbody tr')].some(tr => tr.dataset.priceBlocked === 'true');
+      };
+      button.onclick = async () => {
+        const edits = [...panel.querySelectorAll('tbody tr')].map(tr => ({structure_id:tr.dataset.id,
+          values:Object.fromEntries(fields.filter(f => tr.querySelector(`[data-price="${f}"]`).classList.contains('modified'))
+            .map(f => [f, tr.querySelector(`[data-price="${f}"]`).value.trim() || null]))}))
+          .filter(edit => Object.keys(edit.values).length);
+        if (!edits.length) return;
+        button.disabled = true;
+        panel.querySelector('[data-edit-error]').textContent = '';
+        try { await options.update(edits); }
+        catch (error) {
+          panel.querySelector('[data-edit-error]').textContent = error.message;
+          button.disabled = false;
+        }
+      };
     }
   }
   return {render, reset, saved, priceSummary};

@@ -199,9 +199,8 @@ class TestExactQuoteHTTP(unittest.TestCase):
             self.assertEqual(json.loads(rows[0]['payload_json'])['net_basis'], 'derived_from_legs')
             self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0], 'ok')
             self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
-        # Legacy mutation endpoints remain guarded
-        for endpoint in ('/api/reset-session', '/api/remove-cp', '/api/update-cp-time'):
-            self.assertEqual(self.request(endpoint, self.binding())[0], 409)
+        # Whole-RFQ reset remains guarded; targeted CP operations have revisioned handlers.
+        self.assertEqual(self.request('/api/reset-session', self.binding())[0], 409)
         # Phase 6: Excel export is now active
         conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=10)
         conn.request('GET', f"/api/export-excel?session_id={self.session['session_id']}")
@@ -211,6 +210,33 @@ class TestExactQuoteHTTP(unittest.TestCase):
         raw = res.read()
         self.assertTrue(len(raw) > 1000)
         conn.close()
+
+    def test_saved_quote_in_place_update_and_cp_controls_preserve_history(self):
+        parsed = self.parse()
+        status, approved = self.request('/api/approve', self.approval(parsed))
+        self.assertEqual(status, 200, approved)
+        before = self.manager.load_session(self.session['session_id'])
+        original = before['approved_cps']['ANZ']
+        quote = original['quotes'][0]
+        body = dict(self.binding(), cp_name='ANZ', edits=[dict(structure_id=quote['structure_id'],
+            values={'net_premium': '2.51'})])
+        status, updated = self.request('/api/exact-quote-update', body)
+        self.assertEqual(status, 200, updated)
+        after = self.manager.load_session(self.session['session_id'])
+        self.assertEqual(after['approved_cps']['ANZ']['quotes'][0]['net_premium'], '2.51')
+        self.assertEqual(after['approved_cps']['ANZ']['raw_text'], original['raw_text'])
+        self.assertEqual(len(after['approved_cps']['ANZ']['quotes'][0]['edit_history']), 1)
+        self.assertEqual(self.request('/api/exact-quote-update', body)[0], 409)  # stale revision
+        invalid = dict(self.binding(), cp_name='ANZ', edits=[dict(structure_id=quote['structure_id'],
+            values={'net_premium': '-1'})])
+        self.assertEqual(self.request('/api/exact-quote-update', invalid)[0], 422)
+        self.assertEqual(self.manager.load_session(self.session['session_id']), after)
+        status, changed_time = self.request('/api/update-cp-time', dict(self.binding(), cp_name='ANZ', rfq_a='17:10:00'))
+        self.assertEqual(status, 200, changed_time)
+        self.assertEqual(self.manager.load_session(self.session['session_id'])['approved_cps']['ANZ']['rfq_a'], '17:10:00')
+        status, removed = self.request('/api/remove-cp', dict(self.binding(), cp_name='ANZ'))
+        self.assertEqual(status, 200, removed)
+        self.assertNotIn('ANZ', self.manager.load_session(self.session['session_id'])['approved_cps'])
 
 
 if __name__ == '__main__':

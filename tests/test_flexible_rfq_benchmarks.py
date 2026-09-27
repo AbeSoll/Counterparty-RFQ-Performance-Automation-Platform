@@ -207,6 +207,15 @@ class TestExactBenchmarkHTTP(unittest.TestCase):
             self.assertEqual(self.request('/api/bbg-benchmark',body)[0],422)
             self.assertEqual(stored,self.stored())
 
+    def test_save_without_checkbox_or_note_includes_all_supplied_structures(self):
+        rows=[dict(structure_id=s['structure_id'],net_premium='2.1',valuation_at='24/09/2030 16:30:00')
+              for s in self.session['requested_structures']]
+        status,data=self.request('/api/bbg-benchmark',dict(self.context(),benchmarks=rows))
+        self.assertEqual(status,200,data)
+        self.assertEqual(data['benchmark_count'],len(rows))
+        saved=self.stored()['session']['benchmarks']
+        self.assertTrue(all(q['review_note']=='' and q['terms_confirmed'] for q in saved))
+
     def test_stale_and_partial_preview_do_not_change_db(self):
         job=self.job([self.session['requested_structures'][0]['structure_id']]); result=captured_result(job,self.temp.name)
         before=self.stored(); bad=deepcopy(result); bad['status']='partial'

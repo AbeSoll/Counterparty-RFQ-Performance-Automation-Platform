@@ -7,7 +7,11 @@ window.RFQFlexibleBenchmarks = (() => {
   let root, options, contextKey, preview = null, version = 0, busy = false, run = null;
 
   const same = ctx => JSON.stringify(ctx) === contextKey;
-  const selected = () => [...root.querySelectorAll('tbody tr')].filter(r => r.querySelector('[data-use]')?.checked);
+  const rows = () => [...root.querySelectorAll('tbody tr')];
+  const readyRows = () => rows().filter(r => {
+    const values = rowValues(r);
+    return values.net_premium !== null && values.valuation_at !== null;
+  });
   const message = (text, target = 'capture') => {
     if (root) {
       const el = root.querySelector('[data-status]');
@@ -16,7 +20,7 @@ window.RFQFlexibleBenchmarks = (() => {
       if (captureStatus) captureStatus.textContent = text;
     }
   };
-  const ids = () => selected().map(r => r.dataset.id);
+  const ids = () => rows().map(r => r.dataset.id);
   const rowValues = row => {
     const vals = Object.fromEntries(fields.map(f => [f, row.querySelector(`[data-field="${f}"]`)?.value?.trim() || null]));
     if (vals.upper_volume_pct != null) vals.upper_volume_allocation_pct = vals.upper_volume_pct;
@@ -26,25 +30,23 @@ window.RFQFlexibleBenchmarks = (() => {
 
   function counts() {
     if (!root || !options) return;
-    const count = selected().length;
+    const count = readyRows().length;
     const total = options.session?.requested_structures?.length || 0;
+    const hasInput = rows().some(r => fields.some(f => r.querySelector(`[data-field="${f}"]`)?.value?.trim()));
     const countEl = root.querySelector('[data-count]');
-    if (countEl) countEl.textContent = `${count} selected / ${total} requested · max 100 per batch`;
+    if (countEl) countEl.textContent = `${count} ready / ${total} requested${total > 100 ? ' · capture limit: 100 structures' : ''}`;
 
-    const confirmChecked = !!(root.querySelector('input[data-confirm]')?.checked || root.querySelector('input[data-confirm-bottom]')?.checked);
-    const saveBtns = root.querySelectorAll('[data-save]');
-    saveBtns.forEach(btn => {
-      btn.disabled = options.readOnly || busy || !count || count > 100 || !confirmChecked;
-    });
+    const saveBtn = root.querySelector('[data-save]');
+    if (saveBtn) saveBtn.disabled = options.readOnly || busy || !hasInput;
 
     const runBtn = root.querySelector('[data-run]');
-    if (runBtn) runBtn.disabled = options.readOnly || busy || !count || count > 100 || !!run?.active || !root.querySelector('[data-ready]')?.checked;
+    if (runBtn) runBtn.disabled = options.readOnly || busy || !total || total > 100 || !!run?.active || !root.querySelector('[data-ready]')?.checked;
 
     const stopBtn = root.querySelector('[data-stop]');
     if (stopBtn) stopBtn.disabled = !run?.active;
 
     const dlBtn = root.querySelector('[data-download]');
-    if (dlBtn) dlBtn.disabled = options.readOnly || busy || !count || count > 100;
+    if (dlBtn) dlBtn.disabled = options.readOnly || busy || !total || total > 100;
     const importBtn = root.querySelector('[data-import-trigger]');
     if (importBtn) importBtn.disabled = options.readOnly || busy || !!run?.active;
     const reviewBtn = root.querySelector('[data-review]');
@@ -52,7 +54,7 @@ window.RFQFlexibleBenchmarks = (() => {
   }
 
   async function request(path, body, capture = false) {
-    const fetchFn = window.rfqFetch || window.fetch;
+    const fetchFn = options.fetch || window.fetch;
     const response = await fetchFn(path, {
       method: body === undefined ? 'GET' : 'POST',
       headers: {
@@ -74,8 +76,6 @@ window.RFQFlexibleBenchmarks = (() => {
     if (remoteStatus) remoteStatus.textContent = 'Result loaded for review. No values saved automatically.';
     root.querySelectorAll('tbody tr').forEach(row => {
       const q = data.benchmarks[row.dataset.id];
-      const useBox = row.querySelector('[data-use]');
-      if (useBox) useBox.checked = !!q;
       if (!q) return;
       fields.forEach(f => {
         const inp = row.querySelector(`[data-field="${f}"]`);
@@ -89,11 +89,8 @@ window.RFQFlexibleBenchmarks = (() => {
         statusCell.innerHTML = `<span class="badge badge--planning" style="font-size:10px;">Captured (Review)</span>`;
       }
     });
-    root.querySelectorAll('input[data-confirm], input[data-confirm-bottom]').forEach(c => c.checked = false);
-    const noteEl = root.querySelector('[data-note]');
-    if (noteEl) noteEl.value = '';
     version++;
-    message(`${data.count} captured values staged for review. Nothing saved; unselected structures remain unchanged.`);
+    message(`${data.count} captured values staged for review. Nothing saved yet.`);
     counts();
   }
 
@@ -112,7 +109,7 @@ window.RFQFlexibleBenchmarks = (() => {
       URL.revokeObjectURL(a.href);
       message(`Job downloaded for ${data.job.structures.length} structures. Run on Bloomberg laptop then import result.`, 'remote');
     } catch (e) {
-      message(e.message);
+      message(e.message, 'remote');
     } finally {
       busy = false; counts();
     }
@@ -132,7 +129,7 @@ window.RFQFlexibleBenchmarks = (() => {
       if (!response.ok || data.error) throw Error(data.error || 'Result rejected');
       applyPreview(data, ctx, startVersion);
     } catch (e) {
-      message(e.message);
+      message(e.message, 'remote');
     } finally {
       event.target.value = '';
       busy = false;
@@ -142,23 +139,32 @@ window.RFQFlexibleBenchmarks = (() => {
 
   async function save() {
     const ctx = {...options.context};
+    const incomplete = rows().filter(r => {
+      const values = rowValues(r);
+      return fields.some(f => values[f] !== null) && (values.net_premium === null || values.valuation_at === null);
+    });
+    if (incomplete.length) {
+      const error = `${incomplete.length} row(s) have values but need both BBG net and valuation date/time.`;
+      message(error, 'save');
+      options.toast?.(error, 'error');
+      return;
+    }
+    const toSave = readyRows().map(r => ({structure_id:r.dataset.id, ...rowValues(r)}));
+    if (!toSave.length) return;
     busy = true; counts();
-    root.querySelectorAll('input,textarea,select,button').forEach(e => e.disabled = true);
     try {
-      const confirmChecked = !!(root.querySelector('input[data-confirm]')?.checked || root.querySelector('input[data-confirm-bottom]')?.checked);
       const data = await request('/api/bbg-benchmark', {
         ...ctx,
         preview_id: preview?.preview_id,
-        terms_confirmed: confirmChecked,
-        review_note: root.querySelector('[data-note]')?.value || '',
-        benchmarks: selected().map(r => ({structure_id:r.dataset.id, ...rowValues(r)}))
+        benchmarks: toSave
       });
       if (!same(ctx)) throw Error('Saved for the original RFQ; current session was not changed.');
       if (typeof options.saved === 'function') options.saved(data);
       window.dispatchEvent(new CustomEvent('rfq:session-updated', { detail: { source: 'flexible-benchmarks', data } }));
-      message(`Saved ${data.benchmark_count} total benchmarks successfully.`);
+      message(`Saved ${toSave.length} reviewed benchmarks. ${data.benchmark_count} total saved in this RFQ.`, 'save');
+      options.toast?.(`Saved ${toSave.length} Bloomberg benchmarks.`, 'success');
       root.querySelectorAll('tbody tr').forEach(row => {
-        if (row.querySelector('[data-use]')?.checked) {
+        if (toSave.some(q => q.structure_id === row.dataset.id)) {
           const statusCell = row.querySelector('[data-status-cell]');
           if (statusCell) {
             statusCell.innerHTML = `<span class="badge bbg-status-badge bbg-status-badge--saved">Saved</span>`;
@@ -166,10 +172,10 @@ window.RFQFlexibleBenchmarks = (() => {
         }
       });
     } catch (e) {
-      message(e.message);
+      message(e.message, 'save');
+      options.toast?.(`Benchmark save failed: ${e.message}`, 'error');
     } finally {
       busy = false;
-      root.querySelectorAll('input,textarea,select,button').forEach(e => e.disabled = options.readOnly);
       counts();
     }
   }
@@ -242,10 +248,6 @@ window.RFQFlexibleBenchmarks = (() => {
             </div>
           </div>
           <div class="card-actions" style="display:flex; align-items:center; gap:12px;">
-            <label class="flex-review-confirm" style="display:inline-flex; align-items:center; gap:6px; font-size:12px; cursor:pointer;">
-              <input type="checkbox" data-confirm>
-              <span>I verified selected strikes &amp; valuation time</span>
-            </label>
             <button class="btn btn-primary btn-sm" type="button" data-save style="display:inline-flex; align-items:center; gap:6px;">
               💾 Save Benchmark
             </button>
@@ -259,7 +261,7 @@ window.RFQFlexibleBenchmarks = (() => {
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="font-size:12px; font-weight:600; color:var(--text-primary);">Status:</span>
             <span data-status style="font-size:12px; color:var(--text-secondary);" role="status" aria-live="polite">
-              Review benchmark values before saving. Source valuation date/time must match RFQ date in MYT.
+              Enter or capture values. Save rows with a BBG net and valuation time matching the RFQ date (MYT).
             </span>
           </div>
           <span data-count class="font-mono text-muted" style="font-size:11.5px;" role="status"></span>
@@ -268,11 +270,9 @@ window.RFQFlexibleBenchmarks = (() => {
         <!-- ═══ Table Toolbar ═══ -->
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
           <div style="font-size:12px; color:var(--text-muted);">
-            Review benchmark values before saving. Valuation time is entered explicitly.
+            Requested structures are included automatically. Blank rows remain unsaved.
           </div>
           <div style="display:flex; align-items:center; gap:8px;">
-            <button class="btn btn-secondary btn-sm" type="button" data-all>Select all</button>
-            <button class="btn btn-secondary btn-sm" type="button" data-none>Clear selection</button>
             <button class="btn btn-secondary btn-sm" type="button" data-restore>Restore saved values</button>
           </div>
         </div>
@@ -282,7 +282,6 @@ window.RFQFlexibleBenchmarks = (() => {
           <table class="perf-summary-table" style="width:100%;">
             <thead>
               <tr>
-                <th style="width:48px; text-align:center;">USE</th>
                 <th style="min-width:140px; text-align:left;">TENOR · STRIKES</th>
                 <th style="min-width:110px; text-align:center;">BBG NET ($/BBL)</th>
                 <th style="min-width:110px; text-align:center;">BUY LEG (OPTIONAL)</th>
@@ -306,9 +305,6 @@ window.RFQFlexibleBenchmarks = (() => {
 
                 return `
                   <tr data-id="${esc(s.structure_id)}">
-                    <td style="text-align:center;">
-                      <input type="checkbox" data-use checked aria-label="Select benchmark ${esc(s.structure_id)}">
-                    </td>
                     <td>
                       <div style="font-weight:700; color:var(--text-primary); font-size:12.5px;">${esc(p.label)} · ${esc(s.buy_put_strike)}/${esc(s.sell_put_strike)}</div>
                       ${schedule}
@@ -337,80 +333,18 @@ window.RFQFlexibleBenchmarks = (() => {
           </table>
         </div>
 
-        <!-- ═══ Note, Confirm, and Action Footnote ═══ -->
-        <div class="bbg-review-note-panel">
-          <label class="flex-review-note" style="display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--text-secondary);">
-            <span>Source / review note</span>
-            <textarea data-note rows="2" maxlength="2000" placeholder="Source of manual values, verification or reason for a correction" class="input-field" style="padding:6px 10px; font-size:12px;"></textarea>
-          </label>
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-            <label class="flex-review-confirm" style="display:inline-flex; align-items:center; gap:8px; font-size:12px; cursor:pointer;">
-              <input type="checkbox" data-confirm-bottom>
-              <span>I verified the selected exact strikes, delivery months, USD/bbl values and source valuation date/time.</span>
-            </label>
-            <button class="btn btn-primary" type="button" data-save style="display:inline-flex; align-items:center; gap:6px;">
-              💾 Save reviewed benchmarks
-            </button>
-          </div>
-          <div class="flex-review-footnote" style="font-size:11px; color:var(--text-muted);">Only selected rows are saved. Saving a benchmark does not execute a trade.</div>
-        </div>
+        <p class="flex-review-footnote">Save commits reviewed benchmark values only; it does not execute a trade.</p>
       </section>
     `;
 
-    // Wire up two-way sync for top and bottom confirm checkboxes
-    const topConfirm = root.querySelector('input[data-confirm]');
-    const bottomConfirm = root.querySelector('input[data-confirm-bottom]');
-    if (topConfirm && bottomConfirm) {
-      const syncFromTop = () => { bottomConfirm.checked = topConfirm.checked; counts(); };
-      const syncFromBottom = () => { topConfirm.checked = bottomConfirm.checked; counts(); };
-      if (typeof topConfirm.addEventListener === 'function') {
-        topConfirm.addEventListener('change', syncFromTop);
-      } else {
-        topConfirm.onchange = syncFromTop;
-      }
-      if (typeof bottomConfirm.addEventListener === 'function') {
-        bottomConfirm.addEventListener('change', syncFromBottom);
-      } else {
-        bottomConfirm.onchange = syncFromBottom;
-      }
-    }
-
     root.oninput = event => {
-      if (event.target.matches('[data-field], [data-note]')) {
+      if (event.target.matches('[data-field]')) {
         version++;
-        if (topConfirm) topConfirm.checked = false;
-        if (bottomConfirm) bottomConfirm.checked = false;
+        event.target.classList.add('modified');
         counts();
       }
     };
-    root.onchange = event => {
-      if (event.target.matches('[data-use]')) {
-        version++;
-        if (topConfirm) topConfirm.checked = false;
-        if (bottomConfirm) bottomConfirm.checked = false;
-      }
-      counts();
-    };
-    const selectAllBtn = root.querySelector('[data-all]');
-    if (selectAllBtn) {
-      selectAllBtn.onclick = () => {
-        root.querySelectorAll('[data-use]').forEach(e => e.checked = true);
-        version++;
-        if (topConfirm) topConfirm.checked = false;
-        if (bottomConfirm) bottomConfirm.checked = false;
-        counts();
-      };
-    }
-    const selectNoneBtn = root.querySelector('[data-none]');
-    if (selectNoneBtn) {
-      selectNoneBtn.onclick = () => {
-        root.querySelectorAll('[data-use]').forEach(e => e.checked = false);
-        version++;
-        if (topConfirm) topConfirm.checked = false;
-        if (bottomConfirm) bottomConfirm.checked = false;
-        counts();
-      };
-    }
+    root.onchange = () => counts();
     const restoreBtn = root.querySelector('[data-restore]');
     if (restoreBtn) {
       restoreBtn.onclick = () => { contextKey = null; mount(root, options); };

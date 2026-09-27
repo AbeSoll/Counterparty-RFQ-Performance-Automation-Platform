@@ -5,6 +5,28 @@ import unittest
 
 
 class TestFlexibleQuoteUI(unittest.TestCase):
+    def test_saved_quotes_are_click_editable_without_edit_gate(self):
+        script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const buttons=[];
+const panel={innerHTML:'',replaceChildren(){this.innerHTML='';},querySelectorAll(){return [];},appendChild(button){buttons.push(button);}};
+const ctx={window:{},document:{getElementById(){return panel;},createElement(){return {style:{}};}}};
+vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
+const record={cp_name:'ANZ',rfq_a:'16:30:00',quotes:[{structure_id:'s1',net_premium:'2.1',effective_net:'2.1',review_status:'approved'}]};
+const session={requested_structures:[{structure_id:'s1',period_id:'p1',buy_put_strike:'80',sell_put_strike:'70'}],delivery_periods:[{period_id:'p1',label:"Q1'31"}]};
+ctx.window.RFQFlexibleQuotes.saved(record,session,{update(){},latency:'+5m 0s'});
+for(const field of ['net_premium','buy_leg_premium','sell_leg_premium','swap_ref'])
+  assert(panel.innerHTML.includes(`data-price="${field}"`));
+assert(panel.innerHTML.includes('Turnaround Latency'));
+assert(panel.innerHTML.includes('+5m 0s'));
+assert.equal(buttons.length,1);
+assert.equal(buttons[0].disabled,true);
+assert(!panel.innerHTML.includes('Click Edit'));
+'''
+        result = subprocess.run(['node', '-e', script, str(Path(__file__).resolve().parents[1] / 'web/flexible_quotes.js')],
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_saved_table_is_compact_without_mutating_evidence(self):
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
@@ -21,9 +43,10 @@ ctx.window.RFQFlexibleQuotes.saved(record, session);
 assert.equal(JSON.stringify(record), before);
 assert(panel.innerHTML.includes('<th>Net</th>'));
 assert(!/VOL %|Supplied net|Calculated from legs/.test(panel.innerHTML));
-assert.equal((panel.innerHTML.match(/stat-card__label/g)||[]).length,3);
+assert.equal((panel.innerHTML.match(/stat-card__label/g)||[]).length,4);
 assert(panel.innerHTML.includes('Approved'));
-assert(!panel.innerHTML.includes('Turnaround Latency'));
+assert(panel.innerHTML.includes('Turnaround Latency'));
+assert(!panel.innerHTML.includes('Confidence'));
 assert(panel.innerHTML.includes('Net derived from reviewed leg prices'));
 assert(panel.innerHTML.includes('Saved source evidence'));
 '''

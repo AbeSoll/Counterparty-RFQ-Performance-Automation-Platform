@@ -191,18 +191,18 @@ def clipboard_decimal(raw, label):
 
 
 def reviewed_exact_benchmarks(session, body, preview, *, reviewer, reviewed_at):
-    if body.get('terms_confirmed') is not True:
-        raise ValueError('Confirm exact strikes, delivery months, USD/bbl values and source valuation time')
     rows = body.get('benchmarks')
-    if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_BATCH:
-        raise ValueError('Select 1–100 benchmark rows to save')
     structures = {s['structure_id']: s for s in session['requested_structures']}
+    if not isinstance(rows, list) or not 1 <= len(rows) <= len(structures):
+        raise ValueError('Provide reviewed values for requested benchmark structures')
     periods = {p['period_id']: p for p in session['delivery_periods']}
     prior = {q['structure_id']: deepcopy(q) for q in session.get('benchmarks', [])}
     seen = set()
     note = body.get('review_note')
-    if not isinstance(note, str) or not note.strip() or len(note) > 2000:
-        raise ValueError('Provide a source/review note (maximum 2,000 characters)')
+    if note is None:
+        note = ''
+    if not isinstance(note, str) or len(note) > 2000:
+        raise ValueError('Source/review note must be text of at most 2,000 characters')
     if preview and (preview.get('complete') is not True or preview.get('structure_schema_version') != 2):
         raise ValueError('Only a complete exact-structure preview can be saved')
     for row in rows:
@@ -217,8 +217,6 @@ def reviewed_exact_benchmarks(session, body, preview, *, reviewer, reviewed_at):
             raise ValueError('Benchmark requires a supplied net valuation; resolve conflicting optional legs')
         stamp = valuation_timestamp(row.get('valuation_at'), session['date'])
         original = (preview or {}).get('benchmarks', {}).get(key)
-        if preview and original is None:
-            raise ValueError('Selected structure is outside the capture preview')
         unchanged = original and all(values.to_dict()[f] == original.get(f) for f in PRICE_FIELDS) and stamp == original['valuation_at']
         s = PutSpreadStructure.from_dict(structures[key]); p = DeliveryPeriod.from_dict(periods[s.period_id])
         prior[key] = dict(structure_id=key, **values.to_dict(), **values.price_summary(), valuation_at=stamp,

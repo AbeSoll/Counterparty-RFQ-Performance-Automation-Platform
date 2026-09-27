@@ -79,7 +79,7 @@ from rfq_platform.application.structure_composer import (
     preview_configuration,
     apply_configuration,
 )
-from rfq_platform.application.flexible_quotes import extract_quotes, approve_quotes, MYT
+from rfq_platform.application.flexible_quotes import extract_quotes, approve_quotes, revise_saved_quotes, MYT
 from rfq_platform.application.flexible_benchmarks import create_exact_job, reviewed_exact_benchmarks
 
 # ---------------------------------------------------------------------------
@@ -90,7 +90,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.27.2"
+DEPLOYMENT_VERSION = "2026.09.27.3"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -326,7 +326,7 @@ def synchronized(method):
                 path=urlparse(handler.path).path
                 if method.__name__=='do_POST' and path in REVISION_MUTATIONS:
                     body=handler._read_body(); handler._cached_body=body
-                    if getattr(current_session, "_structure_contract", None) is not None and path in {'/api/reset-session', '/api/remove-cp', '/api/update-cp-time'}:
+                    if getattr(current_session, "_structure_contract", None) is not None and path == '/api/reset-session':
                         return handler._json_response({
                             "error": "This RFQ is in multi-structure planning mode. Downstream operations for exact-strike structures are pending later phases.",
                             "code": "structure_workflow_pending"
@@ -352,7 +352,7 @@ def synchronized(method):
     return wrapper
 
 
-REVISION_MUTATIONS = {'/api/session','/api/bbg-benchmark','/api/approve','/api/reset-session','/api/remove-cp','/api/update-cp-time','/api/sessions/delete','/api/insight-ratings','/api/insight-ratings/reset'}
+REVISION_MUTATIONS = {'/api/session','/api/bbg-benchmark','/api/approve','/api/exact-quote-update','/api/reset-session','/api/remove-cp','/api/update-cp-time','/api/sessions/delete','/api/insight-ratings','/api/insight-ratings/reset'}
 
 
 def format_seconds_to_hms(seconds: int) -> str:
@@ -1083,6 +1083,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/approve":
             return self._handle_approve()
+
+        if path == "/api/exact-quote-update":
+            return self._handle_exact_quote_update()
 
         if path == "/api/reset-session":
             return self._handle_reset_session()
@@ -2035,6 +2038,29 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         return self._json_response(dict(status='approved', cp_name=cp, response=approved_cps[cp],
             approved_count=len(approved_cps), excel_sync={'status': 'not_enabled_for_exact_structures'}))
 
+    def _handle_exact_quote_update(self):
+        """Re-approve edited saved prices; retain source evidence and revision history."""
+        global approved_cps
+        body = self._read_body()
+        stored = session_manager.load_session(current_session.session_id)
+        if not stored or stored['session'].get('structure_schema_version') != 2:
+            return self._json_response({'error': 'Exact-structure RFQ required'}, 400)
+        cp = factory.normalize_cp_name(body.get('cp_name', ''))
+        if cp not in stored['approved_cps']:
+            return self._json_response({'error': 'Counterparty has no saved quotes in this RFQ'}, 404)
+        try:
+            record = revise_saved_quotes(stored['approved_cps'][cp], stored['session'], body.get('edits'),
+                reviewer=account_name(), reviewed_at=datetime.now(MYT).isoformat())
+        except (ValueError, TypeError) as exc:
+            return self._json_response({'error': str(exc)}, 422)
+        responses = copy.deepcopy(stored['approved_cps'])
+        responses[cp] = record
+        session_manager.save_session(stored['session'], responses,
+            event_type='exact_cp_quotes_corrected', expected=body)
+        approved_cps = session_manager.load_session(current_session.session_id)['approved_cps']
+        return self._json_response({'status': 'approved', 'cp_name': cp, 'response': approved_cps[cp],
+            'approved_count': len(approved_cps), 'excel_sync': {'status': 'not_enabled_for_exact_structures'}})
+
     def _handle_reset_session(self):
         """POST /api/reset-session — clear approved CPs for a fresh session."""
         approved_cps.clear()
@@ -2049,9 +2075,23 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_remove_cp(self):
         """POST /api/remove-cp — remove a specific approved counterparty from session and auto-sync."""
+        global approved_cps
         body = self._read_body()
         raw_cp = body.get("cp_name", "")
         cp_name = factory.normalize_cp_name(raw_cp)
+
+        if getattr(current_session, '_structure_contract', None) is not None:
+            stored = session_manager.load_session(current_session.session_id)
+            responses = copy.deepcopy(stored['approved_cps'])
+            target = next((key for key in responses if key.upper() == str(raw_cp).upper()), None)
+            if not target:
+                return self._json_response({'error': 'Counterparty is not approved in this RFQ'}, 404)
+            del responses[target]
+            session_manager.save_session(stored['session'], responses,
+                event_type='exact_cp_quotes_removed', expected=body)
+            approved_cps = session_manager.load_session(current_session.session_id)['approved_cps']
+            return self._json_response({'status': 'removed', 'cp_name': target,
+                'approved_count': len(approved_cps), 'excel_sync': {'status': 'not_enabled_for_exact_structures'}})
 
         to_remove = [k for k in list(approved_cps.keys()) if factory.normalize_cp_name(k) == cp_name or k.upper().strip() == raw_cp.upper().strip()]
         if to_remove:
@@ -2072,6 +2112,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
     def _handle_update_cp_time(self):
         """POST /api/update-cp-time — directly update arrival timestamp (rfq_a) for an approved CP."""
+        global approved_cps
         body = self._read_body()
         raw_cp = str(body.get("cp_name", "")).strip()
         cp_name = factory.normalize_cp_name(raw_cp)
@@ -2086,6 +2127,17 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             formatted_time = arrival.strftime("%H:%M:%S")
         except ValueError as exc:
             return self._json_response({"error": str(exc)}, status=400)
+
+        if getattr(current_session, '_structure_contract', None) is not None:
+            stored = session_manager.load_session(current_session.session_id)
+            responses = copy.deepcopy(stored['approved_cps'])
+            responses[target_key]['rfq_a'] = formatted_time
+            responses[target_key]['received_at'] = arrival.replace(tzinfo=MYT).isoformat()
+            session_manager.save_session(stored['session'], responses,
+                event_type='exact_cp_arrival_updated', expected=body)
+            approved_cps = session_manager.load_session(current_session.session_id)['approved_cps']
+            return self._json_response({'status': 'updated', 'cp_name': target_key,
+                'rfq_a': formatted_time, 'excel_sync': {'status': 'not_enabled_for_exact_structures'}})
 
         approved_cps[target_key]["rfq_a"] = formatted_time
         session_manager.save_session(current_session.to_dict(), approved_cps)

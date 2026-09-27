@@ -1603,7 +1603,7 @@ textarea:focus-visible {
 
 .stats-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
 }
 
@@ -1700,32 +1700,6 @@ textarea:focus-visible {
   background: rgba(239, 68, 68, 0.15);
   color: #ef4444;
   border: 1px solid rgba(239, 68, 68, 0.3);
-}
-
-.confidence-bar {
-  height: 4px;
-  border-radius: 2px;
-  background: rgba(148, 163, 184, 0.15);
-  overflow: hidden;
-  margin-top: 6px;
-}
-
-.confidence-bar__fill {
-  height: 100%;
-  border-radius: 2px;
-  transition: width 0.6s var(--ease);
-}
-
-.confidence-bar__fill.high {
-  background: var(--green);
-}
-
-.confidence-bar__fill.medium {
-  background: var(--amber);
-}
-
-.confidence-bar__fill.low {
-  background: var(--red);
 }
 
 /* ================================================================
@@ -7933,15 +7907,14 @@ dialog.cp-dialog::backdrop {
 .flex-review-table th { position: sticky; top: 0; background: var(--bg-secondary); z-index: 10; text-transform: uppercase; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--text-muted); box-shadow: 0 1px 0 var(--border-subtle); }
 [data-theme="light"] .flex-review-table th { background: #f1f5f9 !important; color: #475569 !important; }
 .flex-review-table th, .flex-review-table td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border-subtle); }
-.flex-review-table .editable { font-family: var(--font-mono, monospace); font-size: 12.5px; font-weight: 600; color: var(--text-primary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-xs); padding: 3px 6px; width: 85px; text-align: right; transition: all var(--duration-fast) var(--ease); }
+.flex-review-table .editable { font-family: var(--font-mono, monospace); font-size: 12.5px; font-weight: 600; color: var(--text-primary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-xs); padding: 3px 6px; width: 85px; text-align: center; transition: all var(--duration-fast) var(--ease); }
 .flex-review-table .editable:hover { border-color: var(--border-subtle); background: var(--bg-input); }
 .flex-review-table .editable:focus { outline: none; border-color: var(--accent); background: var(--bg-input); box-shadow: 0 0 0 2px var(--accent-glow); }
 .flex-review-table .editable.modified, .flex-review-table input.is-modified { border-color: var(--amber) !important; background: var(--amber-bg) !important; color: var(--amber) !important; }
 .flex-review-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg-card); z-index: 2; display: flex; }
 .flex-review-actions .btn-primary { flex: 1; width: 100%; justify-content: center; padding: 12px 20px; font-size: 13.5px; font-weight: 700; }
 #flexQuoteReview { min-width: 0; min-height: 0; padding-bottom: 24px; overflow-y: auto; }
-.flex-quote-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
-.flex-quote-metrics .stat-card__value { font-size: 20px; }
+.flex-quote-metrics { margin-bottom: 20px; }
 .flex-net, .matrix-net-val { font-weight: 700; font-variant-numeric: tabular-nums; }
 .quote-legs { font-size: 11px; margin-top: 4px; white-space: nowrap; }
 .history-item__open { display: flex; align-items: center; gap: 8px; flex: 1; border: 0; padding: 4px 0; background: transparent; color: inherit; cursor: pointer; text-align: left; }
@@ -7952,6 +7925,11 @@ dialog.cp-dialog::backdrop {
 .flex-quote-status { color: var(--text-secondary); }
 .flex-review-table [data-calculated] { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .flex-review-table tr[data-price-blocked="true"] [data-arithmetic] { color: var(--danger, #ef4444); }
+.flex-review-table th:not(:first-child), .flex-review-table td:not(:first-child),
+#tableContainer th:nth-child(n+2):nth-child(-n+6),
+#tableContainer td:nth-child(n+2):nth-child(-n+6) { text-align: center; }
+#tableContainer .editable, .flex-benchmark-review .bbg-cell { text-align: center; }
+.flex-quote-edit-error { white-space: normal; font-size: 10.5px; }
 .flex-review-source { padding: 10px 0; font-size: 12px; }
 .flex-review-source summary { cursor: pointer; }
 .flex-review-source pre { overflow: auto; max-height: 250px; padding: 12px; background: var(--bg-card); white-space: pre-wrap; overflow-wrap: anywhere; }

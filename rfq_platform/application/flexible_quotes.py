@@ -574,9 +574,14 @@ def extract_quotes(raw_text, session):
         if number not in consumed and line.strip():
             issues.append(dict(source_line=number, text=line, reason="Not mapped; inspect source before approval"))
     mapped = {q["structure_id"] for q in candidates if q["structure_id"]}
-    return dict(parser_version=VERSION, candidates=candidates, unmapped_lines=issues,
+    direct = {q["structure_id"] for q in candidates if q["structure_id"] and not q["conflict"]}
+    return dict(parser_version=VERSION, review_status='review_required',
+                candidates=candidates, unmapped_lines=issues,
                 missing_structure_ids=[s.structure_id for s in structures if s.structure_id not in mapped],
-                expected_count=len(structures), source_lines=[dict(line=i, text=text) for i, text in enumerate(lines, 1)])
+                expected_count=len(structures),
+                coverage=dict(direct_count=len(direct), expected_count=len(structures),
+                              missing_count=len(structures) - len(direct)),
+                source_lines=[dict(line=i, text=text) for i, text in enumerate(lines, 1)])
 
 
 def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
@@ -655,5 +660,48 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         received_at=draft["received_at"], quotes=list(merged.values()), review_status="approved",
         first_quoted_at=min(block_times) if block_times else None,
         response_coverage="complete" if set(merged) == requested else "partial",
-        missing_structure_ids=sorted(requested - set(merged)))
+        missing_structure_ids=sorted(requested - set(merged)),
+        coverage=dict(direct_count=len(merged), expected_count=len(requested),
+                      missing_count=len(requested - set(merged))))
+    return result
+
+
+def revise_saved_quotes(record, session, edits, *, reviewer, reviewed_at):
+    """Revise approved prices in place without replacing immutable source evidence."""
+    if not isinstance(edits, list) or not edits:
+        raise ValueError('Edit at least one saved quote before re-approving')
+    requested = {s['structure_id'] for s in session['requested_structures']}
+    result = deepcopy(record)
+    quotes = {q['structure_id']: q for q in result.get('quotes', [])}
+    seen = set()
+    changed_count = 0
+    for edit in edits:
+        if not isinstance(edit, dict) or set(edit) != {'structure_id', 'values'}:
+            raise ValueError('Unsupported saved quote edit')
+        key = edit['structure_id']
+        if key not in requested or key not in quotes or key in seen:
+            raise ValueError('Edit exactly one existing quote per requested structure')
+        seen.add(key)
+        changes = edit['values']
+        if not isinstance(changes, dict) or not changes or set(changes) - set(FIELDS):
+            raise ValueError('Only quote prices, volumes and swap reference can be edited')
+        quote = quotes[key]
+        before = {field: quote.get(field) for field in FIELDS}
+        values = QuoteValues.from_dict({**before, **changes})
+        if values.effective_net is None or values.arithmetic_status in ('mismatch', 'invalid_leg_order_or_values'):
+            raise ValueError('Resolve missing net or conflicting leg prices before re-approval')
+        if values.to_dict() == QuoteValues.from_dict(before).to_dict():
+            continue
+        changed_count += 1
+        quote.setdefault('edit_history', []).append(dict(values=before, reviewed_by=quote.get('reviewed_by'),
+            reviewed_at=quote.get('reviewed_at')))
+        quote.update(values.to_dict())
+        quote.update(values.price_summary())
+        quote.update(review_status='approved', reviewed_by=reviewer, reviewed_at=reviewed_at,
+                     review_method='manual_correction', review_reason='In-place reviewed price correction',
+                     change_confirmed=True)
+    if not changed_count:
+        raise ValueError('No quote values changed')
+    result['quotes'] = list(quotes.values())
+    result['review_status'] = 'approved'
     return result

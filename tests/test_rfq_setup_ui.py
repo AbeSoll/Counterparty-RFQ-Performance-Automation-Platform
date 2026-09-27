@@ -87,15 +87,11 @@ assert(output.includes('bbg-pathway-card--primary'));
 assert(output.includes('bbg-pathway-card--secondary'));
 assert(output.includes('python bbg_ovml_bot.py run-job job.json'));
 assert(output.includes('data-import-trigger'));
-assert(nodes['[data-run]'].disabled); // no selected rows in this DOM double
+assert(!output.includes('data-use'));
+assert.equal((output.match(/data-save/g)||[]).length,1);
+assert(nodes['[data-run]'].disabled); // desktop readiness is not confirmed
 root.querySelector('[data-ready]').checked=true; root.onchange({target:{matches:()=>false}});
-assert(nodes['[data-run]'].disabled); // readiness alone is insufficient
-const selectedRows=Array.from({length:101},()=>({querySelector:()=>({checked:true})}));
-root.querySelectorAll=s=>s==='tbody tr'?selectedRows:[];
-root.onchange({target:{matches:()=>false}});
-assert(nodes['[data-run]'].disabled); // batch limit
-selectedRows.pop(); root.onchange({target:{matches:()=>false}});
-assert(!nodes['[data-run]'].disabled);
+assert(!nodes['[data-run]'].disabled); // all requested structures are included by default
 api.mount(root,{context:{session_id:'test',revision:2},session,readOnly:true});
 assert(nodes['[data-run]'].disabled);
 assert(nodes['[data-import-trigger]'].disabled);

@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.27.2';
+const FRONTEND_VERSION = '2026.09.27.3';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -18,7 +18,7 @@ let bbgPreview = null;
 let bbgRequestSerial = 0;
 let bbgTableVersion = 0;
 let bbgSaveInFlight = false;
-const revisionMutations = new Set(['/api/session','/api/bbg-benchmark','/api/approve','/api/reset-session','/api/remove-cp','/api/update-cp-time','/api/sessions/delete','/api/insight-ratings','/api/insight-ratings/reset']);
+const revisionMutations = new Set(['/api/session','/api/bbg-benchmark','/api/approve','/api/exact-quote-update','/api/reset-session','/api/remove-cp','/api/update-cp-time','/api/sessions/delete','/api/insight-ratings','/api/insight-ratings/reset']);
 async function rfqFetch(url, options = {}) {
   const path = String(url).split('?')[0];
   if (options.method === 'POST' && revisionMutations.has(path)) {
@@ -208,8 +208,6 @@ const statsRow = $('#statsRow');
 const statCP = $('#statCP');
 const statQuotes = $('#statQuotes');
 const statCoverageBreakdown = $('#statCoverageBreakdown');
-const statConfidence = $('#statConfidence');
-const confidenceBar = $('#confidenceBar');
 const statReviewStatus = $('#statReviewStatus');
 const statReviewSub = $('#statReviewSub');
 const statTurnaround = $('#statTurnaround');
@@ -3016,6 +3014,7 @@ function renderBbgTable() {
     const tabCard = $('#bbgTab .tab-card');
     if (tabCard) tabCard.style.display = 'none';
     RFQFlexibleBenchmarks.mount(planningBbgTableContainer, {session:state.session, context:bbgCurrentContext(), readOnly:state.isViewer,
+      fetch: rfqFetch, toast: showToast,
       saved: data => {
         if (data.revision_tokens) revisionTokens = data.revision_tokens;
         state.session.benchmarks = data.benchmarks;
@@ -3521,7 +3520,8 @@ async function handleExactParse() {
     if (!res.ok || data.error) throw new Error(data.error || 'Could not parse this response');
     state.currentParseResult = data;
     showExactReviewPanel();
-    RFQFlexibleQuotes.render(data, {session, readOnly: Boolean(state.isViewer), approve: async payload => {
+    RFQFlexibleQuotes.render(data, {session, readOnly: Boolean(state.isViewer),
+      latency: calcLatency(session.rfq_t, data.rfq_a), approve: async payload => {
       if (state.session.session_id !== session.session_id) throw new Error('RFQ changed. Parse again.');
       const response = await rfqFetch('/api/approve', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({...data.revision_tokens, ...payload})});
@@ -3530,8 +3530,8 @@ async function handleExactParse() {
       if (state.session.session_id !== session.session_id) return;
       state.approvedCPs[saved.cp_name] = saved.response;
       state.currentParseResult = null;
-      RFQFlexibleQuotes.saved(saved.response, session);
       renderApprovedSidebar();
+      handleLoadApprovedCP(saved.cp_name);
       state.lastSummaryData = null;
       state.analyticsData = null;
       await loadSessionList();
@@ -3797,15 +3797,6 @@ function renderParseResults(data) {
   if (statCoverageBreakdown) {
     statCoverageBreakdown.textContent = `Synth: ${synthCount} · Derived: ${derivedCount} · Miss: ${missingCount}`;
   }
-
-  const conf = Math.round((data.confidence || 0) * 100);
-  statConfidence.textContent = `${conf}%`;
-  statConfidence.className = 'stat-card__value ' +
-    (conf >= 80 ? 'green' : conf >= 50 ? 'amber' : 'red');
-
-  confidenceBar.style.width = `${conf}%`;
-  confidenceBar.className = 'confidence-bar__fill ' +
-    (conf >= 80 ? 'high' : conf >= 50 ? 'medium' : 'low');
 
   // Turnaround Latency Card
   const arrivalTime = data.rfq_a || (rfqAInput?.value) || '16:54:31';
@@ -4100,34 +4091,19 @@ function renderApprovedSidebar() {
     const item = state.approvedCPs[cp];
     const div = document.createElement('div');
     div.className = 'history-item';
-    if (state.session?.structure_schema_version === 2) {
-      const arrival = item.rfq_a || item.first_quoted_at?.slice(11, 19) || '—';
-      div.innerHTML = `<button type="button" class="history-item__left history-item__open"><span class="history-item__cp">${escHtml(cp)}</span><span class="history-item__info">${(item.quotes || []).length}/${state.session.requested_structures.length} quotes</span></button><span class="history-item__time font-mono">${escHtml(arrival)}</span>`;
-      div.querySelector('button').addEventListener('click', () => handleLoadApprovedCP(cp));
-      if (!state.isViewer) {
-        const remove = document.createElement('button');
-        remove.type = 'button'; remove.className = 'history-item__remove';
-        remove.textContent = '✕'; remove.setAttribute('aria-label', `Remove ${cp} quotes from RFQ`);
-        remove.disabled = true;
-        remove.title = 'Flexible quote removal is not supported by the current revision API';
-        div.appendChild(remove);
-      }
-      historyList.appendChild(div);
-      return;
-    }
-    const currentTime = item.rfq_a ? formatTimeString(item.rfq_a) : '00:00:00';
+    const currentTime = item.rfq_a ? formatTimeString(item.rfq_a) : (item.first_quoted_at?.slice(11, 19) || '00:00:00');
 
     div.innerHTML = `
-      <div class="history-item__left" title="Click to view/edit quotes" style="cursor:pointer; flex:1;">
+      <button type="button" class="history-item__left history-item__open" title="Approved · click to review quotes">
         <span class="history-item__cp" style="font-weight:700;">${escHtml(cp)}</span>
         <span class="history-item__info" style="font-size:11px; color:var(--text-muted); margin-left:6px;">
           ${item.quotes ? item.quotes.length : 0} quotes
         </span>
-      </div>
+      </button>
       <div class="history-item__time-wrap" title="Directly edit arrival timestamp (HH:MM:SS)">
         <input type="text" class="history-item__time-input font-mono" value="${escHtml(currentTime)}" placeholder="HH:MM:SS" data-cp="${escHtml(cp)}" aria-label="Arrival timestamp for ${escHtml(cp)}">
       </div>
-      <button class="history-item__remove" title="Remove ${escHtml(cp)} from RFQ" data-cp="${escHtml(cp)}">✕</button>
+      <button class="history-item__remove" title="Remove ${escHtml(cp)} from RFQ" aria-label="Remove ${escHtml(cp)} from RFQ" data-cp="${escHtml(cp)}">✕</button>
     `;
 
     // Click left to inspect/load into parser
@@ -4137,6 +4113,8 @@ function renderApprovedSidebar() {
 
     // Time input direct edit
     const timeInput = div.querySelector('.history-item__time-input');
+    timeInput.disabled = Boolean(state.isViewer);
+    div.querySelector('.history-item__remove').disabled = Boolean(state.isViewer);
     let lastCommittedTime = currentTime;
 
     const commitTimeChange = () => {
@@ -4201,8 +4179,11 @@ async function handleUpdateCPTime(cpName, rawTime, inputEl) {
     if (state.currentParseResult && state.currentParseResult.cp_name.toUpperCase() === key) {
       state.currentParseResult.rfq_a = data.rfq_a;
       if (statTurnaround) {
-        statTurnaround.textContent = data.rfq_a;
+        statTurnaround.textContent = calcLatency(state.session.rfq_t, data.rfq_a);
       }
+    }
+    if (state.session?.structure_schema_version === 2 && cpSelect?.value.toUpperCase() === key) {
+      handleLoadApprovedCP(cpName);
     }
 
     showToast(`✓ Updated ${cpName} arrival time to ${data.rfq_a}`, 'success');
@@ -4277,12 +4258,21 @@ function handleLoadApprovedCP(cpName) {
     exactParseRequest++;
     state.currentParseResult = null;
     showExactReviewPanel();
-    RFQFlexibleQuotes.saved(item, state.session, {edit: state.isViewer ? null : () => {
-      pasteArea.value = item.raw_text || '';
-      parseBtn.disabled = !pasteArea.value.trim();
-      if (pasteArea.value.trim()) handleParse();
-      else pasteArea.focus();
-    }});
+    RFQFlexibleQuotes.saved(item, state.session, {latency: calcLatency(state.session.rfq_t, item.rfq_a),
+      update: state.isViewer ? null : async edits => {
+        const res = await rfqFetch('/api/exact-quote-update', {method:'POST',
+          headers:{'Content-Type':'application/json'}, body:JSON.stringify({cp_name:cpName, edits})});
+        const saved = await res.json();
+        if (!res.ok || saved.error) throw new Error(saved.error || 'Quote update failed');
+        state.approvedCPs[saved.cp_name] = saved.response;
+        renderApprovedSidebar();
+        handleLoadApprovedCP(saved.cp_name);
+        state.lastSummaryData = null;
+        state.analyticsData = null;
+        await loadSessionList();
+        window.dispatchEvent(new CustomEvent('rfq:session-updated', {detail:{source:'flexible-quotes', cp_name:saved.cp_name}}));
+        showToast(`Updated and re-approved ${edits.length} quote(s) for ${saved.cp_name}`, 'success');
+      }});
     return;
   }
 
