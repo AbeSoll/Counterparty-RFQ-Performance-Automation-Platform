@@ -7928,17 +7928,17 @@ dialog.cp-dialog::backdrop {
 .flex-review-heading, .flex-review-toolbar { display: flex; gap: 12px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .flex-review-heading h3 { margin: 0; font-size: 15px; }
 .flex-review-heading p, .flex-review-footnote { color: var(--text-muted); font-size: 12px; margin: 6px 0; }
-.flex-review-table { overflow: auto; max-height: 58vh; border: 1px solid var(--border-subtle); border-radius: 8px; margin-bottom: 12px; }
+.flex-review-table { overflow: auto; max-height: 58vh; border-radius: 0 0 8px 8px; }
 .flex-review-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12px; }
-.flex-review-table th { position: sticky; top: 0; background: var(--bg-card, #142030); z-index: 1; }
+.flex-review-table th { position: sticky; top: 0; background: var(--bg-card, #142030); z-index: 1; text-transform: uppercase; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--text-muted); }
 .flex-review-table th, .flex-review-table td { padding: 10px 8px; text-align: left; border-bottom: 1px solid var(--border-subtle); }
 .flex-review-table input[data-price] { width: 82px; text-align: right; font-variant-numeric: tabular-nums; }
 .flex-review-table select[data-structure] { min-width: 200px; }
 .flex-review-table input.is-modified { border-color: var(--amber); background: color-mix(in srgb, var(--amber) 12%, var(--bg-card)); }
 .flex-change-confirm { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .flex-review-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg-card); z-index: 2; }
-#flexQuoteReview { min-width: 0; min-height: 0; padding-bottom: 24px; }
-.flex-quote-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; margin-bottom: 20px; }
+#flexQuoteReview { min-width: 0; min-height: 0; padding-bottom: 24px; overflow-y: auto; }
+.flex-quote-metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
 .flex-quote-metrics .stat-card__value { font-size: 20px; }
 .flex-net, .matrix-net-val { font-weight: 700; font-variant-numeric: tabular-nums; }
 .quote-legs { font-size: 11px; margin-top: 4px; white-space: nowrap; }
@@ -7953,8 +7953,7 @@ dialog.cp-dialog::backdrop {
 .flex-review-source { padding: 10px 0; font-size: 12px; }
 .flex-review-source summary { cursor: pointer; }
 .flex-review-source pre { overflow: auto; max-height: 250px; padding: 12px; background: var(--bg-card); white-space: pre-wrap; overflow-wrap: anywhere; }
-.flex-review-note { display: grid; gap: 6px; font-size: 12px; margin: 12px 0; }
-.flex-review-confirm { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; }
+.flex-review-confirm { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; margin: 12px 0; }
 .flex-review-error { color: var(--danger, #ef4444); font-size: 13px; }
 .flex-quote-review :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (max-width: 760px) { .flex-review-table { max-height: 52vh; } }

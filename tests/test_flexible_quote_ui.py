@@ -21,7 +21,9 @@ ctx.window.RFQFlexibleQuotes.saved(record, session);
 assert.equal(JSON.stringify(record), before);
 assert(panel.innerHTML.includes('<th>Net</th>'));
 assert(!/VOL %|Supplied net|Calculated from legs/.test(panel.innerHTML));
-assert.equal((panel.innerHTML.match(/stat-card__label/g)||[]).length,5);
+assert.equal((panel.innerHTML.match(/stat-card__label/g)||[]).length,3);
+assert(panel.innerHTML.includes('Approved'));
+assert(!panel.innerHTML.includes('Turnaround Latency'));
 assert(panel.innerHTML.includes('Net derived from reviewed leg prices'));
 assert(panel.innerHTML.includes('Saved source evidence'));
 '''

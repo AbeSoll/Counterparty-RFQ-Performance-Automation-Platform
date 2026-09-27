@@ -9,10 +9,9 @@ window.RFQFlexibleQuotes = (() => {
   function metrics(data, session, saved = false) {
     const count = saved ? data.quotes.length : new Set(data.candidates.filter(c => c.mapping_status === 'matched' && !c.conflict).map(c => c.structure_id)).size;
     const total = session.requested_structures.length;
-    const confidence = typeof data.confidence === 'number' ? `${Math.round(data.confidence * 100)}%` : '—';
     const cells = [['Counterparty', data.cp_name], ['Direct Coverage', `${count}/${total}`],
-      ['Confidence', confidence], ['Review Status', saved ? 'Approved' : 'Review required'], ['Turnaround Latency', '—']];
-    return `<div class="stats-row flex-quote-metrics">${cells.map(([label, value]) => `<div class="stat-card"><div class="stat-card__label">${label}</div><div class="stat-card__value" title="${value === '—' ? 'Not provided by this response' : escape(value)}">${escape(value)}</div></div>`).join('')}</div>`;
+      ['Review Status', saved ? 'Approved' : 'Review required']];
+    return `<div class="stats-row flex-quote-metrics">${cells.map(([label, value]) => `<div class="stat-card"><div class="stat-card__label">${label}</div><div class="stat-card__value" title="${escape(value)}">${escape(value)}</div></div>`).join('')}</div>`;
   }
 
   // Exact decimal preview only; the backend remains authoritative on approval.
@@ -118,21 +117,22 @@ window.RFQFlexibleQuotes = (() => {
     context = options;
     const panel = root();
     panel.hidden = false;
-    panel.innerHTML = `${metrics(data, options.session)}<div class="flex-review-heading"><div><h3>${escape(data.cp_name)} · Review quotes</h3>
-      <p>USD/bbl · Buy − sell = net · Leg prices optional</p></div><span data-count role="status"></span></div>
-      <div class="flex-review-table" tabindex="0" aria-label="Exact-strike quote review table"><table><thead><tr><th>Use</th><th>Delivery period · strikes</th>
-      <th>Net</th><th>Buy leg</th><th>Sell leg</th><th>Swap ref</th><th>Source</th><th>Confirm changes</th></tr></thead><tbody></tbody></table></div>
+    panel.innerHTML = `${metrics(data, options.session)}
+      <div class="table-container" style="margin-bottom:16px;">
+        <div class="table-header"><div><div class="table-header__title">${escape(data.cp_name)} · Review Quotes</div>
+          <div class="table-header__sub">USD/bbl · Buy − sell = net · Leg prices optional</div></div>
+          <div class="table-header__tag" data-count role="status"></div></div>
+        <div class="flex-review-table" tabindex="0" aria-label="Exact-strike quote review table"><table><thead><tr><th>Use</th><th>Delivery period · strikes</th>
+          <th>Net</th><th>Buy leg</th><th>Sell leg</th><th>Swap ref</th><th>Source</th><th>Confirm</th></tr></thead><tbody></tbody></table></div>
+      </div>
       <div class="flex-review-toolbar"><button type="button" class="btn btn-secondary" data-manual>Add manual mapping</button>
       <label>Show period <select data-period aria-label="Filter review by period"><option value="">All periods</option>${options.session.delivery_periods.map(p => `<option value="${escape(p.period_id)}">${escape(p.label)}</option>`).join('')}</select></label></div>
       <details class="flex-review-source"><summary>Original message & unmapped text (${data.unmapped_lines.length})</summary>
-      <p>Source is unchanged. *Each block keeps its message clock using the RFQ date in MYT; confirm against the chat. Message time is not benchmark valuation time.</p>
       <pre>${data.source_lines.map(l => `${l.line}: ${escape(l.text)}`).join('\n')}</pre>
       ${data.unmapped_lines.length ? `<p>Inspect unmapped lines: ${data.unmapped_lines.map(l => l.source_line).join(', ')}. Use manual mapping only when the meaning is confirmed.</p>` : ''}</details>
-      <label class="flex-review-note">Review note<textarea data-note rows="2" maxlength="2000" placeholder="Explain partial coverage, omitted text or excluded alternatives"></textarea></label>
       <label class="flex-review-confirm"><input type="checkbox" data-confirm> I checked the selected structures, USD/bbl units, quote time and terms against the original message.</label>
       <p class="flex-review-error" data-error role="alert"></p>
-      <div class="flex-review-actions"><button type="button" class="btn btn-primary" data-save disabled>Approve selected quotes</button></div>
-      <p class="flex-review-footnote">Approvals are not executions. Confirm any corrections or replacements before saving.</p>`;
+      <div class="flex-review-actions"><button type="button" class="btn btn-primary" data-save disabled style="flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:700;">✓ Approve selected quotes</button></div>`;
     const tbody = panel.querySelector('tbody');
     data.candidates.forEach(c => tbody.appendChild(row(c)));
     if (!data.candidates.length) tbody.appendChild(row({}, true));
@@ -172,13 +172,13 @@ window.RFQFlexibleQuotes = (() => {
         await options.approve({cp_name: data.cp_name, parse_id: data.parse_id,
           rfq_id: data.rfq_id, rfq_revision: data.rfq_revision,
           terms_confirmed: panel.querySelector('[data-confirm]').checked,
-          review_note: panel.querySelector('[data-note]').value, selections: selections()});
+          review_note: '', selections: selections()});
       } catch (err) {
         error.textContent = err.message;
         updateCount();
       }
     });
-    if (options.readOnly) panel.querySelectorAll('input, textarea, button').forEach(el => el.disabled = true);
+    if (options.readOnly) panel.querySelectorAll('input, select, button').forEach(el => el.disabled = true);
     updateCount();
   }
 
@@ -188,22 +188,32 @@ window.RFQFlexibleQuotes = (() => {
     panel.hidden = false;
     const structures = new Map(session.requested_structures.map(s => [s.structure_id, s]));
     const periods = new Map(session.delivery_periods.map(p => [p.period_id, p]));
-    panel.innerHTML = `${metrics(record, session, true)}<div class="flex-review-heading"><h3>${escape(record.cp_name)} · Saved quotes</h3><span>${record.quotes.length} / ${session.requested_structures.length} requested</span></div>
-      <div class="flex-review-table" tabindex="0"><table><thead><tr><th>Period · strikes</th><th>Net</th><th>Buy leg</th><th>Sell leg</th><th>Swap ref</th><th>Message time</th><th>Status</th></tr></thead><tbody>${record.quotes.map(q => {
-        const s = structures.get(q.structure_id);
-        const calculated = q.net_basis === 'derived_from_legs';
-        const net = q.effective_net ?? q.net_premium;
-        const basis = calculated ? 'Net derived from reviewed leg prices' : 'Net recorded from source';
-        return `<tr><td>${escape(periods.get(s?.period_id)?.label)} · ${escape(s?.buy_put_strike)}/${escape(s?.sell_put_strike)}</td><td class="flex-net" title="${basis}">${escape(net ?? '—')}${q.arithmetic_status === 'mismatch' ? '<small class="quote-net--warning">Net differs</small>' : ''}</td>${fields.slice(1).map(f => {
-          const val = q[f];
-          return `<td>${escape(val ?? '—')}</td>`;
-        }).join('')}<td>${escape(q.quoted_at ? q.quoted_at.slice(11, 19) + ' MYT' : '—')}</td><td>${escape(q.review_status)}</td></tr>`;
-      }).join('')}</tbody></table></div><p class="flex-review-footnote">USD/bbl · ${escape(record.response_coverage || 'Saved response')}. Parse a new response to add or revise quotes; earlier evidence is retained.</p>
-      <details class="flex-review-source"><summary>Saved source evidence</summary>${(record.source_messages || [{raw_text: record.raw_text}]).map(m => `<p>${escape(m.reviewed_at || '')} · ${escape(m.review_note || '')}</p><pre>${escape(m.raw_text)}</pre>`).join('')}</details>`;
+    panel.innerHTML = `${metrics(record, session, true)}
+      <div class="table-container" style="margin-bottom:16px;">
+        <div class="table-header"><div><div class="table-header__title">${escape(record.cp_name)} · Saved Quotes</div>
+          <div class="table-header__sub">USD/bbl · ${escape(record.response_coverage || 'Saved response')}</div></div>
+          <div class="table-header__tag">${record.quotes.length} / ${session.requested_structures.length} quotes</div></div>
+        <div class="flex-review-table" tabindex="0"><table><thead><tr><th>Period · Strikes</th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Message Time</th><th>Status</th></tr></thead><tbody>${record.quotes.map(q => {
+          const s = structures.get(q.structure_id);
+          const calculated = q.net_basis === 'derived_from_legs';
+          const net = q.effective_net ?? q.net_premium;
+          const basis = calculated ? 'Net derived from reviewed leg prices' : 'Net recorded from source';
+          return `<tr><td>${escape(periods.get(s?.period_id)?.label)} · ${escape(s?.buy_put_strike)}/${escape(s?.sell_put_strike)}</td><td class="flex-net" title="${basis}">${escape(net ?? '—')}${q.arithmetic_status === 'mismatch' ? '<small class="quote-net--warning">Net differs</small>' : ''}</td>${fields.slice(1).map(f => {
+            const val = q[f];
+            return `<td>${escape(val ?? '—')}</td>`;
+          }).join('')}<td>${escape(q.quoted_at ? q.quoted_at.slice(11, 19) + ' MYT' : '—')}</td><td>${escape(q.review_status)}</td></tr>`;
+        }).join('')}</tbody></table></div>
+      </div>
+      <div class="approval-status is-ready" style="margin-bottom:16px;">
+        <div class="approval-status__title">Approved & Verified</div>
+        <ul class="approval-status__reasons"><li>This counterparty's quotes have been reviewed and approved for the active RFQ.</li></ul>
+      </div>
+      <details class="flex-review-source"><summary>Saved source evidence</summary>${(record.source_messages || [{raw_text: record.raw_text}]).map(m => `<pre>${escape(m.raw_text)}</pre>`).join('')}</details>`;
     if (options.edit) {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'btn btn-primary';
-      button.textContent = 'Edit / Re-approve'; button.onclick = options.edit;
+      button.style.cssText = 'flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:700;';
+      button.textContent = `✓ Update / Re-approve for ${record.cp_name}`; button.onclick = options.edit;
       panel.appendChild(button);
     }
   }
