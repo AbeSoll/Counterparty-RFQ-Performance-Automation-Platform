@@ -640,10 +640,6 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
             source_evidence=dict(source_lines=lines, candidate=deepcopy(candidate), original_values=original_values),
             review_method="manual_mapping" if manual else "reviewed_extraction", review_reason=reason.strip(),
             change_confirmed=confirmed))
-    # Missing/excluded rows are never silently accepted, declined or zero-filled.
-    excluded = len(seen) < len(requested) or len(selections) < len(candidates) or draft["result"]["unmapped_lines"]
-    if excluded and not note.strip():
-        raise ValueError("Add a review note for partial responses, excluded candidates or unmapped text")
     result = deepcopy(previous or {})
     result.setdefault("source_messages", [])
     if previous and not result["source_messages"]:

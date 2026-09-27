@@ -60,3 +60,23 @@ console.log('Exact decimal UI preview assertions passed');
         result = subprocess.run(['node', '-e', script, str(Path(__file__).resolve().parents[1] / 'web/flexible_quotes.js')],
                                 capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_render_table_matches_standard_mode_without_use_or_confirm_columns(self):
+        script = r'''
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const panel = {innerHTML:'', replaceChildren(){this.innerHTML='';}, querySelector(){return {appendChild(){}, querySelectorAll(){return [];}, addEventListener(){}};}, querySelectorAll(){return [];}};
+const ctx = {window:{}, document:{getElementById(){return panel;}, createElement(){return {dataset:{}, appendChild(){}, querySelector(){return {textContent:'', title:''};}, querySelectorAll(){return [];}};}}};
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
+const data = {cp_name:'ANZ', candidates:[{candidate_id:'c1', structure_id:'s1', mapping_status:'matched', conflict:false, warnings:[], source_lines:[7], period_label:"2H'27", buy_put_strike:'87', sell_put_strike:'77', values:{net_premium:'5.9'}}], source_lines:[{line:7, text:"2H27 87/77 5.9"}], unmapped_lines:[], expected_count:1};
+const options = {session:{requested_structures:[{structure_id:'s1', period_id:'p1', buy_put_strike:'87', sell_put_strike:'77'}], delivery_periods:[{period_id:'p1', label:"2H'27"}]}, approve(){}};
+ctx.window.RFQFlexibleQuotes.render(data, options);
+assert(!panel.innerHTML.includes('<th>Use</th>'), 'Should not contain Use column header');
+assert(!panel.innerHTML.includes('<th>Confirm</th>'), 'Should not contain Confirm column header');
+assert(panel.innerHTML.includes('matrix-table-wrap parser-table-scroll'), 'Should use standard table scroll wrapper');
+assert(panel.innerHTML.includes('Delivery Period · Strikes'), 'Should have standard title-cased header');
+console.log('Flexi render parity assertions passed');
+'''
+        result = subprocess.run(['node', '-e', script, str(Path(__file__).resolve().parents[1] / 'web/flexible_quotes.js')],
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+

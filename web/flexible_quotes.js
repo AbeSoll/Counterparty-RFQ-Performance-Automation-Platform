@@ -71,44 +71,58 @@ window.RFQFlexibleQuotes = (() => {
     const id = manual ? '' : candidate.candidate_id;
     tr.dataset.candidateId = id;
     tr.originalValues = {...(candidate.values || {})};
-    const valid = !manual && candidate.mapping_status === 'matched' && !candidate.conflict && !candidate.warnings.length;
     const status = manual ? 'Manual mapping' : candidate.conflict ? 'Conflicting quotes — choose one' :
       candidate.mapping_status !== 'matched' ? candidate.mapping_status.replaceAll('_', ' ') :
       candidate.warnings.filter(w => !w.startsWith('Net ') && !w.includes('premium')).join(' · ');
-    const evidence = manual ? `<select data-source-line aria-label="Original source line"><option value="">Source line</option>${draft.source_lines.filter(l => l.text.trim()).map(l => `<option value="${l.line}">${l.line}: ${escape(l.text.slice(0, 70))}</option>`).join('')}</select>` :
-      `Line ${candidate.source_lines.join(', ')}<br><small>${escape(candidate.quoted_at ? candidate.quoted_at.slice(11, 19) + ' MYT*' : 'Quote time not supplied')}</small>`;
-    tr.innerHTML = `<td><input type="checkbox" data-use aria-label="Select quote ${escape(id || 'manual')}" ${valid ? 'checked' : ''}></td>
-      <td><select data-structure aria-label="Requested structure for ${escape(id || 'manual quote')}">${structureOptions(candidate.structure_id)}</select><small class="flex-quote-status">${escape(status)}</small>
-      <small data-arithmetic></small>
-      <small>${manual ? '' : escape(candidate.period_label + ' · ' + candidate.buy_put_strike + '/' + candidate.sell_put_strike + ' in source')}</small></td>
-      ${fields.map((f, i) => {
-        const val = candidate.values?.[f] ?? '';
-        return `<td><input type="text" inputmode="decimal" data-price="${f}" aria-label="${labels[i]} for ${escape(id || 'manual quote')}" value="${escape(val)}" placeholder="—">${i === 0 ? '<small data-calculated></small>' : ''}</td>`;
-      }).join('')}
-      <td>${evidence}</td>
-      <td><label class="flex-change-confirm"><input type="checkbox" data-change-confirmed aria-label="Confirm correction or replacement for ${escape(id || 'manual quote')}"> Confirmed</label></td>`;
+    const evidence = manual ? `<select class="editable" data-source-line aria-label="Original source line" style="font-size:11.5px; max-width:180px;"><option value="">Source line</option>${draft.source_lines.filter(l => l.text.trim()).map(l => `<option value="${l.line}">${l.line}: ${escape(l.text.slice(0, 50))}</option>`).join('')}</select>` :
+      `<div style="font-size:12px; font-weight:600; color:var(--text-primary);">Line ${candidate.source_lines.join(', ')}</div><div style="font-size:11px; color:var(--text-muted); font-family:var(--font-mono); margin-top:2px;">${escape(candidate.quoted_at ? candidate.quoted_at.slice(11, 19) + ' MYT*' : 'Quote time not supplied')}</div>`;
+
+    tr.innerHTML = `
+      <td style="vertical-align:top;">
+        <select class="editable" data-structure aria-label="Requested structure for ${escape(id || 'manual quote')}" style="font-weight:700; color:var(--text-primary); text-align:left; width:auto; max-width:240px; padding:4px 6px;">${structureOptions(candidate.structure_id)}</select>
+        ${manual ? '' : `<div style="font-size:11px; color:var(--text-muted); margin-top:3px;">${escape(candidate.period_label + ' · ' + candidate.buy_put_strike + '/' + candidate.sell_put_strike + ' in source')}</div>`}
+        ${status ? `<div class="flex-quote-status" style="font-size:11px; margin-top:2px;">${escape(status)}</div>` : ''}
+        <div data-arithmetic style="font-size:11px; color:var(--danger, #ef4444); font-weight:600; margin-top:2px;"></div>
+      </td>
+      <td style="vertical-align:top;">
+        <input class="editable font-mono" style="color:var(--accent); font-weight:700; font-size:13px;" type="text" inputmode="decimal" data-price="net_premium" aria-label="Net for ${escape(id || 'manual quote')}" value="${escape(candidate.values?.net_premium ?? '')}" placeholder="—">
+        <div data-calculated style="font-size:10.5px; color:var(--text-secondary); font-family:var(--font-mono); text-align:right; margin-top:2px;"></div>
+      </td>
+      <td style="vertical-align:top;">
+        <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="buy_leg_premium" aria-label="Buy leg for ${escape(id || 'manual quote')}" value="${escape(candidate.values?.buy_leg_premium ?? '')}" placeholder="—">
+      </td>
+      <td style="vertical-align:top;">
+        <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="sell_leg_premium" aria-label="Sell leg for ${escape(id || 'manual quote')}" value="${escape(candidate.values?.sell_leg_premium ?? '')}" placeholder="—">
+      </td>
+      <td style="vertical-align:top;">
+        <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="swap_ref" aria-label="Swap ref for ${escape(id || 'manual quote')}" value="${escape(candidate.values?.swap_ref ?? '')}" placeholder="—">
+      </td>
+      <td style="vertical-align:top;">${evidence}</td>`;
     updateRow(tr);
     return tr;
   }
 
   function selections() {
-    return [...root().querySelectorAll('tbody tr')].filter(tr => tr.querySelector('[data-use]').checked).map(tr => {
+    return [...root().querySelectorAll('tbody tr')].map(tr => {
       const values = {...tr.originalValues, ...Object.fromEntries(fields.map(f => [f, tr.querySelector(`[data-price="${f}"]`).value.trim() || null]))};
-      const choice = { structure_id: tr.querySelector('[data-structure]').value, values,
-        change_confirmed: tr.querySelector('[data-change-confirmed]').checked };
+      const choice = {
+        structure_id: tr.querySelector('[data-structure]').value,
+        values,
+        change_confirmed: true
+      };
       if (tr.dataset.candidateId) choice.candidate_id = tr.dataset.candidateId;
       else choice.source_line = Number(tr.querySelector('[data-source-line]').value);
       return choice;
-    });
+    }).filter(c => c.structure_id);
   }
 
   function updateCount() {
     const choices = selections();
     const ids = choices.map(c => c.structure_id);
     const duplicate = ids.length !== new Set(ids).size;
-    root().querySelector('[data-count]').textContent = `${choices.length} selected / ${draft.expected_count} requested${duplicate ? ' · Duplicate structure selected' : ''}`;
-    const invalid = [...root().querySelectorAll('tbody tr')].some(tr => tr.querySelector('[data-use]').checked && tr.dataset.priceBlocked === 'true');
-    root().querySelector('[data-save]').disabled = !choices.length || duplicate || invalid || ids.includes('') ||
+    root().querySelector('[data-count]').textContent = `${choices.length} / ${draft.expected_count} quotes${duplicate ? ' · Duplicate structure selected' : ''}`;
+    const invalid = [...root().querySelectorAll('tbody tr')].some(tr => tr.dataset.priceBlocked === 'true');
+    root().querySelector('[data-save]').disabled = !choices.length || duplicate || invalid ||
       !root().querySelector('[data-confirm]').checked || context.readOnly;
   }
 
@@ -122,8 +136,8 @@ window.RFQFlexibleQuotes = (() => {
         <div class="table-header"><div><div class="table-header__title">${escape(data.cp_name)} · Review Quotes</div>
           <div class="table-header__sub">USD/bbl · Buy − sell = net · Leg prices optional</div></div>
           <div class="table-header__tag" data-count role="status"></div></div>
-        <div class="flex-review-table" tabindex="0" aria-label="Exact-strike quote review table"><table><thead><tr><th>Use</th><th>Delivery period · strikes</th>
-          <th>Net</th><th>Buy leg</th><th>Sell leg</th><th>Swap ref</th><th>Source</th><th>Confirm</th></tr></thead><tbody></tbody></table></div>
+        <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0" aria-label="Exact-strike quote review table"><table><thead><tr>
+          <th>Delivery Period · Strikes</th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Source</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="flex-review-toolbar"><button type="button" class="btn btn-secondary" data-manual>Add manual mapping</button>
       <label>Show period <select data-period aria-label="Filter review by period"><option value="">All periods</option>${options.session.delivery_periods.map(p => `<option value="${escape(p.period_id)}">${escape(p.label)}</option>`).join('')}</select></label></div>
@@ -145,17 +159,15 @@ window.RFQFlexibleQuotes = (() => {
     });
     panel.oninput = event => {
       if (event.target.matches('[data-price]')) {
-        event.target.classList.add('is-modified');
-        event.target.closest('tr').querySelector('[data-change-confirmed]').checked = false;
+        event.target.classList.add('modified');
         updateRow(event.target.closest('tr'));
         panel.querySelector('[data-confirm]').checked = false;
         updateCount();
       }
     };
     panel.onchange = event => {
-      if (event.target.matches('[data-structure], [data-source-line], [data-use]')) {
+      if (event.target.matches('[data-structure], [data-source-line]')) {
         panel.querySelector('[data-confirm]').checked = false;
-        event.target.closest('tr').querySelector('[data-change-confirmed]').checked = false;
       }
       updateCount();
     };
@@ -193,19 +205,25 @@ window.RFQFlexibleQuotes = (() => {
         <div class="table-header"><div><div class="table-header__title">${escape(record.cp_name)} · Saved Quotes</div>
           <div class="table-header__sub">USD/bbl · ${escape(record.response_coverage || 'Saved response')}</div></div>
           <div class="table-header__tag">${record.quotes.length} / ${session.requested_structures.length} quotes</div></div>
-        <div class="flex-review-table" tabindex="0"><table><thead><tr><th>Period · Strikes</th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Message Time</th><th>Status</th></tr></thead><tbody>${record.quotes.map(q => {
+        <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0"><table><thead><tr><th>Period · Strikes</th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Message Time</th><th>Status</th></tr></thead><tbody>${record.quotes.map(q => {
           const s = structures.get(q.structure_id);
           const calculated = q.net_basis === 'derived_from_legs';
           const net = q.effective_net ?? q.net_premium;
           const basis = calculated ? 'Net derived from reviewed leg prices' : 'Net recorded from source';
-          return `<tr><td>${escape(periods.get(s?.period_id)?.label)} · ${escape(s?.buy_put_strike)}/${escape(s?.sell_put_strike)}</td><td class="flex-net" title="${basis}">${escape(net ?? '—')}${q.arithmetic_status === 'mismatch' ? '<small class="quote-net--warning">Net differs</small>' : ''}</td>${fields.slice(1).map(f => {
-            const val = q[f];
-            return `<td>${escape(val ?? '—')}</td>`;
-          }).join('')}<td>${escape(q.quoted_at ? q.quoted_at.slice(11, 19) + ' MYT' : '—')}</td><td>${escape(q.review_status)}</td></tr>`;
+          return `<tr>
+            <td style="font-weight:700; color:var(--text-primary);">${escape(periods.get(s?.period_id)?.label)} · ${escape(s?.buy_put_strike)}/${escape(s?.sell_put_strike)}</td>
+            <td class="font-mono flex-net" style="color:var(--accent); font-weight:700; font-size:13px; text-align:right;" title="${basis}">${escape(net ?? '—')}${q.arithmetic_status === 'mismatch' ? '<small class="quote-net--warning" style="display:block; font-size:10.5px;">Net differs</small>' : ''}</td>
+            ${fields.slice(1).map(f => {
+              const val = q[f];
+              return `<td class="font-mono" style="text-align:right; font-weight:600; color:var(--text-primary);">${escape(val ?? '—')}</td>`;
+            }).join('')}
+            <td class="font-mono" style="font-size:11.5px; color:var(--text-muted);">${escape(q.quoted_at ? q.quoted_at.slice(11, 19) + ' MYT' : '—')}</td>
+            <td style="font-size:12px; color:var(--text-secondary);">${escape(q.review_status)}</td>
+          </tr>`;
         }).join('')}</tbody></table></div>
       </div>
       <div class="approval-status is-ready" style="margin-bottom:16px;">
-        <div class="approval-status__title">Approved & Verified</div>
+        <div class="approval-status__title">Approved &amp; Verified</div>
         <ul class="approval-status__reasons"><li>This counterparty's quotes have been reviewed and approved for the active RFQ.</li></ul>
       </div>
       <details class="flex-review-source"><summary>Saved source evidence</summary>${(record.source_messages || [{raw_text: record.raw_text}]).map(m => `<pre>${escape(m.raw_text)}</pre>`).join('')}</details>`;

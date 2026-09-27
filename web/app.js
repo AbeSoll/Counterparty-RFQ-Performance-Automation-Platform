@@ -2044,7 +2044,7 @@ function updatePlanningModeUI() {
 
   if (planningParserBanner) {
     if (isV2) {
-      planningParserBanner.style.display = 'flex';
+      planningParserBanner.style.display = 'none';
       planningParserBanner.innerHTML = `
         <div class="planning-mode-banner__icon">📋</div>
         <div class="planning-mode-banner__content">
