@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.28.2';
+const FRONTEND_VERSION = '2026.09.28.3';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -2888,6 +2888,9 @@ function formatTimeString(val) {
   const isoMatch = s.match(/T(\d{2}:\d{2}(?::\d{2})?)/);
   if (isoMatch) return formatTimeString(isoMatch[1]);
 
+  const clockMatch = s.match(/(?:T|\s|^)(\d{1,2}:\d{2}(?::\d{2})?)/);
+  if (clockMatch && clockMatch[1] !== s) return formatTimeString(clockMatch[1]);
+
   // Already in HH:MM:SS or H:MM:SS
   if (/^\d{1,2}:\d{2}:\d{2}$/.test(s)) {
     const parts = s.split(':');
@@ -2995,10 +2998,11 @@ function captureBbgDraft() {
     });
     bbgDraft.rows[tr.dataset.key] = BloombergReview.editedRow(bbgDraft.baseline[tr.dataset.key], values);
     const item = bbgDraft.rows[tr.dataset.key];
+    const isSaved = Boolean(bbgDraft.baseline[tr.dataset.key]?.premium && item.source !== 'MANUAL_EDIT');
     const status = tr.querySelector('.status-indicator');
     if (status) {
-      status.textContent = bbgRowStatus(item);
-      status.classList.toggle('bbg-status-badge--saved', !!bbgDraft.baseline[tr.dataset.key]?.premium && item.source !== 'MANUAL_EDIT');
+      status.textContent = bbgRowStatus(item, isSaved);
+      status.classList.toggle('bbg-status-badge--saved', isSaved);
     }
   });
   bbgTableVersion++;
@@ -3010,10 +3014,11 @@ function captureBbgDraft() {
   if (status) status.textContent = 'Unsaved benchmark draft. Review all values, then save.';
 }
 
-function bbgRowStatus(item) {
+function bbgRowStatus(item, isSaved = false) {
   if (item.source === 'MANUAL_EDIT') return 'REVIEW';
   if (item.source === 'SCREEN_AUTOMATION') return item.validation_status === 'ready' ? 'CAPTURED' : 'INCOMPLETE';
   if (item.source === 'MANUAL') return 'MANUAL';
+  if (isSaved) return 'MANUAL';
   return BloombergReview.valueText(item.premium).trim() ? 'DRAFT' : 'NOT SAVED';
 }
 
@@ -3052,17 +3057,21 @@ function renderBbgTable() {
     tr.dataset.key = key;
     tr.dataset.tenor = t;
     tr.dataset.band = b;
+    const rawTs = saved.timestamp;
+    const clockVal = String(rawTs ?? '').match(/(?:T|\s|^)(\d{2}:\d{2}:\d{2})/)?.[1]
+      || (rawTs && /^\d{1,2}:\d{2}$/.test(String(rawTs).trim()) ? `${String(rawTs).trim().padStart(5, '0')}:00` : '')
+      || (rawTs ? RFQDates.time(rawTs, '') : '');
     tr.innerHTML = `
-      <td style="font-weight:700; color:var(--text-primary);">${escHtml(t)}</td>
-      <td><span class="band-tag ${bandClass}">${escHtml(b)}</span></td>
-      <td><input class="input-field bbg-cell" style="width:95px;" type="text" inputmode="decimal" data-field="atm_strike" value="${value('atm_strike')}" placeholder="e.g. 74.715"></td>
-      <td><input class="input-field bbg-cell" style="width:85px;" type="text" inputmode="decimal" data-field="upper_avg_vol" value="${value('upper_avg_vol')}" placeholder="e.g. 32.5%"></td>
-      <td><input class="input-field bbg-cell" style="width:95px;" type="text" inputmode="decimal" data-field="lower_strike" value="${value('lower_strike')}" placeholder="e.g. 69.715"></td>
-      <td><input class="input-field bbg-cell" style="width:85px;" type="text" inputmode="decimal" data-field="lower_avg_vol" value="${value('lower_avg_vol')}" placeholder="e.g. 33.1%"></td>
-      <td><input class="input-field bbg-cell" style="width:95px; font-weight:700; color:var(--accent);" type="text" inputmode="decimal" data-field="premium" value="${value('premium')}" placeholder="e.g. 2.54"></td>
-      <td><input class="input-field bbg-cell" style="width:95px;" type="text" inputmode="decimal" data-field="swap_ref" value="${value('swap_ref')}" placeholder="e.g. 74.715"></td>
-      <td><input class="input-field bbg-cell font-mono" style="width:200px;" type="text" data-field="timestamp" value="${escHtml(RFQDates.dateTime(saved.timestamp, '').replace(/ MYT$/, ''))}" title="Malaysia time (UTC+08:00). Enter HH:MM:SS or DD/MM/YYYY HH:MM:SS." placeholder="DD/MM/YYYY HH:MM:SS"></td>
-      <td><span class="badge bbg-status-badge status-indicator ${draft.baseline[key]?.premium && saved.source !== 'MANUAL_EDIT' ? 'bbg-status-badge--saved' : ''}">${escHtml(bbgRowStatus(saved))}</span></td>
+      <td style="font-weight:700; color:var(--text-primary); text-align:center;">${escHtml(t)}</td>
+      <td style="text-align:center;"><span class="band-tag ${bandClass}">${escHtml(b)}</span></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; text-align:center;" type="text" inputmode="decimal" data-field="atm_strike" value="${value('atm_strike')}" placeholder="e.g. 74.715"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:85px; text-align:center;" type="text" inputmode="decimal" data-field="upper_avg_vol" value="${value('upper_avg_vol')}" placeholder="e.g. 32.5%"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; text-align:center;" type="text" inputmode="decimal" data-field="lower_strike" value="${value('lower_strike')}" placeholder="e.g. 69.715"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:85px; text-align:center;" type="text" inputmode="decimal" data-field="lower_avg_vol" value="${value('lower_avg_vol')}" placeholder="e.g. 33.1%"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; font-weight:700; color:var(--accent); text-align:center;" type="text" inputmode="decimal" data-field="premium" value="${value('premium')}" placeholder="e.g. 2.54"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; text-align:center;" type="text" inputmode="decimal" data-field="swap_ref" value="${value('swap_ref')}" placeholder="e.g. 74.715"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:105px; text-align:center;" type="text" data-field="timestamp" value="${escHtml(clockVal)}" title="Valuation time (MYT). Enter HH:MM:SS." placeholder="HH:MM:SS"></td>
+      <td style="text-align:center;"><span class="badge bbg-status-badge status-indicator ${Boolean(draft.baseline[key]?.premium && saved.source !== 'MANUAL_EDIT') ? 'bbg-status-badge--saved' : ''}">${escHtml(bbgRowStatus(saved, Boolean(draft.baseline[key]?.premium && saved.source !== 'MANUAL_EDIT')))}</span></td>
     `;
     tr.querySelectorAll('input').forEach(input => {
       input.setAttribute('aria-label', `${t} ${b} ${input.dataset.field.replaceAll('_', ' ')}`);
@@ -3079,10 +3088,25 @@ function renderBbgTable() {
     });
     const tsInput = tr.querySelector('[data-field="timestamp"]');
     tsInput.addEventListener('blur', () => {
-      if (tsInput.dataset.userEdited !== 'true' || !/^(?:\d{1,6}|\d{1,2}:\d{2}(?::\d{2})?)$/.test(tsInput.value.trim())) return;
-      const formatted = formatTimeString(tsInput.value);
+      if (tsInput.dataset.userEdited !== 'true') return;
+      const raw = tsInput.value.trim();
+      if (!raw) {
+        captureBbgDraft();
+        return;
+      }
+      const formatted = formatTimeString(raw);
       if (formatted !== tsInput.value) {
         tsInput.value = formatted;
+        captureBbgDraft();
+      }
+      if (/^\d{2}:\d{2}:\d{2}$/.test(formatted)) {
+        bbgTableBody.querySelectorAll('tr').forEach(otherTr => {
+          const peer = otherTr.querySelector('[data-field="timestamp"]');
+          if (peer && peer !== tsInput && !peer.value.trim()) {
+            peer.value = formatted;
+            peer.dataset.userEdited = 'true';
+          }
+        });
         captureBbgDraft();
       }
     });
@@ -3175,13 +3199,16 @@ function renderBbgPreview() {
   if (!bbgPreview.complete && !messages.length) messages.push('Some expected structures or required values are missing.');
   $('#bbgPreviewMessages').innerHTML = messages.map(message => `<li>${escHtml(String(message))}</li>`).join('');
   $('#bbgPreviewBody').innerHTML = rows.map(([key, item]) => {
+    const clock = value => String(value ?? '').match(/(?:T|\s|^)(\d{2}:\d{2}:\d{2})/)?.[1]
+      || (value && /^\d{1,2}:\d{2}$/.test(String(value).trim()) ? `${String(value).trim().padStart(5, '0')}:00` : '')
+      || (value ? RFQDates.time(value, '') : '');
     const cells = ['atm_strike', 'upper_avg_vol', 'lower_strike', 'lower_avg_vol', 'premium', 'swap_ref', 'timestamp']
-      .map(field => `<td class="font-mono">${escHtml(field === 'timestamp' ? RFQDates.dateTime(item[field], '') : BloombergReview.valueText(item[field])) || '—'}</td>`).join('');
+      .map(field => `<td class="font-mono" style="text-align:center;">${escHtml(field === 'timestamp' ? (clock(item[field]) || BloombergReview.valueText(item[field])) : BloombergReview.valueText(item[field])) || '—'}</td>`).join('');
     const details = (item.validation_errors || []).join(' ');
     const provenance = item.provenance || {};
     const retrieved = provenance.retrieved_at ? `Retrieved: ${RFQDates.dateTime(provenance.retrieved_at)}` : '';
-    const valuation = provenance.valuation_at ? `Valuation: ${RFQDates.dateTime(provenance.valuation_at)}` : '';
-    return `<tr><td>${escHtml(key.replace('|', ' '))}</td>${cells}<td>${escHtml(item.validation_status || 'incomplete')}<div class="text-muted">${escHtml([details, valuation, retrieved].filter(Boolean).join(' · '))}</div></td></tr>`;
+    const valuation = provenance.valuation_at ? `Valuation: ${clock(provenance.valuation_at) || RFQDates.time(provenance.valuation_at)}` : '';
+    return `<tr><td style="text-align:center;">${escHtml(key.replace('|', ' '))}</td>${cells}<td style="text-align:center;">${escHtml(item.validation_status || 'incomplete')}<div class="text-muted">${escHtml([details, valuation, retrieved].filter(Boolean).join(' · '))}</div></td></tr>`;
   }).join('');
   $('#applyBbgPreviewBtn').textContent = 'I reviewed these values — apply to draft';
   $('#bbgPreviewHelp').textContent = 'Check every structure, value and valuation time. Only a complete preview with verified fields can be applied. Applying updates the draft; Save Benchmark commits it.';
@@ -5733,8 +5760,8 @@ function renderFlexCumulativeStructurePicker(data) {
     }
     const opt = document.createElement('option');
     opt.value = c.key;
-    opt.textContent = `${c.buy_put_strike}/${c.sell_put_strike} Put Spread${c.cross_session_comparable ? '' : ' ⚠ (incomplete terms)'}`;
-    opt.title = c.cross_session_comparable ? c.label : `${c.label}: incomplete terms; performance deltas only, not raw premium comparisons.`;
+    opt.textContent = `${c.buy_put_strike}/${c.sell_put_strike} Put Spread`;
+    opt.title = c.label;
     if (c.key === currentValue) opt.selected = true;
     groups.get(tenor).appendChild(opt);
   });
@@ -5744,18 +5771,32 @@ function renderFlexCumulativeStructurePicker(data) {
 // Export Handlers (Excel)
 // ================================================================
 async function handleExportMasterExcel() {
-  const request = cumulativeRequestState();
-  if (request.scope !== 'monthly') {
-    showToast('Master workbook export remains monthly. Switch the cumulative scope to Monthly before exporting.', 'info');
-    return;
+  const isFlexible = state.session?.structure_schema_version === 2;
+  let downloadUrl;
+  let fallbackFilename;
+  if (isFlexible) {
+    const sessionId = state.session?.session_id;
+    if (!sessionId) {
+      showToast('Save this RFQ before exporting its workbook.', 'error');
+      return;
+    }
+    downloadUrl = `/api/export-excel?session_id=${encodeURIComponent(sessionId)}`;
+    fallbackFilename = `RFQ_${sessionId}.xlsx`;
+  } else {
+    const request = cumulativeRequestState();
+    if (request.scope !== 'monthly') {
+      showToast('Master workbook export remains monthly. Switch the cumulative scope to Monthly before exporting.', 'info');
+      return;
+    }
+    const monthStr = request.monthStr;
+    const params = new URLSearchParams({ month: monthStr, _t: Date.now().toString() });
+    if (state.cumulativeSelectionKey === request.key && state.monthlySelectedSessionIds.size > 0) {
+      params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
+    }
+    params.set('include_synthetic', 'true');
+    downloadUrl = `/api/export-monthly-excel?${params.toString()}`;
+    fallbackFilename = `RFQ_Master_${monthStr}.xlsx`;
   }
-  const monthStr = request.monthStr;
-  const params = new URLSearchParams({ month: monthStr, _t: Date.now().toString() });
-  if (state.cumulativeSelectionKey === request.key && state.monthlySelectedSessionIds.size > 0) {
-    params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
-  }
-  params.set('include_synthetic', 'true');
-  const downloadUrl = `/api/export-monthly-excel?${params.toString()}`;
   try {
     const response = await window.fetch(downloadUrl);
     if (!response.ok) {
@@ -5766,7 +5807,7 @@ async function handleExportMasterExcel() {
     if (!blob.size) throw new Error('Export returned an empty workbook');
     const disposition = response.headers.get('Content-Disposition') || '';
     const filename = /filename="?([^";]+\.xlsx)"?/i.exec(disposition)?.[1]
-      || `RFQ_Master_${monthStr}.xlsx`;
+      || fallbackFilename;
     const href = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = href;
@@ -5775,7 +5816,10 @@ async function handleExportMasterExcel() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(href), 1000);
-    showToast('Master Excel Workbook download started.', 'success');
+    const excluded = Number(response.headers.get('X-RFQ-Excluded-Flexible-Sessions') || 0);
+    showToast(excluded > 0
+      ? `Master Excel download started. ${excluded} flexible RFQ${excluded === 1 ? '' : 's'} excluded; export each individually.`
+      : 'Master Excel Workbook download started.', 'success');
   } catch (error) {
     showToast(`Master Excel export failed: ${error.message}`, 'error');
   }

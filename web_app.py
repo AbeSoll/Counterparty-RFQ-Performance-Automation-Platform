@@ -75,6 +75,7 @@ from revision_store import mutation_expected
 from onedrive_state import OneDriveSnapshotPublisher, OneDriveStateError, default_shared_directory
 from rfq_platform.application.structure_composer import (
     StructureWorkflowPending,
+    require_legacy_scope,
     normalize_configuration,
     preview_configuration,
     apply_configuration,
@@ -90,7 +91,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.28.2"
+DEPLOYMENT_VERSION = "2026.09.28.3"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -2433,20 +2434,20 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             if not month_str:
                 month_str = current_session.date[:7]
 
-            monthly_sessions = session_manager.get_monthly_sessions(month_str)
-
             raw_ids = query.get("session_id", []) + query.get("session_ids", [])
-            body_ids = body.get("session_ids", [])
-            if isinstance(body_ids, str):
-                raw_ids.append(body_ids)
-            elif isinstance(body_ids, list):
-                raw_ids.extend(str(value) for value in body_ids)
+            for key in ("session_id", "session_ids"):
+                body_ids = body.get(key, [])
+                if isinstance(body_ids, str):
+                    raw_ids.append(body_ids)
+                elif isinstance(body_ids, list):
+                    raw_ids.extend(str(value) for value in body_ids)
             selected_ids = {
                 part.strip()
                 for raw_value in raw_ids
                 for part in str(raw_value).split(",")
                 if part.strip()
             }
+            monthly_sessions = session_manager.get_monthly_sessions(month_str, strict=False)
             if selected_ids:
                 monthly_sessions = {
                     session_id: payload
@@ -2471,17 +2472,44 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     status=404,
                 )
 
-            include_synthetic = (
-                query.get("include_synthetic", [str(body.get("include_synthetic", "true"))])[0]
-                .lower()
-                != "false"
-            )
-            out_path = export_monthly_to_excel(
-                month_str,
-                monthly_sessions,
-                include_synthetic=include_synthetic,
-                insight_scores=session_manager.get_month_insight_scores(monthly_sessions),
-            )
+            flexible_ids = {
+                session_id for session_id, payload in monthly_sessions.items()
+                if payload["session"].get("structure_schema_version") == 2
+            }
+            excluded_flexible_count = 0
+            if flexible_ids and len(monthly_sessions) == 1:
+                from rfq_platform.application.flexible_excel import export_flexible_session_to_excel
+                target = next(iter(monthly_sessions.values()))
+                out_path = export_flexible_session_to_excel(target["session"], target.get("approved_cps", {}))
+            else:
+                if flexible_ids:
+                    if selected_ids:
+                        return self._json_response(
+                            {"error": "Flexible RFQs must be exported one session at a time. Select one flexible RFQ or legacy RFQs only."},
+                            status=409,
+                        )
+                    excluded_flexible_count = len(flexible_ids)
+                    monthly_sessions = {
+                        session_id: payload for session_id, payload in monthly_sessions.items()
+                        if session_id not in flexible_ids
+                    }
+                    if not monthly_sessions:
+                        return self._json_response(
+                            {"error": "This month contains only flexible RFQs. Export each RFQ individually."},
+                            status=409,
+                        )
+                include_synthetic = (
+                    query.get("include_synthetic", [str(body.get("include_synthetic", "true"))])[0]
+                    .lower()
+                    != "false"
+                )
+                require_legacy_scope(monthly_sessions)
+                out_path = export_monthly_to_excel(
+                    month_str,
+                    monthly_sessions,
+                    include_synthetic=include_synthetic,
+                    insight_scores=session_manager.get_month_insight_scores(monthly_sessions),
+                )
             with open(out_path, "rb") as f:
                 data = f.read()
 
@@ -2490,9 +2518,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
             self.send_header("Content-Length", str(len(data)))
+            self.send_header("X-RFQ-Excluded-Flexible-Sessions", str(excluded_flexible_count))
             if ALLOWED_ORIGIN:
                 self.send_header("Access-Control-Allow-Origin", ALLOWED_ORIGIN)
-            self.send_header("Access-Control-Expose-Headers", "Content-Disposition, Content-Type, Content-Length")
+            self.send_header("Access-Control-Expose-Headers", "Content-Disposition, Content-Type, Content-Length, X-RFQ-Excluded-Flexible-Sessions")
             self.end_headers()
             self.wfile.write(data)
         except Exception as exc:

@@ -212,6 +212,23 @@ const handlers = app.slice(
         self.assertIn('/api/bbg-screen-result', app)
         self.assertIn('No benchmark has been saved.', app)
 
+    def test_standard_bloomberg_table_valuation_time_and_centering(self):
+        html = (ROOT / 'web' / 'index.html').read_text(encoding='utf-8')
+        app = (ROOT / 'web' / 'app.js').read_text(encoding='utf-8')
+        css = (ROOT / 'web' / 'styles.css').read_text(encoding='utf-8')
+
+        self.assertIn('Valuation Time (MYT)', html)
+        self.assertNotIn('<th>Timestamp (K)</th>', html)
+        self.assertIn('bbg-input-table', html)
+
+        self.assertIn('placeholder="HH:MM:SS"', app)
+        self.assertNotIn('placeholder="DD/MM/YYYY HH:MM:SS"', app)
+        self.assertIn('title="Valuation time (MYT). Enter HH:MM:SS."', app)
+
+        self.assertIn('.bbg-input-table th', css)
+        self.assertIn('.bbg-input-table td', css)
+        self.assertIn('.bbg-cell', css)
+
 
 if __name__ == "__main__":
     unittest.main()

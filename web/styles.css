@@ -7926,9 +7926,19 @@ dialog.cp-dialog::backdrop {
 .flex-review-table [data-calculated] { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .flex-review-table tr[data-price-blocked="true"] [data-arithmetic] { color: var(--danger, #ef4444); }
 .flex-review-table th:not(:first-child), .flex-review-table td:not(:first-child),
-#tableContainer th:nth-child(n+2):nth-child(-n+6),
-#tableContainer td:nth-child(n+2):nth-child(-n+6) { text-align: center; }
-#tableContainer .editable, .flex-benchmark-review .bbg-cell { text-align: center; }
+.flex-review-table input.editable,
+#tableContainer th,
+#tableContainer td,
+#tableContainer .editable,
+.bbg-cell,
+.bbg-input-table th,
+.bbg-input-table td,
+#bbgTab table th,
+#bbgTab table td,
+#bbgTableBody td,
+#bbgPreviewBody td,
+#bbgPreviewPanel table th,
+.flex-benchmark-review .bbg-cell { text-align: center; }
 .flex-quote-edit-error { white-space: normal; font-size: 10.5px; }
 .flex-review-source { padding: 10px 0; font-size: 12px; }
 .flex-review-source summary { cursor: pointer; }

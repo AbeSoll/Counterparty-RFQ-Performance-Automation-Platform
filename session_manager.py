@@ -188,8 +188,9 @@ class SessionManager:
     def delete_session(self, session_id: str, *, expected=None) -> bool:
         return self.repository.delete(str(session_id), expected=expected)
 
-    def get_monthly_sessions(self, month_str: str) -> Dict[str, dict]:
-        return require_legacy_scope(self.repository.list_month(month_str))
+    def get_monthly_sessions(self, month_str: str, *, strict: bool = True) -> Dict[str, dict]:
+        sessions = self.repository.list_month(month_str)
+        return require_legacy_scope(sessions) if strict else sessions
 
     def get_monthly_cumulative_metrics(
         self,

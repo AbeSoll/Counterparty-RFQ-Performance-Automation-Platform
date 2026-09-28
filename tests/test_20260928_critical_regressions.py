@@ -75,7 +75,7 @@ const source = fs.readFileSync(root + '/web/app.js', 'utf8');
 const start = source.indexOf('async function handleExportMasterExcel()');
 const end = source.indexOf('// Utility Helpers', start);
 const code = source.slice(start, end);
-let clicked = false, revoked = false, download = '', toasts = [];
+let clicked = false, revoked = false, download = '', toasts = [], fetchedUrl = '';
 const context = {
   cumulativeRequestState: () => ({scope:'monthly', monthStr:'2026-09', key:'test'}),
   state: {cumulativeSelectionKey:'test', monthlySelectedSessionIds:new Set()},
@@ -83,16 +83,27 @@ const context = {
   URL: {createObjectURL: () => 'blob:test', revokeObjectURL: () => {revoked = true;}},
   document: {createElement: () => ({click(){clicked = true; download = this.download;}, remove(){}}),
     body: {appendChild(){}}},
-  window: {fetch: async () => ({ok:true, headers:{get:()=> 'attachment; filename="RFQ_2026-09.xlsx"'},
-    blob: async () => new Blob(['xlsx'])})},
+  window: {fetch: async (url) => {fetchedUrl = url; return {ok:true, headers:{get:()=> 'attachment; filename="RFQ_2026-09.xlsx"'},
+    blob: async () => new Blob(['xlsx'])};}},
   showToast: (message, kind) => toasts.push(kind),
   setTimeout: fn => fn()
 };
 (async () => {
   await vm.runInNewContext(code + '\nhandleExportMasterExcel()', context);
   assert(clicked && revoked);
+  assert(fetchedUrl.startsWith('/api/export-monthly-excel?'));
   assert.equal(download, 'RFQ_2026-09.xlsx');
   assert.equal(toasts.at(-1), 'success');
+  clicked = false; toasts = [];
+  context.state.session = {structure_schema_version:2, session_id:'20260923-01'};
+  context.cumulativeRequestState = () => {throw Error('Flexible export must not read monthly scope');};
+  context.window.fetch = async (url) => {fetchedUrl = url; return {ok:true,
+    headers:{get:()=> 'attachment; filename="Flexible_20260923.xlsx"'},
+    blob:async () => new Blob(['xlsx'])};};
+  await vm.runInNewContext(code + '\nhandleExportMasterExcel()', context);
+  assert.equal(fetchedUrl, '/api/export-excel?session_id=20260923-01');
+  assert(clicked);
+  assert.equal(download, 'Flexible_20260923.xlsx');
   clicked = false; toasts = [];
   context.window.fetch = async () => ({ok:false, status:500, json:async () => ({error:'Export unavailable'})});
   await vm.runInNewContext(code + '\nhandleExportMasterExcel()', context);

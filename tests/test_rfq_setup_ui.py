@@ -28,7 +28,7 @@ const choices=["Q1'27","1H'27","2H'27","Cal'27"].flatMap((period,i)=>
 context.renderFlexCumulativeStructurePicker({structure_choices:choices,selected_structure_key:'1-2'});
 assert.deepEqual(picker.children.map(g=>g.label),["Q1'27","1H'27","2H'27","Cal'27"]);
 assert(picker.children.every(g=>g.tag==='optgroup'&&g.children.length===4));
-assert.equal(picker.children[0].children[0].textContent,'72/62 Put Spread ⚠ (incomplete terms)');
+assert.equal(picker.children[0].children[0].textContent,'72/62 Put Spread');
 assert(picker.children[1].children[2].selected);
 const original=picker; picker.value='2-1';
 context.renderFlexCumulativeStructurePicker({structure_choices:choices});
