@@ -133,6 +133,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None):
     Only observations in the same RFQ session with comparable quotes are compared.
     """
     session_cp_deltas = {}
+    session_cp_latencies = {}
     for r in observations:
         if not r.get('comparable') or r.get('delta') is None:
             continue
@@ -142,6 +143,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None):
             continue
         if sid not in session_cp_deltas:
             session_cp_deltas[sid] = {}
+            session_cp_latencies[sid] = {}
         # Combined records retain structure-level deltas: independently
         # averaged baskets cannot establish a head-to-head price advantage.
         values = r.get('structure_deltas')
@@ -151,6 +153,8 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None):
             key: Decimal(str(value)) for key, value in values.items()
             if value is not None and Decimal(str(value)).is_finite()
         }
+        # Never infer matched timing from an average over a different basket.
+        session_cp_latencies[sid][cp] = r.get('structure_seconds') or {}
 
     pairwise = {}
     overlap_matrix = {cp1: {cp2: 0 for cp2 in all_cps} for cp1 in all_cps}
@@ -165,6 +169,9 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None):
                     'losses': 0,
                     'ties': 0,
                     'win_rate_pct': None,
+                    'structure_wins': 0,
+                    'structure_losses': 0,
+                    'structure_ties': 0,
                     'median_advantage': None,
                     'mean_advantage': None,
                 }
@@ -174,6 +181,9 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None):
             cp1_wins = 0
             cp2_wins = 0
             ties = 0
+            struct_wins = 0
+            struct_losses = 0
+            struct_ties = 0
             advantages = []  # (delta_cp2 - delta_cp1): positive means cp1 is cheaper by X
             evidence = []
 
@@ -187,9 +197,31 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None):
                     shared += 1
                     diff = sum((d2[key] - d1[key] for key in common), Decimal('0')) / len(common)
                     advantages.append(diff)
-                    evidence.append({'session_id': sid, 'structure_keys': common,
-                                     'structure_labels': [structure_labels.get(key, key) for key in common] if structure_labels else common,
-                                     'advantage': float(diff)})
+                    for k in common:
+                        s_diff = d2[k] - d1[k]
+                        if abs(s_diff) <= Decimal('0.001'):
+                            struct_ties += 1
+                        elif s_diff > 0:
+                            struct_wins += 1
+                        else:
+                            struct_losses += 1
+
+                    t1 = session_cp_latencies[sid].get(cp1, {})
+                    t2 = session_cp_latencies[sid].get(cp2, {})
+                    gaps = [t2[k] - t1[k] for k in common
+                            if t1.get(k) is not None and t2.get(k) is not None]
+                    time_gap = round(sum(gaps) / len(gaps), 1) if gaps else None
+
+                    evidence.append({
+                        'session_id': sid,
+                        'structure_keys': common,
+                        'structure_labels': [structure_labels.get(key, key) for key in common] if structure_labels else common,
+                        'advantage': float(diff),
+                        'shared_count': len(common),
+                        'time_gap_seconds': time_gap,
+                        'max_abs_gap_seconds': max(map(abs, gaps)) if gaps else None,
+                        'timestamp_coverage': {'matched': len(gaps), 'total': len(common)},
+                    })
                     if abs(diff) <= Decimal('0.001'):  # tie within 0.1 cent/bbl
                         ties += 1
                     elif diff > 0:
@@ -208,6 +240,9 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None):
                 'losses': cp2_wins,
                 'ties': ties,
                 'win_rate_pct': win_rate,
+                'structure_wins': struct_wins,
+                'structure_losses': struct_losses,
+                'structure_ties': struct_ties,
                 'median_advantage': med_adv,
                 'mean_advantage': mean_adv,
                 'tie_tolerance': 0.001,

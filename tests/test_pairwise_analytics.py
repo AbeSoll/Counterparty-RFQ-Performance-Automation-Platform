@@ -4,6 +4,68 @@ from dashboard_metrics import _quantile, _distribution_stats, _compute_pairwise_
 
 
 class TestPairwiseAnalytics(unittest.TestCase):
+    def _timed_pair(self, times_a, times_b):
+        observations = [dict(session_id='rfq', cp=cp, comparable=True, delta=0,
+                             seconds=999, structure_deltas=prices, structure_seconds=times)
+                        for cp, prices, times in [
+                            ('A', {'q1': '1', 'h2': '1'}, times_a),
+                            ('B', {'q1': '1.04', 'h2': '0.97', 'extra': '2'}, times_b)]]
+        return _compute_pairwise_matrix(observations, ['A', 'B'])['matrix']
+
+    def test_matched_timestamp_gap_excludes_unmatched_and_missing(self):
+        matrix = self._timed_pair({'q1': 600}, {'q1': 1200, 'h2': 0, 'extra': 9999})
+        evidence = matrix['A']['B']['evidence'][0]
+        self.assertEqual(evidence['time_gap_seconds'], 600)
+        self.assertEqual(evidence['max_abs_gap_seconds'], 600)
+        self.assertEqual(evidence['timestamp_coverage'], {'matched': 1, 'total': 2})
+        self.assertEqual(matrix['B']['A']['evidence'][0]['time_gap_seconds'], -600)
+
+    def test_opposite_gaps_preserve_maximum_and_missing_is_unknown(self):
+        evidence = self._timed_pair({'q1': 600, 'h2': 1200}, {'q1': 1200, 'h2': 600})['A']['B']['evidence'][0]
+        self.assertEqual(evidence['time_gap_seconds'], 0)
+        self.assertEqual(evidence['max_abs_gap_seconds'], 600)
+        self.assertEqual(evidence['timestamp_coverage']['matched'], 2)
+        evidence = self._timed_pair({}, {})['A']['B']['evidence'][0]
+        self.assertIsNone(evidence['time_gap_seconds'])
+        self.assertIsNone(evidence['max_abs_gap_seconds'])
+        self.assertEqual(evidence['timestamp_coverage']['matched'], 0)
+
+    def test_offsetting_structure_advantages_keep_session_win(self):
+        pair = self._timed_pair({}, {})['A']['B']
+        self.assertEqual((pair['wins'], pair['losses'], pair['ties']), (1, 0, 0))
+        self.assertEqual((pair['structure_wins'], pair['structure_losses'], pair['structure_ties']), (1, 1, 0))
+        self.assertAlmostEqual(pair['mean_advantage'], .005)
+
+    def test_flexible_matched_timing_and_single_month_labels(self):
+        from rfq_platform.application.flexible_history import flexible_history
+        session = dict(session_id='rfq', date='2026-09-30', rfq_t='16:00:00',
+                       structure_schema_version=2, delivery_periods=[], requested_structures=[])
+        for i, month in enumerate(['2027-01', '2027-02'], 1):
+            session['delivery_periods'].append(dict(period_id=f'p{i}', label='Custom27',
+                delivery_months=[month], monthly_quantities_bbl=[500000]))
+            session['requested_structures'].append(dict(structure_id=f's{i}', period_id=f'p{i}',
+                product='BRENT_APO_PUT_SPREAD', quote_unit='USD/bbl', strike_mode='EXPLICIT_STRIKES',
+                buy_put_strike='72', sell_put_strike='62', quote_basis='MONTHLY_AVERAGE', settlement_convention='ICE_INDEX'))
+        def quote(i, time):
+            return dict(structure_id=f's{i}', net_premium='1.5', quoted_at=time,
+                        review_status='approved', terms_confirmed=True)
+        approved = {'CITI': dict(cp_name='CITI', quotes=[quote(1, '16:10:00')]),
+                    'JPM': dict(cp_name='JPM', quotes=[quote(1, '16:20:00'), quote(2, '16:00:00')])}
+        def evidence():
+            return flexible_history({'rfq': dict(session=session, approved_cps=approved)})['pairwise']['CITI']['JPM']['evidence'][0]
+        self.assertEqual(evidence()['time_gap_seconds'], 600)
+        approved['CITI']['quotes'].append(quote(2, '16:10:00'))
+        labels = evidence()['structure_labels']
+        self.assertEqual(set(labels), {'Custom27 · 72/62 (2027-01)', 'Custom27 · 72/62 (2027-02)'})
+        for period, label in zip(session['delivery_periods'], ['Jan27', 'Feb27']):
+            period['label'] = label
+        self.assertEqual(set(evidence()['structure_labels']), {'Jan27 · 72/62', 'Feb27 · 72/62'})
+        approved['CITI']['first_quoted_at'] = '16:10:00'
+        for q in approved['CITI']['quotes']:
+            q.pop('quoted_at')
+        self.assertIsNone(evidence()['time_gap_seconds'])
+        self.assertEqual(evidence()['timestamp_coverage'], {'matched': 0, 'total': 2})
+
     def test_quantile_calculation(self):
         vals = [1.0, 2.0, 3.0, 4.0, 5.0]
         self.assertEqual(_quantile(vals, 0.0), 1.0)
@@ -119,6 +181,54 @@ class TestPairwiseAnalytics(unittest.TestCase):
         self.assertEqual(result['n'], 5)
         self.assertEqual(result['outliers'], [])
         self.assertEqual(result['upper_whisker'], 0.01)
+
+    def test_pairwise_exact_economic_key_prevents_custom_period_collision(self):
+        from rfq_platform.application.flexible_history import flexible_history
+        session = {
+            'session_id': '20260930-01',
+            'date': '2026-09-30',
+            'structure_schema_version': 2,
+            'rfq_t': '16:00:00',
+            'delivery_periods': [
+                {'period_id': 'p1', 'label': 'Custom27', 'delivery_months': ['2027-01', '2027-02'], 'monthly_quantities_bbl': [500000, 500000]},
+                {'period_id': 'p2', 'label': 'Custom27', 'delivery_months': ['2027-03', '2027-04'], 'monthly_quantities_bbl': [500000, 500000]},
+            ],
+            'requested_structures': [
+                {'structure_id': 's1', 'period_id': 'p1', 'product': 'BRENT_APO_PUT_SPREAD', 'quote_unit': 'USD/bbl', 'strike_mode': 'EXPLICIT_STRIKES', 'buy_put_strike': '72', 'sell_put_strike': '62', 'quote_basis': 'MONTHLY_AVERAGE', 'settlement_convention': 'ICE_INDEX'},
+                {'structure_id': 's2', 'period_id': 'p2', 'product': 'BRENT_APO_PUT_SPREAD', 'quote_unit': 'USD/bbl', 'strike_mode': 'EXPLICIT_STRIKES', 'buy_put_strike': '72', 'sell_put_strike': '62', 'quote_basis': 'MONTHLY_AVERAGE', 'settlement_convention': 'ICE_INDEX'},
+            ],
+            'benchmarks': [
+                {'structure_id': 's1', 'net_premium': '1.50', 'calculated_net': '1.50', 'effective_net': '1.50', 'review_status': 'approved', 'terms_confirmed': True},
+                {'structure_id': 's2', 'net_premium': '1.80', 'calculated_net': '1.80', 'effective_net': '1.80', 'review_status': 'approved', 'terms_confirmed': True},
+            ],
+        }
+        approved = {
+            'CITI': {
+                'cp_name': 'CITI',
+                'first_quoted_at': '16:05:00',
+                'quotes': [
+                    {'structure_id': 's1', 'net_premium': '1.45', 'calculated_net': '1.45', 'effective_net': '1.45', 'quoted_at': '16:05:00', 'review_status': 'approved', 'terms_confirmed': True},
+                    {'structure_id': 's2', 'net_premium': '1.75', 'calculated_net': '1.75', 'effective_net': '1.75', 'quoted_at': '16:05:00', 'review_status': 'approved', 'terms_confirmed': True},
+                ],
+            },
+            'JPM': {
+                'cp_name': 'JPM',
+                'first_quoted_at': '16:10:00',
+                'quotes': [
+                    {'structure_id': 's1', 'net_premium': '1.50', 'calculated_net': '1.50', 'effective_net': '1.50', 'quoted_at': '16:10:00', 'review_status': 'approved', 'terms_confirmed': True},
+                    {'structure_id': 's2', 'net_premium': '1.85', 'calculated_net': '1.85', 'effective_net': '1.85', 'quoted_at': '16:10:00', 'review_status': 'approved', 'terms_confirmed': True},
+                ],
+            },
+        }
+        res = flexible_history({'20260930-01': {'session': session, 'approved_cps': approved}})
+        pair = res['pairwise']['CITI']['JPM']
+        self.assertEqual(pair['shared_sessions'], 1)
+        self.assertEqual(pair['wins'], 1)
+        self.assertEqual(pair['structure_wins'], 2)
+        evidence = pair['evidence'][0]
+        self.assertEqual(evidence['shared_count'], 2)
+        self.assertEqual(len(evidence['structure_keys']), 2)
+        self.assertEqual(evidence['time_gap_seconds'], 300)
 
 
 if __name__ == "__main__":

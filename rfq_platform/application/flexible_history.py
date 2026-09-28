@@ -13,7 +13,7 @@ from dashboard_metrics import _compute_pairwise_matrix, _distribution_stats
 from rfq_platform.application.analysis_scope import project_payload, scope_metadata
 from rfq_platform.application.flexible_comparison import compare_structure
 from rfq_platform.domain.counterparties import combined_category, session_category, session_cps
-from rfq_platform.domain.structures import QuoteValues, decimal_text, fingerprint, validate_request
+from rfq_platform.domain.structures import QuoteValues, decimal_text, fingerprint, preset_months, validate_request
 
 VERSION = '2026.09.26.flex-history1'
 NOTE = ('Multi-structure deltas are calculated within each RFQ, then averaged equally per RFQ. '
@@ -78,7 +78,7 @@ def _catalogue(sessions):
                         choice['cross_session_comparable'] = False
                         if len(choice['_sizes']) > 1:
                             choice['quantity_label'] = 'Variable monthly size'
-            entries[sid].append((structure, period, key))
+            entries[sid].append((structure, period, key, structure.economic_key(period)))
     for c in choices.values():
         c.pop('_sizes', None)
         c.pop('_terms', None)
@@ -94,7 +94,7 @@ def _records(sessions, structure_key='', excluded_cps=()):
     premium_comparable = any(c['key'] == structure_key and c['cross_session_comparable'] for c in choices)
     records, session_rows, used = [], [], {}
     for sid, original in sorted(flex.items()):
-        scoped = [(s, p, k) for s, p, k in entries[sid] if not structure_key or k == structure_key]
+        scoped = [(s, p, k, ek) for s, p, k, ek in entries[sid] if not structure_key or k == structure_key]
         if not scoped:
             continue
         used[sid] = original
@@ -108,14 +108,16 @@ def _records(sessions, structure_key='', excluded_cps=()):
                 counts[row.get('structure_id')] += 1
             clean[cp] = dict(response, quotes=[r for r in rows if counts[r.get('structure_id')] == 1 and _eligible(r)])
         benchmarks = {b['structure_id']: b for b in session.get('benchmarks', []) if _eligible(b)}
-        results = [(compare_structure(s, p, clean, benchmarks.get(s.structure_id)), k) for s, p, k in scoped]
+        results = [(compare_structure(s, p, clean, benchmarks.get(s.structure_id)), k, ek) for s, p, k, ek in scoped]
         cp_metrics = {}
         for cp in session_cps(session, clean):
             details = []
-            for result, key in results:
+            quote_times = {q['structure_id']: q.get('quoted_at')
+                           for q in clean.get(cp, {}).get('quotes', [])}
+            for result, key, ek in results:
                 row = next((r for r in result['leaderboard'] if r['cp_name'] == cp), None)
                 if row:
-                    details.append(dict(row, economic_scope_key=key, structure_id=result['structure_id']))
+                    details.append(dict(row, economic_scope_key=key, exact_key=ek, structure_id=result['structure_id']))
             bbg = [Decimal(r['delta_vs_bbg']) for r in details if r['delta_vs_bbg'] is not None]
             best = [Decimal(r['delta_vs_best']) for r in details if not r['is_sole_quote']]
             premiums = [Decimal(r['effective_net']) for r in details]
@@ -137,8 +139,11 @@ def _records(sessions, structure_key='', excluded_cps=()):
                 competitive_count=len(best), insight_score=_insight_score(original.get('insight_ratings', {}).get(cp)) if details else None,
                 quote_details=details,
                 # Pairwise compares only common exact structures within ONE RFQ;
-                # using net differences does not require a Bloomberg benchmark.
-                pairwise_prices={r['economic_scope_key']: r['effective_net'] for r in details})
+                # using exact economic key ensures zero collision across custom periods.
+                pairwise_prices={r['exact_key']: r['effective_net'] for r in details},
+                structure_seconds={r['exact_key']: response_seconds(
+                    session.get('rfq_t'), quote_times[r['structure_id']], session.get('date'))
+                    for r in details if quote_times.get(r['structure_id'])})
             records.append(record)
             cp_metrics[cp] = dict(
                 avg_delta_bbg=record['delta'],
@@ -160,12 +165,12 @@ def _records(sessions, structure_key='', excluded_cps=()):
             approved_count=len(approved),
             cp_metrics=cp_metrics,
         ))
-    return records, session_rows, used, choices
+    return records, session_rows, used, choices, entries
 
 
 def calculate_flexible_cumulative(sessions, *, structure_key='', excluded_cps=(), **scope):
     excluded_cps = tuple(excluded_cps)
-    records, session_rows, used, choices = _records(sessions, structure_key, excluded_cps)
+    records, session_rows, used, choices, entries = _records(sessions, structure_key, excluded_cps)
     rows = []
     for cp in sorted({r['cp'] for r in records}):
         group = [r for r in records if r['cp'] == cp]
@@ -215,7 +220,7 @@ def calculate_flexible_cumulative(sessions, *, structure_key='', excluded_cps=()
 
 def flexible_history(sessions, *, structure_key='', excluded_cps=()):
     excluded_cps = tuple(excluded_cps)
-    records, session_rows, used, choices = _records(sessions, structure_key, excluded_cps)
+    records, session_rows, used, choices, entries = _records(sessions, structure_key, excluded_cps)
     rows = []
     for cp in sorted({r['cp'] for r in records}):
         group = [r for r in records if r['cp'] == cp]
@@ -234,9 +239,23 @@ def flexible_history(sessions, *, structure_key='', excluded_cps=()):
             distribution_best=_distribution_stats(best), distribution_premium=_distribution_stats(premiums)))
     rows.sort(key=lambda r: (r['delta'] is None, r['delta'] or 0, r['cp']))
     pair_records = [dict(r, comparable=bool(r['pairwise_prices']), delta=r['delta_best'] if r['delta_best'] is not None else 0,
-                         structure_deltas=r['pairwise_prices']) for r in records]
-    pairwise = _compute_pairwise_matrix(pair_records, [r['cp'] for r in rows],
-        {c['key']: f"{c['period_label']} · {c['buy_put_strike']}/{c['sell_put_strike']}" for c in choices})
+                         structure_deltas=r['pairwise_prices'], seconds=r.get('seconds')) for r in records]
+    exact_labels = {}
+    label_keys = defaultdict(set)
+    for s_entries in entries.values():
+        for s, p, k, ek in s_entries:
+            label_keys[(p.label, s.buy_put_strike, s.sell_put_strike)].add(ek)
+    for s_entries in entries.values():
+        for s, p, k, ek in s_entries:
+            if ek not in exact_labels:
+                try:
+                    custom = tuple(preset_months(p.label)) != tuple(p.delivery_months)
+                except ValueError:
+                    custom = True
+                collision = len(label_keys[(p.label, s.buy_put_strike, s.sell_put_strike)]) > 1
+                m_str = f" ({','.join(p.delivery_months)})" if custom or collision else ""
+                exact_labels[ek] = f"{p.label} · {decimal_text(s.buy_put_strike)}/{decimal_text(s.sell_put_strike)}{m_str}"
+    pairwise = _compute_pairwise_matrix(pair_records, [r['cp'] for r in rows], exact_labels)
     observations = [{k: v for k, v in r.items() if k != 'insight_score'} for r in records]
     return dict(structure_schema_version=2, calculation_version=VERSION, rows=rows, observations=observations,
         rfqs=len(session_rows), structure_choices=choices, selected_structure_key=structure_key,

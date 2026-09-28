@@ -1372,7 +1372,7 @@
           <div class="pbi-visual-header">
             <div>
               <h3 class="pbi-visual-title">Quote distribution · ${obsColHeader}</h3>
-              <span class="pbi-visual-sub">Min · Q1 · Median · Q3 · Max. Box: middle 50%; whiskers: observed values within 1.5 IQR. Points show individual observations.</span>
+              <span class="pbi-visual-sub">${data.structure_schema_version === 2 ? 'Min · Q1 · Median · Q3 · Max. Each point is one CP’s RFQ mean across eligible structures; coverage may differ. Box: middle 50%; whiskers: observed RFQ means within 1.5 IQR.' : 'Min · Q1 · Median · Q3 · Max. Box: middle 50%; whiskers: observed values within 1.5 IQR. Points show individual observations.'}</span>
             </div>
             <div class="pbi-visual-actions">
               <span class="pbi-badge">USD/bbl · Linear quartiles</span>
@@ -1572,10 +1572,19 @@
           const a = button.dataset.pairA, b = button.dataset.pairB;
           const pair = data.pairwise[a][b];
           const target = el('tdPairEvidence');
+          const structNote = pair.structure_wins != null
+            ? ` (Structure comparisons won: ${pair.structure_wins}; lost: ${pair.structure_losses}; tied: ${pair.structure_ties}. RFQ × structure observations, not independent samples)`
+            : '';
           target.innerHTML = `<h3>${esc(a)} vs ${esc(b)} · Quote evidence</h3>
-            <p>${pair.wins} times cheaper · ${pair.losses} times dearer · ${pair.ties} ties. <strong>Median price advantage: ${signed(pair.median_advantage)} USD/bbl.</strong> Positive means ${esc(a)} is cheaper. ${pair.shared_sessions < 5 ? 'Small sample — descriptive evidence only.' : ''}</p>
-            <div class="pbi-table-wrap"><table class="pbi-table"><thead><tr><th>RFQ session</th><th>${data.structure_schema_version === 2 ? 'Common tenor / strikes' : 'Common tenor / band'}</th><th>Advantage (USD/bbl)</th></tr></thead><tbody>
-            ${(pair.evidence || []).map(r => `<tr><td>${esc(r.session_id)}</td><td>${esc((r.structure_labels || r.structure_keys).join(', '))}</td><td>${signed(r.advantage)}</td></tr>`).join('')}
+            <p>${pair.wins} session wins · ${pair.losses} session losses · ${pair.ties} ties${structNote}. <strong>Median price advantage: ${signed(pair.median_advantage)} USD/bbl.</strong> Positive means ${esc(a)} is cheaper. ${pair.shared_sessions < 5 ? 'Small sample — descriptive evidence only.' : ''}</p>
+            <div class="pbi-table-wrap"><table class="pbi-table"><thead><tr><th>RFQ session</th><th>${data.structure_schema_version === 2 ? 'Common tenor / strikes' : 'Common tenor / band'}</th><th>Shared</th><th>Advantage (USD/bbl)</th><th title="Mean gap over common structures with both timestamps. Positive = B later than A; negative = B earlier than A.">Matched quote gap: B − A</th><th>Max absolute gap</th><th>Timestamp coverage</th></tr></thead><tbody>
+            ${(pair.evidence || []).map(r => {
+              const sharedCount = r.shared_count != null ? `${r.shared_count} structure(s)` : '—';
+              const gap = r.time_gap_seconds != null ? `${r.time_gap_seconds >= 0 ? '+' : ''}${r.time_gap_seconds}s` : '—';
+              const maxGap = r.max_abs_gap_seconds != null ? `${r.max_abs_gap_seconds}s` : '—';
+              const coverage = r.timestamp_coverage ? `${r.timestamp_coverage.matched} / ${r.timestamp_coverage.total}` : '—';
+              return `<tr><td>${esc(r.session_id)}</td><td>${esc((r.structure_labels || r.structure_keys).join(', '))}</td><td style="text-align:center;">${sharedCount}</td><td style="text-align:center;">${signed(r.advantage)}</td><td style="text-align:center;" title="B = ${esc(b)}; A = ${esc(a)}. Mean matched arrival difference.">${gap}</td><td>${maxGap}</td><td>${coverage}</td></tr>`;
+            }).join('')}
             </tbody></table></div>${pair.evidence ? '' : '<p>Session details unavailable from this server version. Restart the application to load the updated analytics.</p>'}`;
           target.focus();
         });

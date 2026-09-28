@@ -78,6 +78,40 @@ eval(source);
 
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
+    def test_rfq_date_label_and_cumulative_filters_use_display_sequence(self):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js is required")
+        app_path = (WEB / "app.js").resolve().as_posix()
+        dropdown_path = (WEB / "session_dropdown.js").resolve().as_posix()
+        test_script = f"""
+const fs = require('fs');
+const vm = require('vm');
+const dropdownJs = fs.readFileSync('{dropdown_path}', 'utf8');
+const appJs = fs.readFileSync('{app_path}', 'utf8');
+const source = appJs.slice(appJs.indexOf('function formatDateDDMMYYYY('), appJs.indexOf('function classificationMeta('));
+
+const ctx = {{
+  sessionPickerData: [],
+}};
+vm.createContext(ctx);
+vm.runInContext(dropdownJs, ctx);
+vm.runInContext(source, ctx);
+
+const session = {{ session_id: '20260924-02', date: '2026-09-24', exercise_sequence: 2, display_sequence: 1 }};
+if (ctx.rfqDateLabel(session) !== '24 Sep 2026 RFQ1') {{
+  throw new Error('Expected 24 Sep 2026 RFQ1, got ' + ctx.rfqDateLabel(session));
+}}
+
+ctx.sessionPickerData = [session];
+const sessionWithoutDisplay = {{ session_id: '20260924-02', date: '2026-09-24', exercise_sequence: 2 }};
+if (ctx.rfqDateLabel(sessionWithoutDisplay) !== '24 Sep 2026 RFQ1') {{
+  throw new Error('Expected lookup to yield 24 Sep 2026 RFQ1, got ' + ctx.rfqDateLabel(sessionWithoutDisplay));
+}}
+"""
+        res = subprocess.run([node, "-e", test_script], capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

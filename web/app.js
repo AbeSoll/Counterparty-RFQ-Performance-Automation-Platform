@@ -262,6 +262,9 @@ function syncSessionPickerToActive() {
   const activeId = sessionSelect ? sessionSelect.value : '';
   const active = sessionPickerData.find(s => s.session_id === activeId);
   if (active) {
+    if (state.session && state.session.session_id === active.session_id && active.display_sequence) {
+      state.session.display_sequence = active.display_sequence;
+    }
     if (sessionPickerValue) {
       sessionPickerValue.textContent = `${rfqDropdownLabel(active)}${active.approved_count > 0 ? ` (${active.approved_count} CPs)` : ' (Empty)'}`;
     }
@@ -1276,6 +1279,12 @@ function applyRuntimeRole(versionData) {
 
 function setActiveSession(session, source) {
   const sessionChanged = state.session?.session_id && state.session.session_id !== session?.session_id;
+  if (session && !session.display_sequence && typeof sessionPickerData !== 'undefined' && Array.isArray(sessionPickerData)) {
+    const matched = sessionPickerData.find(s => s && s.session_id === session.session_id);
+    if (matched && matched.display_sequence) {
+      session.display_sequence = matched.display_sequence;
+    }
+  }
   state.session = session;
   if (session?.counterparty_snapshot) {
     const selectedCp = cpSelect.value;
@@ -5145,7 +5154,10 @@ async function loadMonthlyCumulativeSummary() {
 function renderMonthlySessionFilters(data) {
   const container = $('#monthlySessionFilters');
   if (!container) return;
-  const sessions = data.available_sessions || data.sessions || [];
+  const rawSessions = data.available_sessions || data.sessions || [];
+  const sessions = (typeof window !== 'undefined' && window.RFQSessionDropdown && window.RFQSessionDropdown.withDisplaySequences)
+    ? window.RFQSessionDropdown.withDisplaySequences(rawSessions)
+    : rawSessions;
   if (sessions.length === 0) {
     container.innerHTML = '<span class="text-muted" style="font-size:12px;">No saved RFQ dates in this analysis range.</span>';
     return;
@@ -5875,16 +5887,22 @@ function rfqDateLabel(rfq) {
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     dateLabel = `${match[3]} ${monthNames[Number(match[2]) - 1]} ${match[1]}`;
   }
-  const idMatch = String(rfq.session_id || '').match(/-(\d+)$/);
-  const sequence = Number(rfq.exercise_sequence || (idMatch ? idMatch[1] : 1)) || 1;
+  let sequence = Number(rfq.display_sequence);
+  if (!sequence && typeof sessionPickerData !== 'undefined' && Array.isArray(sessionPickerData)) {
+    const found = sessionPickerData.find(s => s && s.session_id === rfq.session_id);
+    if (found && found.display_sequence) {
+      sequence = Number(found.display_sequence);
+    }
+  }
+  if (!sequence) {
+    const idMatch = String(rfq.session_id || '').match(/-(\d+)$/);
+    sequence = Number(rfq.exercise_sequence || (idMatch ? idMatch[1] : 1)) || 1;
+  }
   return `${dateLabel} RFQ${sequence}`;
 }
 
 function rfqDropdownLabel(rfq) {
-  return rfqDateLabel({
-    ...rfq,
-    exercise_sequence: Number(rfq.display_sequence || 1),
-  });
+  return rfqDateLabel(rfq);
 }
 
 function classificationMeta(value) {
@@ -6009,78 +6027,6 @@ function formatDeltaValue(val) {
   const text = (num >= 0 ? '+' : '') + num.toFixed(2);
   const style = num <= 0 ? 'color:#34d399;' : num <= 0.1 ? 'color:#fbbf24;' : 'color:#f87171;';
   return { text, style };
-}
-
-function rfqDateLabel(rfq) {
-  if (!rfq) return 'Undated RFQ';
-  const rawDate = rfq.date || rfq.session_id || '';
-  if (!rawDate) return 'Undated RFQ';
-  const match = String(rawDate).match(/^(\d{4})-(\d{2})-(\d{2})/);
-  let dateLabel = formatDateDDMMYYYY(rawDate);
-  if (match) {
-    const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    dateLabel = `${match[3]} ${monthNames[Number(match[2]) - 1]} ${match[1]}`;
-  }
-  const idMatch = String(rfq.session_id || '').match(/-(\d+)$/);
-  const sequence = Number(rfq.exercise_sequence || (idMatch ? idMatch[1] : 1)) || 1;
-  return `${dateLabel} RFQ${sequence}`;
-}
-
-function rfqDropdownLabel(rfq) {
-  return rfqDateLabel({
-    ...rfq,
-    exercise_sequence: Number(rfq.display_sequence || 1),
-  });
-}
-
-function classificationMeta(value) {
-  if (value === 'ISDA') return { label: 'ISDA', className: 'badge-isda' };
-  if (value === 'Non-ISDA') return { label: 'Non-ISDA', className: 'badge-nonisda' };
-  if (value === 'Mixed') return { label: 'Mixed across RFQs', className: 'badge-inactive' };
-  return { label: 'Unclassified', className: 'badge-inactive' };
-}
-
-function escHtml(str) {
-  if (!str) return '';
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
-}
-
-function showConfirmDialog({ title = 'Confirm Action', message = 'Are you sure?', actionText = 'Confirm', isDanger = true } = {}) {
-  return new Promise((resolve) => {
-    const modal = $('#confirmModal');
-    const titleEl = $('#confirmModalTitleText');
-    const msgEl = $('#confirmModalMessage');
-    const cancelBtn = $('#confirmModalCancelBtn');
-    const actionBtn = $('#confirmModalActionBtn');
-    const closeBtn = $('#confirmModalClose');
-
-    if (!modal || !actionBtn) {
-      resolve(true);
-      return;
-    }
-
-    if (titleEl) titleEl.textContent = title;
-    if (msgEl) msgEl.textContent = message;
-    actionBtn.textContent = actionText;
-
-    actionBtn.className = `btn ${isDanger ? 'btn-danger' : 'btn-primary'}`;
-
-    const cleanup = (result) => {
-      modal.classList.remove('visible');
-      cancelBtn.onclick = null;
-      actionBtn.onclick = null;
-      closeBtn.onclick = null;
-      resolve(result);
-    };
-
-    cancelBtn.onclick = () => cleanup(false);
-    closeBtn.onclick = () => cleanup(false);
-    actionBtn.onclick = () => cleanup(true);
-
-    modal.classList.add('visible');
-  });
 }
 
 function updateMasterSyncBadge(syncResult) {
