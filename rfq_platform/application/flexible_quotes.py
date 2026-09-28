@@ -11,6 +11,7 @@ from decimal import Decimal
 import re
 
 from rfq_platform.domain.structures import QuoteValues, fingerprint, preset_months, validate_request
+from rfq_platform.domain.time import infer_response_datetime
 
 VERSION = "exact-quotes-v4"
 MYT = timezone(timedelta(hours=8))
@@ -264,8 +265,10 @@ def extract_quotes(raw_text, session):
         effective_clock = source_clock if clock_value is ... else clock_value
         if effective_clock:
             try:
-                candidate["quoted_at"] = datetime.fromisoformat(session["date"] + "T" + effective_clock).replace(tzinfo=MYT).isoformat()
-                candidate["timestamp_basis"] = "message_clock_on_rfq_date_MYT_review_required"
+                candidate["quoted_at"] = infer_response_datetime(session["date"], session.get("rfq_t"), effective_clock).isoformat()
+                candidate["timestamp_basis"] = ("message_clock_inferred_next_day_MYT_review_required"
+                    if candidate["quoted_at"][:10] != session["date"] else
+                    "message_clock_on_rfq_date_MYT_review_required")
             except ValueError:
                 candidate["warnings"].append("Invalid message time; not inferred")
         period_ids = resolve_periods(label, periods)
@@ -610,14 +613,19 @@ def extract_quotes(raw_text, session):
                     values, 'individual_puts', evidence_lines=refs, clock_value=clock)
                 consumed.update(refs)
 
-    # Join a uniquely identified complementary leg block to its one net quote
-    # only at the SAME explicit message time, exact structure and swap reference.
-    # Different timestamps/contradictory supplied fields stay separate for review.
+    # A later breakdown can supplement an earlier net matrix. Preserve the net
+    # quote's clock; join only unique, identical supplied net/swap values.
     for leg in list(candidates):
-        if leg['layout'] not in ('paired_leg_rows', 'individual_puts') or not leg['structure_id'] or not leg['quoted_at']:
+        if leg['layout'] not in ('paired_leg_rows', 'individual_puts', 'mscg_line') or not leg['structure_id'] or not leg['quoted_at']:
             continue
         peers = [q for q in candidates if q is not leg and q['structure_id'] == leg['structure_id']
-                 and q['quoted_at'] == leg['quoted_at'] and q['values'].get('net_premium') is not None]
+                 and q['values'].get('net_premium') is not None
+                 and q['quoted_at'] <= leg['quoted_at']
+                 and (q['quoted_at'] == leg['quoted_at'] or
+                      (leg['layout'] == 'mscg_line' and leg['values'].get('net_premium') is not None))
+                 and q['layout'] not in ('paired_leg_rows', 'individual_puts', 'mscg_line')
+                 and (leg['values'].get('net_premium') is None or
+                      Decimal(q['values']['net_premium']) == Decimal(leg['values']['net_premium']))]
         if len(peers) == 1:
             net = peers[0]
             if all(net['values'].get(k) is None or v is None or Decimal(net['values'][k]) == Decimal(v)

@@ -90,7 +90,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.28.1"
+DEPLOYMENT_VERSION = "2026.09.28.2"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -362,8 +362,8 @@ def format_seconds_to_hms(seconds: int) -> str:
     return f"{hrs:02d}:{mins:02d}:{secs:02d}"
 
 
-def parse_rfq_arrival_time(value: object, session_date: str) -> datetime:
-    """Combine an explicit HH:MM:SS RFQ.A value with the active RFQ date."""
+def parse_rfq_arrival_time(value: object, session_date: str, blast_time: object = None) -> datetime:
+    """Date an explicit RFQ.A clock, including an evening-blast rollover."""
     try:
         exercise_date = datetime.strptime(str(session_date), "%Y-%m-%d").date()
     except (TypeError, ValueError) as exc:
@@ -376,7 +376,8 @@ def parse_rfq_arrival_time(value: object, session_date: str) -> datetime:
         arrival_time = datetime.strptime(text, "%H:%M:%S").time()
     except ValueError as exc:
         raise ValueError("rfq_a is required and must use HH:MM:SS") from exc
-    return datetime.combine(exercise_date, arrival_time)
+    from rfq_platform.domain.time import infer_response_datetime
+    return infer_response_datetime(exercise_date.isoformat(), blast_time, arrival_time.isoformat()).replace(tzinfo=None)
 
 
 def get_rfq_revision(session: SessionConfig | dict) -> str:
@@ -707,6 +708,7 @@ def build_approved_record(
     return {
         "cp_name": cp_name,
         "rfq_a": arrival.strftime("%H:%M:%S"),
+        "received_at": arrival.replace(tzinfo=MYT).isoformat(),
         "quotes": quotes,
         "confidence": float(result.get("confidence") or 0.0),
         "expected_count": int(result.get("expected_count") or len(quotes)),
@@ -1774,7 +1776,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             )
 
         try:
-            rfq_a = parse_rfq_arrival_time(rfq_a_str, current_session.date)
+            rfq_a = parse_rfq_arrival_time(rfq_a_str, current_session.date, current_session.rfq_t)
         except ValueError as exc:
             return self._json_response({"error": str(exc)}, status=400)
 
@@ -1868,7 +1870,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 {"error": "Counterparty does not match the server-side parse draft"}, status=409
             )
         try:
-            arrival = parse_rfq_arrival_time(body.get("rfq_a"), current_session.date)
+            arrival = parse_rfq_arrival_time(body.get("rfq_a"), current_session.date, current_session.rfq_t)
         except ValueError as exc:
             return self._json_response({"error": str(exc)}, status=400)
 
@@ -1985,7 +1987,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if cp not in session_directory(session):
             return self._json_response({'error': 'Counterparty is not in this RFQ panel'}, 400)
         try:
-            arrival = parse_rfq_arrival_time(body.get('rfq_a'), current_session.date).replace(tzinfo=MYT)
+            arrival = parse_rfq_arrival_time(body.get('rfq_a'), current_session.date, current_session.rfq_t).replace(tzinfo=MYT)
             result = extract_quotes(body.get('raw_text'), session)
         except ValueError as exc:
             return self._json_response({'error': str(exc)}, 422)
@@ -2123,7 +2125,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._json_response({"error": f"Counterparty '{raw_cp}' is not approved in this RFQ"}, status=404)
 
         try:
-            arrival = parse_rfq_arrival_time(raw_time, current_session.date)
+            arrival = parse_rfq_arrival_time(raw_time, current_session.date, current_session.rfq_t)
             formatted_time = arrival.strftime("%H:%M:%S")
         except ValueError as exc:
             return self._json_response({"error": str(exc)}, status=400)
@@ -2140,6 +2142,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 'rfq_a': formatted_time, 'excel_sync': {'status': 'not_enabled_for_exact_structures'}})
 
         approved_cps[target_key]["rfq_a"] = formatted_time
+        approved_cps[target_key]["received_at"] = arrival.replace(tzinfo=MYT).isoformat()
         session_manager.save_session(current_session.to_dict(), approved_cps)
         sync_res = self._auto_sync_master()
 

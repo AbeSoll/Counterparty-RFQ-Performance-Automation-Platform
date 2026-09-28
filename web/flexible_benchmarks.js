@@ -3,7 +3,16 @@
 window.RFQFlexibleBenchmarks = (() => {
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref', 'upper_volume_pct', 'lower_volume_pct', 'valuation_at'];
-  const labels = ['BBG net', 'Buy leg (optional)', 'Sell leg (optional)', 'Swap ref', 'Upper Put Vol %', 'Lower Put Vol %', 'Valuation date/time (MYT)'];
+  const labels = ['BBG net', 'Buy leg (optional)', 'Sell leg (optional)', 'Swap ref', 'Upper Put Vol %', 'Lower Put Vol %', 'Valuation time (MYT)'];
+  const clock = value => String(value ?? '').match(/(?:T|^)(\d{2}:\d{2}:\d{2})/)?.[1] || String(value ?? '');
+  const formatClock = value => {
+    const raw = String(value ?? '').trim();
+    const digits = /^\d{4}$/.test(raw) ? `${raw.slice(0, 2)}:${raw.slice(2)}:00`
+      : /^\d{6}$/.test(raw) ? `${raw.slice(0, 2)}:${raw.slice(2, 4)}:${raw.slice(4)}`
+      : /^\d{1,2}:\d{2}$/.test(raw) ? `${raw}:00` : raw;
+    const match = /^(\d{1,2}):([0-5]\d):([0-5]\d)$/.exec(digits);
+    return match && Number(match[1]) < 24 ? `${match[1].padStart(2, '0')}:${match[2]}:${match[3]}` : raw;
+  };
   let root, options, contextKey, preview = null, version = 0, busy = false, run = null;
 
   const same = ctx => JSON.stringify(ctx) === contextKey;
@@ -32,7 +41,8 @@ window.RFQFlexibleBenchmarks = (() => {
     if (!root || !options) return;
     const count = readyRows().length;
     const total = options.session?.requested_structures?.length || 0;
-    const hasInput = rows().some(r => fields.some(f => r.querySelector(`[data-field="${f}"]`)?.value?.trim()));
+    const hasInput = rows().some(r => ['net_premium', 'buy_leg_premium', 'sell_leg_premium']
+      .some(f => r.querySelector(`[data-field="${f}"]`)?.value?.trim()));
     const countEl = root.querySelector('[data-count]');
     if (countEl) countEl.textContent = `${count} ready / ${total} requested${total > 100 ? ' · capture limit: 100 structures' : ''}`;
 
@@ -81,7 +91,7 @@ window.RFQFlexibleBenchmarks = (() => {
         const inp = row.querySelector(`[data-field="${f}"]`);
         if (inp) {
           const val = q[f] ?? (f === 'upper_volume_pct' ? q.upper_volume_allocation_pct : f === 'lower_volume_pct' ? q.lower_volume_allocation_pct : '');
-          inp.value = val ?? '';
+          inp.value = f === 'valuation_at' ? clock(val) : val ?? '';
         }
       });
       const statusCell = row.querySelector('[data-status-cell]');
@@ -141,10 +151,11 @@ window.RFQFlexibleBenchmarks = (() => {
     const ctx = {...options.context};
     const incomplete = rows().filter(r => {
       const values = rowValues(r);
-      return fields.some(f => values[f] !== null) && (values.net_premium === null || values.valuation_at === null);
+      return ['net_premium', 'buy_leg_premium', 'sell_leg_premium'].some(f => values[f] !== null)
+        && (values.net_premium === null || values.valuation_at === null);
     });
     if (incomplete.length) {
-      const error = `${incomplete.length} row(s) have values but need both BBG net and valuation date/time.`;
+      const error = `${incomplete.length} row(s) have values but need both BBG net and valuation time.`;
       message(error, 'save');
       options.toast?.(error, 'error');
       return;
@@ -167,7 +178,7 @@ window.RFQFlexibleBenchmarks = (() => {
         if (toSave.some(q => q.structure_id === row.dataset.id)) {
           const statusCell = row.querySelector('[data-status-cell]');
           if (statusCell) {
-            statusCell.innerHTML = `<span class="badge bbg-status-badge bbg-status-badge--saved">Saved</span>`;
+            statusCell.innerHTML = `<span class="badge bbg-status-badge bbg-status-badge--saved">MANUAL</span>`;
           }
         }
       });
@@ -261,7 +272,7 @@ window.RFQFlexibleBenchmarks = (() => {
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="font-size:12px; font-weight:600; color:var(--text-primary);">Status:</span>
             <span data-status style="font-size:12px; color:var(--text-secondary);" role="status" aria-live="polite">
-              Enter or capture values. Save rows with a BBG net and valuation time matching the RFQ date (MYT).
+              Enter or capture values. Valuation time is MYT; a next-morning clock uses the day after an evening RFQ blast.
             </span>
           </div>
           <span data-count class="font-mono text-muted" style="font-size:11.5px;" role="status"></span>
@@ -289,7 +300,7 @@ window.RFQFlexibleBenchmarks = (() => {
                 <th style="min-width:110px; text-align:center;">SWAP REF ($/BBL)</th>
                 <th style="min-width:110px; text-align:center;">UPPER PUT VOL %</th>
                 <th style="min-width:110px; text-align:center;">LOWER PUT VOL %</th>
-                <th style="min-width:160px; text-align:center;">VALUATION DATE/TIME (MYT)</th>
+                <th style="min-width:110px; text-align:center;">VALUATION TIME (MYT)</th>
                 <th style="min-width:110px; text-align:center;">STATUS</th>
               </tr>
             </thead>
@@ -300,17 +311,17 @@ window.RFQFlexibleBenchmarks = (() => {
                 const schedule = RFQStructureSorting.isStandardPeriod(p) ? '' : `<details class="benchmark-schedule" style="margin-top:2px; font-size:10px; color:var(--text-muted);"><summary>Custom schedule</summary><small>${esc(p.delivery_months.join(', '))}</small></details>`;
                 const isSaved = q.net_premium != null || !!q.source;
                 const statusBadge = isSaved
-                  ? `<span class="badge bbg-status-badge bbg-status-badge--saved">${esc(q.source || 'Saved')}</span>`
+                  ? `<span class="badge bbg-status-badge bbg-status-badge--saved">${esc(q.source === 'SCREEN_AUTOMATION' ? 'CAPTURED' : 'MANUAL')}</span>`
                   : `<span class="badge bbg-status-badge">Not saved</span>`;
 
                 return `
-                  <tr data-id="${esc(s.structure_id)}">
+                  <tr data-id="${esc(s.structure_id)}" data-period-id="${esc(s.period_id)}">
                     <td>
                       <div style="font-weight:700; color:var(--text-primary); font-size:12.5px;">${esc(p.label)} · ${esc(s.buy_put_strike)}/${esc(s.sell_put_strike)}</div>
                       ${schedule}
                     </td>
                     ${fields.map((f, i) => {
-                      const val = q[f] ?? (f === 'upper_volume_pct' ? q.upper_volume_allocation_pct : f === 'lower_volume_pct' ? q.lower_volume_allocation_pct : '');
+                      const val = f === 'valuation_at' ? clock(q[f]) : q[f] ?? (f === 'upper_volume_pct' ? q.upper_volume_allocation_pct : f === 'lower_volume_pct' ? q.lower_volume_allocation_pct : '');
                       return `
                         <td style="text-align:center;">
                           <input type="text"
@@ -318,7 +329,7 @@ window.RFQFlexibleBenchmarks = (() => {
                             data-field="${f}"
                             aria-label="${labels[i]} for ${esc(s.structure_id)}"
                             value="${esc(val)}"
-                            placeholder="${f === 'valuation_at' ? 'DD/MM/YYYY HH:MM:SS' : (f.includes('volume') ? '50%' : '—')}"
+                            placeholder="${f === 'valuation_at' ? 'HH:MM:SS' : (f.includes('volume') ? '50%' : '—')}"
                             ${f === 'valuation_at' ? '' : 'inputmode="decimal"'}>
                         </td>
                       `;
@@ -339,10 +350,30 @@ window.RFQFlexibleBenchmarks = (() => {
 
     root.oninput = event => {
       if (event.target.matches('[data-field]')) {
+        if (event.target.dataset.field === 'swap_ref') {
+          const period = event.target.closest('tr')?.dataset.periodId;
+          rows().filter(row => row.dataset.periodId === period).forEach(row => {
+            const peer = row.querySelector('[data-field="swap_ref"]');
+            if (peer && peer !== event.target) peer.value = event.target.value;
+          });
+        }
         version++;
         event.target.classList.add('modified');
         counts();
       }
+    };
+    root.onfocusout = event => {
+      if (event.target.dataset.field !== 'valuation_at') return;
+      const input = event.target;
+      const formatted = formatClock(input.value);
+      if (formatted !== input.value) { input.value = formatted; version++; }
+      if (/^\d{2}:\d{2}:\d{2}$/.test(formatted)) {
+        rows().forEach(row => {
+          const peer = row.querySelector('[data-field="valuation_at"]');
+          if (peer && peer !== input && !peer.value.trim()) peer.value = formatted;
+        });
+      }
+      counts();
     };
     root.onchange = () => counts();
     const restoreBtn = root.querySelector('[data-restore]');

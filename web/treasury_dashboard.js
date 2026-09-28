@@ -1574,8 +1574,8 @@
           const target = el('tdPairEvidence');
           target.innerHTML = `<h3>${esc(a)} vs ${esc(b)} · Quote evidence</h3>
             <p>${pair.wins} times cheaper · ${pair.losses} times dearer · ${pair.ties} ties. <strong>Median price advantage: ${signed(pair.median_advantage)} USD/bbl.</strong> Positive means ${esc(a)} is cheaper. ${pair.shared_sessions < 5 ? 'Small sample — descriptive evidence only.' : ''}</p>
-            <div class="pbi-table-wrap"><table class="pbi-table"><thead><tr><th>RFQ session</th><th>Common tenor / band</th><th>Advantage (USD/bbl)</th></tr></thead><tbody>
-            ${(pair.evidence || []).map(r => `<tr><td>${esc(r.session_id)}</td><td>${esc(r.structure_keys.join(', '))}</td><td>${signed(r.advantage)}</td></tr>`).join('')}
+            <div class="pbi-table-wrap"><table class="pbi-table"><thead><tr><th>RFQ session</th><th>${data.structure_schema_version === 2 ? 'Common tenor / strikes' : 'Common tenor / band'}</th><th>Advantage (USD/bbl)</th></tr></thead><tbody>
+            ${(pair.evidence || []).map(r => `<tr><td>${esc(r.session_id)}</td><td>${esc((r.structure_labels || r.structure_keys).join(', '))}</td><td>${signed(r.advantage)}</td></tr>`).join('')}
             </tbody></table></div>${pair.evidence ? '' : '<p>Session details unavailable from this server version. Restart the application to load the updated analytics.</p>'}`;
           target.focus();
         });

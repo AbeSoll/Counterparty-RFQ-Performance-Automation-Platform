@@ -332,7 +332,13 @@ def calculate_flexible_summary(
                 if row.get("is_best"):
                     win_count += 1
 
-        latency = response_seconds(session.get("rfq_t"), cp_entry.get("first_quoted_at") or cp_entry.get("rfq_a"), session.get("date"))
+        quote_times = [next((r.get('quoted_at') for r in comp.get('leaderboard', [])
+                             if r.get('cp_name') == cp_name), None) for comp in structure_results]
+        latencies = [response_seconds(session.get('rfq_t'), timestamp, session.get('date'))
+                     for timestamp in quote_times if timestamp]
+        latencies = [seconds for seconds in latencies if seconds is not None]
+        latency = round(sum(latencies) / len(latencies)) if latencies else response_seconds(
+            session.get('rfq_t'), cp_entry.get('first_quoted_at') or cp_entry.get('rfq_a'), session.get('date'))
         avg_bbg = _average(deltas_bbg)
         avg_best = _average(deltas_best)
         insight = _insight_score(insight_scores.get(cp_name))

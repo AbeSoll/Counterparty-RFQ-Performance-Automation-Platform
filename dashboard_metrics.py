@@ -127,7 +127,7 @@ def _distribution_stats(raw_values, min_box_samples=5):
     }
 
 
-def _compute_pairwise_matrix(observations, all_cps):
+def _compute_pairwise_matrix(observations, all_cps, structure_labels=None):
     """Compute head-to-head match-up win rates and pairwise overlap for rotating panels.
 
     Only observations in the same RFQ session with comparable quotes are compared.
@@ -188,6 +188,7 @@ def _compute_pairwise_matrix(observations, all_cps):
                     diff = sum((d2[key] - d1[key] for key in common), Decimal('0')) / len(common)
                     advantages.append(diff)
                     evidence.append({'session_id': sid, 'structure_keys': common,
+                                     'structure_labels': [structure_labels.get(key, key) for key in common] if structure_labels else common,
                                      'advantage': float(diff)})
                     if abs(diff) <= Decimal('0.001'):  # tie within 0.1 cent/bbl
                         ties += 1
@@ -284,8 +285,8 @@ def comparison(payload, tenor, band):
             swap=q.get('swap_ref') if q else None, delta=_float(delta), raw_delta=str(delta) if delta is not None else None,
             comparable=bool(same), source=source, status=status, comparison_reason=comparison_reason, disposition=disp,
             comparison_basis=('confirmed' if same else 'assumed' if mismatch_reason in {'missing_strikes', 'assumed_terms'} else 'not_comparable'),
-            seconds=response_seconds(session.get('rfq_t'),obj.get('rfq_a'),session.get('date')) if direct else None,
-            arrival=obj.get('rfq_a')))
+            seconds=response_seconds(session.get('rfq_t'),obj.get('received_at') or obj.get('rfq_a'),session.get('date')) if direct else None,
+            arrival=obj.get('received_at') or obj.get('rfq_a')))
 
     comparable_rows = [r for r in rows if r['comparable'] and r['premium'] is not None]
     quoted_rows = [r for r in rows if r.get('source') == 'Quoted' and r['premium'] is not None]

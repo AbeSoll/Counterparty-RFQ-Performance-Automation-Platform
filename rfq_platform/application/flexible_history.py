@@ -119,8 +119,12 @@ def _records(sessions, structure_key='', excluded_cps=()):
             bbg = [Decimal(r['delta_vs_bbg']) for r in details if r['delta_vs_bbg'] is not None]
             best = [Decimal(r['delta_vs_best']) for r in details if not r['is_sole_quote']]
             premiums = [Decimal(r['effective_net']) for r in details]
-            seconds = response_seconds(session.get('rfq_t'), clean.get(cp, {}).get('first_quoted_at') or
-                                       clean.get(cp, {}).get('rfq_a'), session.get('date')) if details else None
+            latencies = [response_seconds(session.get('rfq_t'), r.get('quoted_at'), session.get('date'))
+                         for r in details if r.get('quoted_at')]
+            latencies = [value for value in latencies if value is not None]
+            seconds = (round(sum(latencies) / len(latencies)) if latencies else
+                       response_seconds(session.get('rfq_t'), clean.get(cp, {}).get('first_quoted_at') or
+                                        clean.get(cp, {}).get('rfq_a'), session.get('date'))) if details else None
             delta, delta_best = _average(bbg), _average(best)
             premium = _average(premiums) if premium_comparable else None
             wins = sum(r['is_best'] for r in details)
@@ -231,7 +235,8 @@ def flexible_history(sessions, *, structure_key='', excluded_cps=()):
     rows.sort(key=lambda r: (r['delta'] is None, r['delta'] or 0, r['cp']))
     pair_records = [dict(r, comparable=bool(r['pairwise_prices']), delta=r['delta_best'] if r['delta_best'] is not None else 0,
                          structure_deltas=r['pairwise_prices']) for r in records]
-    pairwise = _compute_pairwise_matrix(pair_records, [r['cp'] for r in rows])
+    pairwise = _compute_pairwise_matrix(pair_records, [r['cp'] for r in rows],
+        {c['key']: f"{c['period_label']} · {c['buy_put_strike']}/{c['sell_put_strike']}" for c in choices})
     observations = [{k: v for k, v in r.items() if k != 'insight_score'} for r in records]
     return dict(structure_schema_version=2, calculation_version=VERSION, rows=rows, observations=observations,
         rfqs=len(session_rows), structure_choices=choices, selected_structure_key=structure_key,

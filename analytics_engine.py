@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from rfq_platform.domain.counterparties import session_cps, session_category, combined_category
+from rfq_platform.domain.time import infer_response_datetime
 
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -147,6 +148,11 @@ def _parse_date(value: Any) -> Optional[date]:
 def response_seconds(rfq_t: Any, rfq_a: Any, session_date: Any = None) -> Optional[int]:
     sent = _parse_datetime(rfq_t, session_date)
     arrived = _parse_datetime(rfq_a, session_date)
+    if arrived and isinstance(rfq_a, str) and 'T' not in rfq_a and ' ' not in rfq_a and session_date:
+        try:
+            arrived = infer_response_datetime(session_date, rfq_t, rfq_a)
+        except ValueError:
+            pass
     if not sent or not arrived:
         return None
     if sent.tzinfo is not None and arrived.tzinfo is None:
@@ -155,7 +161,7 @@ def response_seconds(rfq_t: Any, rfq_a: Any, session_date: Any = None) -> Option
         sent = sent.replace(tzinfo=arrived.tzinfo)
     delta = arrived - sent
     if delta.total_seconds() < 0:
-        delta += timedelta(days=1)
+        return None
     return int(delta.total_seconds())
 
 

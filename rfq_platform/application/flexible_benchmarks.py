@@ -11,7 +11,7 @@ from uuid import uuid4
 
 from rfq_platform.domain.structures import (DeliveryPeriod, PutSpreadStructure, QuoteValues,
     decimal_value, decimal_text, validate_request)
-from rfq_platform.domain.time import normalize_valuation_timestamp
+from rfq_platform.domain.time import infer_response_datetime, normalize_valuation_timestamp
 from rfq_platform.application.screen_automation import (
     SOURCE, ScreenAutomationValidationError, _revision_context, _aware_timestamp, _freeze)
 
@@ -111,11 +111,18 @@ def validate_exact_job(job, *, require_token=False):
     return output
 
 
-def valuation_timestamp(raw, rfq_date):
-    # No RFQ-date substitution for a clock-only value in the new contract.
+def valuation_timestamp(raw, rfq_date, blast_time=None, *, allow_clock=False):
+    text = str(raw or '').strip()
+    # Manual review explicitly supplies a clock. Its date is inferred from the
+    # RFQ blast, while captured evidence still requires its own full timestamp.
+    if allow_clock and re.fullmatch(r'\d{1,2}:\d{2}(?::\d{2})?', text):
+        return infer_response_datetime(rfq_date, blast_time, text).isoformat()
     stamp = normalize_valuation_timestamp(raw, 'Asia/Kuala_Lumpur')
-    if stamp[:10] != rfq_date:
-        raise ValueError('Source valuation date in MYT must match the selected RFQ date')
+    allowed = {rfq_date}
+    if blast_time is not None:
+        allowed.add(infer_response_datetime(rfq_date, blast_time, stamp[11:19]).date().isoformat())
+    if stamp[:10] not in allowed:
+        raise ValueError('Source valuation date in MYT must match the RFQ date or inferred next morning')
     return stamp
 
 
@@ -215,7 +222,7 @@ def reviewed_exact_benchmarks(session, body, preview, *, reviewer, reviewed_at):
         values = QuoteValues.from_dict(row)
         if values.net_premium is None or values.arithmetic_status in ('mismatch', 'invalid_leg_order_or_values'):
             raise ValueError('Benchmark requires a supplied net valuation; resolve conflicting optional legs')
-        stamp = valuation_timestamp(row.get('valuation_at'), session['date'])
+        stamp = valuation_timestamp(row.get('valuation_at'), session['date'], session.get('rfq_t'), allow_clock=True)
         original = (preview or {}).get('benchmarks', {}).get(key)
         unchanged = original and all(values.to_dict()[f] == original.get(f) for f in PRICE_FIELDS) and stamp == original['valuation_at']
         s = PutSpreadStructure.from_dict(structures[key]); p = DeliveryPeriod.from_dict(periods[s.period_id])

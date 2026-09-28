@@ -40,6 +40,17 @@ def _source_date(value):
     )
 
 
+def infer_response_datetime(session_date, blast_time, response_clock):
+    """Date an MYT clock-only response; never turn small clock skew into a day."""
+    base = _source_date(session_date)
+    blast_text = str(blast_time or '').strip()
+    blast = time.fromisoformat(blast_text) if blast_text else None
+    response = time.fromisoformat(str(response_clock or '').strip())
+    if blast is not None and blast >= time(18) and response <= time(8):
+        base += timedelta(days=1)
+    return datetime.combine(base, response, MYT)
+
+
 def normalize_valuation_timestamp(raw, source_timezone, valuation_date=None):
     """Return a canonical ISO instant in MYT without guessing a date."""
     text = str(raw or "").strip()

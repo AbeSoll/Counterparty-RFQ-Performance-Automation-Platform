@@ -85,14 +85,18 @@ class Test24SeptResponses(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'conflicting leg prices'):
                     approve_quotes(draft, body, self.session, None, reviewer='test', reviewed_at='2026-09-24T18:31:00+08:00')
 
-    def test_ms_later_times_do_not_overwrite_initial_quotes(self):
+    def test_ms_later_leg_supplements_join_without_overwriting_net_or_clock(self):
         result = self.parse('MS')
+        self.assertEqual(len(result['candidates']), 16)
         peers = [q for q in result['candidates'] if q['structure_id'] == 'P_Q1_72_62']
-        self.assertEqual(len(peers), 2)
-        self.assertTrue(all(q['conflict'] for q in peers))
+        self.assertEqual(len(peers), 1)
+        self.assertFalse(peers[0]['conflict'])
         self.assertIn('17:50:50', peers[0]['quoted_at'])
-        self.assertIn('18:03:04', peers[1]['quoted_at'])
-        self.assertEqual(Decimal(peers[1]['values']['buy_leg_premium']), Decimal('2.33'))
+        self.assertEqual(Decimal(peers[0]['values']['buy_leg_premium']), Decimal('2.33'))
+        self.assertGreater(len(peers[0]['source_lines']), 2)
+        # Source's 1H 72/62 and Q1 72/65 leg arithmetic differs by 0.01;
+        # joining evidence must not silently declare them consistent.
+        self.assertEqual(sum(q['arithmetic_status'] == 'mismatch' for q in result['candidates']), 2)
 
     def test_contradictions_keep_original_net_and_calculated_net_distinct(self):
         for cp, sid, net, buy, sell, calculated in [

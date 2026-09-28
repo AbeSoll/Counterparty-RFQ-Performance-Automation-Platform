@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.28.1';
+const FRONTEND_VERSION = '2026.09.28.2';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -2996,7 +2996,10 @@ function captureBbgDraft() {
     bbgDraft.rows[tr.dataset.key] = BloombergReview.editedRow(bbgDraft.baseline[tr.dataset.key], values);
     const item = bbgDraft.rows[tr.dataset.key];
     const status = tr.querySelector('.status-indicator');
-    if (status) status.textContent = bbgRowStatus(item);
+    if (status) {
+      status.textContent = bbgRowStatus(item);
+      status.classList.toggle('bbg-status-badge--saved', !!bbgDraft.baseline[tr.dataset.key]?.premium && item.source !== 'MANUAL_EDIT');
+    }
   });
   bbgTableVersion++;
   if (bbgPreview) {
@@ -3008,9 +3011,10 @@ function captureBbgDraft() {
 }
 
 function bbgRowStatus(item) {
-  if (item.source === 'MANUAL_EDIT') return 'Manual edit · review';
-  if (item.source === 'SCREEN_AUTOMATION') return item.validation_status === 'ready' ? 'Screen capture · review' : 'Screen capture · incomplete';
-  return BloombergReview.valueText(item.premium).trim() ? 'Manual entry' : '—';
+  if (item.source === 'MANUAL_EDIT') return 'REVIEW';
+  if (item.source === 'SCREEN_AUTOMATION') return item.validation_status === 'ready' ? 'CAPTURED' : 'INCOMPLETE';
+  if (item.source === 'MANUAL') return 'MANUAL';
+  return BloombergReview.valueText(item.premium).trim() ? 'DRAFT' : 'NOT SAVED';
 }
 
 function renderBbgTable() {
@@ -3058,7 +3062,7 @@ function renderBbgTable() {
       <td><input class="input-field bbg-cell" style="width:95px; font-weight:700; color:var(--accent);" type="text" inputmode="decimal" data-field="premium" value="${value('premium')}" placeholder="e.g. 2.54"></td>
       <td><input class="input-field bbg-cell" style="width:95px;" type="text" inputmode="decimal" data-field="swap_ref" value="${value('swap_ref')}" placeholder="e.g. 74.715"></td>
       <td><input class="input-field bbg-cell font-mono" style="width:200px;" type="text" data-field="timestamp" value="${escHtml(RFQDates.dateTime(saved.timestamp, '').replace(/ MYT$/, ''))}" title="Malaysia time (UTC+08:00). Enter HH:MM:SS or DD/MM/YYYY HH:MM:SS." placeholder="DD/MM/YYYY HH:MM:SS"></td>
-      <td><span class="status-indicator">${escHtml(bbgRowStatus(saved))}</span></td>
+      <td><span class="badge bbg-status-badge status-indicator ${draft.baseline[key]?.premium && saved.source !== 'MANUAL_EDIT' ? 'bbg-status-badge--saved' : ''}">${escHtml(bbgRowStatus(saved))}</span></td>
     `;
     tr.querySelectorAll('input').forEach(input => {
       input.setAttribute('aria-label', `${t} ${b} ${input.dataset.field.replaceAll('_', ' ')}`);
@@ -5739,7 +5743,7 @@ function renderFlexCumulativeStructurePicker(data) {
 // ================================================================
 // Export Handlers (Excel)
 // ================================================================
-function handleExportMasterExcel() {
+async function handleExportMasterExcel() {
   const request = cumulativeRequestState();
   if (request.scope !== 'monthly') {
     showToast('Master workbook export remains monthly. Switch the cumulative scope to Monthly before exporting.', 'info');
@@ -5751,16 +5755,30 @@ function handleExportMasterExcel() {
     params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
   }
   params.set('include_synthetic', 'true');
-  showToast('Downloading Master Excel Workbook (.xlsx)...', 'info');
   const downloadUrl = `/api/export-monthly-excel?${params.toString()}`;
-  const iframe = document.createElement('iframe');
-  iframe.style.display = 'none';
-  iframe.src = downloadUrl;
-  document.body.appendChild(iframe);
-  setTimeout(() => {
-    if (document.body.contains(iframe)) document.body.removeChild(iframe);
-    showToast(`✓ Master Excel Workbook downloaded to your Downloads folder!`, 'success');
-  }, 2500);
+  try {
+    const response = await window.fetch(downloadUrl);
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      throw new Error(error.error || `Export failed (HTTP ${response.status})`);
+    }
+    const blob = await response.blob();
+    if (!blob.size) throw new Error('Export returned an empty workbook');
+    const disposition = response.headers.get('Content-Disposition') || '';
+    const filename = /filename="?([^";]+\.xlsx)"?/i.exec(disposition)?.[1]
+      || `RFQ_Master_${monthStr}.xlsx`;
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = href;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 1000);
+    showToast('Master Excel Workbook download started.', 'success');
+  } catch (error) {
+    showToast(`Master Excel export failed: ${error.message}`, 'error');
+  }
 }
 
 // ================================================================
