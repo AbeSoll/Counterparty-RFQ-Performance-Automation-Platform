@@ -1,4 +1,4 @@
-"""Read copied, single-column Markdown RFQ responses without changing market data.
+"""Read copied Markdown tables or heading-delimited text RFQ responses.
 
 This is a regression corpus, not a trained model or an approval/import mechanism.
 Unlabelled blocks stay unlabelled; caller supplies the authoritative RFQ request.
@@ -13,6 +13,17 @@ def read_response_blocks(path):
     path = Path(path)
     content = path.read_text(encoding="utf-8-sig")
     blocks = []
+    if path.suffix.lower() == '.txt':
+        # A standalone heading is a source label, never an inferred identity
+        # from dealer names or message contents. No CP-specific parser routing.
+        headings = list(re.finditer(r'^([A-Za-z][A-Za-z0-9/_-]*)\s*:[ \t]*\r?$', content, re.M))
+        for index, heading in enumerate(headings):
+            end = headings[index + 1].start() if index + 1 < len(headings) else len(content)
+            source = content[heading.start():end]
+            blocks.append(dict(counterparty_label=heading[1], text=source.strip(),
+                source_file=path.name, source_line=content[:heading.start()].count('\n') + 1,
+                source_sha256=sha256(source.encode('utf-8')).hexdigest(), raw_source=source))
+        return blocks
     for line_number, source in enumerate(content.splitlines(), 1):
         if not source.startswith("|") or not source.rstrip().endswith("|"):
             continue
@@ -46,6 +57,9 @@ def audit_flexible_responses(path, session):
         rows.append({k: block[k] for k in ("counterparty_label", "source_file", "source_line", "source_sha256")} | dict(
             parser_version=result["parser_version"], expected=result["expected_count"],
             matched_structures=len(matched), candidate_count=len(candidates),
+            price_ready_structures=result['coverage']['direct_count'],
+            review_only_candidates=sum(q.get('effective_net') is None for q in candidates),
+            explicit_corrections=sum(bool(q.get('correction_history')) for q in candidates),
             with_both_legs=sum(all(q["values"].get(k) is not None for k in
                                   ("buy_leg_premium", "sell_leg_premium")) for q in candidates),
             arithmetic_mismatches=sum(q["arithmetic_status"] == "mismatch" for q in candidates),

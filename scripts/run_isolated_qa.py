@@ -18,7 +18,7 @@ def main():
     parser.add_argument('--legacy-fixtures', action='store_true',
                         help='Copy tracked session JSON used by historical golden tests (never SQLite).')
     parser.add_argument('--response-corpus', action='store_true',
-                        help='Copy only Markdown response examples from data/rfq-data-collection for parser regression.')
+                        help='Copy Markdown and text response examples from data/rfq-data-collection for parser regression.')
     parser.add_argument('--tests', nargs='+', default=['tests'])
     parser.add_argument('--unittest', action='store_true',
                         help='Run unittest discover -s tests -p test_*.py in the isolated copy.')
@@ -37,7 +37,7 @@ def main():
         legacy_fixture = (args.legacy_fixtures and path.parent == Path('data/sessions')
                           and path.suffix == '.json')
         response_fixture = (args.response_corpus and path.parent == Path('data/rfq-data-collection')
-                            and path.suffix == '.md')
+                            and path.suffix in ('.md', '.txt'))
         if not relative or (path.parts[0] in {"data", "uat-seed", "exports", "config"} and not (legacy_fixture or response_fixture)):
             continue
         if path.name == ".env" or not (source / path).is_file():

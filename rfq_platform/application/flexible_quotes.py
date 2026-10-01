@@ -13,7 +13,7 @@ import re
 from rfq_platform.domain.structures import QuoteValues, fingerprint, preset_months, validate_request
 from rfq_platform.domain.time import infer_response_datetime
 
-VERSION = "exact-quotes-v4"
+VERSION = "exact-quotes-v5"
 MYT = timezone(timedelta(hours=8))
 FIELDS = tuple(QuoteValues.__dataclass_fields__)
 ALLOWED_QUOTE_FIELDS = set(FIELDS) | {
@@ -253,12 +253,16 @@ def extract_quotes(raw_text, session):
     leg_header, block_period, block_swap, source_clock = False, None, None, None
     tables, table, pending_swap = [], None, None
     leg_facts, leg_lines = _leg_tables(lines, periods)
+    shorthand_pair, shorthand_groups, corrections = None, [], []
+    shorthand_header_line, candidate_sequence = None, 0
 
     def add(line_no, label, buy, sell, values, layout, *, evidence_lines=None, clock_value=...):
+        nonlocal candidate_sequence
+        candidate_sequence += 1
         buy_s = str(max(Decimal(buy), Decimal(sell)))
         sell_s = str(min(Decimal(buy), Decimal(sell)))
 
-        candidate = dict(candidate_id=f"q{len(candidates) + 1}", period_label=label,
+        candidate = dict(candidate_id=f"q{candidate_sequence}", period_label=label,
                          buy_put_strike=buy_s, sell_put_strike=sell_s, values=values,
                          source_lines=sorted(set(evidence_lines or [line_no])), layout=layout, quoted_at=None,
                          timestamp_basis=None, structure_id=None, warnings=[])
@@ -317,6 +321,49 @@ def extract_quotes(raw_text, session):
             leg_header = False
             table = pending_swap = None
             continue
+
+        correction = re.fullmatch(rf"(.+?)\s+({NUMBER})p?\s*/\s*({NUMBER})p?\s+\$?({NUMBER})\s+instead[.!]?", text, re.I)
+        if correction and resolve_periods(correction[1], periods):
+            corrections.append((line_no, correction.groups(), clock.group(1) if clock else None))
+            continue
+
+        # Multiple explicitly priced spreads in one prose line share only the
+        # tenor and swap stated ON THAT LINE; never carry a tenor across prose.
+        prose_prices = list(re.finditer(rf"({NUMBER})p?\s*/\s*({NUMBER})p?\s*@\s*\$?({NUMBER})(?!\d|\.\d)", text, re.I))
+        if prose_prices:
+            label = re.sub(r'^(?:for|fpr)\s+(?:the\s+)?', '', text[:prose_prices[0].start()], flags=re.I).strip(' :')
+            if resolve_periods(label, periods):
+                swaps = re.findall(rf'\bswap\s+ref\s+\$?({NUMBER})', text, re.I)
+                swap = swaps[0] if len(swaps) == 1 else None
+                for price in prose_prices:
+                    candidate = add(line_no, label, price[1], price[2],
+                        dict(net_premium=price[3], swap_ref=swap), 'prose_spreads')
+                    if len(swaps) > 1:
+                        candidate['warnings'].append('Conflicting swap references; confirm before approval')
+                shorthand_pair = None
+                header_pairs = column_periods = block_period = None
+                leg_header = False
+                continue
+
+        shorthand_header = re.fullmatch(rf'({NUMBER})p?\s*/\s*({NUMBER})p?\s+p/s', text, re.I)
+        if shorthand_header:
+            shorthand_pair = shorthand_header.groups()
+            shorthand_header_line = line_no
+            shorthand_groups.append([])
+            header_pairs = column_periods = block_period = None
+            leg_header = False
+            consumed.add(line_no)
+            continue
+        shorthand = re.fullmatch(rf"([A-Za-z0-9'’\-]+)\s+\.{{2,3}}\s*/\s*({NUMBER})", text)
+        if shorthand_pair and shorthand and resolve_periods(shorthand[1], periods):
+            candidate = add(line_no, shorthand[1], *shorthand_pair, {}, 'unlabelled_slash_price',
+                            evidence_lines=[shorthand_header_line, line_no])
+            candidate['unlabelled_price'] = shorthand[2]
+            candidate['warnings'].append(f'Unlabelled slash price {shorthand[2]}; confirm its meaning with CP before entering Net')
+            shorthand_groups[-1].append(candidate)
+            continue
+        # An unrelated content line closes the active shorthand price block.
+        shorthand_pair = None
 
         # 1. CITI-like block header
         m_citi_header = re.search(r"(?:Net\s+Prem(?:ium)?\s+)?Lower\s+Put\s+Higher\s+Put", text, re.I)
@@ -546,6 +593,42 @@ def extract_quotes(raw_text, session):
             leg_header = False
             table = pending_swap = None
 
+    # A separately timed "swap level ... respectively" supplement can attach
+    # only when every shorthand group lists the same unique period order.
+    for number, raw in enumerate(lines, 1):
+        if not re.fullmatch(r'swap\s+level', CLOCK.sub('', raw).strip(' :'), re.I):
+            continue
+        refs, values = [number], []
+        end = None
+        for offset, following in enumerate(lines[number:], number + 1):
+            token = following.strip()
+            if not token:
+                continue
+            if re.fullmatch(r'respectively[.]?', token, re.I):
+                refs.append(offset)
+                end = offset
+                break
+            if not re.fullmatch(NUMBER, token):
+                break
+            values.append(token)
+            refs.append(offset)
+        groups_before = [g for g in shorthand_groups if g and max(q['source_lines'][0] for q in g) < number]
+        orders = [[tuple(resolve_periods(q['period_label'], periods)) for q in g] for g in groups_before]
+        # Allow whitespace and uppercase sender names between the price block
+        # and its supplement; another pricing block makes the reference unclear.
+        between = lines[max(n for g in groups_before for q in g for n in q['source_lines']):number - 1] if groups_before else []
+        adjacent = all(not line.strip() or re.fullmatch(r'[A-Z]+(?:\s+[A-Z]+)+', line.strip()) for line in between)
+        if (end and values and orders and all(order == orders[0] for order in orders)
+                and len(values) == len(orders[0]) and all(len(ids) == 1 for ids in orders[0])
+                and len(set(orders[0])) == len(orders[0]) and adjacent):
+            for group in groups_before:
+                for candidate, swap in zip(group, values):
+                    if candidate['values'].get('swap_ref') is None:
+                        candidate['values']['swap_ref'] = swap
+                        candidate['source_lines'] = sorted(set(candidate['source_lines'] + refs))
+                        candidate['swap_timestamp'] = CLOCK.search(raw).group(1) if CLOCK.search(raw) else None
+            consumed.update(refs)
+
     # Assemble chains per table using exact Decimal keys. Repeated conflicting
     # legs and differently timed legs remain unmapped, not last-write-wins.
     for table in tables:
@@ -637,6 +720,25 @@ def extract_quotes(raw_text, session):
 
     _merge_ordered_put_table(lines, periods, candidates, consumed)
 
+    # Apply explicit corrections after attaching table footers and leg evidence.
+    # Supersede only one unambiguous earlier observation and retain its history.
+    for number, (label, buy, sell, net), correction_clock in corrections:
+        peers = [q for q in candidates if q['source_lines'][0] < number
+                 and resolve_periods(q['period_label'], periods) == resolve_periods(label, periods)
+                 and Decimal(q['buy_put_strike']) == max(Decimal(buy), Decimal(sell))
+                 and Decimal(q['sell_put_strike']) == min(Decimal(buy), Decimal(sell))]
+        previous = peers[0] if len(peers) == 1 and peers[0]['structure_id'] else None
+        values = dict(previous['values']) if previous else {}
+        values['net_premium'] = net
+        corrected = add(number, label, buy, sell, values, 'explicit_correction', clock_value=correction_clock)
+        if previous:
+            corrected['correction_history'] = previous.get('correction_history', []) + [
+                dict(values=deepcopy(previous['values']), quoted_at=previous['quoted_at'],
+                     source_lines=list(previous['source_lines']))]
+            corrected['source_lines'] = sorted(set(previous['source_lines'] + [number]))
+            candidates.remove(previous)
+        corrected['warnings'].append('Explicit price correction; review original and corrected source')
+
     # Exact duplicate observations collapse but preserve every source occurrence.
     unique = {}
     for candidate in candidates:
@@ -670,7 +772,7 @@ def extract_quotes(raw_text, session):
         if number not in consumed and line.strip():
             issues.append(dict(source_line=number, text=line, reason="Not mapped; inspect source before approval"))
     mapped = {q["structure_id"] for q in candidates if q["structure_id"]}
-    direct = {q["structure_id"] for q in candidates if q["structure_id"] and not q["conflict"]}
+    direct = {q["structure_id"] for q in candidates if q["structure_id"] and not q["conflict"] and q.get('effective_net') is not None}
     return dict(parser_version=VERSION, review_status='review_required',
                 candidates=candidates, unmapped_lines=issues,
                 missing_structure_ids=[s.structure_id for s in structures if s.structure_id not in mapped],
