@@ -4434,6 +4434,16 @@ function formatMinutesAsTime(value) {
   return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
+function roundHalfUp(val, digits = 2) {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  if (!Number.isFinite(num)) return null;
+  const sign = num < 0 ? -1 : 1;
+  const factor = Math.pow(10, digits);
+  const rounded = Math.round((Math.abs(num) + 1e-12) * factor) / factor;
+  return sign * rounded;
+}
+
 function formatActualNumber(value) {
   if (value === null || value === undefined || value === '') return '-';
   const raw = String(value).trim();
@@ -4835,11 +4845,12 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
         const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
         const selectedRank = selectedRankByCp[cp.cp_name];
         const formatDailyDelta = (val) => {
-          if (val === null || val === undefined) return { text: '-', cls: 'delta-zero' };
-          const num = Number(val);
-          if (Math.abs(num) < 0.005) return { text: '0.00', cls: 'delta-zero' };
-          const text = (num >= 0 ? '+' : '') + num.toFixed(2);
-          const cls = num <= 0 ? 'delta-neg' : 'delta-pos';
+          if (val === null || val === undefined || val === '') return { text: '-', cls: 'delta-zero' };
+          const r = roundHalfUp(val, 2);
+          if (r === null) return { text: '-', cls: 'delta-zero' };
+          if (Math.abs(r) === 0) return { text: '0.00', cls: 'delta-zero' };
+          const text = (r >= 0 ? '+' : '') + r.toFixed(2);
+          const cls = r <= 0 ? 'delta-neg' : 'delta-pos';
           return { text, cls };
         };
         const dBBGFmt = formatDailyDelta(cp.raw_avg_delta_bbg ?? cp.avg_delta_bbg);
@@ -5399,10 +5410,11 @@ function renderMonthlyHorizontalComparison(rankings) {
   }
 
   const signed = value => {
-    if (value === null || value === undefined) return '-';
-    const num = Number(value);
-    if (Math.abs(num) < 0.0001) return '0.00';
-    return `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+    if (value === null || value === undefined || value === '') return '-';
+    const r = roundHalfUp(value, 2);
+    if (r === null) return '-';
+    if (Math.abs(r) === 0) return '0.00';
+    return `${r >= 0 ? '+' : ''}${r.toFixed(2)}`;
   };
   const fixed = (value, places = 1, suffix = '') => value === null || value === undefined ? '-' : `${Number(value).toFixed(places)}${suffix}`;
   const wins = value => value === null || value === undefined ? '-' : Number(value).toFixed(Number(value) % 1 ? 1 : 0);
@@ -5690,7 +5702,8 @@ function renderMonthlyCumulativeDashboard(data) {
 
   const statusEl = $('#monthlyRankingStatus');
   if (statusEl) {
-    statusEl.textContent = data.structure_schema_version === 2 ? data.method_note || '' : '';
+    statusEl.textContent = '';
+    statusEl.style.display = 'none';
   }
 
   const summary = data.summary || {};
@@ -6025,12 +6038,15 @@ function formatDeltaValue(val) {
   if (val === null || val === undefined || isNaN(val)) {
     return { text: '—', style: 'color:var(--text-muted);' };
   }
-  const num = Number(val);
-  if (Math.abs(num) < 0.0001) {
+  const r = roundHalfUp(val, 2);
+  if (r === null) {
+    return { text: '—', style: 'color:var(--text-muted);' };
+  }
+  if (Math.abs(r) === 0) {
     return { text: '-', style: 'color:#34d399; font-weight:700;' };
   }
-  const text = (num >= 0 ? '+' : '') + num.toFixed(2);
-  const style = num <= 0 ? 'color:#34d399;' : num <= 0.1 ? 'color:#fbbf24;' : 'color:#f87171;';
+  const text = (r >= 0 ? '+' : '') + r.toFixed(2);
+  const style = r <= 0 ? 'color:#34d399;' : r <= 0.1 ? 'color:#fbbf24;' : 'color:#f87171;';
   return { text, style };
 }
 

@@ -2,9 +2,19 @@
 (function () {
   let charts = [], sequence = 0, mounted = false, lastData = null, lastView = 'daily', activeMetric = 'bbg', activeHighlightedCp = null, initialParamsApplied = false, activeHistorySubView = 'rankings', activePairwiseMode = 'winrate';
   const esc = v => String(v ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const roundHalfUp = (v, digits=2) => {
+    if (v == null || !Number.isFinite(Number(v))) return null;
+    const n = Number(v);
+    const sign = n < 0 ? -1 : 1;
+    const factor = Math.pow(10, digits);
+    const rounded = Math.round((Math.abs(n) + 1e-12) * factor) / factor;
+    return sign * rounded;
+  };
   const num = (v, digits=2) => {
     if (v == null || !Number.isFinite(Number(v))) return '—';
-    const fixed = Number(v).toFixed(digits);
+    const r = roundHalfUp(v, digits);
+    if (r === null) return '—';
+    const fixed = r.toFixed(digits);
     // Trim trailing zeros but keep at least 2 decimal places
     const minDp = Math.min(digits, 2);
     const parts = fixed.split('.');
@@ -13,8 +23,28 @@
     while (dec.length < minDp) dec += '0';
     return parts[0] + '.' + dec;
   };
-  const signed = (v, digits=2) => v == null ? '—' : `${v > 0 ? '+' : ''}${num(v, digits)}`;
+  const signed = (v, digits=2) => {
+    if (v == null || !Number.isFinite(Number(v))) return '—';
+    const r = roundHalfUp(v, digits);
+    if (r === null) return '—';
+    return `${r > 0 ? '+' : ''}${num(r, digits)}`;
+  };
   const minutes = v => v == null ? '—' : `${num(v/60,1)} min`;
+  const formatValuationTime = v => {
+    if (!v || v === 'Active') return 'Active';
+    const formatted = RFQDates.dateTime(v, '—');
+    return formatted.replace(/:00 MYT$/, ' MYT');
+  };
+  const formatGapMinSec = (sec, withSign = false) => {
+    if (sec == null || !Number.isFinite(Number(sec))) return '—';
+    const n = Number(sec);
+    const sign = n < 0 ? '-' : (withSign && n > 0 ? '+' : '');
+    const abs = Math.abs(Math.round(n));
+    const m = Math.floor(abs / 60);
+    const s = abs % 60;
+    if (m === 0) return `${sign}${s}s`;
+    return `${sign}${m}m ${s.toString().padStart(2, '0')}s`;
+  };
   const el = id => document.getElementById(id);
   const brandPrimary = () => getComputedStyle(document.documentElement).getPropertyValue('--brand-primary').trim();
   const formatDate = v => {
@@ -673,10 +703,14 @@
           <div class="pbi-visual-header">
             <div>
               <h3 class="pbi-visual-title">Counterparty Quote Details</h3>
-              <span class="pbi-visual-sub">Tenor: <strong>${esc(el('tdTenor').value)}</strong> · Spread: <strong>${esc(el('tdBand').selectedOptions[0]?.textContent)}</strong> · BBG Net: <strong>${num(data.benchmark.premium)} USD/bbl</strong> (Strikes: ${num(data.benchmark.atm_strike)} / ${num(data.benchmark.lower_strike)} · Valuation: ${esc(data.benchmark.timestamp || 'Active')})</span>
+              <div class="pbi-benchmark-chips">
+                <span class="pbi-chip"><strong>${esc(el('tdTenor').value)}</strong> · ${esc(el('tdBand').selectedOptions[0]?.textContent)}</span>
+                <span class="pbi-chip" title="Bloomberg Benchmark Net Premium">BBG Net: <strong>${num(data.benchmark.premium)} USD/bbl</strong> <small class="text-muted">(${num(data.benchmark.atm_strike)} / ${num(data.benchmark.lower_strike)})</small></span>
+                <span class="pbi-chip" title="Bloomberg Valuation Snapshot Time">🕒 Valued: <strong>${esc(formatValuationTime(data.benchmark.timestamp))}</strong></span>
+              </div>
             </div>
             <div class="pbi-visual-actions">
-              <span class="pbi-badge">Panel RFQ Quotes</span>
+              <span class="pbi-badge">${data.rows.filter(r => r.source === 'Quoted').length} Quotes</span>
             </div>
           </div>
           <div class="pbi-table-wrap">
@@ -690,7 +724,6 @@
                   <th>${metricColHeader}</th>
                   <th>Response</th>
                   <th>Arrival</th>
-                  <th>Comparison basis</th>
                 </tr>
               </thead>
               <tbody>
@@ -725,27 +758,40 @@
                     ? (dispSelect || '—')
                     : `<strong>${num(r.premium)}</strong>`;
                   if (!isNonQuoted && data.structure_schema_version === 2) {
-                    const legNumber = v => v == null || v === '' || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(2);
+                    const legNumber = v => {
+                      if (v == null || v === '' || !Number.isFinite(Number(v))) return '—';
+                      const rounded = roundHalfUp(v, 2);
+                      return rounded !== null ? rounded.toFixed(2) : '—';
+                    };
+                    const netVal = r.quoted_net != null && r.quoted_net !== ''
+                      ? r.quoted_net
+                      : (r.calculated_net != null && r.calculated_net !== '' ? r.calculated_net : r.premium);
+                    const netLabel = r.net_basis === 'derived_from_legs' ? 'Calculated net' : 'Quoted net';
                     premiumCell = `<strong>${legNumber(r.premium)}</strong>`;
                     premiumCell += `<details class="analytics-legs"><summary>Leg prices</summary>
                       <dl class="quote-legs">
                         <div><dt>Buy / Upper</dt><dd>${legNumber(r.buy_leg_premium)}</dd></div>
                         <div><dt>Sell / Lower</dt><dd>${legNumber(r.sell_leg_premium)}</dd></div>
-                        <div class="quote-legs__net"><dt>Buy − Sell</dt><dd>${legNumber(r.calculated_net)}</dd></div>
-                      </dl><span class="quote-basis">Quoted net: ${legNumber(r.quoted_net)}</span>
+                        <div class="quote-legs__net"><dt>${netLabel}</dt><dd>${legNumber(netVal)}</dd></div>
+                      </dl>
                       ${r.buy_leg_premium == null || r.sell_leg_premium == null ? '<span class="quote-basis">Leg breakdown not supplied</span>' : ''}
+                      ${r.arithmetic_status === 'mismatch' ? `<span class="quote-basis quote-net--warning">Leg math differs: ${legNumber(r.calculated_net)}</span>` : ''}
                       </details>`;
                     if (r.net_basis === 'derived_from_legs') premiumCell += '<span class="quote-basis">Calculated</span>';
                   }
+                  const cpException = r.comparison_basis === 'assumed'
+                    ? `<span class="pbi-pill pbi-pill--warning" title="Strikes inferred from RFQ: verify Bloomberg / CP explicit strikes if needed.">Assumed strikes</span>`
+                    : (!r.comparable && r.status && !['Quoted', 'Declined', 'Uninvited'].includes(r.status)
+                        ? `<span class="pbi-pill pbi-pill--muted">${esc(r.status)}</span>`
+                        : '');
                   return `<tr data-cp="${esc(r.cp)}">
-                    <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)} ${isdaBadge(r.cp, true, r.isda_category)}</th>
+                    <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)} ${isdaBadge(r.cp, true, r.isda_category)} ${cpException}</th>
                     <td>${num(r.upper)} / ${num(r.lower)}</td>
                     <td>${num(r.swap)}</td>
                     <td class="pbi-val-cell">${premiumCell}</td>
                     <td>${metricPill}</td>
                     <td>${minutes(r.seconds)}</td>
                     <td>${esc(RFQDates.dateTime(r.arrival, '—'))}</td>
-                    <td class="pbi-comparison-note">${esc(r.comparable ? 'Confirmed comparable' : r.status)}${r.comparison_basis === 'assumed' ? '<br>Re-parse the CP response with explicit strikes; check Bloomberg strikes. Premium is retained.' : ''}</td>
                   </tr>`;
                 }).join('')}
               </tbody>
@@ -1581,13 +1627,13 @@
             <div class="pbi-table-wrap pbi-evidence-wrap"><table class="pbi-table pbi-evidence-table"><thead><tr><th>RFQ session</th><th>${data.structure_schema_version === 2 ? 'Common tenors / strikes' : 'Common tenors / bands'}</th><th>Shared</th><th>Price advantage (USD/bbl)</th><th title="Mean gap over common structures with both timestamps. Positive = B later than A; negative = B earlier than A.">Mean arrival gap (B − A)</th><th title="Largest absolute arrival-time gap among matched structures">Largest gap</th><th title="Common structures with timestamps for both counterparties / all shared structures">Timed / shared</th></tr></thead><tbody>
             ${(pair.evidence || []).map(r => {
               const sharedCount = r.shared_count != null ? `${r.shared_count} structure(s)` : '—';
-              const gap = r.time_gap_seconds != null ? `${r.time_gap_seconds >= 0 ? '+' : ''}${r.time_gap_seconds}s` : '—';
-              const maxGap = r.max_abs_gap_seconds != null ? `${r.max_abs_gap_seconds}s` : '—';
+              const gap = r.time_gap_seconds != null ? formatGapMinSec(r.time_gap_seconds, true) : '—';
+              const maxGap = r.max_abs_gap_seconds != null ? formatGapMinSec(r.max_abs_gap_seconds, false) : '—';
               const coverage = r.timestamp_coverage ? `${r.timestamp_coverage.matched} / ${r.timestamp_coverage.total}` : '—';
               const structures = r.structure_labels || r.structure_keys || [];
               const groups = RFQStructureSorting.groupPairwiseEvidenceLabels(structures);
               const structureRows = groups.map(group => `<div class="pbi-evidence-tenor-row"><strong>${esc(group.heading)}</strong><span class="pbi-evidence-strikes">${group.details.map(detail => `<span class="pbi-evidence-tag">${esc(detail)}</span>`).join('')}</span></div>`).join('');
-              return `<tr><td data-label="RFQ session">${esc(r.session_id)}</td><td data-label="Common structures"><div class="pbi-evidence-structures">${structureRows || '—'}</div></td><td data-label="Shared">${sharedCount}</td><td data-label="Price advantage">${signed(r.advantage)}</td><td data-label="Mean arrival gap" title="B = ${esc(b)}; A = ${esc(a)}. Mean matched arrival difference.">${gap}</td><td data-label="Largest gap">${maxGap}</td><td data-label="Timed / shared">${coverage}</td></tr>`;
+              return `<tr><td data-label="RFQ session">${esc(r.session_id)}</td><td data-label="Common structures"><div class="pbi-evidence-structures">${structureRows || '—'}</div></td><td data-label="Shared">${sharedCount}</td><td data-label="Price advantage">${signed(r.advantage)}</td><td data-label="Mean arrival gap" title="B = ${esc(b)}; A = ${esc(a)}. Raw gap: ${r.time_gap_seconds != null ? (r.time_gap_seconds >= 0 ? '+' : '') + r.time_gap_seconds + 's' : '—'}">${gap}</td><td data-label="Largest gap" title="Raw largest gap: ${r.max_abs_gap_seconds != null ? r.max_abs_gap_seconds + 's' : '—'}">${maxGap}</td><td data-label="Timed / shared">${coverage}</td></tr>`;
             }).join('')}
             </tbody></table></div>${pair.evidence ? '' : '<p>Session details unavailable from this server version. Restart the application to load the updated analytics.</p>'}`;
           target.focus();

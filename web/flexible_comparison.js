@@ -3,7 +3,18 @@
 window.RFQFlexibleComparison = (() => {
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const present = v => v !== null && v !== undefined && v !== '';
-  const money = v => present(v) && Number.isFinite(Number(v)) ? Number(v).toFixed(2) : '—';
+  const roundHalfUp = (v, digits = 2) => {
+    if (v == null || !Number.isFinite(Number(v))) return null;
+    const n = Number(v);
+    const sign = n < 0 ? -1 : 1;
+    const factor = Math.pow(10, digits);
+    return sign * (Math.round((Math.abs(n) + 1e-12) * factor) / factor);
+  };
+  const money = v => {
+    if (!present(v)) return '—';
+    const r = roundHalfUp(v, 2);
+    return r !== null ? r.toFixed(2) : '—';
+  };
   let sessionId = null, periodId = '', pair = '', showLegs = false;
   let options = null;
 

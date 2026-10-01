@@ -4074,6 +4074,19 @@ th.group-header-nonisda,
   font-weight: 600;
 }
 
+.pbi-benchmark-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+
+.pbi-benchmark-chips .pbi-chip {
+  padding: 2px 8px;
+  font-size: 11px;
+}
+
 .pbi-chart-container {
   height: 230px;
   position: relative;
