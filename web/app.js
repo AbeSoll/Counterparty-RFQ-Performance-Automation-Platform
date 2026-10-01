@@ -1322,6 +1322,9 @@ function setActiveSession(session, source) {
     );
   }
   updatePlanningModeUI();
+  if (session?.structure_schema_version === 2 || session?.structures) {
+    updateMasterSyncBadge({ status: 'not_enabled_for_exact_structures' });
+  }
 }
 
 // ================================================================
@@ -6032,7 +6035,15 @@ function formatDeltaValue(val) {
 function updateMasterSyncBadge(syncResult) {
   const dot = $('#masterSyncDot');
   const text = $('#masterSyncText');
+  const badge = $('#masterSyncBadge');
   if (!dot || !text) return;
+
+  if (syncResult && (syncResult.status === 'not_enabled_for_exact_structures' || syncResult.status === 'on_demand')) {
+    dot.style.background = '#38bdf8';
+    text.textContent = 'Excel: Export (.xlsx)';
+    if (badge) badge.title = 'Click to download Master Workbook (.xlsx) for this RFQ session';
+    return;
+  }
 
   if (syncResult && syncResult.locked) {
     dot.style.background = '#f59e0b';
@@ -6047,11 +6058,15 @@ function updateMasterSyncBadge(syncResult) {
     dot.style.background = '#64748b';
     text.textContent = 'Excel: Not checked';
   }
-  const badge = $('#masterSyncBadge');
   if (badge) badge.title = syncResult?.path ? `${syncResult.message || ''}\nWorkbook: ${syncResult.path}` : 'Click to sync saved RFQs for the active month';
 }
 
 async function handleSyncMasterExcel() {
+  if (state.session?.structure_schema_version === 2 || state.session?.structures) {
+    showToast('Exporting Master Excel Workbook (.xlsx)...', 'info');
+    await handleExportMasterExcel();
+    return;
+  }
   const dot = $('#masterSyncDot');
   const text = $('#masterSyncText');
   if (dot) dot.style.background = '#3b82f6';
@@ -6061,7 +6076,9 @@ async function handleSyncMasterExcel() {
     const res = await rfqFetch('/api/sync-master-excel', { method: 'POST' });
     const data = await res.json();
     updateMasterSyncBadge(data);
-    if (data.success) {
+    if (data.status === 'not_enabled_for_exact_structures') {
+      showToast(data.message || 'Multi-structure RFQs export on demand via "Export Master Workbook (.xlsx)"', 'info');
+    } else if (data.success) {
       showToast(data.message || 'Working workbook synchronized', 'success');
     } else if (data.locked) {
       showToast(data.message, 'warning');

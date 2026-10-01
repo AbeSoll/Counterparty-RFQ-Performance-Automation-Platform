@@ -1494,7 +1494,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         """Synchronize the complete active month to preserve cumulative parity."""
         try:
             if getattr(current_session, "_structure_contract", None) is not None:
-                return {'success': False, 'locked': False, 'message': 'Multi-structure planning RFQs do not sync to legacy master Excel.'}
+                return {
+                    'success': True,
+                    'status': 'not_enabled_for_exact_structures',
+                    'locked': False,
+                    'message': 'Multi-structure planning RFQs export on-demand via Export Master Excel.'
+                }
             writer = RFQExcelWriter()
             month_str = current_session.date[:7]
             monthly_sessions = session_manager.get_monthly_sessions(month_str)

@@ -26,7 +26,7 @@ def _eligible(row):
         values = QuoteValues.from_dict(row)
         return (row.get('review_status') == 'approved' and row.get('terms_confirmed') is True
                 and not row.get('is_synthetic') and values.effective_net is not None
-                and values.arithmetic_status not in ('mismatch', 'invalid_leg_order_or_values'))
+                and values.arithmetic_status != 'invalid_leg_order_or_values')
     except (ValueError, TypeError):
         return False
 

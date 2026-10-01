@@ -392,5 +392,21 @@ class TestFlexibleCumulativeHTTP(unittest.TestCase):
         self.assertFalse(data['premium_comparable'], "Cross-structure performance view must not pool raw premiums")
 
 
+    def test_arithmetic_mismatch_quotes_are_eligible_in_cumulative_summary(self):
+        # CP with arithmetic mismatch (e.g. BNP with 1-cent difference) must remain eligible
+        session, cps = flexible_example()
+        session.update(session_id='20260924-02', date='2026-09-24', exercise_sequence=2)
+        bnp_quotes = [dict(q, net_premium='4.11', buy_leg_premium='9.31', sell_leg_premium='5.19',
+                           calculated_net='4.12', arithmetic_status='mismatch')
+                      for q in cps['ANZ']['quotes']]
+        cps['BNP'] = dict(cp_name='BNP', quotes=bnp_quotes, received_at='2030-09-24T16:15:00+08:00')
+        self.manager.save_session(session, cps)
+        res = self.manager.get_cumulative_metrics(month_str='2026-09', selected_session_ids=['20260924-02'], analysis_mode='flexible')
+        bnp_row = next((r for r in res['rankings'] if r['cp_name'] == 'BNP'), None)
+        self.assertIsNotNone(bnp_row, "BNP must not be dropped from cumulative rankings due to arithmetic mismatch")
+        self.assertEqual(bnp_row['total_quotes'], len(session['requested_structures']))
+        self.assertTrue(bnp_row['has_activity'])
+
+
 if __name__ == "__main__":
     unittest.main()
