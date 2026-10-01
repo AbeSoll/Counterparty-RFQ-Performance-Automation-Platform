@@ -109,11 +109,29 @@ window.RFQFlexibleQuotes = (() => {
     }).join('');
   }
 
-  function row(candidate, manual = false) {
+  function row(candidate, manual = false, idx = 0) {
     const tr = document.createElement('tr');
     const id = manual ? '' : candidate.candidate_id;
     tr.dataset.candidateId = id;
+    tr.dataset.sortIndex = String(idx);
     tr.originalValues = {...(candidate.values || {})};
+
+    const structMap = new Map((context?.session?.requested_structures || []).map(s => [s.structure_id, s]));
+    const periods = new Map((context?.session?.delivery_periods || []).map(p => [p.period_id, p]));
+    const periodByLabel = new Map((context?.session?.delivery_periods || []).map(p => [p.label, p]));
+
+    const s = candidate.structure_id ? structMap.get(candidate.structure_id) : null;
+    const p = s ? periods.get(s.period_id) : (candidate.period_id ? periods.get(candidate.period_id) : periodByLabel.get(candidate.period_label));
+    const periodId = p?.period_id || s?.period_id || candidate.period_id || '';
+    const buyStrike = s?.buy_put_strike ?? candidate.buy_put_strike;
+    const sellStrike = s?.sell_put_strike ?? candidate.sell_put_strike;
+    const pair = (buyStrike != null && sellStrike != null && String(buyStrike) !== '' && String(sellStrike) !== '')
+      ? `${buyStrike}/${sellStrike}`
+      : '';
+
+    tr.dataset.periodId = periodId;
+    tr.dataset.pair = pair;
+
     const status = manual ? 'Manual mapping' : candidate.conflict ? 'Conflicting quotes — choose one' :
       candidate.mapping_status !== 'matched' ? candidate.mapping_status.replaceAll('_', ' ') :
       candidate.warnings.filter(w => !w.startsWith('Net ') && !w.includes('premium')).join(' · ');
@@ -178,69 +196,189 @@ window.RFQFlexibleQuotes = (() => {
     const sortedPeriods = (sorting && sorting.sortPeriodsForDisplay && options?.session?.delivery_periods)
       ? sorting.sortPeriodsForDisplay(options.session.delivery_periods)
       : (options?.session?.delivery_periods || []);
+
+    const pairSet = new Set();
+    (options?.session?.requested_structures || []).forEach(s => {
+      if (s.buy_put_strike != null && s.sell_put_strike != null) {
+        pairSet.add(`${s.buy_put_strike}/${s.sell_put_strike}`);
+      }
+    });
+    (data?.candidates || []).forEach(c => {
+      if (c.buy_put_strike != null && c.sell_put_strike != null) {
+        pairSet.add(`${c.buy_put_strike}/${c.sell_put_strike}`);
+      }
+    });
+    const distinctPairs = Array.from(pairSet).sort((a, b) => {
+      const [b1, s1] = a.split('/').map(Number);
+      const [b2, s2] = b.split('/').map(Number);
+      return (b1 - b2) || (s1 - s2);
+    });
+
     panel.innerHTML = `${metrics(data, options.session, false, options)}
       <div class="table-container" style="margin-bottom:16px;">
         <div class="table-header"><div><div class="table-header__title">${escape(data.cp_name)} · Review Quotes</div>
           <div class="table-header__sub">USD/bbl · Buy − sell = net · Leg prices optional</div></div>
           <div class="table-header__tag" data-count role="status"></div></div>
+        <div class="flex-review-toolbar flex-quote-filter-bar" style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; border-bottom:1px solid var(--border-subtle, rgba(255,255,255,0.08)); flex-wrap:wrap; gap:12px;">
+          <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+            <label style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px; margin:0;">
+              Tenor:
+              <select class="input-field" data-filter-tenor data-period aria-label="Filter review by tenor" style="padding:4px 8px; font-size:12px;">
+                <option value="">All tenors</option>
+                ${sortedPeriods.map(p => `<option value="${escape(p.period_id)}">${escape(p.label)}</option>`).join('')}
+              </select>
+            </label>
+            <label style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px; margin:0;">
+              Strike pair:
+              <select class="input-field" data-filter-pair aria-label="Filter review by strike pair" style="padding:4px 8px; font-size:12px;">
+                <option value="">All strike pairs</option>
+                ${distinctPairs.map(pr => `<option value="${escape(pr)}">${escape(pr)}</option>`).join('')}
+              </select>
+            </label>
+            <span data-filter-count class="text-muted font-mono" style="font-size:11.5px;"></span>
+          </div>
+          <div>
+            <button type="button" class="btn btn-secondary btn-sm" data-manual>Add manual mapping</button>
+          </div>
+        </div>
         <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0" aria-label="Exact-strike quote review table"><table><thead><tr>
-          <th>Delivery Period · Strikes</th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Source</th></tr></thead><tbody></tbody></table></div>
+          <th style="min-width:140px; text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">Delivery Period · Strikes <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Source</th></tr></thead><tbody></tbody></table></div>
       </div>
-      <div class="flex-review-toolbar"><button type="button" class="btn btn-secondary" data-manual>Add manual mapping</button>
-      <label>Show period <select data-period aria-label="Filter review by period"><option value="">All periods</option>${sortedPeriods.map(p => `<option value="${escape(p.period_id)}">${escape(p.label)}</option>`).join('')}</select></label></div>
       <details class="flex-review-source"><summary>Original message & unmapped text (${data.unmapped_lines.length})</summary>
       <pre>${data.source_lines.map(l => `${l.line}: ${escape(l.text)}`).join('\n')}</pre>
       ${data.unmapped_lines.length ? `<p>Inspect unmapped lines: ${data.unmapped_lines.map(l => l.source_line).join(', ')}. Use manual mapping only when the meaning is confirmed.</p>` : ''}</details>
       <label class="flex-review-confirm"><input type="checkbox" data-confirm> I checked the selected structures, USD/bbl units, quote time and terms against the original message.</label>
       <p class="flex-review-error" data-error role="alert"></p>
       <div class="flex-review-actions"><button type="button" class="btn btn-primary" data-save disabled>✓ Approve selected quotes</button></div>`;
+
     const tbody = panel.querySelector('tbody');
     const sortedCandidates = (sorting && sorting.sortCandidatesForDisplay)
       ? sorting.sortCandidatesForDisplay(data.candidates, options.session)
       : (data.candidates || []);
-    sortedCandidates.forEach(c => tbody.appendChild(row(c)));
-    if (!sortedCandidates.length) tbody.appendChild(row({}, true));
-    panel.querySelector('[data-manual]').addEventListener('click', () => {
-      const added = row({}, true);
-      tbody.appendChild(added);
-      panel.querySelector('[data-period]').value = '';
-      tbody.querySelectorAll('tr').forEach(tr => tr.hidden = false);
-      added.querySelector('[data-structure]').focus();
-    });
+    sortedCandidates.forEach((c, idx) => tbody.appendChild(row(c, false, idx)));
+    if (!sortedCandidates.length) tbody.appendChild(row({}, true, 0));
+
+    let currentFilterTenor = '';
+    let currentFilterPair = '';
+    let sortDirection = 'asc';
+
+    function applyFilters() {
+      const rows = tbody?.querySelectorAll ? Array.from(tbody.querySelectorAll('tr')) : [];
+      let visibleCount = 0;
+      rows.forEach(r => {
+        const matchTenor = !currentFilterTenor || r.dataset?.periodId === currentFilterTenor;
+        const matchPair = !currentFilterPair || r.dataset?.pair === currentFilterPair;
+        const show = matchTenor && matchPair;
+        r.hidden = !show;
+        if (show) visibleCount++;
+      });
+      const filterCountEl = panel.querySelector?.('[data-filter-count]');
+      if (filterCountEl) {
+        if (currentFilterTenor || currentFilterPair) {
+          filterCountEl.textContent = `Showing ${visibleCount} of ${rows.length} quotes`;
+        } else {
+          filterCountEl.textContent = '';
+        }
+      }
+    }
+
+    const tenorFilter = panel.querySelector?.('[data-filter-tenor]');
+    if (tenorFilter?.addEventListener) {
+      tenorFilter.addEventListener('change', e => {
+        currentFilterTenor = e.target.value;
+        applyFilters();
+      });
+    }
+
+    const pairFilter = panel.querySelector?.('[data-filter-pair]');
+    if (pairFilter?.addEventListener) {
+      pairFilter.addEventListener('change', e => {
+        currentFilterPair = e.target.value;
+        applyFilters();
+      });
+    }
+
+    const sortHeader = panel.querySelector?.('[data-sort-header]');
+    if (sortHeader?.addEventListener) {
+      sortHeader.addEventListener('click', () => {
+        sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+        const indicator = panel.querySelector?.('[data-sort-indicator]');
+        if (indicator) indicator.textContent = sortDirection === 'asc' ? '▲' : '▼';
+        if (tbody) {
+          const rows = tbody.querySelectorAll ? Array.from(tbody.querySelectorAll('tr')) : [];
+          rows.sort((a, b) => {
+            const idxA = Number(a.dataset?.sortIndex || 0);
+            const idxB = Number(b.dataset?.sortIndex || 0);
+            return sortDirection === 'asc' ? idxA - idxB : idxB - idxA;
+          });
+          rows.forEach(r => tbody.appendChild(r));
+        }
+      });
+    }
+
+    const manualBtn = panel.querySelector?.('[data-manual]');
+    if (manualBtn?.addEventListener) {
+      manualBtn.addEventListener('click', () => {
+        const rowCount = tbody.querySelectorAll ? tbody.querySelectorAll('tr').length : 0;
+        const added = row({}, true, rowCount);
+        tbody.appendChild(added);
+        if (tenorFilter) tenorFilter.value = '';
+        if (pairFilter) pairFilter.value = '';
+        currentFilterTenor = '';
+        currentFilterPair = '';
+        applyFilters();
+        added.querySelector?.('[data-structure]')?.focus?.();
+      });
+    }
+
     panel.oninput = event => {
       if (event.target.matches('[data-price]')) {
         event.target.classList.add('modified');
         updateRow(event.target.closest('tr'), true);
-        panel.querySelector('[data-confirm]').checked = false;
+        const confirmEl = panel.querySelector?.('[data-confirm]');
+        if (confirmEl) confirmEl.checked = false;
         updateCount();
       }
     };
+
     panel.onchange = event => {
-      if (event.target.matches('[data-structure], [data-source-line]')) {
-        panel.querySelector('[data-confirm]').checked = false;
+      if (event.target.matches('[data-structure]')) {
+        const rowEl = event.target.closest('tr');
+        const structMap = new Map((options?.session?.requested_structures || []).map(s => [s.structure_id, s]));
+        const selected = structMap.get(event.target.value);
+        if (rowEl) {
+          rowEl.dataset.periodId = selected?.period_id || '';
+          rowEl.dataset.pair = selected ? `${selected.buy_put_strike}/${selected.sell_put_strike}` : '';
+        }
+        const confirmEl = panel.querySelector?.('[data-confirm]');
+        if (confirmEl) confirmEl.checked = false;
+        applyFilters();
+      } else if (event.target.matches('[data-source-line]')) {
+        const confirmEl = panel.querySelector?.('[data-confirm]');
+        if (confirmEl) confirmEl.checked = false;
       }
       updateCount();
     };
-    panel.querySelector('[data-period]').addEventListener('change', event => {
-      const ids = new Set(options.session.requested_structures.filter(s => s.period_id === event.target.value).map(s => s.structure_id));
-      tbody.querySelectorAll('tr').forEach(tr => tr.hidden = !!event.target.value && !ids.has(tr.querySelector('[data-structure]').value));
-    });
-    panel.querySelector('[data-save]').addEventListener('click', async event => {
+
+    panel.querySelector?.('[data-save]')?.addEventListener?.('click', async event => {
       const button = event.currentTarget;
       button.disabled = true;
-      const error = panel.querySelector('[data-error]');
-      error.textContent = '';
+      const error = panel.querySelector?.('[data-error]');
+      if (error) error.textContent = '';
       try {
         await options.approve({cp_name: data.cp_name, parse_id: data.parse_id,
           rfq_id: data.rfq_id, rfq_revision: data.rfq_revision,
-          terms_confirmed: panel.querySelector('[data-confirm]').checked,
+          terms_confirmed: panel.querySelector?.('[data-confirm]')?.checked,
           review_note: '', selections: selections()});
       } catch (err) {
-        error.textContent = err.message;
+        if (error) error.textContent = err.message;
         updateCount();
       }
     });
-    if (options.readOnly) panel.querySelectorAll('input, select, button').forEach(el => el.disabled = true);
+
+    if (options.readOnly && panel.querySelectorAll) {
+      panel.querySelectorAll('input, select, button').forEach(el => el.disabled = true);
+    }
     updateCount();
   }
 
@@ -254,18 +392,67 @@ window.RFQFlexibleQuotes = (() => {
     const sortedQuotes = (sorting && sorting.sortQuotesForDisplay)
       ? sorting.sortQuotesForDisplay(record.quotes, session)
       : (record?.quotes || []);
+
+    const sortedPeriods = (sorting && sorting.sortPeriodsForDisplay && session?.delivery_periods)
+      ? sorting.sortPeriodsForDisplay(session.delivery_periods)
+      : (session?.delivery_periods || []);
+
+    const pairSet = new Set();
+    (session?.requested_structures || []).forEach(s => {
+      if (s.buy_put_strike != null && s.sell_put_strike != null) {
+        pairSet.add(`${s.buy_put_strike}/${s.sell_put_strike}`);
+      }
+    });
+    (record?.quotes || []).forEach(q => {
+      const s = structures.get(q.structure_id);
+      const b = s?.buy_put_strike ?? q.buy_put_strike;
+      const k = s?.sell_put_strike ?? q.sell_put_strike;
+      if (b != null && k != null) pairSet.add(`${b}/${k}`);
+    });
+    const distinctPairs = Array.from(pairSet).sort((a, b) => {
+      const [b1, s1] = a.split('/').map(Number);
+      const [b2, s2] = b.split('/').map(Number);
+      return (b1 - b2) || (s1 - s2);
+    });
+
     panel.innerHTML = `${metrics(record, session, true, options)}
       <div class="table-container" style="margin-bottom:16px;">
         <div class="table-header"><div><div class="table-header__title">${escape(record.cp_name)} · Saved Quotes</div>
           <div class="table-header__sub">USD/bbl · ${escape(record.response_coverage || 'Saved response')}</div></div>
           <div class="table-header__tag">${record.quotes.length} / ${(session?.requested_structures || []).length} quotes</div></div>
-        <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0"><table><thead><tr><th>Period · Strikes</th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Message Time</th><th>Status</th></tr></thead><tbody>${sortedQuotes.map(q => {
+        <div class="flex-review-toolbar flex-quote-filter-bar" style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; border-bottom:1px solid var(--border-subtle, rgba(255,255,255,0.08)); flex-wrap:wrap; gap:12px;">
+          <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+            <label style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px; margin:0;">
+              Tenor:
+              <select class="input-field" data-filter-tenor aria-label="Filter saved quotes by tenor" style="padding:4px 8px; font-size:12px;">
+                <option value="">All tenors</option>
+                ${sortedPeriods.map(p => `<option value="${escape(p.period_id)}">${escape(p.label)}</option>`).join('')}
+              </select>
+            </label>
+            <label style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px; margin:0;">
+              Strike pair:
+              <select class="input-field" data-filter-pair aria-label="Filter saved quotes by strike pair" style="padding:4px 8px; font-size:12px;">
+                <option value="">All strike pairs</option>
+                ${distinctPairs.map(pr => `<option value="${escape(pr)}">${escape(pr)}</option>`).join('')}
+              </select>
+            </label>
+            <span data-filter-count class="text-muted font-mono" style="font-size:11.5px;"></span>
+          </div>
+        </div>
+        <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0"><table><thead><tr><th style="min-width:140px; text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">Period · Strikes <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Message Time</th><th>Status</th></tr></thead><tbody>${sortedQuotes.map((q, idx) => {
           const s = structures.get(q.structure_id);
           const calculated = q.net_basis === 'derived_from_legs';
           const net = q.effective_net ?? q.net_premium;
           const basis = calculated ? 'Net derived from reviewed leg prices' : 'Net recorded from source';
-          return `<tr data-id="${escape(q.structure_id)}" data-saved="true">
-            <td style="font-weight:700; color:var(--text-primary);">${escape(periods.get(s?.period_id)?.label)} · ${escape(s?.buy_put_strike)}/${escape(s?.sell_put_strike)}</td>
+          const period = periods.get(s?.period_id);
+          const periodId = s?.period_id || q.period_id || '';
+          const buyVal = s?.buy_put_strike ?? q.buy_put_strike;
+          const sellVal = s?.sell_put_strike ?? q.sell_put_strike;
+          const pair = (buyVal != null && sellVal != null && String(buyVal) !== '' && String(sellVal) !== '') ? `${buyVal}/${sellVal}` : '';
+          const periodLabel = period?.label || s?.period_label || q.period_label || periodId;
+
+          return `<tr data-id="${escape(q.structure_id)}" data-period-id="${escape(periodId)}" data-pair="${escape(pair)}" data-sort-index="${idx}" data-saved="true">
+            <td style="font-weight:700; color:var(--text-primary);">${escape(periodLabel)} · ${escape(buyVal)}/${escape(sellVal)}</td>
             ${fields.map((f, index) => {
               const val = index === 0 ? net : q[f];
               return `<td class="font-mono flex-net" title="${index === 0 ? basis : labels[index]}">${options.update
@@ -283,6 +470,68 @@ window.RFQFlexibleQuotes = (() => {
       </div>
       <details class="flex-review-source"><summary>Saved source evidence</summary>${(record.source_messages || [{raw_text: record.raw_text}]).map(m => `<pre>${escape(m.raw_text)}</pre>`).join('')}</details>
       <p class="flex-review-error" data-edit-error role="alert"></p>`;
+
+    if (typeof panel.querySelector === 'function') {
+      let currentFilterTenor = '';
+      let currentFilterPair = '';
+      let sortDirection = 'asc';
+
+      const applySavedFilters = () => {
+        const rows = panel.querySelectorAll ? Array.from(panel.querySelectorAll('tbody tr')) : [];
+        let visibleCount = 0;
+        rows.forEach(r => {
+          const matchTenor = !currentFilterTenor || r.dataset?.periodId === currentFilterTenor;
+          const matchPair = !currentFilterPair || r.dataset?.pair === currentFilterPair;
+          const show = matchTenor && matchPair;
+          r.hidden = !show;
+          if (show) visibleCount++;
+        });
+        const filterCountEl = panel.querySelector('[data-filter-count]');
+        if (filterCountEl) {
+          if (currentFilterTenor || currentFilterPair) {
+            filterCountEl.textContent = `Showing ${visibleCount} of ${rows.length} quotes`;
+          } else {
+            filterCountEl.textContent = '';
+          }
+        }
+      };
+
+      const tenorFilter = panel.querySelector('[data-filter-tenor]');
+      if (tenorFilter?.addEventListener) {
+        tenorFilter.addEventListener('change', e => {
+          currentFilterTenor = e.target.value;
+          applySavedFilters();
+        });
+      }
+
+      const pairFilter = panel.querySelector('[data-filter-pair]');
+      if (pairFilter?.addEventListener) {
+        pairFilter.addEventListener('change', e => {
+          currentFilterPair = e.target.value;
+          applySavedFilters();
+        });
+      }
+
+      const sortHeader = panel.querySelector('[data-sort-header]');
+      if (sortHeader?.addEventListener) {
+        sortHeader.addEventListener('click', () => {
+          sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+          const indicator = panel.querySelector('[data-sort-indicator]');
+          if (indicator) indicator.textContent = sortDirection === 'asc' ? '▲' : '▼';
+          const tbody = panel.querySelector('tbody');
+          if (tbody) {
+            const rows = panel.querySelectorAll ? Array.from(panel.querySelectorAll('tbody tr')) : [];
+            rows.sort((a, b) => {
+              const idxA = Number(a.dataset?.sortIndex || 0);
+              const idxB = Number(b.dataset?.sortIndex || 0);
+              return sortDirection === 'asc' ? idxA - idxB : idxB - idxA;
+            });
+            rows.forEach(r => tbody.appendChild(r));
+          }
+        });
+      }
+    }
+
     if (options.update) {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'btn btn-primary';
@@ -290,10 +539,12 @@ window.RFQFlexibleQuotes = (() => {
       button.textContent = `✓ Update / Re-approve for ${record.cp_name}`;
       button.disabled = true;
       panel.appendChild(button);
-      panel.querySelectorAll('tbody tr').forEach(tr => {
-        tr.originalValues = record.quotes.find(q => q.structure_id === tr.dataset.id);
-        updateRow(tr);
-      });
+      if (panel.querySelectorAll) {
+        panel.querySelectorAll('tbody tr').forEach(tr => {
+          tr.originalValues = record.quotes.find(q => q.structure_id === tr.dataset.id);
+          updateRow(tr);
+        });
+      }
       panel.oninput = event => {
         if (!event.target.matches('[data-price]')) return;
         event.target.classList.add('modified');

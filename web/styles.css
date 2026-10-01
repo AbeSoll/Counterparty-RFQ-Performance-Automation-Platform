@@ -8124,7 +8124,11 @@ dialog.cp-dialog::backdrop {
 .flex-review-table { overflow: auto; max-height: 58vh; border-radius: 0 0 8px 8px; }
 .flex-review-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12.5px; }
 .flex-review-table th { position: sticky; top: 0; background: var(--bg-secondary); z-index: 10; text-transform: uppercase; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: var(--text-muted); box-shadow: 0 1px 0 var(--border-subtle); }
+.flex-review-table th[data-sort-header] { cursor: pointer; user-select: none; transition: color var(--duration-fast, 150ms) ease; }
+.flex-review-table th[data-sort-header]:hover { color: var(--accent, #00a3e0); }
+.flex-quote-filter-bar { background: var(--bg-card); }
 [data-theme="light"] .flex-review-table th { background: #f1f5f9 !important; color: #475569 !important; }
+[data-theme="light"] .flex-review-table th[data-sort-header]:hover { color: var(--accent, #0077a8) !important; }
 .flex-review-table th, .flex-review-table td { padding: 9px 10px; text-align: left; border-bottom: 1px solid var(--border-subtle); }
 .flex-review-table .editable { font-family: var(--font-mono, monospace); font-size: 12.5px; font-weight: 600; color: var(--text-primary); background: transparent; border: 1px solid transparent; border-radius: var(--radius-xs); padding: 3px 6px; width: 85px; text-align: center; transition: all var(--duration-fast) var(--ease); }
 .flex-review-table .editable:hover { border-color: var(--border-subtle); background: var(--bg-input); }

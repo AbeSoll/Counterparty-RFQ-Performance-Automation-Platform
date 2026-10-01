@@ -112,3 +112,55 @@ console.log('Flexi render parity assertions passed');
                                 capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def test_render_and_saved_tables_have_tenor_and_strike_pair_filters_and_sorting(self):
+        script = r'''
+const fs = require('fs'), vm = require('vm'), assert = require('assert');
+const panel = {innerHTML:'', replaceChildren(){this.innerHTML='';}, querySelector(){return {appendChild(){}, querySelectorAll(){return [];}, addEventListener(){}};}, querySelectorAll(){return [];}};
+const ctx = {window:{}, document:{getElementById(){return panel;}, createElement(){return {dataset:{}, appendChild(){}, querySelector(){return {textContent:'', title:''};}, querySelectorAll(){return [];}};}}};
+vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
+
+// 1. Test render() table (Review Quotes)
+const data = {
+  cp_name:'ANZ',
+  candidates:[{candidate_id:'c1', structure_id:'s1', mapping_status:'matched', conflict:false, warnings:[], source_lines:[1], period_label:"Q1'27", buy_put_strike:'72', sell_put_strike:'62', values:{net_premium:'1.83'}}],
+  source_lines:[{line:1, text:"Q1'27 72/62 1.83"}],
+  unmapped_lines:[],
+  expected_count:1
+};
+const options = {
+  session:{
+    requested_structures:[{structure_id:'s1', period_id:'p1', buy_put_strike:'72', sell_put_strike:'62'}],
+    delivery_periods:[{period_id:'p1', label:"Q1'27"}]
+  },
+  approve(){}
+};
+ctx.window.RFQFlexibleQuotes.render(data, options);
+assert(panel.innerHTML.includes('data-filter-tenor'), 'render must include tenor filter');
+assert(panel.innerHTML.includes('data-filter-pair'), 'render must include strike pair filter');
+assert(panel.innerHTML.includes('data-filter-count'), 'render must include filter count element');
+assert(panel.innerHTML.includes('data-sort-header'), 'render must include sort header');
+assert(panel.innerHTML.includes('data-sort-indicator'), 'render must include sort indicator');
+assert(panel.innerHTML.includes('All tenors'));
+assert(panel.innerHTML.includes('All strike pairs'));
+
+// 2. Test saved() table (Saved Quotes)
+const record = {
+  cp_name:'ANZ',
+  quotes:[{structure_id:'s1', net_premium:'1.83', effective_net:'1.83', review_status:'approved'}],
+  raw_text:'saved text'
+};
+ctx.window.RFQFlexibleQuotes.saved(record, options.session);
+assert(panel.innerHTML.includes('data-filter-tenor'), 'saved must include tenor filter');
+assert(panel.innerHTML.includes('data-filter-pair'), 'saved must include strike pair filter');
+assert(panel.innerHTML.includes('data-filter-count'), 'saved must include filter count element');
+assert(panel.innerHTML.includes('data-sort-header'), 'saved must include sort header');
+assert(panel.innerHTML.includes('data-sort-indicator'), 'saved must include sort indicator');
+assert(panel.innerHTML.includes('data-period-id="p1"'), 'saved row must carry data-period-id');
+assert(panel.innerHTML.includes('data-pair="72/62"'), 'saved row must carry data-pair');
+assert(panel.innerHTML.includes('data-sort-index="0"'), 'saved row must carry data-sort-index');
+console.log('Flexi quote filter and sorting assertions passed');
+'''
+        result = subprocess.run(['node', '-e', script, str(Path(__file__).resolve().parents[1] / 'web/flexible_quotes.js')],
+                                capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
