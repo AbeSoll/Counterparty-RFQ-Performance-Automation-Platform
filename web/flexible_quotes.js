@@ -98,10 +98,14 @@ window.RFQFlexibleQuotes = (() => {
   }
 
   function structureOptions(selected = '') {
-    const periods = new Map(context.session.delivery_periods.map(p => [p.period_id, p]));
-    return '<option value="">Choose requested structure</option>' + context.session.requested_structures.map(s => {
+    const periods = new Map((context?.session?.delivery_periods || []).map(p => [p.period_id, p]));
+    const sorting = (typeof RFQStructureSorting !== 'undefined') ? RFQStructureSorting : (typeof window !== 'undefined' ? window.RFQStructureSorting : null);
+    const structures = (sorting && sorting.sortExactStructuresForDisplay && context?.session?.requested_structures && context?.session?.delivery_periods)
+      ? sorting.sortExactStructuresForDisplay(context.session.requested_structures, context.session.delivery_periods)
+      : (context?.session?.requested_structures || []);
+    return '<option value="">Choose requested structure</option>' + structures.map(s => {
       const p = periods.get(s.period_id);
-      return `<option value="${escape(s.structure_id)}" ${selected === s.structure_id ? 'selected' : ''}>${escape(p.label)} · ${escape(s.buy_put_strike)}/${escape(s.sell_put_strike)}</option>`;
+      return `<option value="${escape(s.structure_id)}" ${selected === s.structure_id ? 'selected' : ''}>${escape(p?.label || '')} · ${escape(s.buy_put_strike)}/${escape(s.sell_put_strike)}</option>`;
     }).join('');
   }
 
@@ -170,6 +174,10 @@ window.RFQFlexibleQuotes = (() => {
     context = options;
     const panel = root();
     panel.hidden = false;
+    const sorting = (typeof RFQStructureSorting !== 'undefined') ? RFQStructureSorting : (typeof window !== 'undefined' ? window.RFQStructureSorting : null);
+    const sortedPeriods = (sorting && sorting.sortPeriodsForDisplay && options?.session?.delivery_periods)
+      ? sorting.sortPeriodsForDisplay(options.session.delivery_periods)
+      : (options?.session?.delivery_periods || []);
     panel.innerHTML = `${metrics(data, options.session, false, options)}
       <div class="table-container" style="margin-bottom:16px;">
         <div class="table-header"><div><div class="table-header__title">${escape(data.cp_name)} · Review Quotes</div>
@@ -179,7 +187,7 @@ window.RFQFlexibleQuotes = (() => {
           <th>Delivery Period · Strikes</th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Source</th></tr></thead><tbody></tbody></table></div>
       </div>
       <div class="flex-review-toolbar"><button type="button" class="btn btn-secondary" data-manual>Add manual mapping</button>
-      <label>Show period <select data-period aria-label="Filter review by period"><option value="">All periods</option>${options.session.delivery_periods.map(p => `<option value="${escape(p.period_id)}">${escape(p.label)}</option>`).join('')}</select></label></div>
+      <label>Show period <select data-period aria-label="Filter review by period"><option value="">All periods</option>${sortedPeriods.map(p => `<option value="${escape(p.period_id)}">${escape(p.label)}</option>`).join('')}</select></label></div>
       <details class="flex-review-source"><summary>Original message & unmapped text (${data.unmapped_lines.length})</summary>
       <pre>${data.source_lines.map(l => `${l.line}: ${escape(l.text)}`).join('\n')}</pre>
       ${data.unmapped_lines.length ? `<p>Inspect unmapped lines: ${data.unmapped_lines.map(l => l.source_line).join(', ')}. Use manual mapping only when the meaning is confirmed.</p>` : ''}</details>
@@ -187,8 +195,11 @@ window.RFQFlexibleQuotes = (() => {
       <p class="flex-review-error" data-error role="alert"></p>
       <div class="flex-review-actions"><button type="button" class="btn btn-primary" data-save disabled>✓ Approve selected quotes</button></div>`;
     const tbody = panel.querySelector('tbody');
-    data.candidates.forEach(c => tbody.appendChild(row(c)));
-    if (!data.candidates.length) tbody.appendChild(row({}, true));
+    const sortedCandidates = (sorting && sorting.sortCandidatesForDisplay)
+      ? sorting.sortCandidatesForDisplay(data.candidates, options.session)
+      : (data.candidates || []);
+    sortedCandidates.forEach(c => tbody.appendChild(row(c)));
+    if (!sortedCandidates.length) tbody.appendChild(row({}, true));
     panel.querySelector('[data-manual]').addEventListener('click', () => {
       const added = row({}, true);
       tbody.appendChild(added);
@@ -237,14 +248,18 @@ window.RFQFlexibleQuotes = (() => {
     reset();
     const panel = root();
     panel.hidden = false;
-    const structures = new Map(session.requested_structures.map(s => [s.structure_id, s]));
-    const periods = new Map(session.delivery_periods.map(p => [p.period_id, p]));
+    const structures = new Map((session?.requested_structures || []).map(s => [s.structure_id, s]));
+    const periods = new Map((session?.delivery_periods || []).map(p => [p.period_id, p]));
+    const sorting = (typeof RFQStructureSorting !== 'undefined') ? RFQStructureSorting : (typeof window !== 'undefined' ? window.RFQStructureSorting : null);
+    const sortedQuotes = (sorting && sorting.sortQuotesForDisplay)
+      ? sorting.sortQuotesForDisplay(record.quotes, session)
+      : (record?.quotes || []);
     panel.innerHTML = `${metrics(record, session, true, options)}
       <div class="table-container" style="margin-bottom:16px;">
         <div class="table-header"><div><div class="table-header__title">${escape(record.cp_name)} · Saved Quotes</div>
           <div class="table-header__sub">USD/bbl · ${escape(record.response_coverage || 'Saved response')}</div></div>
-          <div class="table-header__tag">${record.quotes.length} / ${session.requested_structures.length} quotes</div></div>
-        <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0"><table><thead><tr><th>Period · Strikes</th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Message Time</th><th>Status</th></tr></thead><tbody>${record.quotes.map(q => {
+          <div class="table-header__tag">${record.quotes.length} / ${(session?.requested_structures || []).length} quotes</div></div>
+        <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0"><table><thead><tr><th>Period · Strikes</th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Message Time</th><th>Status</th></tr></thead><tbody>${sortedQuotes.map(q => {
           const s = structures.get(q.structure_id);
           const calculated = q.net_basis === 'derived_from_legs';
           const net = q.effective_net ?? q.net_premium;

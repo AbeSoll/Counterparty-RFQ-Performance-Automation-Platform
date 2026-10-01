@@ -15,29 +15,57 @@
 
   function tenorSortKey(tenor) {
     var value = String(tenor || '').trim().replace(/[\s'’]/g, '');
-    var month = value.match(/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(\d{2}|\d{4})$/i);
+
+    // Date range aliases: e.g. Jan-27 Mar-27 or Jan27-Mar27
+    var range = value.match(/^([A-Za-z]{3})[\s'’\-]*(\d{2}|\d{4})\s*[-–/]?\s*([A-Za-z]{3})[\s'’\-]*(\d{2}|\d{4})$/i);
+    if (range) {
+      var m1 = MONTH_INDEX[range[1].toLowerCase()];
+      var m2 = MONTH_INDEX[range[3].toLowerCase()];
+      var y1 = Number(range[2]); y1 = y1 < 100 ? 2000 + y1 : y1;
+      var y2 = Number(range[4]); y2 = y2 < 100 ? 2000 + y2 : y2;
+      if (m1 !== undefined && m2 !== undefined && y1 === y2) {
+        if (m1 === 0 && m2 === 2) return [0, y1, 1, 1, value.toLowerCase()]; // Q1
+        if (m1 === 3 && m2 === 5) return [0, y1, 1, 2, value.toLowerCase()]; // Q2
+        if (m1 === 6 && m2 === 8) return [0, y1, 1, 3, value.toLowerCase()]; // Q3
+        if (m1 === 9 && m2 === 11) return [0, y1, 1, 4, value.toLowerCase()]; // Q4
+        if (m1 === 0 && m2 === 5) return [0, y1, 2, 1, value.toLowerCase()]; // 1H
+        if (m1 === 6 && m2 === 11) return [0, y1, 2, 2, value.toLowerCase()]; // 2H
+        if (m1 === 0 && m2 === 11) return [0, y1, 4, 0, value.toLowerCase()]; // Cal
+      }
+    }
+
+    // Monthly tenors: Jan through Dec (e.g. Jan27, Jan'27, Jan)
+    var month = value.match(/^(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:[\s'’\-]*(\d{2}|\d{4}))?$/i);
     if (month) {
-      var yr = Number(month[2]);
-      yr = yr < 100 ? 2000 + yr : yr;
+      var yr = month[2] ? Number(month[2]) : 0;
+      yr = (yr && yr < 100) ? 2000 + yr : yr;
       return [0, yr, 0, MONTH_INDEX[month[1].toLowerCase()], value.toLowerCase()];
     }
 
-    var quarter = value.match(/^Q([1-4])(\d{2}|\d{4})$/i);
+    // Quarterly tenors: Q1-Q4 or 1Q-4Q (e.g. Q127, 1Q27, Q1'27, Q1)
+    var quarter = value.match(/^(?:Q([1-4])|([1-4])Q)(?:[\s'’\-]*(\d{2}|\d{4}))?$/i);
     if (quarter) {
-      var yr = Number(quarter[2]);
-      yr = yr < 100 ? 2000 + yr : yr;
-      return [0, yr, 1, Number(quarter[1]), value.toLowerCase()];
+      var qNum = Number(quarter[1] || quarter[2]);
+      var yr = quarter[3] ? Number(quarter[3]) : 0;
+      yr = (yr && yr < 100) ? 2000 + yr : yr;
+      return [0, yr, 1, qNum, value.toLowerCase()];
     }
 
-    var half = value.match(/^(?:([12])H|H([12]))(\d{2}|\d{4})$/i);
+    // Half-year tenors: 1H-2H or H1-H2 (e.g. 1H27, H127, 1H)
+    var half = value.match(/^(?:([12])H|H([12]))(?:[\s'’\-]*(\d{2}|\d{4}))?$/i);
     if (half) {
-      var yr = Number(half[3]);
-      return [0, yr < 100 ? 2000 + yr : yr, 2, Number(half[1] || half[2]), value.toLowerCase()];
+      var hNum = Number(half[1] || half[2]);
+      var yr = half[3] ? Number(half[3]) : 0;
+      yr = (yr && yr < 100) ? 2000 + yr : yr;
+      return [0, yr, 2, hNum, value.toLowerCase()];
     }
-    var calendar = value.match(/^(?:Cal|C)(\d{2}|\d{4})$/i);
+
+    // Calendar year tenors: Cal, Calendar, C, FY (e.g. Cal27, CAL'27, C27, Calendar27, Cal)
+    var calendar = value.match(/^(?:Cal(?:endar)?|C|FY)(?:[\s'’\-]*(\d{2}|\d{4}))?$/i);
     if (calendar) {
-      var yr = Number(calendar[1]);
-      return [0, yr < 100 ? 2000 + yr : yr, 4, 0, value.toLowerCase()];
+      var yr = calendar[1] ? Number(calendar[1]) : 0;
+      yr = (yr && yr < 100) ? 2000 + yr : yr;
+      return [0, yr, 4, 0, value.toLowerCase()];
     }
 
     return [1, UNKNOWN_VALUE, 0, 0, value.toLowerCase()];
@@ -103,6 +131,62 @@
       return order || Number(a.buy_put_strike) - Number(b.buy_put_strike) || Number(a.sell_put_strike) - Number(b.sell_put_strike);
     });
   }
+
+  function compareCandidates(a, b, session) {
+    if (!a && !b) return 0;
+    if (!a) return 1;
+    if (!b) return -1;
+
+    var structures = session && session.requested_structures;
+    var periods = session && session.delivery_periods;
+    var periodMap = {};
+    if (periods) {
+      periods.forEach(function (p) { periodMap[p.period_id] = p; });
+    }
+    var structMap = {};
+    if (structures) {
+      structures.forEach(function (s) { structMap[s.structure_id] = s; });
+    }
+
+    var structA = a.structure_id ? structMap[a.structure_id] : null;
+    var structB = b.structure_id ? structMap[b.structure_id] : null;
+
+    var pA = structA ? periodMap[structA.period_id] : (a.period_id ? periodMap[a.period_id] : null);
+    var pB = structB ? periodMap[structB.period_id] : (b.period_id ? periodMap[b.period_id] : null);
+
+    var labelA = (pA && pA.label) || a.period_label || a.tenor || '';
+    var labelB = (pB && pB.label) || b.period_label || b.tenor || '';
+
+    var tenorComparison = comparePeriods(pA || {label: labelA}, pB || {label: labelB});
+    if (tenorComparison !== 0) return tenorComparison;
+
+    var buyA = Number(a.buy_put_strike != null ? a.buy_put_strike : (structA ? structA.buy_put_strike : 0)) || 0;
+    var buyB = Number(b.buy_put_strike != null ? b.buy_put_strike : (structB ? structB.buy_put_strike : 0)) || 0;
+    if (buyA !== buyB) return buyA - buyB;
+
+    var sellA = Number(a.sell_put_strike != null ? a.sell_put_strike : (structA ? structA.sell_put_strike : 0)) || 0;
+    var sellB = Number(b.sell_put_strike != null ? b.sell_put_strike : (structB ? structB.sell_put_strike : 0)) || 0;
+    if (sellA !== sellB) return sellA - sellB;
+
+    var lineA = Array.isArray(a.source_lines) && a.source_lines.length ? a.source_lines[0] : (Number(a.source_line) || 0);
+    var lineB = Array.isArray(b.source_lines) && b.source_lines.length ? b.source_lines[0] : (Number(b.source_line) || 0);
+    if (lineA !== lineB) return lineA - lineB;
+
+    return String(a.candidate_id || '').localeCompare(String(b.candidate_id || ''));
+  }
+
+  function sortCandidatesForDisplay(candidates, session) {
+    return (candidates || []).slice().sort(function (a, b) {
+      return compareCandidates(a, b, session);
+    });
+  }
+
+  function sortQuotesForDisplay(quotes, session) {
+    return (quotes || []).slice().sort(function (a, b) {
+      return compareCandidates(a, b, session);
+    });
+  }
+
   function groupPairwiseEvidenceLabels(labels) {
     var groups = new Map();
     (labels || []).forEach(function (label) {
@@ -149,6 +233,9 @@
     sortStructuresForDisplay: sortStructuresForDisplay,
     sortPeriodsForDisplay: sortPeriodsForDisplay,
     sortExactStructuresForDisplay: sortExactStructuresForDisplay,
+    compareCandidates: compareCandidates,
+    sortCandidatesForDisplay: sortCandidatesForDisplay,
+    sortQuotesForDisplay: sortQuotesForDisplay,
     groupPairwiseEvidenceLabels: groupPairwiseEvidenceLabels,
     isStandardPeriod: isStandardPeriod
   };

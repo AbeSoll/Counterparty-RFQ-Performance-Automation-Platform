@@ -97,6 +97,23 @@ assertEqual(grouped[3].details, ['72/62', '87/77'], 'Cal last with sorted strike
 assertEqual(JSON.stringify(evidence), beforeEvidence, 'evidence source order unchanged');
 var custom = RFQStructureSorting.groupPairwiseEvidenceLabels(['Custom27 · 72/62 (2027-02)', 'Custom27 · 72/62 (2027-01)']);
 assertEqual(custom.map(function(g){return g.heading;}), ['Custom27 (2027-01)', 'Custom27 (2027-02)'], 'custom schedules stay distinct');
+assertEqual(RFQStructureSorting.sortTenors([
+  "Cal'27", "2H'27", "Dec27", "Q4'27", "1H'27", "Q3'27", "Q2'27", "Q1'27", "Nov27", "Oct27",
+  "Sep27", "Aug27", "Jul27", "Jun27", "May27", "Apr27", "Mar27", "Feb27", "Jan27"
+]), [
+  "Jan27", "Feb27", "Mar27", "Apr27", "May27", "Jun27", "Jul27", "Aug27", "Sep27", "Oct27", "Nov27", "Dec27",
+  "Q1'27", "Q2'27", "Q3'27", "Q4'27", "1H'27", "2H'27", "Cal'27"
+], 'full ascending tenor sequence Jan-Dec, Q1-Q4, 1H, 2H, Cal');
+var scrambledCandidates = [
+  {candidate_id:'c1', period_label:"CAL'27", buy_put_strike:'79', sell_put_strike:'69'},
+  {candidate_id:'c2', period_label:"2H'27", buy_put_strike:'72', sell_put_strike:'62'},
+  {candidate_id:'c3', period_label:"Jan'27", buy_put_strike:'72', sell_put_strike:'62'},
+  {candidate_id:'c4', period_label:"Q1'27", buy_put_strike:'72', sell_put_strike:'65'},
+  {candidate_id:'c5', period_label:"1H'27", buy_put_strike:'72', sell_put_strike:'62'},
+  {candidate_id:'c6', period_label:"Q1'27", buy_put_strike:'72', sell_put_strike:'62'}
+];
+var sortedCands = RFQStructureSorting.sortCandidatesForDisplay(scrambledCandidates, {delivery_periods:periods, requested_structures:exact});
+assertEqual(sortedCands.map(function(c){return c.candidate_id;}), ['c3', 'c6', 'c4', 'c5', 'c2', 'c1'], 'candidates sorted in ascending tenor and strike order');
 """.replace("STRUCTURES", json.dumps(structures)).replace("EXPECTED", json.dumps(expected))
 
         sorting_path = WEB / "structure_sorting.js"

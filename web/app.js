@@ -199,7 +199,6 @@ const planningAnalyticsBanner = $('#planningAnalyticsBanner');
 
 // Parser Tab
 const cpSelect = $('#cpSelect');
-const cpAddedStatusBadge = $('#cpAddedStatusBadge');
 const updateRfqABadge = $('#updateRfqABadge');
 const rfqAInput = $('#rfqAInput');
 const pasteArea = $('#pasteArea');
@@ -1273,24 +1272,6 @@ function syncCpSelectState() {
   const isAdded = Boolean(approvedItem);
   if (cpSelect) {
     cpSelect.classList.toggle('is-added', isAdded);
-  }
-
-  const cpBadge = $('#cpAddedStatusBadge');
-  if (cpBadge) {
-    if (cp && isAdded) {
-      const qCount = approvedItem?.quotes ? approvedItem.quotes.length : (approvedItem?.quote_count ?? 0);
-      cpBadge.textContent = `✓ In Database (${qCount > 0 ? `${qCount} quotes` : 'Added'})`;
-      cpBadge.className = 'cp-status-badge cp-status-badge--added';
-      cpBadge.style.display = 'inline-flex';
-      cpBadge.title = `${cp} is already saved in this RFQ session.`;
-    } else if (cp) {
-      cpBadge.textContent = 'Pending';
-      cpBadge.className = 'cp-status-badge cp-status-badge--pending';
-      cpBadge.style.display = 'inline-flex';
-      cpBadge.title = `${cp} has not been parsed in this RFQ session yet.`;
-    } else {
-      cpBadge.style.display = 'none';
-    }
   }
 
   const updateRfqABadge = $('#updateRfqABadge');
