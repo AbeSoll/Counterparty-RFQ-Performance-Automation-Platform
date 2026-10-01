@@ -64,6 +64,13 @@
       </nav>
 
       <div class="sidebar-section-label">Settings</div>
+      <button class="nav-tab" id="sessionConfigBtn" type="button" title="Configure RFQ tenors & structures">
+        <span class="nav-tab__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" role="img"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>
+        </span>
+        <span class="nav-tab__label">RFQ Structures</span>
+        <span class="tab-badge" id="sessionSummaryPill">16 Struct</span>
+      </button>
       <button class="nav-tab" id="manageCounterpartiesBtn" type="button" title="Manage Counterparties">
         <span class="nav-tab__icon" aria-hidden="true">⚙</span>
         <span class="nav-tab__label">Manage Counterparties</span>
@@ -158,9 +165,6 @@
           style="border-color:var(--brand-primary); color:var(--brand-primary);"
           title="View RFQ Revision History & Snapshots">📜 History</button>
       </div>
-      <button id="sessionConfigBtn" class="btn btn-sm btn-secondary">
-        ⚙️ <span id="sessionSummaryPill">Aug 18 · 4 Tenors (8 Quotes)</span>
-      </button>
       <div id="runtimeRoleBadge" class="status-badge status-badge--role"
         style="display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-weight: 600; font-size: 11px;"
         title="Checking runtime role...">

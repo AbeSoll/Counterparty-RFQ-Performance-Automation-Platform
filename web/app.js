@@ -2877,16 +2877,18 @@ async function handleDeleteSession() {
 }
 
 function updateSessionPill() {
+  if (!sessionSummaryPill) return;
   const dStr = state.session?.date ? formatDateDDMMYYYY(state.session.date) : '';
   if (state.session?.structure_schema_version === 2) {
     const pCount = (state.session.delivery_periods || []).length;
     const sCount = (state.session.requested_structures || []).length;
-    sessionSummaryPill.textContent = `${dStr} · ${pCount} Tenors · ${sCount} Structures`;
-    sessionSummaryPill.title = 'Configure RFQ tenors and structures';
+    sessionSummaryPill.textContent = `${sCount} Struct`;
+    sessionSummaryPill.title = `${dStr} · ${pCount} Tenors · ${sCount} Structures (Click to configure)`;
   } else {
     const tCount = (state.session?.tenors || []).length;
     const expected = state.session?.expected_quote_count || 0;
-    sessionSummaryPill.textContent = `${dStr} · ${tCount} Tenors (${expected} Explicit Pairs)`;
+    sessionSummaryPill.textContent = `${tCount} Tenors`;
+    sessionSummaryPill.title = `${dStr} · ${tCount} Tenors (${expected} Explicit Pairs) (Click to configure)`;
   }
 }
 
@@ -4821,13 +4823,13 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
       headHtml += '</tr>';
       perfHead.innerHTML = headHtml;
 
-      // Metric Rows (Exact format requested by user)
-      let rBbg = '<tr><td class="metric-title" style="text-align:left;">Average Δ vs BBG (USD/bbl)</td>';
-      let rBest = '<tr><td class="metric-title" style="text-align:left;">Average Δ vs Best (USD/bbl)</td>';
+      // Metric Rows (Aligned with Cumulative framework naming)
+      let rBbg = '<tr><td class="metric-title" style="text-align:left;" title="Average Δ vs BBG (USD/bbl)">Comp vs Bloomberg Benchmark</td>';
+      let rBest = '<tr><td class="metric-title" style="text-align:left;" title="Average Δ vs Best (USD/bbl)">Comp vs Best Quote</td>';
       let rCoverage = '<tr><td class="metric-title">Quotes / requested structures</td>';
-      let rResp = '<tr><td class="metric-title" style="text-align:left;">Responsiveness (RFQ.A − RFQ.T)</td>';
+      let rResp = '<tr><td class="metric-title" style="text-align:left;" title="Responsiveness (RFQ.A − RFQ.T)">Responsiveness</td>';
       let rWon = '<tr><td class="metric-title" style="text-align:left;">Best Quote Won</td>';
-      let rRank = `<tr class="rank-row"><td class="metric-title" style="text-align:left; font-weight:800; color:var(--text-primary);">Rank (${metricSortLabel(state.dailyMetricSortMode)})</td>`;
+      let rRank = `<tr class="rank-row"><td class="metric-title" style="text-align:left; font-weight:800; color:var(--text-primary);" title="Sorted by ${metricSortLabel(state.dailyMetricSortMode)}">Rank</td>`;
 
       orderedFilteredSummaries.forEach((cp, idx) => {
         const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
@@ -4835,21 +4837,21 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
         const formatDailyDelta = (val) => {
           if (val === null || val === undefined) return { text: '-', cls: 'delta-zero' };
           const num = Number(val);
-          if (Math.abs(num) < 0.0005) return { text: '0.000', cls: 'delta-zero' };
-          const text = (num >= 0 ? '+' : '') + num.toFixed(3);
+          if (Math.abs(num) < 0.005) return { text: '0.00', cls: 'delta-zero' };
+          const text = (num >= 0 ? '+' : '') + num.toFixed(2);
           const cls = num <= 0 ? 'delta-neg' : 'delta-pos';
           return { text, cls };
         };
         const dBBGFmt = formatDailyDelta(cp.raw_avg_delta_bbg ?? cp.avg_delta_bbg);
         const dBestFmt = formatDailyDelta(cp.raw_avg_delta_best ?? cp.avg_delta_best);
-        rCoverage += `<td class="font-mono text-center${boundaryClass}">${cp.quote_count || 0} / ${totalStructures}${isFlexible ? `<span class="quote-basis">BBG matched: ${cp.bbg_observation_count || 0}</span>` : ''}</td>`;
+        rCoverage += `<td class="font-mono text-center${boundaryClass}">${cp.quote_count || 0} / ${totalStructures}</td>`;
 
         let respClass = 'font-mono';
         if (cp.is_slow) respClass += ' resp-slow';
         else if (cp.responsiveness_sec && cp.responsiveness_sec <= 600) respClass += ' resp-fast';
 
-        rBbg += `<td class="font-mono text-center ${dBBGFmt.cls}${boundaryClass}" style="text-align:center;">${dBBGFmt.text}</td>`;
-        rBest += `<td class="font-mono text-center ${dBestFmt.cls}${boundaryClass}" style="text-align:center;">${dBestFmt.text}</td>`;
+        rBbg += `<td class="font-mono text-center ${dBBGFmt.cls}${boundaryClass}" style="text-align:center;" title="Exact: ${cp.raw_avg_delta_bbg ?? cp.avg_delta_bbg}">${dBBGFmt.text}</td>`;
+        rBest += `<td class="font-mono text-center ${dBestFmt.cls}${boundaryClass}" style="text-align:center;" title="Exact: ${cp.raw_avg_delta_best ?? cp.avg_delta_best}">${dBestFmt.text}</td>`;
         rResp += `<td class="text-center ${respClass}${boundaryClass}" style="text-align:center;">${cp.has_activity ? (cp.responsiveness_str || '-') : '-'}</td>`;
         rWon += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.has_activity ? `${cp.win_count} / ${totalStructures}` : '-'}</td>`;
         rRank += `<td class="text-center ${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}" style="text-align:center;">${selectedRank === null || selectedRank === undefined ? '-' : `#${selectedRank}`}</td>`;
@@ -5417,9 +5419,9 @@ function renderMonthlyHorizontalComparison(rankings) {
     return '';
   };
   const metrics = [
-    ['delta-bbg', 'Comp Against BBG ($/bbl)', r => signed(r.avg_delta_bbg)],
-    ['delta-best', 'Comp Against Best ($/bbl)', r => signed(r.avg_delta_best)],
-    ['responsiveness', 'Avg Responsiveness', r => r.has_activity ? formatMinutesAsTime(r.avg_speed_minutes) : '-'],
+    ['delta-bbg', 'Comp vs Bloomberg Benchmark', r => signed(r.avg_delta_bbg)],
+    ['delta-best', 'Comp vs Best Quote', r => signed(r.avg_delta_best)],
+    ['responsiveness', 'Responsiveness', r => r.has_activity ? formatMinutesAsTime(r.avg_speed_minutes) : '-'],
     ['wins', 'Best Quote Won', r => r.has_activity ? `${wins(r.best_quote_count)} / ${r.total_quotes || 0}` : '-'],
     ['win-rate', 'Win Rate', r => r.has_activity ? fixed(r.win_rate_pct, 1, '%') : '-'],
     ['coverage', 'Quote Coverage', r => r.has_activity ? fixed(r.coverage_pct, 1, '%') : '-'],
@@ -5443,9 +5445,9 @@ function renderMonthlyHorizontalComparison(rankings) {
 
 function metricRowLabel(rowId) {
   return {
-    'delta-bbg': 'Comp Against BBG',
-    'delta-best': 'Comp Against Best',
-    responsiveness: 'Avg Responsiveness',
+    'delta-bbg': 'Comp vs Bloomberg Benchmark',
+    'delta-best': 'Comp vs Best Quote',
+    responsiveness: 'Responsiveness',
     wins: 'Best Quote Won',
     'win-rate': 'Win Rate',
     coverage: 'Quote Coverage',
