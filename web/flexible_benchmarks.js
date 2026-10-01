@@ -245,6 +245,8 @@ window.RFQFlexibleBenchmarks = (() => {
     const periods = new Map(config.session.delivery_periods.map(p => [p.period_id, p]));
     const saved = new Map((config.session.benchmarks || []).map(q => [q.structure_id, q]));
     const structures = RFQStructureSorting.sortExactStructuresForDisplay(config.session.requested_structures || [], config.session.delivery_periods || []);
+    const sortedPeriods = RFQStructureSorting.sortPeriodsForDisplay(config.session.delivery_periods || []);
+    const distinctPairs = [...new Set((structures || []).map(s => `${s.buy_put_strike}/${s.sell_put_strike}`))];
 
     root.innerHTML = `
       <section class="flex-quote-review flex-benchmark-review bbg-panel-wrapper" aria-label="Exact-strike Bloomberg benchmarks">
@@ -278,12 +280,27 @@ window.RFQFlexibleBenchmarks = (() => {
           <span data-count class="font-mono text-muted" style="font-size:11.5px;" role="status"></span>
         </div>
 
-        <!-- ═══ Table Toolbar ═══ -->
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
-          <div style="font-size:12px; color:var(--text-muted);">
-            Requested structures are included automatically. Blank rows remain unsaved.
+        <!-- ═══ Table Toolbar & Filters ═══ -->
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:12px;">
+          <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+            <label style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px; margin:0;">
+              Tenor:
+              <select class="input-field" data-filter-tenor style="padding:4px 8px; font-size:12px;">
+                <option value="">All tenors</option>
+                ${sortedPeriods.map(p => `<option value="${esc(p.period_id)}">${esc(p.label)}</option>`).join('')}
+              </select>
+            </label>
+            <label style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px; margin:0;">
+              Strike pair:
+              <select class="input-field" data-filter-pair style="padding:4px 8px; font-size:12px;">
+                <option value="">All strike pairs</option>
+                ${distinctPairs.map(pr => `<option value="${esc(pr)}">${esc(pr)}</option>`).join('')}
+              </select>
+            </label>
+            <span data-filter-count class="text-muted font-mono" style="font-size:11.5px;"></span>
           </div>
           <div style="display:flex; align-items:center; gap:8px;">
+            <span style="font-size:11.5px; color:var(--text-muted);">Blank rows remain unsaved.</span>
             <button class="btn btn-secondary btn-sm" type="button" data-restore>Restore saved values</button>
           </div>
         </div>
@@ -293,7 +310,7 @@ window.RFQFlexibleBenchmarks = (() => {
           <table class="perf-summary-table" style="width:100%;">
             <thead>
               <tr>
-                <th style="min-width:140px; text-align:left;">TENOR · STRIKES</th>
+                <th style="min-width:140px; text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">TENOR · STRIKES <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th>
                 <th style="min-width:110px; text-align:center;">BBG NET ($/BBL)</th>
                 <th style="min-width:110px; text-align:center;">BUY LEG (OPTIONAL)</th>
                 <th style="min-width:110px; text-align:center;">SELL LEG (OPTIONAL)</th>
@@ -305,7 +322,7 @@ window.RFQFlexibleBenchmarks = (() => {
               </tr>
             </thead>
             <tbody>
-              ${structures.map(s => {
+              ${structures.map((s, idx) => {
                 const p = periods.get(s.period_id) || {label: s.period_id, delivery_months: []};
                 const q = saved.get(s.structure_id) || {};
                 const schedule = RFQStructureSorting.isStandardPeriod(p) ? '' : `<details class="benchmark-schedule" style="margin-top:2px; font-size:10px; color:var(--text-muted);"><summary>Custom schedule</summary><small>${esc(p.delivery_months.join(', '))}</small></details>`;
@@ -315,7 +332,7 @@ window.RFQFlexibleBenchmarks = (() => {
                   : `<span class="badge bbg-status-badge">Not saved</span>`;
 
                 return `
-                  <tr data-id="${esc(s.structure_id)}" data-period-id="${esc(s.period_id)}">
+                  <tr data-id="${esc(s.structure_id)}" data-period-id="${esc(s.period_id)}" data-pair="${esc(s.buy_put_strike)}/${esc(s.sell_put_strike)}" data-sort-index="${idx}">
                     <td>
                       <div style="font-weight:700; color:var(--text-primary); font-size:12.5px;">${esc(p.label)} · ${esc(s.buy_put_strike)}/${esc(s.sell_put_strike)}</div>
                       ${schedule}
@@ -376,6 +393,66 @@ window.RFQFlexibleBenchmarks = (() => {
       counts();
     };
     root.onchange = () => counts();
+
+    let currentFilterTenor = '';
+    let currentFilterPair = '';
+    let sortDirection = 'asc';
+
+    function applyFilters() {
+      const allRows = rows();
+      let visibleCount = 0;
+      allRows.forEach(row => {
+        const matchTenor = !currentFilterTenor || row.dataset.periodId === currentFilterTenor;
+        const matchPair = !currentFilterPair || row.dataset.pair === currentFilterPair;
+        const show = matchTenor && matchPair;
+        row.hidden = !show;
+        if (show) visibleCount++;
+      });
+      const filterCountEl = root.querySelector('[data-filter-count]');
+      if (filterCountEl) {
+        if (currentFilterTenor || currentFilterPair) {
+          filterCountEl.textContent = `Showing ${visibleCount} of ${allRows.length} structures`;
+        } else {
+          filterCountEl.textContent = '';
+        }
+      }
+    }
+
+    const tenorFilterSelect = root.querySelector('[data-filter-tenor]');
+    if (tenorFilterSelect) {
+      tenorFilterSelect.onchange = e => {
+        currentFilterTenor = e.target.value;
+        applyFilters();
+      };
+    }
+
+    const pairFilterSelect = root.querySelector('[data-filter-pair]');
+    if (pairFilterSelect) {
+      pairFilterSelect.onchange = e => {
+        currentFilterPair = e.target.value;
+        applyFilters();
+      };
+    }
+
+    const sortHeader = root.querySelector('[data-sort-header]');
+    if (sortHeader) {
+      sortHeader.onclick = () => {
+        sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+        const indicator = root.querySelector('[data-sort-indicator]');
+        if (indicator) indicator.textContent = sortDirection === 'asc' ? '▲' : '▼';
+        const tbody = root.querySelector('tbody');
+        if (tbody) {
+          const allRows = rows();
+          allRows.sort((a, b) => {
+            const idxA = Number(a.dataset.sortIndex || 0);
+            const idxB = Number(b.dataset.sortIndex || 0);
+            return sortDirection === 'asc' ? idxA - idxB : idxB - idxA;
+          });
+          allRows.forEach(r => tbody.appendChild(r));
+        }
+      };
+    }
+
     const restoreBtn = root.querySelector('[data-restore]');
     if (restoreBtn) {
       restoreBtn.onclick = () => { contextKey = null; mount(root, options); };

@@ -162,6 +162,9 @@ assert(output.includes('bbg-pathway-card--secondary'));
 assert(output.includes('python bbg_ovml_bot.py run-job job.json'));
 assert(output.includes('data-import-trigger'));
 assert(!output.includes('data-use'));
+assert(output.includes('data-filter-tenor'));
+assert(output.includes('data-filter-pair'));
+assert(output.includes('data-sort-header'));
 assert.equal((output.match(/data-save/g)||[]).length,1);
 assert(nodes['[data-run]'].disabled); // desktop readiness is not confirmed
 root.querySelector('[data-ready]').checked=true; root.onchange({target:{matches:()=>false}});
