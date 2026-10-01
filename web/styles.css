@@ -6642,8 +6642,8 @@ button[disabled][title*="Viewer Mode"] {
 .pbi-pairwise-table td.pbi-win-heat .pbi-pair-detail {
   width: 100%;
   height: 100%;
-  min-height: 40px;
-  padding: 4px 6px;
+  min-height: 44px;
+  padding: 3px 4px;
   background: transparent;
   border: 0;
   color: inherit;
@@ -6653,12 +6653,13 @@ button[disabled][title*="Viewer Mode"] {
   flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 1px;
   box-sizing: border-box;
 }
 .pbi-win-heat .pbi-matrix-win-val {
-  font-size: 11.5px;
-  font-weight: 700;
-  line-height: 1.2;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.15;
   color: var(--win-text) !important;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
@@ -6670,7 +6671,50 @@ button[disabled][title*="Viewer Mode"] {
   color: var(--win-subtext, var(--win-text)) !important;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  margin-top: 1px;
+}
+.pbi-matrix-corner-header {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+}
+.pbi-matrix-corner-vs {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  padding: 0 1px;
+}
+.pbi-evidence-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 24px 20px;
+  text-align: left;
+}
+.pbi-evidence-placeholder-icon {
+  font-size: 26px;
+  opacity: 0.85;
+  flex-shrink: 0;
+  line-height: 1;
+}
+.pbi-evidence-placeholder strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-primary);
+  margin-bottom: 3px;
+}
+.pbi-evidence-placeholder p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.45;
 }
 .pbi-win-heat .pbi-pair-detail:focus-visible {
   outline: 2px solid var(--win-text);
@@ -6715,11 +6759,16 @@ button[disabled][title*="Viewer Mode"] {
 }
 
 .pbi-evidence-table thead th,
-.pbi-evidence-table tbody td {
-  padding: 6px 5px;
+.pbi-evidence-table tbody td,
+.pbi-evidence-table thead th:first-child,
+.pbi-evidence-table tbody td:first-child,
+.pbi-evidence-table thead th:last-child,
+.pbi-evidence-table tbody td:last-child {
+  padding: 8px 6px;
   white-space: normal;
   overflow-wrap: anywhere;
-  vertical-align: top;
+  vertical-align: middle;
+  text-align: center !important;
   font-size: 11px;
   line-height: 1.35;
 }
@@ -6733,27 +6782,43 @@ button[disabled][title*="Viewer Mode"] {
 .pbi-evidence-table th:nth-child(7) { width: 11%; }
 
 .pbi-evidence-structures {
-  display: grid;
-  gap: 4px;
-  text-align: left;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+  width: 100%;
 }
 
 .pbi-evidence-tenor-row {
-  display: grid;
-  grid-template-columns: minmax(58px, 74px) minmax(0, 1fr);
-  align-items: start;
-  gap: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: 100%;
 }
-.pbi-evidence-tenor-row > strong { padding-top: 2px; white-space: normal; }
-.pbi-evidence-strikes { display: flex; flex-wrap: wrap; gap: 3px; }
+.pbi-evidence-tenor-row > strong {
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.pbi-evidence-strikes {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  justify-content: center;
+  align-items: center;
+}
 
 .pbi-evidence-tag {
   max-width: 100%;
-  padding: 2px 5px;
+  padding: 2px 6px;
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
   background: var(--bg-hover);
   overflow-wrap: anywhere;
+  font-size: 10.5px;
 }
 
 @media (max-width: 900px) {
@@ -6969,7 +7034,21 @@ button[disabled][title*="Viewer Mode"] {
 /* Button icons in automation actions */
 .bbg-automation__actions .btn svg.btn-icon { margin-right: 4px; vertical-align: -1px; }
 .pbi-comparison-note { display: block; font-size: 11px; margin-top: 4px; color: var(--text-secondary); white-space: normal; }
-.pbi-sample-warning { display: block; font-size: 10px; padding-top: 3px; font-weight: 700; }
+.pbi-sample-warning {
+  display: inline-block;
+  font-size: 8px;
+  font-weight: 650;
+  line-height: 1.1;
+  padding: 1.5px 5px;
+  margin-top: 2px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.24);
+  color: inherit !important;
+  opacity: 0.92;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
 .summary-method-note { margin-top: 8px; padding: 7px 10px; border-left: 3px solid var(--accent, #14b8a6); color: var(--text-muted); background: color-mix(in srgb, var(--accent, #14b8a6) 7%, transparent); font-size: 11px; line-height: 1.45; }
 /* ================================================================
    Manage Counterparties Modal & Directory (Institutional Theme)
