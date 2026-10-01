@@ -193,40 +193,19 @@ class TestFlexibleRFQEndToEndUAT(unittest.TestCase):
         mismatched = [c for c in totsa_res["candidates"] if c["arithmetic_status"] == "mismatch"]
         self.assertGreater(len(mismatched), 0)
 
-        # FO attempts approval without resolving mismatch -> must fail per strict governance
+        # 5. TOTSA: arithmetic discrepancy detected -> original quoted net takes precedence and is directly approvable
         totsa_draft = dict(raw_text=totsa_raw, cp_name="TOTSA", rfq_a="17:10:00",
                            received_at="2026-09-23T17:10:00+08:00", parsed_at="2026-09-23T17:11:00+08:00",
                            base_revision_id="rev-0", result=totsa_res)
-        with self.assertRaises(ValueError) as ctx:
-            approve_quotes(totsa_draft, {
-                "terms_confirmed": True,
-                "review_note": "Attempt unreviewed approval",
-                "selections": [{"candidate_id": c["candidate_id"], "structure_id": c["structure_id"]} for c in totsa_res["candidates"]]
-            }, session, None, reviewer="trader1", reviewed_at="2026-09-23T17:34:00+08:00")
-        self.assertIn("Resolve missing net or conflicting leg prices before approval", str(ctx.exception))
-
-        # FO resolves by explicitly confirming quoted net takes precedence (omits conflicting legs) with documented reason
-        resolved_selections = []
-        for c in totsa_res["candidates"]:
-            if c["arithmetic_status"] == "mismatch":
-                resolved_selections.append({
-                    "candidate_id": c["candidate_id"],
-                    "structure_id": c["structure_id"],
-                    "values": dict(c["values"], buy_leg_premium=None, sell_leg_premium=None),
-                    "reason": "FO confirmed quoted net takes precedence; legs omitted due to arithmetic discrepancy",
-                })
-            else:
-                resolved_selections.append({
-                    "candidate_id": c["candidate_id"],
-                    "structure_id": c["structure_id"],
-                })
-
         totsa_approved = approve_quotes(totsa_draft, {
             "terms_confirmed": True,
-            "review_note": "TOTSA approved after FO resolved 1-cent arithmetic discrepancy",
-            "selections": resolved_selections,
+            "review_note": "TOTSA approved; original CP quoted net retained despite 1-cent discrepancy",
+            "selections": [{"candidate_id": c["candidate_id"], "structure_id": c["structure_id"]} for c in totsa_res["candidates"]]
         }, session, None, reviewer="trader1", reviewed_at="2026-09-23T17:34:00+08:00")
         self.assertEqual(len(totsa_approved["quotes"]), 16)
+        mismatched_q = next(q for q in totsa_approved["quotes"] if q["structure_id"] == mismatched[0]["structure_id"])
+        self.assertEqual(mismatched_q["effective_net"], mismatched[0]["values"]["net_premium"])
+        self.assertEqual(mismatched_q["arithmetic_status"], "mismatch")
 
         # 6. SCBB/S: partial response simulation (only Q1'27 and 1H'27 quotes = 8 quotes)
         scbb_raw = (

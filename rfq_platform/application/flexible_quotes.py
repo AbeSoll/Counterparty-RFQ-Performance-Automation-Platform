@@ -718,8 +718,8 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
             raise ValueError("Only net, optional leg premiums and swap reference can be edited")
         supplied = QuoteValues.derive_missing(supplied, derive_net=False)
         values = QuoteValues.from_dict(supplied)
-        if values.effective_net is None or values.arithmetic_status in ("mismatch", "invalid_leg_order_or_values"):
-            raise ValueError("Resolve missing net or conflicting leg prices before approval; no tolerance is assumed")
+        if values.effective_net is None or values.arithmetic_status == "invalid_leg_order_or_values":
+            raise ValueError("Resolve missing net or invalid leg prices before approval")
         if candidate and 'Conflicting swap references; confirm before approval' in candidate['warnings'] and values.swap_ref is None:
             raise ValueError('Resolve conflicting swap references before approval')
         reason = selection.get("reason", "")
@@ -786,8 +786,8 @@ def revise_saved_quotes(record, session, edits, *, reviewer, reviewed_at):
         before = {field: quote.get(field) for field in FIELDS}
         new_values = QuoteValues.derive_missing({**before, **changes}, derive_net=False)
         values = QuoteValues.from_dict(new_values)
-        if values.effective_net is None or values.arithmetic_status in ('mismatch', 'invalid_leg_order_or_values'):
-            raise ValueError('Resolve missing net or conflicting leg prices before re-approval')
+        if values.effective_net is None or values.arithmetic_status == 'invalid_leg_order_or_values':
+            raise ValueError('Resolve missing net or invalid leg prices before re-approval')
         if values.to_dict() == QuoteValues.from_dict(before).to_dict():
             continue
         changed_count += 1

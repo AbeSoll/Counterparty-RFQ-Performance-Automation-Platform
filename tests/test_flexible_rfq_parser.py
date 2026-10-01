@@ -174,8 +174,9 @@ class TestExactQuoteParsing(unittest.TestCase):
         self.assertEqual(candidate['arithmetic_status'], 'mismatch')
         self.assertEqual(candidate['values']['net_premium'], '9.1')
         self.assertEqual(candidate['calculated_net'], '2.1')
-        with self.assertRaisesRegex(ValueError, 'conflicting leg'):
-            self.approve(draft, self.body(draft))
+        approved = self.approve(draft, self.body(draft))
+        self.assertEqual(approved['quotes'][0]['effective_net'], '9.1')
+        self.assertEqual(approved['quotes'][0]['arithmetic_status'], 'mismatch')
 
     def test_unknown_roles_require_manual_mapping_with_source_and_reason(self):
         draft = self.draft('Q131 80/70 2.1 1.15 3.25')

@@ -6672,6 +6672,88 @@ button[disabled][title*="Viewer Mode"] {
   outline-offset: 2px;
 }
 
+.pbi-pair-evidence,
+.pbi-evidence-wrap {
+  min-width: 0;
+}
+
+.pbi-evidence-wrap {
+  overflow-x: hidden;
+}
+
+.pbi-evidence-heading h3 { margin: 0; }
+.pbi-evidence-heading span,
+.pbi-evidence-summary span,
+.pbi-evidence-note { color: var(--text-muted); }
+.pbi-evidence-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.pbi-evidence-summary > div { display: grid; gap: 2px; }
+.pbi-evidence-summary strong { font-size: 13px; font-variant-numeric: tabular-nums; }
+.pbi-evidence-note { margin: 8px 0 12px; font-size: 12px; line-height: 1.4; }
+
+.pbi-evidence-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.pbi-evidence-table thead th,
+.pbi-evidence-table tbody td {
+  padding: 6px 5px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.pbi-evidence-table th:nth-child(1) { width: 14%; }
+.pbi-evidence-table th:nth-child(2) { width: 30%; }
+.pbi-evidence-table th:nth-child(3) { width: 8%; }
+.pbi-evidence-table th:nth-child(4) { width: 12%; }
+.pbi-evidence-table th:nth-child(5) { width: 14%; }
+.pbi-evidence-table th:nth-child(6) { width: 11%; }
+.pbi-evidence-table th:nth-child(7) { width: 11%; }
+
+.pbi-evidence-structures {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+}
+
+.pbi-evidence-tenor-row {
+  display: grid;
+  grid-template-columns: minmax(58px, 74px) minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
+}
+.pbi-evidence-tenor-row > strong { padding-top: 2px; white-space: normal; }
+.pbi-evidence-strikes { display: flex; flex-wrap: wrap; gap: 3px; }
+
+.pbi-evidence-tag {
+  max-width: 100%;
+  padding: 2px 5px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 4px;
+  background: var(--bg-hover);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .pbi-evidence-table,
+  .pbi-evidence-table tbody,
+  .pbi-evidence-table tr,
+  .pbi-evidence-table td { display: block; }
+  .pbi-evidence-table thead { display: none; }
+  .pbi-evidence-table tr { padding: 8px 0; border-bottom: 1px solid var(--border-subtle); }
+  .pbi-evidence-table tbody td { display: grid; grid-template-columns: minmax(110px, 35%) minmax(0, 1fr); gap: 8px; text-align: left; border: 0; }
+  .pbi-evidence-table td::before { content: attr(data-label); font-weight: 600; color: var(--text-muted); }
+}
+
 [data-theme="light"] .pbi-win-legend {
   background: #ffffff;
   border-color: #e2e8f0;

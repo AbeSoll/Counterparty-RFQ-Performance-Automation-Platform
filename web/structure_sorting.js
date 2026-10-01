@@ -103,6 +103,30 @@
       return order || Number(a.buy_put_strike) - Number(b.buy_put_strike) || Number(a.sell_put_strike) - Number(b.sell_put_strike);
     });
   }
+  function groupPairwiseEvidenceLabels(labels) {
+    var groups = new Map();
+    (labels || []).forEach(function (label) {
+      var parts = String(label).split(/\s+·\s+/);
+      var tenor = parts.shift();
+      var detail = parts.join(' · ');
+      var schedule = detail.match(/\s+(\([^)]*\))$/);
+      if (schedule) detail = detail.slice(0, -schedule[0].length);
+      var heading = tenor + (schedule ? ' ' + schedule[1] : '');
+      if (!groups.has(heading)) groups.set(heading, {tenor: tenor, heading: heading, details: []});
+      if (detail) groups.get(heading).details.push(detail);
+    });
+    return Array.from(groups.values()).sort(function (a, b) {
+      return compareTenors(a.tenor, b.tenor) || a.heading.localeCompare(b.heading);
+    }).map(function (group) {
+      group.details.sort(function (a, b) {
+        var x = a.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
+        var y = b.match(/^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);
+        if (x && y) return Number(x[1]) - Number(y[1]) || Number(x[2]) - Number(y[2]);
+        return a.localeCompare(b, undefined, {numeric: true});
+      });
+      return group;
+    });
+  }
   function isStandardPeriod(period) {
     var key = tenorSortKey(period.label);
     if (key[0] !== 0) return false;
@@ -125,6 +149,7 @@
     sortStructuresForDisplay: sortStructuresForDisplay,
     sortPeriodsForDisplay: sortPeriodsForDisplay,
     sortExactStructuresForDisplay: sortExactStructuresForDisplay,
+    groupPairwiseEvidenceLabels: groupPairwiseEvidenceLabels,
     isStandardPeriod: isStandardPeriod
   };
 }));

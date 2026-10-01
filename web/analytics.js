@@ -57,22 +57,22 @@
   }
 
   /**
-   * Format premium number to fixed 3 decimals
+   * Format premium number to fixed 2 decimals for presentation.
    */
   function formatPremium(val) {
     const num = Number(val);
     if (!Number.isFinite(num)) return '—';
-    return num.toFixed(3);
+    return num.toFixed(2);
   }
 
   /**
-   * Format benchmark-relative delta with sign (+/-) and 3 decimals
+   * Format benchmark-relative delta with sign (+/-) and 2 decimals.
    */
   function formatDelta(val) {
     const num = Number(val);
     if (!Number.isFinite(num)) return '—';
     const sign = num > 0 ? '+' : '';
-    return `${sign}${num.toFixed(3)}`;
+    return `${sign}${num.toFixed(2)}`;
   }
 
   // ================================================================
@@ -616,7 +616,7 @@
               label: (context) => {
                 const p = context.raw;
                 const deltaStr = p.delta_bbg !== null
-                  ? (p.y <= 0 ? `-$${Math.abs(p.y).toFixed(3)} Δ vs BBG` : `+$${p.y.toFixed(3)} Δ vs BBG`)
+                  ? (p.y <= 0 ? `-$${Math.abs(p.y).toFixed(2)} Δ vs BBG` : `+$${p.y.toFixed(2)} Δ vs BBG`)
                   : `Avg: $${formatPremium(p.avg_premium)}/bbl (No BBG Mid)`;
                 return ` ${p.cp_name} (${p.isda_category}): ${p.x}m (${p.arrival_time}) · ${deltaStr}`;
               }

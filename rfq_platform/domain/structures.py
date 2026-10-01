@@ -257,7 +257,7 @@ class QuoteValues:
         upper_put_volume_pct: Decimal | str | None = None,
         lower_put_volume_pct: Decimal | str | None = None,
         auto_derive: bool = False,
-        derive_net: bool = False,
+        derive_net: bool = True,
     ):
         upper_vol = upper_volume_pct if upper_volume_pct is not None else (
             upper_volume_allocation_pct if upper_volume_allocation_pct is not None else upper_put_volume_pct
@@ -345,8 +345,12 @@ class QuoteValues:
         return "consistent" if self.net_premium == self.calculated_net else "mismatch"
 
     @classmethod
-    def derive_missing(cls, data: dict, *, derive_net: bool = False) -> dict:
-        """Derive missing 3rd value when 2 out of 3 (net, buy, sell) are present."""
+    def derive_missing(cls, data: dict, *, derive_net: bool = True) -> dict:
+        """Derive a missing value; never replace a net premium supplied by the CP.
+
+        Callers preserving the distinction between a supplied and calculated net
+        may opt out of filling net_premium and use effective_net instead.
+        """
         if not isinstance(data, dict):
             return data
         res = dict(data)
@@ -365,7 +369,7 @@ class QuoteValues:
         return res
 
     @classmethod
-    def from_dict(cls, row, *, auto_derive: bool = False, derive_net: bool = False):
+    def from_dict(cls, row, *, auto_derive: bool = False, derive_net: bool = True):
         if not isinstance(row, dict):
             return cls()
         data = {field: row.get(field) for field in cls.__dataclass_fields__}

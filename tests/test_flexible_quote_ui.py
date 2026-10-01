@@ -69,7 +69,9 @@ assert.equal(s.label, 'Quoted net matches legs');
 assert.equal(s.blocked, false);
 s = summary({net_premium:'6',buy_leg_premium:'6.50',sell_leg_premium:'1.50'});
 assert.equal(s.calculated, '5');
-assert.equal(s.blocked, true);
+assert.equal(s.effective, '6');
+assert.equal(s.blocked, false);
+assert.equal(s.arithmetic_status, 'mismatch');
 assert.equal(summary({buy_leg_premium:'0',sell_leg_premium:'0'}).effective, '0');
 assert.equal(summary({net_premium:'0'}).blocked, false);
 for (const values of [{}, {buy_leg_premium:'3'}, {net_premium:'NaN'}, {net_premium:'-1'},

@@ -63,8 +63,8 @@ def _normalise_quote(row, structure_ids, *, benchmark=False):
     if status == "approved":
         if not result["terms_confirmed"] or not isinstance(row.get("reviewed_by"), str) or not row['reviewed_by'].strip() or not row.get("reviewed_at"):
             raise ValueError("Approved values require confirmed terms and reviewer/time evidence")
-        if values.effective_net is None or values.arithmetic_status in ("mismatch", "invalid_leg_order_or_values"):
-            raise ValueError("Resolve missing net or conflicting leg prices before approval")
+        if values.effective_net is None or values.arithmetic_status == "invalid_leg_order_or_values":
+            raise ValueError("Resolve missing net or invalid leg prices before approval")
         if benchmark and values.net_premium is None:
             raise ValueError("Approved benchmarks require a supplied net valuation")
         if benchmark and (not row.get("valuation_at") or not row.get("source")):

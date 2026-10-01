@@ -68,10 +68,11 @@ class Test24SeptResponses(unittest.TestCase):
                      received_at='2026-09-24T17:53:48+08:00', parsed_at='2026-09-24T18:30:00+08:00', base_revision_id='test')
         body = dict(terms_confirmed=True, review_note='', selections=[dict(
             candidate_id=mismatch['candidate_id'], structure_id=mismatch['structure_id'])])
-        with self.assertRaisesRegex(ValueError, 'conflicting leg prices'):
-            approve_quotes(draft, body, self.session, None, reviewer='test', reviewed_at='2026-09-24T18:31:00+08:00')
+        approved = approve_quotes(draft, body, self.session, None, reviewer='test', reviewed_at='2026-09-24T18:31:00+08:00')
+        self.assertEqual(approved['quotes'][0]['effective_net'], '3.44')
+        self.assertEqual(approved['quotes'][0]['arithmetic_status'], 'mismatch')
 
-    def test_net_and_legs_disagreements_remain_visible_and_block_approval(self):
+    def test_net_and_legs_disagreements_remain_visible_and_allow_approval_retaining_original_net(self):
         for cp, mismatches in [('JPM', 7), ('BNP', 16), ('ICBC', 2)]:
             with self.subTest(cp=cp):
                 result = self.parse(cp)
@@ -82,8 +83,9 @@ class Test24SeptResponses(unittest.TestCase):
                 draft = dict(result=result, raw_text=self.blocks[cp], cp_name=cp, rfq_a='17:00:00',
                              received_at='2026-09-24T17:00:00+08:00', parsed_at='2026-09-24T18:30:00+08:00', base_revision_id='test')
                 body = dict(terms_confirmed=True, review_note='Test only', selections=[dict(candidate_id=q['candidate_id'], structure_id=q['structure_id'])])
-                with self.assertRaisesRegex(ValueError, 'conflicting leg prices'):
-                    approve_quotes(draft, body, self.session, None, reviewer='test', reviewed_at='2026-09-24T18:31:00+08:00')
+                approved = approve_quotes(draft, body, self.session, None, reviewer='test', reviewed_at='2026-09-24T18:31:00+08:00')
+                self.assertEqual(approved['quotes'][0]['effective_net'], q['values']['net_premium'])
+                self.assertEqual(approved['quotes'][0]['arithmetic_status'], 'mismatch')
 
     def test_ms_later_leg_supplements_join_without_overwriting_net_or_clock(self):
         result = self.parse('MS')

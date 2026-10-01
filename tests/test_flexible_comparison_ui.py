@@ -24,14 +24,14 @@ const original = JSON.stringify(options.data);
 api.mount(options);
 assert(!options.head.innerHTML.includes('<script>'));
 assert.equal((options.body.innerHTML.match(/data-structure-id/g)||[]).length,3);
-assert(options.body.innerHTML.includes('0.000')); // zero benchmark
+assert(options.body.innerHTML.includes('0.00')); // zero benchmark
 assert(!options.body.innerHTML.includes('Buy / Upper'));
 nodes['#liveExactTenor'].onchange({target:{value:'q1'}});
 nodes['#liveExactPair'].onchange({target:{value:'72/62'}});
 assert.equal((options.body.innerHTML.match(/data-structure-id/g)||[]).length,1);
 nodes['#btnModeShowLegs'].onclick();
-assert(options.body.innerHTML.includes('3.250'));
-assert(options.body.innerHTML.includes('1.150'));
+assert(options.body.innerHTML.includes('3.25'));
+assert(options.body.innerHTML.includes('1.15'));
 assert(options.body.innerHTML.includes('Buy − Sell'));
 assert(!options.body.innerHTML.includes('Quoted net:'));
 assert(!options.body.innerHTML.includes('Buy − Sell:'));
@@ -39,9 +39,9 @@ assert(api.priceCell({effective_net:'0',quoted_net:'0'}).includes('Buy — · Se
 assert(api.priceCell({effective_net:'2.1',calculated_net:'2.1'}).includes('Net calculated from leg prices'));
 const mismatch = api.priceCell({effective_net:'2.2',quoted_net:'2.2',calculated_net:'2.1',buy_leg_premium:'3.25',sell_leg_premium:'1.15',arithmetic_status:'mismatch'});
 assert(mismatch.includes('Net differs'));
-assert(mismatch.includes('Calculated 2.100'));
-assert(mismatch.includes('Quoted 2.200'));
-assert(api.priceCell({effective_net:'2.1',quoted_net:'2.1',buy_leg_premium:'3.25'}).includes('Buy 3.250 · Sell —'));
+assert(mismatch.includes('Calculated 2.10'));
+assert(mismatch.includes('Quoted 2.20'));
+assert(api.priceCell({effective_net:'2.1',quoted_net:'2.1',buy_leg_premium:'3.25'}).includes('Buy 3.25 · Sell —'));
 assert.equal(JSON.stringify(options.data),original); // filters never recalculate summary
 api.mount(options); // refresh preserves selection
 assert.equal((options.body.innerHTML.match(/data-structure-id/g)||[]).length,1);

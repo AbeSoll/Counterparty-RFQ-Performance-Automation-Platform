@@ -88,6 +88,15 @@ assertEqual(RFQStructureSorting.isStandardPeriod(periods[2]), true, 'standard qu
 assertEqual(RFQStructureSorting.isStandardPeriod(periods[0]), false, 'partial Cal must retain custom schedule');
 assertEqual(RFQStructureSorting.isStandardPeriod({label:'Jan27',delivery_months:['2027-02']}), false, 'mislabelled month must retain schedule');
 assertEqual(RFQStructureSorting.isStandardPeriod({label:'Winter27',delivery_months:['2027-01']}), false, 'custom label must retain schedule');
+var evidence = ["CAL'27 · 87/77", "1H'27 · 79/69", "Q1'27 · 72/65", "2H'27 · 72/62", "Q1'27 · 72/62", "1H'27 · 72/65", "CAL'27 · 72/62"];
+var beforeEvidence = JSON.stringify(evidence);
+var grouped = RFQStructureSorting.groupPairwiseEvidenceLabels(evidence);
+assertEqual(grouped.map(function(g){return g.heading;}), ["Q1'27", "1H'27", "2H'27", "CAL'27"], 'evidence tenors in business order');
+assertEqual(grouped[0].details, ['72/62', '72/65'], 'strikes sorted within tenor');
+assertEqual(grouped[3].details, ['72/62', '87/77'], 'Cal last with sorted strikes');
+assertEqual(JSON.stringify(evidence), beforeEvidence, 'evidence source order unchanged');
+var custom = RFQStructureSorting.groupPairwiseEvidenceLabels(['Custom27 · 72/62 (2027-02)', 'Custom27 · 72/62 (2027-01)']);
+assertEqual(custom.map(function(g){return g.heading;}), ['Custom27 (2027-01)', 'Custom27 (2027-02)'], 'custom schedules stay distinct');
 """.replace("STRUCTURES", json.dumps(structures)).replace("EXPECTED", json.dumps(expected))
 
         sorting_path = WEB / "structure_sorting.js"

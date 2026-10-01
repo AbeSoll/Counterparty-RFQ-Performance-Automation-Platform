@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import threading
 import unittest
+import uuid
 
 if str(Path(__file__).parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).parent))
@@ -96,11 +97,21 @@ class TestFlexibleAnalyticsDomain(unittest.TestCase):
 
 class TestFlexibleAnalyticsHTTP(unittest.TestCase):
     def setUp(self):
+        import tempfile
+        from session_manager import SessionManager
+        self.temp = tempfile.TemporaryDirectory()
+        self.manager = SessionManager(
+            storage_dir=Path(self.temp.name) / "sessions",
+            db_path=Path(self.temp.name) / "db.sqlite",
+            write_json_backup=False,
+        )
         self.session, self.responses = flexible_example()
         self.session["structure_schema_version"] = 2
         # Patch web_app state
         self.orig_sess = web_app.current_session
         self.orig_approved = web_app.approved_cps
+        self.orig_manager = web_app.session_manager
+        web_app.session_manager = self.manager
         web_app.current_session = web_app.SessionConfig.from_dict(self.session)
         web_app.approved_cps = self.responses
         # Save into session_manager
@@ -117,6 +128,8 @@ class TestFlexibleAnalyticsHTTP(unittest.TestCase):
         self.thread.join(timeout=3)
         web_app.current_session = self.orig_sess
         web_app.approved_cps = self.orig_approved
+        web_app.session_manager = self.orig_manager
+        self.temp.cleanup()
 
     def request(self, method: str, path: str) -> tuple[int, dict]:
         conn = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=5)

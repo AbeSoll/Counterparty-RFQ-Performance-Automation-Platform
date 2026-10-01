@@ -55,7 +55,7 @@ window.RFQFlexibleQuotes = (() => {
       }
       const calculated = delta === null ? null : asText(delta);
       if (delta !== null && delta < 0n) return {label:'Sell leg exceeds buy leg — review required', calculated, derived, blocked:true};
-      if (net && delta !== null && atScale(net) !== delta) return {label:'Quoted net differs from legs — review required', calculated, derived, blocked:true};
+      if (net && delta !== null && atScale(net) !== delta) return {label:'Quoted net retained; differs from legs', calculated, effective:asText(atScale(net)), derived:null, blocked:false, arithmetic_status:'mismatch'};
       if (net) return {label:delta === null ? 'Quoted net · legs optional' : 'Quoted net matches legs', calculated, effective:asText(atScale(net)), derived, blocked:false};
       if (delta !== null) return {label:'Calculated from legs · no quoted net supplied', calculated, effective:calculated, derived, blocked:false};
       return {label:'Enter quoted net or both leg prices', calculated:null, derived, blocked:true};
@@ -78,10 +78,18 @@ window.RFQFlexibleQuotes = (() => {
         summary = priceSummary(values);
       }
     }
+    const hasDiff = summary.arithmetic_status === 'mismatch';
     tr.dataset.priceBlocked = String(summary.blocked);
-    tr.querySelector('[data-arithmetic]').textContent = summary.blocked ? summary.label : '';
-    tr.querySelector('[data-arithmetic]').title = summary.label;
-    tr.querySelector('[data-calculated]').textContent = summary.blocked && summary.calculated !== null ? `Calculated: ${summary.calculated}` : '';
+    const arith = tr.querySelector('[data-arithmetic]');
+    if (arith) {
+      arith.textContent = (summary.blocked || hasDiff) ? summary.label : '';
+      arith.title = summary.label;
+      if (arith.style) arith.style.color = summary.blocked ? 'var(--danger, #ef4444)' : 'var(--warning, #f59e0b)';
+    }
+    const calc = tr.querySelector('[data-calculated]');
+    if (calc) {
+      calc.textContent = (summary.blocked || hasDiff) && summary.calculated !== null ? `Calculated: ${summary.calculated}` : '';
+    }
   }
 
   function reset() {
@@ -129,7 +137,7 @@ window.RFQFlexibleQuotes = (() => {
         <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="swap_ref" aria-label="Swap ref for ${escape(id || 'manual quote')}" value="${escape(candidate.values?.swap_ref ?? '')}" placeholder="—">
       </td>
       <td style="vertical-align:top;">${evidence}</td>`;
-    updateRow(tr);
+    updateRow(tr, true);
     return tr;
   }
 

@@ -3,7 +3,7 @@
 window.RFQFlexibleComparison = (() => {
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const present = v => v !== null && v !== undefined && v !== '';
-  const money = v => present(v) && Number.isFinite(Number(v)) ? Number(v).toFixed(3) : '—';
+  const money = v => present(v) && Number.isFinite(Number(v)) ? Number(v).toFixed(2) : '—';
   let sessionId = null, periodId = '', pair = '', showLegs = false;
   let options = null;
 

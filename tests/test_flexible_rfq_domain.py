@@ -98,6 +98,33 @@ class TestExactStructures(unittest.TestCase):
 
 
 class TestQuoteContract(unittest.TestCase):
+    def test_put_spread_five_case_derivation(self):
+        cases = (
+            ({'buy_leg_premium': '2.29', 'sell_leg_premium': '0.76'}, '1.53', '2.29', '0.76', 'consistent'),
+            ({'net_premium': '1.53', 'buy_leg_premium': '2.29'}, '1.53', '2.29', '0.76', 'consistent'),
+            ({'net_premium': '1.53', 'sell_leg_premium': '0.76'}, '1.53', '2.29', '0.76', 'consistent'),
+            ({'net_premium': '1.53'}, '1.53', None, None, 'not_checkable'),
+            ({'net_premium': '1.54', 'buy_leg_premium': '2.29', 'sell_leg_premium': '0.76'},
+             '1.54', '2.29', '0.76', 'mismatch'),
+        )
+        for supplied, net, buy, sell, status in cases:
+            with self.subTest(supplied=supplied):
+                original = supplied.copy()
+                derived = QuoteValues.derive_missing(supplied)
+                values = QuoteValues.from_dict(derived)
+                self.assertEqual(supplied, original)
+                self.assertEqual(values.net_premium, Decimal(net))
+                self.assertEqual(values.buy_leg_premium, Decimal(buy) if buy else None)
+                self.assertEqual(values.sell_leg_premium, Decimal(sell) if sell else None)
+                self.assertEqual(values.effective_net, Decimal(net))
+                self.assertEqual(values.arithmetic_status, status)
+                # Verify direct constructor with auto_derive=True matches
+                direct = QuoteValues(**supplied, auto_derive=True)
+                self.assertEqual(direct.effective_net, Decimal(net))
+                self.assertEqual(direct.arithmetic_status, status)
+        insufficient_buy = QuoteValues.derive_missing({'net_premium': '2.50', 'buy_leg_premium': '1.50'})
+        self.assertIsNone(insufficient_buy.get('sell_leg_premium'))
+
     def test_net_only_and_missing_values_are_not_filled(self):
         values = QuoteValues(net_premium='2.10')
         self.assertIsNone(values.buy_leg_premium)
@@ -190,16 +217,17 @@ class TestQuoteContract(unittest.TestCase):
         self.assertEqual(result['approved_cps']['ANZ']['quotes'][0]['review_status'], 'approved')
         self.assertEqual(result['approved_cps']['ANZ']['quotes'][0]['submitted_values']['net_premium'], '2.10')
 
-    def test_unreviewed_rows_never_auto_approve_and_mismatch_blocks_approval(self):
+    def test_unreviewed_rows_never_auto_approve_and_invalid_legs_block_approval(self):
         session, responses = flexible_example()
         quote = responses['ANZ']['quotes'][0]
         quote['net_premium'] = '999'
-        with self.assertRaisesRegex(ValueError, 'conflicting'):
-            flexible_payload(session, responses, {})
-        quote['review_status'] = 'needs_review'
         result = flexible_payload(session, responses, {})
         self.assertEqual(result['approved_cps']['ANZ']['quotes'][0]['arithmetic_status'], 'mismatch')
-        self.assertEqual(result['approved_cps']['ANZ']['quotes'][0]['review_status'], 'needs_review')
+        self.assertEqual(result['approved_cps']['ANZ']['quotes'][0]['effective_net'], '999')
+        quote['buy_leg_premium'] = '1.00'
+        quote['sell_leg_premium'] = '3.00'
+        with self.assertRaisesRegex(ValueError, 'invalid leg prices'):
+            flexible_payload(session, responses, {})
 
     def test_reference_unknown_duplicate_and_naive_time_rejected(self):
         for edit in ('unknown', 'duplicate', 'timestamp', 'reviewer', 'terms'):
