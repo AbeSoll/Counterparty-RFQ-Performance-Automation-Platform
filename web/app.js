@@ -199,6 +199,8 @@ const planningAnalyticsBanner = $('#planningAnalyticsBanner');
 
 // Parser Tab
 const cpSelect = $('#cpSelect');
+const cpAddedStatusBadge = $('#cpAddedStatusBadge');
+const updateRfqABadge = $('#updateRfqABadge');
 const rfqAInput = $('#rfqAInput');
 const pasteArea = $('#pasteArea');
 const parseBtn = $('#parseBtn');
@@ -972,23 +974,8 @@ async function init() {
   }
 
   // 4. Parser Tab Listeners
-  const updateRfqABadge = $('#updateRfqABadge');
   const checkReady = () => {
     parseBtn.disabled = Boolean(state.isViewer) || !(cpSelect.value && pasteArea.value.trim());
-  };
-
-  const syncCpSelectState = () => {
-    checkReady();
-    const cp = cpSelect.value;
-    if (cp && state.approvedCPs[cp.toUpperCase()]) {
-      const approvedItem = state.approvedCPs[cp.toUpperCase()];
-      if (rfqAInput && approvedItem.rfq_a) {
-        rfqAInput.value = formatTimeString(approvedItem.rfq_a);
-      }
-      if (updateRfqABadge) updateRfqABadge.style.display = state.session?.structure_schema_version === 2 ? 'none' : 'inline';
-    } else {
-      if (updateRfqABadge) updateRfqABadge.style.display = 'none';
-    }
   };
 
   cpSelect.addEventListener('change', syncCpSelectState);
@@ -1277,6 +1264,115 @@ function applyRuntimeRole(versionData) {
   }
 }
 
+function syncCpSelectState() {
+  if (typeof parseBtn !== 'undefined' && parseBtn) {
+    parseBtn.disabled = Boolean(state.isViewer) || !(cpSelect?.value && pasteArea?.value.trim());
+  }
+  const cp = cpSelect?.value;
+  const approvedItem = cp && state.approvedCPs ? (state.approvedCPs[cp.toUpperCase()] || state.approvedCPs[cp]) : null;
+  const isAdded = Boolean(approvedItem);
+  if (cpSelect) {
+    cpSelect.classList.toggle('is-added', isAdded);
+  }
+
+  const cpBadge = $('#cpAddedStatusBadge');
+  if (cpBadge) {
+    if (cp && isAdded) {
+      const qCount = approvedItem?.quotes ? approvedItem.quotes.length : (approvedItem?.quote_count ?? 0);
+      cpBadge.textContent = `✓ In Database (${qCount > 0 ? `${qCount} quotes` : 'Added'})`;
+      cpBadge.className = 'cp-status-badge cp-status-badge--added';
+      cpBadge.style.display = 'inline-flex';
+      cpBadge.title = `${cp} is already saved in this RFQ session.`;
+    } else if (cp) {
+      cpBadge.textContent = 'Pending';
+      cpBadge.className = 'cp-status-badge cp-status-badge--pending';
+      cpBadge.style.display = 'inline-flex';
+      cpBadge.title = `${cp} has not been parsed in this RFQ session yet.`;
+    } else {
+      cpBadge.style.display = 'none';
+    }
+  }
+
+  const updateRfqABadge = $('#updateRfqABadge');
+  if (cp && approvedItem) {
+    if (rfqAInput && approvedItem.rfq_a) {
+      rfqAInput.value = formatTimeString(approvedItem.rfq_a);
+    }
+    if (updateRfqABadge) {
+      updateRfqABadge.style.display = state.session?.structure_schema_version === 2 ? 'none' : 'inline';
+    }
+  } else {
+    if (updateRfqABadge) {
+      updateRfqABadge.style.display = 'none';
+    }
+  }
+}
+
+function updateCpSelectOptions() {
+  if (!cpSelect) return;
+  const currentVal = cpSelect.value;
+  const snapshot = state.session?.counterparty_snapshot;
+  const approvedMap = state.approvedCPs || {};
+
+  // Build the counterparty list: prefer session counterparty_snapshot, fallback to existing options
+  let cpList = [];
+  if (snapshot && typeof snapshot === 'object' && Object.keys(snapshot).length > 0) {
+    cpList = Object.entries(snapshot).map(([code, profile]) => ({
+      code,
+      name: profile?.name || code
+    }));
+  } else {
+    for (let i = 0; i < cpSelect.options.length; i++) {
+      const opt = cpSelect.options[i];
+      if (opt.value) {
+        cpList.push({ code: opt.value, name: opt.value });
+      }
+    }
+  }
+
+  // Count added CPs
+  let addedCount = 0;
+  cpList.forEach(cp => {
+    if (approvedMap[cp.code.toUpperCase()] || approvedMap[cp.code]) {
+      addedCount++;
+    }
+  });
+
+  const totalCount = cpList.length;
+  const placeholderText = totalCount > 0
+    ? `— Select Counterparty (${addedCount}/${totalCount} Added) —`
+    : '— Select Counterparty —';
+
+  cpSelect.replaceChildren(new Option(placeholderText, ''));
+
+  cpList.forEach(cp => {
+    const approvedItem = approvedMap[cp.code.toUpperCase()] || approvedMap[cp.code];
+    const isAdded = Boolean(approvedItem);
+    const hasCustomName = cp.name && cp.name !== cp.code;
+
+    let text = '';
+    if (isAdded) {
+      const quotes = approvedItem.quotes;
+      const qCount = Array.isArray(quotes) ? quotes.length : (approvedItem.quote_count || 0);
+      const qText = qCount > 0 ? `${qCount} quotes` : 'Added';
+      text = `✓ ${cp.code} (${qText})${hasCustomName ? ` — ${cp.name}` : ''}`;
+    } else {
+      text = hasCustomName ? `${cp.code} — ${cp.name}` : cp.code;
+    }
+
+    const opt = new Option(text, cp.code);
+    if (isAdded) {
+      opt.className = 'cp-option--added';
+      opt.style.color = '#10b981';
+      opt.style.fontWeight = '600';
+    }
+    cpSelect.add(opt);
+  });
+
+  cpSelect.value = currentVal;
+  syncCpSelectState();
+}
+
 function setActiveSession(session, source) {
   const sessionChanged = state.session?.session_id && state.session.session_id !== session?.session_id;
   if (session && !session.display_sequence && typeof sessionPickerData !== 'undefined' && Array.isArray(sessionPickerData)) {
@@ -1287,12 +1383,7 @@ function setActiveSession(session, source) {
   }
   state.session = session;
   if (session?.counterparty_snapshot) {
-    const selectedCp = cpSelect.value;
-    cpSelect.replaceChildren(new Option('— Select Counterparty —', ''));
-    for (const [code, profile] of Object.entries(session.counterparty_snapshot)) {
-      cpSelect.add(new Option(profile.name === code ? code : `${code} — ${profile.name}`, code));
-    }
-    cpSelect.value = selectedCp;
+    updateCpSelectOptions();
     const count = Object.keys(session.counterparty_snapshot).length;
     document.getElementById('cpPanelLabel').textContent = `Counterparty (${count} CPs)`;
     document.getElementById('cpPanelCount').textContent = count;
@@ -1445,12 +1536,15 @@ async function loadSupportedCPs() {
   try {
     const res = await rfqFetch('/api/supported-cps');
     const data = await res.json();
-    cpSelect.innerHTML = '<option value="">— Select Counterparty —</option>';
-    for (const cp of data.cps) {
-      const opt = document.createElement('option');
-      opt.value = cp;
-      opt.textContent = cp;
-      cpSelect.appendChild(opt);
+    if (data.cps && Array.isArray(data.cps)) {
+      if (!state.session?.counterparty_snapshot) {
+        state.session = state.session || {};
+        state.session.counterparty_snapshot = {};
+        for (const cp of data.cps) {
+          state.session.counterparty_snapshot[cp] = { code: cp, name: cp };
+        }
+      }
+      updateCpSelectOptions();
     }
   } catch (e) {
     showToast('Failed to load CPs from server', 'error');
@@ -4110,6 +4204,7 @@ function handleClearParser() {
     rfqAInput.dataset.userEdited = 'false';
   }
   parseBtn.disabled = true;
+  syncCpSelectState();
   state.currentParseResult = null;
   state.currentQuoteById = new Map();
   state.modifiedFields.clear();
@@ -4130,6 +4225,7 @@ function renderApprovedSidebar() {
   const keys = Object.keys(state.approvedCPs);
   approvedSidebarCount.textContent = keys.length;
   approvedBadge.textContent = `${keys.length} CP`;
+  updateCpSelectOptions();
 
   if (keys.length === 0) {
     historyList.innerHTML = '<div class="empty-hint">No counterparties approved yet for this RFQ.</div>';
@@ -4299,6 +4395,7 @@ function handleLoadApprovedCP(cpName) {
   if (parserTab) parserTab.click();
 
   cpSelect.value = cpName;
+  syncCpSelectState();
   if (rfqAInput && item.rfq_a) {
     rfqAInput.value = formatTimeString(item.rfq_a);
     rfqAInput.dataset.userEdited = 'true';

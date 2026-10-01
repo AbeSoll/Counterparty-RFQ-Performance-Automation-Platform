@@ -1417,6 +1417,51 @@ textarea:focus-visible {
   font-size: 13px;
 }
 
+.cp-selector select option.cp-option--added {
+  color: #10b981;
+  font-weight: 600;
+  background-color: var(--bg-card, #0f172a);
+}
+[data-theme="light"] .cp-selector select option.cp-option--added {
+  color: #047857;
+  background-color: #ffffff;
+}
+
+.cp-selector select.is-added {
+  border-color: rgba(16, 185, 129, 0.55);
+}
+.cp-selector select.is-added:focus {
+  border-color: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22);
+}
+
+.cp-status-badge {
+  font-size: 9px;
+  font-weight: 700;
+  padding: 1.5px 6px;
+  border-radius: 3px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+}
+.cp-status-badge--added {
+  color: #10b981;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+[data-theme="light"] .cp-status-badge--added {
+  color: #047857;
+  background: rgba(5, 150, 105, 0.1);
+  border: 1px solid rgba(5, 150, 105, 0.25);
+}
+.cp-status-badge--pending {
+  color: var(--text-muted);
+  background: var(--bg-hover);
+  border: 1px solid var(--border-subtle);
+}
+
 .paste-area {
   width: 100%;
   min-height: 260px;
