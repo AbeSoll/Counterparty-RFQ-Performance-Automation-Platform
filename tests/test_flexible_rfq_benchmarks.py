@@ -202,10 +202,20 @@ class TestExactBenchmarkHTTP(unittest.TestCase):
         stored=self.stored(); self.assertEqual(len(stored['session']['benchmarks']),2)
         self.assertTrue(all(q['buy_leg_premium'] is None and q['source']=='MANUAL' for q in stored['session']['benchmarks']))
         for change in ({'valuation_at':'2030-09-25T16:30:00+08:00'},
-                       {'net_premium':None},{'net_premium':'6','buy_leg_premium':'6.5','sell_leg_premium':'1.5'}):
+                       {'net_premium':None},{'buy_leg_premium':'1.5','sell_leg_premium':'6.5'}):
             body=dict(self.context(),terms_confirmed=True,review_note='Review',benchmarks=[dict(rows[0],**change)])
             self.assertEqual(self.request('/api/bbg-benchmark',body)[0],422)
             self.assertEqual(stored,self.stored())
+        # Net differs from buy - sell legs: preserved originally without failing save
+        body=dict(self.context(), terms_confirmed=True, review_note='Net mismatch preserved',
+                  benchmarks=[dict(rows[0], net_premium='6', buy_leg_premium='6.5', sell_leg_premium='1.5')])
+        status, data = self.request('/api/bbg-benchmark', body)
+        self.assertEqual(status, 200, data)
+        saved_q = [b for b in self.stored()['session']['benchmarks'] if b['structure_id'] == rows[0]['structure_id']][0]
+        self.assertEqual(saved_q['net_premium'], '6')
+        self.assertEqual(saved_q['buy_leg_premium'], '6.5')
+        self.assertEqual(saved_q['sell_leg_premium'], '1.5')
+        self.assertEqual(saved_q['arithmetic_status'], 'mismatch')
         body=dict(self.context(), benchmarks=[dict(rows[0], valuation_at='16:30:00')])
         status, data = self.request('/api/bbg-benchmark', body)
         self.assertEqual(status, 200, data)

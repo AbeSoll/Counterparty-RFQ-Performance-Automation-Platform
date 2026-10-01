@@ -220,8 +220,8 @@ def reviewed_exact_benchmarks(session, body, preview, *, reviewer, reviewed_at):
             raise ValueError('Unexpected or duplicate benchmark structure')
         seen.add(key)
         values = QuoteValues.from_dict(row)
-        if values.net_premium is None or values.arithmetic_status in ('mismatch', 'invalid_leg_order_or_values'):
-            raise ValueError('Benchmark requires a supplied net valuation; resolve conflicting optional legs')
+        if values.net_premium is None or values.arithmetic_status == 'invalid_leg_order_or_values':
+            raise ValueError('Benchmark requires a supplied net valuation; resolve invalid leg prices')
         stamp = valuation_timestamp(row.get('valuation_at'), session['date'], session.get('rfq_t'), allow_clock=True)
         original = (preview or {}).get('benchmarks', {}).get(key)
         unchanged = original and all(values.to_dict()[f] == original.get(f) for f in PRICE_FIELDS) and stamp == original['valuation_at']

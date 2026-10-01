@@ -70,6 +70,8 @@ const flexible = fs.readFileSync(root + '/web/flexible_benchmarks.js', 'utf8')
 const flexContext = {window:{}};
 vm.runInNewContext(flexible, flexContext);
 assert.equal(flexContext.window.RFQFlexibleBenchmarks.formatClock('1655'), '16:55:00');
+assert.equal(flexContext.window.RFQFlexibleBenchmarks.formatClock('1635'), '16:35:00');
+assert.equal(flexContext.window.RFQFlexibleBenchmarks.formatClock('930'), '09:30:00');
 assert.equal(flexContext.window.RFQFlexibleBenchmarks.formatClock('165500'), '16:55:00');
 const source = fs.readFileSync(root + '/web/app.js', 'utf8');
 const start = source.indexOf('async function handleExportMasterExcel()');

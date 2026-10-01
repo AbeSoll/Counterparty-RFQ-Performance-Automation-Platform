@@ -7,7 +7,8 @@ window.RFQFlexibleBenchmarks = (() => {
   const clock = value => String(value ?? '').match(/(?:T|^)(\d{2}:\d{2}:\d{2})/)?.[1] || String(value ?? '');
   const formatClock = value => {
     const raw = String(value ?? '').trim();
-    const digits = /^\d{4}$/.test(raw) ? `${raw.slice(0, 2)}:${raw.slice(2)}:00`
+    const digits = /^\d{3}$/.test(raw) ? `0${raw.slice(0, 1)}:${raw.slice(1)}:00`
+      : /^\d{4}$/.test(raw) ? `${raw.slice(0, 2)}:${raw.slice(2)}:00`
       : /^\d{6}$/.test(raw) ? `${raw.slice(0, 2)}:${raw.slice(2, 4)}:${raw.slice(4)}`
       : /^\d{1,2}:\d{2}$/.test(raw) ? `${raw}:00` : raw;
     const match = /^(\d{1,2}):([0-5]\d):([0-5]\d)$/.exec(digits);
@@ -31,7 +32,11 @@ window.RFQFlexibleBenchmarks = (() => {
   };
   const ids = () => rows().map(r => r.dataset.id);
   const rowValues = row => {
-    const vals = Object.fromEntries(fields.map(f => [f, row.querySelector(`[data-field="${f}"]`)?.value?.trim() || null]));
+    const vals = Object.fromEntries(fields.map(f => {
+      let v = row.querySelector(`[data-field="${f}"]`)?.value?.trim() || null;
+      if (f === 'valuation_at' && v) v = formatClock(v);
+      return [f, v];
+    }));
     if (vals.upper_volume_pct != null) vals.upper_volume_allocation_pct = vals.upper_volume_pct;
     if (vals.lower_volume_pct != null) vals.lower_volume_allocation_pct = vals.lower_volume_pct;
     return vals;
@@ -365,6 +370,22 @@ window.RFQFlexibleBenchmarks = (() => {
       </section>
     `;
 
+    const applyTimeFormat = (input, updatePeers = true) => {
+      if (!input || input.dataset.field !== 'valuation_at') return;
+      const formatted = formatClock(input.value);
+      if (formatted !== input.value) {
+        input.value = formatted;
+        version++;
+      }
+      if (/^\d{2}:\d{2}:\d{2}$/.test(formatted) && updatePeers) {
+        rows().forEach(row => {
+          const peer = row.querySelector('[data-field="valuation_at"]');
+          if (peer && peer !== input && !peer.value.trim()) peer.value = formatted;
+        });
+      }
+      counts();
+    };
+
     root.oninput = event => {
       if (event.target.matches('[data-field]')) {
         if (event.target.dataset.field === 'swap_ref') {
@@ -374,25 +395,33 @@ window.RFQFlexibleBenchmarks = (() => {
             if (peer && peer !== event.target) peer.value = event.target.value;
           });
         }
+        if (event.target.dataset.field === 'valuation_at') {
+          const raw = event.target.value.trim();
+          if (/^\d{4}$/.test(raw) || /^\d{6}$/.test(raw)) {
+            applyTimeFormat(event.target, true);
+          }
+        }
         version++;
         event.target.classList.add('modified');
         counts();
       }
     };
     root.onfocusout = event => {
-      if (event.target.dataset.field !== 'valuation_at') return;
-      const input = event.target;
-      const formatted = formatClock(input.value);
-      if (formatted !== input.value) { input.value = formatted; version++; }
-      if (/^\d{2}:\d{2}:\d{2}$/.test(formatted)) {
-        rows().forEach(row => {
-          const peer = row.querySelector('[data-field="valuation_at"]');
-          if (peer && peer !== input && !peer.value.trim()) peer.value = formatted;
-        });
+      if (event.target.dataset.field === 'valuation_at') {
+        applyTimeFormat(event.target, true);
+      }
+    };
+    root.onchange = event => {
+      if (event?.target?.dataset?.field === 'valuation_at') {
+        applyTimeFormat(event.target, true);
       }
       counts();
     };
-    root.onchange = () => counts();
+    root.onkeydown = event => {
+      if (event.key === 'Enter' && event.target?.dataset?.field === 'valuation_at') {
+        applyTimeFormat(event.target, true);
+      }
+    };
 
     let currentFilterTenor = '';
     let currentFilterPair = '';
