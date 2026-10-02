@@ -15,6 +15,98 @@ window.RFQFlexibleBenchmarks = (() => {
     return match && Number(match[1]) < 24 ? `${match[1].padStart(2, '0')}:${match[2]}:${match[3]}` : raw;
   };
   let root, options, contextKey, preview = null, version = 0, busy = false, run = null;
+  let periods = new Map(), saved = new Map();
+
+  const statusCellHTML = (structureId, label, isSaved, source) => {
+    const badge = isSaved
+      ? `<span class="badge bbg-status-badge bbg-status-badge--saved">${esc(source === 'SCREEN_AUTOMATION' ? 'CAPTURED' : 'MANUAL')}</span>`
+      : source === 'CAPTURED_PREVIEW'
+      ? `<span class="badge badge--planning" style="font-size:10px;">Captured (Review)</span>`
+      : `<span class="badge bbg-status-badge">Not saved</span>`;
+    const title = isSaved ? 'Delete saved benchmark from database' : 'Clear row';
+    const ariaLabel = isSaved ? `Delete saved benchmark for ${esc(structureId)}` : `Clear row for ${esc(structureId)}`;
+    return `
+      <div class="bbg-status-cell">
+        ${badge}
+        <button type="button" class="btn-icon-delete" data-delete-id="${esc(structureId)}" data-label="${esc(label)}" title="${title}" aria-label="${ariaLabel}">✕</button>
+      </div>
+    `;
+  };
+
+  async function deleteBenchmark(structureId, label) {
+    if (options.readOnly || busy) return;
+    const isSaved = saved.has(structureId);
+    const row = root.querySelector(`tbody tr[data-id="${structureId}"]`);
+    const structLabel = label || structureId;
+
+    if (!isSaved) {
+      if (row) {
+        fields.forEach(f => {
+          const inp = row.querySelector(`[data-field="${f}"]`);
+          if (inp) { inp.value = ''; inp.classList.remove('modified'); }
+        });
+        const statusCell = row.querySelector('[data-status-cell]');
+        if (statusCell) {
+          statusCell.innerHTML = statusCellHTML(structureId, structLabel, false);
+        }
+        version++;
+        counts();
+      }
+      return;
+    }
+
+    const confirmMsg = `Delete saved Bloomberg benchmark for ${structLabel}?\n\nThis will remove the benchmark reading from the database so this structure can be modified or unchecked in RFQ Configuration.`;
+    const ok = typeof options.confirm === 'function'
+      ? await options.confirm({
+          title: 'Delete Benchmark',
+          message: confirmMsg,
+          actionText: 'Delete Benchmark',
+          isDanger: true,
+        })
+      : window.confirm(confirmMsg);
+    if (!ok) return;
+
+    busy = true; counts();
+    try {
+      const ctx = { ...options.context };
+      const data = await request('/api/bbg-benchmark', {
+        ...ctx,
+        action: 'delete',
+        delete_structure_id: structureId,
+      });
+
+      saved.delete(structureId);
+      if (data.revision_tokens) {
+        options.context = { ...options.context, ...data.revision_tokens };
+        contextKey = JSON.stringify(options.context);
+      }
+      if (options.session) {
+        options.session.benchmarks = data.benchmarks;
+      }
+      if (row) {
+        fields.forEach(f => {
+          const inp = row.querySelector(`[data-field="${f}"]`);
+          if (inp) { inp.value = ''; inp.classList.remove('modified'); }
+        });
+        const statusCell = row.querySelector('[data-status-cell]');
+        if (statusCell) {
+          statusCell.innerHTML = statusCellHTML(structureId, structLabel, false);
+        }
+      }
+      version++;
+      counts();
+      message(`Deleted benchmark for ${structLabel}. ${data.benchmark_count} total saved in this RFQ.`, 'save');
+      options.toast?.(`Deleted benchmark for ${structLabel}.`, 'success');
+      if (typeof options.saved === 'function') options.saved(data);
+      window.dispatchEvent(new CustomEvent('rfq:session-updated', { detail: { source: 'flexible-benchmarks', data } }));
+    } catch (e) {
+      message(e.message, 'save');
+      options.toast?.(`Failed to delete benchmark: ${e.message}`, 'error');
+    } finally {
+      busy = false;
+      counts();
+    }
+  }
 
   const same = ctx => JSON.stringify(ctx) === contextKey;
   const rows = () => [...root.querySelectorAll('tbody tr')];
@@ -66,6 +158,10 @@ window.RFQFlexibleBenchmarks = (() => {
     if (importBtn) importBtn.disabled = options.readOnly || busy || !!run?.active;
     const reviewBtn = root.querySelector('[data-review]');
     if (reviewBtn) { reviewBtn.hidden = !preview; reviewBtn.disabled = busy; }
+
+    root.querySelectorAll('.btn-icon-delete').forEach(btn => {
+      btn.disabled = options.readOnly || busy;
+    });
   }
 
   async function request(path, body, capture = false) {
@@ -101,7 +197,11 @@ window.RFQFlexibleBenchmarks = (() => {
       });
       const statusCell = row.querySelector('[data-status-cell]');
       if (statusCell) {
-        statusCell.innerHTML = `<span class="badge badge--planning" style="font-size:10px;">Captured (Review)</span>`;
+        const pId = row.dataset.periodId;
+        const p = periods.get(pId) || {label: pId};
+        const pair = row.dataset.pair || '';
+        const lbl = `${p.label} · ${pair}`;
+        statusCell.innerHTML = statusCellHTML(row.dataset.id, lbl, false, 'CAPTURED_PREVIEW');
       }
     });
     version++;
@@ -179,11 +279,24 @@ window.RFQFlexibleBenchmarks = (() => {
       window.dispatchEvent(new CustomEvent('rfq:session-updated', { detail: { source: 'flexible-benchmarks', data } }));
       message(`Saved ${toSave.length} reviewed benchmarks. ${data.benchmark_count} total saved in this RFQ.`, 'save');
       options.toast?.(`Saved ${toSave.length} Bloomberg benchmarks.`, 'success');
+      if (data.revision_tokens) {
+        options.context = { ...options.context, ...data.revision_tokens };
+        contextKey = JSON.stringify(options.context);
+      }
+      if (options.session) {
+        options.session.benchmarks = data.benchmarks;
+      }
       root.querySelectorAll('tbody tr').forEach(row => {
         if (toSave.some(q => q.structure_id === row.dataset.id)) {
+          const item = toSave.find(q => q.structure_id === row.dataset.id);
+          saved.set(row.dataset.id, item);
           const statusCell = row.querySelector('[data-status-cell]');
           if (statusCell) {
-            statusCell.innerHTML = `<span class="badge bbg-status-badge bbg-status-badge--saved">MANUAL</span>`;
+            const pId = row.dataset.periodId;
+            const p = periods.get(pId) || {label: pId};
+            const pair = row.dataset.pair || '';
+            const lbl = `${p.label} · ${pair}`;
+            statusCell.innerHTML = statusCellHTML(row.dataset.id, lbl, true, 'MANUAL');
           }
         }
       });
@@ -247,8 +360,8 @@ window.RFQFlexibleBenchmarks = (() => {
     preview = null;
     version++;
 
-    const periods = new Map(config.session.delivery_periods.map(p => [p.period_id, p]));
-    const saved = new Map((config.session.benchmarks || []).map(q => [q.structure_id, q]));
+    periods = new Map((config.session.delivery_periods || []).map(p => [p.period_id, p]));
+    saved = new Map((config.session.benchmarks || []).map(q => [q.structure_id, q]));
     const structures = RFQStructureSorting.sortExactStructuresForDisplay(config.session.requested_structures || [], config.session.delivery_periods || []);
     const sortedPeriods = RFQStructureSorting.sortPeriodsForDisplay(config.session.delivery_periods || []);
     const distinctPairs = [...new Set((structures || []).map(s => `${s.buy_put_strike}/${s.sell_put_strike}`))];
@@ -323,7 +436,7 @@ window.RFQFlexibleBenchmarks = (() => {
                 <th style="min-width:110px; text-align:center;">UPPER PUT VOL %</th>
                 <th style="min-width:110px; text-align:center;">LOWER PUT VOL %</th>
                 <th style="min-width:110px; text-align:center;">VALUATION TIME (MYT)</th>
-                <th style="min-width:110px; text-align:center;">STATUS</th>
+                <th style="min-width:130px; text-align:center;">STATUS</th>
               </tr>
             </thead>
             <tbody>
@@ -332,14 +445,12 @@ window.RFQFlexibleBenchmarks = (() => {
                 const q = saved.get(s.structure_id) || {};
                 const schedule = RFQStructureSorting.isStandardPeriod(p) ? '' : `<details class="benchmark-schedule" style="margin-top:2px; font-size:10px; color:var(--text-muted);"><summary>Custom schedule</summary><small>${esc(p.delivery_months.join(', '))}</small></details>`;
                 const isSaved = q.net_premium != null || !!q.source;
-                const statusBadge = isSaved
-                  ? `<span class="badge bbg-status-badge bbg-status-badge--saved">${esc(q.source === 'SCREEN_AUTOMATION' ? 'CAPTURED' : 'MANUAL')}</span>`
-                  : `<span class="badge bbg-status-badge">Not saved</span>`;
+                const rowLabel = `${p.label} · ${s.buy_put_strike}/${s.sell_put_strike}`;
 
                 return `
                   <tr data-id="${esc(s.structure_id)}" data-period-id="${esc(s.period_id)}" data-pair="${esc(s.buy_put_strike)}/${esc(s.sell_put_strike)}" data-sort-index="${idx}">
                     <td>
-                      <div style="font-weight:700; color:var(--text-primary); font-size:12.5px;">${esc(p.label)} · ${esc(s.buy_put_strike)}/${esc(s.sell_put_strike)}</div>
+                      <div style="font-weight:700; color:var(--text-primary); font-size:12.5px;">${esc(rowLabel)}</div>
                       ${schedule}
                     </td>
                     ${fields.map((f, i) => {
@@ -357,7 +468,7 @@ window.RFQFlexibleBenchmarks = (() => {
                       `;
                     }).join('')}
                     <td style="text-align:center;">
-                      <div data-status-cell>${statusBadge}</div>
+                      <div data-status-cell>${statusCellHTML(s.structure_id, rowLabel, isSaved, q.source)}</div>
                     </td>
                   </tr>
                 `;
@@ -508,9 +619,23 @@ window.RFQFlexibleBenchmarks = (() => {
         }
       };
     }
+    const handleRootClick = event => {
+      const delBtn = event?.target?.closest ? event.target.closest('[data-delete-id]') : null;
+      if (delBtn) {
+        event.preventDefault?.();
+        event.stopPropagation?.();
+        deleteBenchmark(delBtn.dataset?.deleteId, delBtn.dataset?.label);
+      }
+    };
+    if (typeof root.addEventListener === 'function') {
+      root.addEventListener('click', handleRootClick);
+    } else {
+      root.onclick = handleRootClick;
+    }
+
     if (config.readOnly) root.querySelectorAll('input,textarea,button').forEach(e => e.disabled = true);
     counts();
   }
 
-  return {mount, reset:()=>{contextKey=null; preview=null; version++;}};
+  return {mount, reset:()=>{contextKey=null; preview=null; version++; periods=new Map(); saved=new Map();}};
 })();

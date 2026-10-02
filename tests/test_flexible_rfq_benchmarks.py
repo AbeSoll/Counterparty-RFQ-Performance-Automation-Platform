@@ -18,6 +18,7 @@ import test_bbg_ovml_bot as desktop
 from flexible_rfq_helpers import flexible_example
 from rfq_platform.application.flexible_benchmarks import (
     create_exact_job, validate_exact_job, validate_exact_result, period_screen_inputs, reviewed_exact_benchmarks)
+from rfq_platform.application.structure_composer import preview_configuration
 from rfq_platform.application.screen_automation import ScreenAutomationValidationError
 from cp_parser.models import SessionConfig
 from session_manager import SessionManager
@@ -246,3 +247,73 @@ class TestExactBenchmarkHTTP(unittest.TestCase):
         body=dict(self.context(),preview_id='missing',terms_confirmed=True,review_note='Checked',benchmarks=[])
         self.assertEqual(self.request('/api/bbg-benchmark',body)[0],409)
         self.assertEqual(self.request('/api/bbg-screen-job',dict(self.context(),structure_ids=['unknown']))[0],422)
+
+    def test_delete_benchmark_removes_from_database_and_unblocks_composer(self):
+        # 1. Setup s0 as an empty structure without counterparty quotes (like 1H 87/80 in user report)
+        s0 = self.session['requested_structures'][0]
+        s1 = self.session['requested_structures'][1]
+        stored_init = self.stored()
+        for resp in stored_init['approved_cps'].values():
+            resp['quotes'] = [q for q in resp.get('quotes', []) if q['structure_id'] != s0['structure_id']]
+        self.manager.save_session(stored_init['session'], stored_init['approved_cps'], event_type='empty_s0_setup')
+        web_app.approved_cps = self.stored()['approved_cps']
+
+        # Save benchmarks for s0 and s1
+        rows = [
+            dict(structure_id=s0['structure_id'], net_premium='2.1', valuation_at='24/09/2030 16:30:00'),
+            dict(structure_id=s1['structure_id'], net_premium='3.4', valuation_at='24/09/2030 16:30:00')
+        ]
+        status, data = self.request('/api/bbg-benchmark', dict(self.context(), benchmarks=rows))
+        self.assertEqual(status, 200, data)
+        self.assertEqual(data['benchmark_count'], 2)
+        stored = self.stored()
+        self.assertEqual(len(stored['session']['benchmarks']), 2)
+
+        # 2. In composer, unchecking s0 is blocked because it has a recorded benchmark!
+        new_structures = [s for s in self.session['requested_structures'] if s['structure_id'] != s0['structure_id']]
+        config_body = {
+            'structure_schema_version': 2,
+            'date': self.session['date'],
+            'delivery_periods': self.session['delivery_periods'],
+            'requested_structures': new_structures,
+        }
+        preview = preview_configuration(config_body, self.session['session_id'], self.session['exercise_sequence'], previous=stored)
+        self.assertFalse(preview['impact']['can_save'])
+        self.assertIn(s0['structure_id'], preview['impact']['blocked_structure_ids'])
+
+        # 3. Delete benchmark for s0
+        del_body = dict(self.context(), action='delete', delete_structure_id=s0['structure_id'])
+        del_status, del_data = self.request('/api/bbg-benchmark', del_body)
+        self.assertEqual(del_status, 200, del_data)
+        self.assertEqual(del_data['status'], 'deleted')
+        self.assertEqual(del_data['deleted_structure_id'], s0['structure_id'])
+        self.assertEqual(del_data['benchmark_count'], 1)
+        self.assertEqual(len(del_data['benchmarks']), 1)
+        self.assertEqual(del_data['benchmarks'][0]['structure_id'], s1['structure_id'])
+
+        # 4. Verify SQLite database persistence: s0 is gone, only s1 remains
+        stored_after_del = self.stored()
+        self.assertEqual(len(stored_after_del['session']['benchmarks']), 1)
+        self.assertEqual(stored_after_del['session']['benchmarks'][0]['structure_id'], s1['structure_id'])
+
+        # 5. Now in composer, unchecking s0 is UNBLOCKED!
+        preview_unblocked = preview_configuration(config_body, self.session['session_id'], self.session['exercise_sequence'], previous=stored_after_del)
+        self.assertTrue(preview_unblocked['impact']['can_save'])
+        self.assertEqual(preview_unblocked['impact']['blocked_structure_ids'], [])
+        self.assertIn(s0['structure_id'], preview_unblocked['impact']['removed'])
+
+        # But unchecking s1 is STILL blocked because s1 benchmark remains recorded
+        config_remove_s1 = {
+            'structure_schema_version': 2,
+            'date': self.session['date'],
+            'delivery_periods': self.session['delivery_periods'],
+            'requested_structures': [s for s in self.session['requested_structures'] if s['structure_id'] != s1['structure_id']],
+        }
+        preview_s1 = preview_configuration(config_remove_s1, self.session['session_id'], self.session['exercise_sequence'], previous=stored_after_del)
+        self.assertFalse(preview_s1['impact']['can_save'])
+        self.assertIn(s1['structure_id'], preview_s1['impact']['blocked_structure_ids'])
+
+        # 6. Delete without structure_id fails with 400
+        bad_del = dict(self.context(), action='delete')
+        self.assertEqual(self.request('/api/bbg-benchmark', bad_del)[0], 400)
+

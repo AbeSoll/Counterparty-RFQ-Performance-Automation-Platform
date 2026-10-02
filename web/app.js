@@ -1986,7 +1986,19 @@ async function triggerFlexPreview() {
     if (impact.blocked_structure_ids && impact.blocked_structure_ids.length > 0) {
       if (flexBlockedAlert) {
         flexBlockedAlert.style.display = 'block';
-        flexBlockedAlert.innerHTML = `<strong>⚠️ Blocked Removal:</strong> The following structures have recorded quotes/benchmarks and cannot be removed: <code>${impact.blocked_structure_ids.join(', ')}</code>. Keep them selected or create a new RFQ.`;
+        const structureMap = new Map((state.session?.requested_structures || []).map(s => [s.structure_id, s]));
+        const periodMap = new Map((state.session?.delivery_periods || []).map(p => [p.period_id, p]));
+        const blockedNames = impact.blocked_structure_ids.map(id => {
+          const s = structureMap.get(id);
+          if (s) {
+            const p = periodMap.get(s.period_id);
+            const pLabel = p ? p.label : s.period_id;
+            return `<strong>${escHtml(pLabel)} · ${escHtml(s.buy_put_strike)}/${escHtml(s.sell_put_strike)}</strong> (<code>${escHtml(id)}</code>)`;
+          }
+          return `<code>${escHtml(id)}</code>`;
+        }).join(', ');
+
+        flexBlockedAlert.innerHTML = `<strong>⚠️ Blocked Removal:</strong> The following structure(s) have recorded quotes/benchmarks and cannot be removed: ${blockedNames}.<br><span style="font-size:12px; margin-top:6px; display:inline-block; color:var(--text-secondary);">💡 If only Bloomberg benchmarks were saved for this structure, you can delete the benchmark in the <strong>Bloomberg Benchmark</strong> tab using the ✕ button to unblock its removal.</span>`;
       }
       if (saveSessionConfigBtn) saveSessionConfigBtn.disabled = true;
     } else {
@@ -3117,7 +3129,7 @@ function renderBbgTable() {
     const tabCard = $('#bbgTab .tab-card');
     if (tabCard) tabCard.style.display = 'none';
     RFQFlexibleBenchmarks.mount(planningBbgTableContainer, {session:state.session, context:bbgCurrentContext(), readOnly:state.isViewer,
-      fetch: rfqFetch, toast: showToast,
+      fetch: rfqFetch, toast: showToast, confirm: showConfirmDialog,
       saved: data => {
         if (data.revision_tokens) revisionTokens = data.revision_tokens;
         state.session.benchmarks = data.benchmarks;
@@ -3270,6 +3282,15 @@ async function handleSaveBbgBenchmarks() {
     saveBbgBtn.disabled = false;
     bbgTableBody.querySelectorAll('input').forEach(input => { input.disabled = false; });
   }
+}
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('rfq:session-updated', event => {
+    const detail = event.detail || {};
+    if (detail.data?.benchmarks && state.session) {
+      state.session.benchmarks = detail.data.benchmarks;
+    }
+  });
 }
 
 

@@ -1532,6 +1532,25 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if getattr(current_session, "_structure_contract", None) is not None:
             return self._handle_save_exact_benchmarks()
         body = self._read_body()
+        if body.get('action') == 'delete' or body.get('delete_structure_id') or body.get('delete_pair'):
+            del_key = body.get('delete_pair') or body.get('delete_structure_id') or body.get('structure_id')
+            if not del_key:
+                raise ImportFailure('INVALID_REQUEST', 'delete_pair or delete_structure_id is required', 400)
+            context, session = self._bbg_context(body)
+            benchmarks = dict(current_session.bbg_benchmarks or {})
+            benchmarks.pop(del_key, None)
+            current_session.bbg_benchmarks = benchmarks
+            session_manager.save_session(current_session.to_dict(), approved_cps, event_type='bbg_benchmark_deleted', expected=body)
+            persisted = session_manager.load_session(current_session.session_id)
+            current_session.bbg_benchmarks = persisted['session']['bbg_benchmarks']
+            sync_res = self._auto_sync_master()
+            return self._json_response({
+                "status": "deleted",
+                "deleted_structure_id": del_key,
+                "benchmark_count": len(current_session.bbg_benchmarks),
+                "benchmarks": current_session.bbg_benchmarks,
+                "excel_sync": sync_res,
+            })
         preview = None
         preview_id = body.get("preview_id")
         if preview_id:
@@ -1583,6 +1602,28 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         body = self._read_body()
         context, session = self._bbg_context(body)
         stored = session_manager.load_session(context['session_id'])
+
+        if body.get('action') == 'delete' or body.get('delete_structure_id'):
+            del_id = body.get('delete_structure_id') or body.get('structure_id')
+            if not del_id:
+                raise ImportFailure('INVALID_REQUEST', 'delete_structure_id is required', 400)
+            updated = copy.deepcopy(stored['session'])
+            existing_benchmarks = updated.get('benchmarks', [])
+            updated['benchmarks'] = [b for b in existing_benchmarks if b.get('structure_id') != del_id]
+            session_manager.save_session(updated, stored['approved_cps'],
+                event_type='exact_benchmark_deleted', expected=body)
+            loaded = session_manager.load_session(context['session_id'])
+            current_session = SessionConfig.from_dict(loaded['session'])
+            approved_cps = loaded['approved_cps']
+            return self._json_response(dict(
+                status='deleted',
+                structure_schema_version=2,
+                deleted_structure_id=del_id,
+                benchmarks=loaded['session']['benchmarks'],
+                benchmark_count=len(loaded['session']['benchmarks']),
+                excel_sync={'status': 'not_enabled_for_exact_structures'},
+            ))
+
         preview = None
         if body.get('preview_id'):
             preview = bbg_previews.get(body['preview_id'])
