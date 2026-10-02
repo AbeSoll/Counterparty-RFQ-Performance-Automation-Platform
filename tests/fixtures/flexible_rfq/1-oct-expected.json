@@ -6,7 +6,7 @@
     "copy_normalization": "LF line endings and whitespace; quote text and tab coordinates retained",
     "fo_signoff_recorded": false,
     "request_basis": "Diagnostic scopes inferred from explicit response headers, not an authoritative RFQ request",
-    "price_meaning": "MLI slash-side values remain unlabelled until FO confirmation"
+    "price_meaning": "User confirmed on 2026-10-02: MLI single value after .../ is the net quote premium; this is not sign-off of the entire fixture"
   },
   "six_structure_periods": ["Q1'27", "2H'27", "Cal'27"],
   "six_structure_pairs": ["87/80", "72/62"],
@@ -18,7 +18,7 @@
     },
     "MLI": {
       "swap_ref": ["90.30", "81.85", "85.05"],
-      "unlabelled_price": {"87/80": ["3.01", "3.91", "3.78"], "72/62": ["1.49", "2.92", "2.43"]},
+      "net_premium": {"87/80": ["3.01", "3.91", "3.78"], "72/62": ["1.49", "2.92", "2.43"]},
       "quoted_clock": ["16:37:47", "16:37:47", "16:37:47"]
     },
     "MSCG": {

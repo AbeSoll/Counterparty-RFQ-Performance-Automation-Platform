@@ -64,22 +64,20 @@ class ContextualResponseTests(unittest.TestCase):
         self.assertEqual(len(result['candidates']), 1)
         self.assertTrue(any('87/80' in x['text'] for x in result['unmapped_lines']))
 
-    def test_slash_shorthand_requires_price_meaning_review(self):
+    def test_single_price_slash_shorthand_is_confirmed_net(self):
         raw = "16:37:47 87/80 p/s\ncal27 .../3.78\nh2'27 .../3.91\nq1'27 .../3.01\n72/62 p/s\ncal27 .../2.43\nh2'27 .../2.92\nq1'27 .../1.49\n16:52:22 swap level\n85.05\n81.85\n90.30\nrespectively"
         result = self.parse(raw)
         self.assertEqual(len(result['candidates']), 6)
-        self.assertEqual(result['coverage']['direct_count'], 0)
-        self.assertEqual([q['unlabelled_price'] for q in result['candidates']], ['3.78', '3.91', '3.01', '2.43', '2.92', '1.49'])
-        self.assertTrue(all(q['effective_net'] is None for q in result['candidates']))
+        self.assertEqual(result['coverage']['direct_count'], 6)
+        self.assertEqual([q['effective_net'] for q in result['candidates']], ['3.78', '3.91', '3.01', '2.43', '2.92', '1.49'])
+        self.assertTrue(all(q['values']['buy_leg_premium'] is None and
+                            q['values']['sell_leg_premium'] is None for q in result['candidates']))
         self.assertEqual([q['values']['swap_ref'] for q in result['candidates']], ['85.05', '81.85', '90.3'] * 2)
         self.assertTrue(all('16:37:47' in q['quoted_at'] for q in result['candidates']))
         q = result['candidates'][0]
         draft = dict(result=result, raw_text=raw, cp_name='MLIL', received_at='2026-10-01T17:00:00+08:00',
                      rfq_a='16:37:47', parsed_at='2026-10-01T17:00:00+08:00', base_revision_id='test')
         body = dict(terms_confirmed=True, selections=[dict(candidate_id=q['candidate_id'], structure_id=q['structure_id'])])
-        with self.assertRaisesRegex(ValueError, 'missing net'):
-            approve_quotes(draft, body, request(), None, reviewer='test', reviewed_at='now')
-        body['selections'][0].update(values={**q['values'], 'net_premium':'3.78'}, change_confirmed=True)
         approved = approve_quotes(draft, body, request(), None, reviewer='test', reviewed_at='now')
         self.assertEqual(approved['quotes'][0]['net_premium'], '3.78')
 

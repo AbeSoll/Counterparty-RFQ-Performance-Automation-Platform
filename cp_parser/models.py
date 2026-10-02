@@ -11,7 +11,7 @@ from rfq_platform.domain.rules import normalize_tenor_band_pairs, session_tenor_
 
 EXPECTED_TENORS = ["Jan27", "Feb27", "Mar27", "Q127"]
 EXPECTED_BANDS  = ["-5", "-10"]
-PARSER_VERSION = "2.2.0"
+PARSER_VERSION = "2.2.1"
 
 
 @dataclass

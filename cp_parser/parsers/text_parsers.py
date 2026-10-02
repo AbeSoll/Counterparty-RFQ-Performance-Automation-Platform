@@ -148,7 +148,7 @@ class MSParser(BaseCPParser):
                 prem  = safe_float(m.group(4))
                 band  = detect_band(atm, lower)
                 swap  = swap_refs.get(tenor, atm)
-                quotes.append(TenorQuote(tenor, band, atm, lower, prem, swap))
+                quotes.append(TenorQuote(tenor, band, atm, lower, prem, swap, quote_type="Offer"))
 
         if not quotes:
             errors.append("MS/MSCG: no quotes extracted — check format")

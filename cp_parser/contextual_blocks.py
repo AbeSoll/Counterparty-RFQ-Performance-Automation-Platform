@@ -211,7 +211,11 @@ def parse_inline_reference_quotes(
         return []
 
     quotes: list[TenorQuote] = []
-    for line in normalized.splitlines():
+    # Each comma-separated tenor starts a new quote row. Otherwise all
+    # spreads on an MS prose line would inherit its first tenor.
+    quote_lines = re.split(rf",\s*(?=(?:{_LOOSE_TENOR})(?=\s|[:|\-]))", normalized,
+                           flags=re.IGNORECASE)
+    for line in "\n".join(quote_lines).splitlines():
         row = _TENOR_ROW_RE.match(line)
         if not row or not _INLINE_QUOTE_RE.search(row.group("body")):
             continue

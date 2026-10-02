@@ -157,14 +157,25 @@ class UniversalAdaptiveParser(BaseCPParser):
             if not tenor:
                 continue
 
+            # A matrix row has one tenor. Multi-tenor prose belongs to the
+            # inline parser; its later tenor digits must never become prices.
+            if sum(normalize_tenor(tok) is not None for tok in tokens) != 1:
+                continue
+            if '/' in line and re.search(r'\bswap\b', line, re.I):
+                # The labelled line parser preserves a distinct swap ref.
+                continue
+
             # Extract numeric tokens (excluding the tenor token itself)
             nums = []
             for idx, tok in enumerate(tokens):
                 if idx == tenor_idx:
                     continue
-                p = safe_float(tok)
-                if p is not None:
-                    nums.append(p)
+                # Preserve explicit slash strikes (82.50/77.50) while
+                # rejecting numbers embedded in labels or tenor tokens.
+                for part in re.split(r"[/\\]", tok):
+                    part = part.strip(',:;[]')
+                    if re.fullmatch(r"\$?\d+(?:\.\d+)?", part):
+                        nums.append(float(part.lstrip('$')))
 
             strikes = [n for n in nums if n >= 30.0]
             prems   = [n for n in nums if 0.01 <= n < 25.0]
@@ -239,7 +250,7 @@ class UniversalAdaptiveParser(BaseCPParser):
                     swap  = strikes[0]
                     put1  = strikes[1]
                     put2  = strikes[2]
-                    band  = detect_band(put1, put2)
+                    band  = detect_band(max(put1, put2), min(put1, put2))
                     atm   = swap
                     width = 5.0 if band == "-5" else 10.0
                     lower = round(swap - width, 4)

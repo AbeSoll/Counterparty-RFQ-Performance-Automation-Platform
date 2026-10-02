@@ -26,13 +26,14 @@ def main():
         session = session.get("session", session)
         if session.get("structure_schema_version") != 2:
             parser.error("Extraction audit requires an explicit flexible RFQ request; do not mix ATM examples.")
-    files = sorted(args.folder.glob("*.md"))
+    files = sorted(p for p in args.folder.iterdir()
+                   if p.is_file() and p.suffix.lower() in {".md", ".txt"})
     if args.files:
         files = [p for p in files if p.name in args.files]
         if {p.name for p in files} != set(args.files):
             parser.error("One or more named corpus files were not found.")
     if not files:
-        parser.error("No Markdown corpus files found.")
+        parser.error("No Markdown or TXT corpus files found.")
     rows = []
     for path in files:
         blocks = read_response_blocks(path)

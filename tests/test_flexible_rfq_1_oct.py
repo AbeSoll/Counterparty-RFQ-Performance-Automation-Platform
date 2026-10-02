@@ -12,6 +12,9 @@ from test_flexible_rfq_23_sept import load_23_sept_session
 from rfq_platform.application.response_corpus import read_response_blocks
 from rfq_platform.application.flexible_quotes import extract_quotes
 from rfq_platform.domain.structures import preset_months
+from rfq_platform.application.flexible_comparison import calculate_flexible_summary
+from rfq_platform.application.flexible_excel import populate_flexible_sheet
+import openpyxl
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'data/rfq-data-collection/1-Oct.txt'
@@ -32,6 +35,29 @@ class TextCollectionTests(unittest.TestCase):
 
 @unittest.skipUnless(SOURCE.is_file(), 'Optional response corpus absent; use --response-corpus')
 class OctoberCorpusTests(unittest.TestCase):
+    def test_first_response_and_structure_mean_are_distinct_and_export_matches(self):
+        session = request()
+        session.update(rfq_t='16:36:00', counterparties=['MSCG', 'SCBB/S'])
+        blocks = {b['counterparty_label']: b['text'] for b in read_response_blocks(SOURCE)}
+        approved = {}
+        for cp, source_cp in (('MSCG', 'MSCG'), ('SCBB/S', 'SCB')):
+            candidates = extract_quotes(blocks[source_cp], session)['candidates']
+            approved[cp] = {'first_quoted_at': min(c['quoted_at'] for c in candidates),
+                            'quotes': [dict(c['values'], structure_id=c['structure_id'],
+                                            quoted_at=c['quoted_at']) for c in candidates]}
+        summary = calculate_flexible_summary(session, approved)
+        summaries = {c['cp_name']: c for c in summary['cp_summaries']}
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        populate_flexible_sheet(ws, session, approved)
+        for index, (cp, first, mean) in enumerate((('MSCG', 156, 232.5), ('SCBB/S', 355, 446))):
+            rows = [17 + k * 15 + index for k in range(6)]
+            gaps = [(ws.cell(r, 18).value - ws.cell(r, 17).value).total_seconds() for r in rows]
+            self.assertEqual(min(gaps), first)
+            self.assertEqual(sum(gaps) / len(gaps), mean)
+            self.assertEqual(summaries[cp]['responsiveness_sec'], round(mean))
+        wb.close()
+
     def test_all_seven_cp_blocks_values_and_timestamps(self):
         oracle = json.loads(ORACLE.read_text(encoding='utf-8'))
         blocks = {b['counterparty_label']: b['text'] for b in read_response_blocks(SOURCE)}
@@ -61,4 +87,4 @@ class OctoberCorpusTests(unittest.TestCase):
                         self.assertEqual(Decimal(q['values']['swap_ref']) if q['values']['swap_ref'] else None, Decimal(swap) if swap else None)
                         clock = expected['quoted_clock_by_pair'][pair][index] if 'quoted_clock_by_pair' in expected else expected['quoted_clock'][index]
                         self.assertEqual(q['quoted_at'][11:19] if q['quoted_at'] else None, clock)
-                    self.assertEqual(result['coverage']['direct_count'], 0 if cp == 'MLI' else len(result['candidates']))
+                    self.assertEqual(result['coverage']['direct_count'], len(result['candidates']))

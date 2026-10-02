@@ -9,7 +9,7 @@ Key Design Principles:
 2. Excel Formulas Preserved:
    - vs BBG: `=IF(OR(N{r}="",I${R_k}=""),"",N{r}-I${R_k})`
    - vs Best: `=IF(N{r}="","",N{r}-MIN(N${R_k}:N${R_k+14}))`
-   - Responsiveness: `=IF(R{r}="NA","",IF(R{r}="","",R{r}-Q{r}))`
+   - Responsiveness: dated arrival minus dated blast; missing or earlier arrivals stay blank.
 3. Summary Scorecard (Rows 3-10):
    - Against BBG: `=IFERROR(AVERAGEIF($L$17:$L${last_row},{col}3,$S$17:$S${last_row}),"")`
    - Against Best: `=IFERROR(AVERAGEIF($L$17:$L${last_row},{col}3,$T$17:$T${last_row}),"")`
@@ -28,6 +28,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+from copy import copy
 from datetime import datetime, time
 from decimal import Decimal
 from pathlib import Path
@@ -48,6 +49,7 @@ from rfq_platform.domain.rules import (
     CP_ALIASES as DOMAIN_CP_ALIASES,
     canonical_cp_name,
 )
+from rfq_platform.domain.time import MYT, infer_response_datetime
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -103,6 +105,27 @@ def _parse_time_val(t_val: Any) -> Optional[time]:
     return None
 
 
+def _arrival_datetime(value: Any, session_date: str, blast: time) -> Optional[datetime]:
+    """Keep explicit arrival dates and apply the shared policy to clock-only values."""
+    if not value:
+        return None
+    try:
+        if isinstance(value, datetime):
+            stamp = value
+        elif 'T' in str(value) or (' ' in str(value).strip() and str(value).strip()[4:5] == '-'):
+            stamp = datetime.fromisoformat(str(value).replace('Z', '+00:00'))
+        else:
+            clock = _parse_time_val(value)
+            if clock is None:
+                return None
+            stamp = infer_response_datetime(session_date, blast.isoformat(), clock.isoformat())
+        if stamp.tzinfo is not None:
+            stamp = stamp.astimezone(MYT)
+        return stamp.replace(tzinfo=None)  # Excel datetimes cannot carry a timezone.
+    except (ValueError, TypeError):
+        return None
+
+
 def populate_flexible_sheet(
     ws: Any,
     session_data: Dict[str, Any],
@@ -139,6 +162,25 @@ def populate_flexible_sheet(
     num_structures = len(structures)
     block_rows = max(15, len(active_cps))
     last_row = 17 + num_structures * block_rows - 1
+    blast_datetime = datetime.combine(rfq_dt.date(), rfq_t_time)
+
+    # Extend the existing block layout rather than writing unformatted cells
+    # beyond the template's original structure capacity. Never copy source data.
+    template_last_row = ws.max_row
+    style_columns = max(30, ws.max_column)
+    prototype_styles = [[copy(ws.cell(17 + i, c)._style)
+                         for c in range(1, style_columns + 1)] for i in range(15)]
+    prototype_dimensions = [copy(ws.row_dimensions[17 + i]) for i in range(15)]
+    for row in range(17, last_row + 1):
+        offset = (row - 17) % block_rows
+        prototype = min(offset, 14)
+        if row > template_last_row or not ws.cell(row, 12).has_style:
+            ws.row_dimensions[row] = copy(prototype_dimensions[prototype])
+            ws.row_dimensions[row].index = row
+        for col, style in enumerate(prototype_styles[prototype], 1):
+            cell = ws.cell(row, col)
+            if row > template_last_row or not cell.has_style:
+                cell._style = copy(style)
 
     # Cloning copies values as well as styles. Clear the target's entire data body,
     # including unused CP slots, leg columns, comments and old summary columns.
@@ -167,6 +209,7 @@ def populate_flexible_sheet(
         ws.cell(4, col_idx).value = f'=IFERROR(AVERAGEIF($L$17:$L${last_row},{col_letter}3,$S$17:$S${last_row}),"")'
         ws.cell(5, col_idx).value = f'=IFERROR(AVERAGEIF($L$17:$L${last_row},{col_letter}3,$T$17:$T${last_row}),"")'
         ws.cell(6, col_idx).value = f'=IFERROR(AVERAGEIF($L$17:$L${last_row},{col_letter}3,$W$17:$W${last_row}),"")'
+        ws.cell(6, col_idx).number_format = '[h]:mm:ss'
         ws.cell(7, col_idx).value = f'=COUNTIFS($L$17:$L${last_row},{col_letter}3,$N$17:$N${last_row},"<>")'
         ws.cell(8, col_idx).value = f'=IF({col_letter}5="","",RANK({col_letter}5,$D$5:${last_col_letter}$5,1))'
         ws.cell(10, col_idx).value = f'=COUNTIFS($L$17:$L${last_row},{col_letter}3,$T$17:$T${last_row},0)'
@@ -237,18 +280,27 @@ def populate_flexible_sheet(
                         swap_ref_val = float(Decimal(str(q["swap_ref"])))
                     except Exception:
                         pass
-                arrival_time_val = _parse_time_val(q.get("quoted_at") or cp_entry.get("first_quoted_at"))
+                arrival_time_val = _arrival_datetime(
+                    q.get("quoted_at") or cp_entry.get("first_quoted_at"),
+                    rfq_dt.date().isoformat(), rfq_t_time,
+                )
 
             ws.cell(r, 14).value = net_prem_val
             ws.cell(r, 15).value = swap_ref_val
             ws.cell(r, 16).value = "Indic"
-            ws.cell(r, 17).value = rfq_t_time
+            ws.cell(r, 17).value = blast_datetime
+            ws.cell(r, 17).number_format = 'h:mm:ss'
             ws.cell(r, 18).value = arrival_time_val
+            ws.cell(r, 18).number_format = (
+                'dd/mm/yyyy hh:mm:ss' if arrival_time_val and arrival_time_val.date() != rfq_dt.date()
+                else 'h:mm:ss'
+            )
 
             # Formulas
             ws.cell(r, 19).value = f'=IF(OR(N{r}="",I${r_start}=""),"",N{r}-I${r_start})'
             ws.cell(r, 20).value = f'=IF(N{r}="","",N{r}-MIN(N${r_start}:N${r_start+block_rows-1}))'
-            ws.cell(r, 23).value = f'=IF(R{r}="NA","",IF(R{r}="","",R{r}-Q{r}))'
+            ws.cell(r, 23).value = f'=IF(OR(R{r}="NA",R{r}="",Q{r}=""),"",IF(R{r}<Q{r},"",R{r}-Q{r}))'
+            ws.cell(r, 23).number_format = '[h]:mm:ss'
 
     # EX-02: Eliminate prototype data leaks by truncating residual rows
     # cloned from prototype sheets that had more structures than current session.

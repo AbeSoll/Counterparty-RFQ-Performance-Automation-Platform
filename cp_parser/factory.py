@@ -113,11 +113,11 @@ def _quote_snapshot(quote: TenorQuote) -> dict:
     }
 
 
-def _quotes_equivalent(left: TenorQuote, right: TenorQuote) -> bool:
+def _quotes_equivalent(left: TenorQuote, right: TenorQuote, *, compare_source: bool = True) -> bool:
     """Return True only for repeated copies of the same economic quote."""
     if str(left.quote_type or "Indic").strip().lower() != str(right.quote_type or "Indic").strip().lower():
         return False
-    if str(left.strike_source or "explicit") != str(right.strike_source or "explicit"):
+    if compare_source and str(left.strike_source or "explicit") != str(right.strike_source or "explicit"):
         return False
     return all(
         math.isclose(float(a), float(b), abs_tol=tolerance)
@@ -674,13 +674,18 @@ class CPParserFactory:
                     f"{quote.tenor}|{quote.band}", []
                 ).append((strategy, quote))
         candidate_disagreements: list[dict] = []
+        provenance_disagreements: list[dict] = []
         for key, values in values_by_key.items():
             if len(values) < 2:
                 continue
             first = values[0][1]
             if all(_quotes_equivalent(first, quote) for _, quote in values[1:]):
                 continue
-            candidate_disagreements.append(
+            differences = (provenance_disagreements
+                           if all(_quotes_equivalent(first, quote, compare_source=False)
+                                  for _, quote in values[1:])
+                           else candidate_disagreements)
+            differences.append(
                 {
                     "key": key,
                     "interpretations": [
@@ -844,6 +849,7 @@ class CPParserFactory:
                 "conflicts": best_audit["conflicts"],
                 "candidate_conflicts": candidate_conflicts,
                 "candidate_disagreements": candidate_disagreements,
+                "provenance_disagreements": provenance_disagreements,
             },
         )
 

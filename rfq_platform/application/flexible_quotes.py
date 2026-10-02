@@ -13,7 +13,7 @@ import re
 from rfq_platform.domain.structures import QuoteValues, fingerprint, preset_months, validate_request
 from rfq_platform.domain.time import infer_response_datetime
 
-VERSION = "exact-quotes-v5"
+VERSION = "exact-quotes-v6"
 MYT = timezone(timedelta(hours=8))
 FIELDS = tuple(QuoteValues.__dataclass_fields__)
 ALLOWED_QUOTE_FIELDS = set(FIELDS) | {
@@ -356,10 +356,11 @@ def extract_quotes(raw_text, session):
             continue
         shorthand = re.fullmatch(rf"([A-Za-z0-9'’\-]+)\s+\.{{2,3}}\s*/\s*({NUMBER})", text)
         if shorthand_pair and shorthand and resolve_periods(shorthand[1], periods):
-            candidate = add(line_no, shorthand[1], *shorthand_pair, {}, 'unlabelled_slash_price',
+            # FO-confirmed single-price p/s shorthand: .../price is net premium.
+            # The full row match excludes two-sided prices and leg pairs.
+            candidate = add(line_no, shorthand[1], *shorthand_pair,
+                            {'net_premium': shorthand[2]}, 'slash_net_premium',
                             evidence_lines=[shorthand_header_line, line_no])
-            candidate['unlabelled_price'] = shorthand[2]
-            candidate['warnings'].append(f'Unlabelled slash price {shorthand[2]}; confirm its meaning with CP before entering Net')
             shorthand_groups[-1].append(candidate)
             continue
         # An unrelated content line closes the active shorthand price block.

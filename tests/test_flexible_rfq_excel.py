@@ -4,6 +4,8 @@ import sys
 import tempfile
 from pathlib import Path
 import unittest
+from copy import deepcopy
+from datetime import datetime
 
 if str(Path(__file__).parent) not in sys.path:
     sys.path.insert(0, str(Path(__file__).parent))
@@ -97,6 +99,67 @@ class TestFlexibleExcelExport(unittest.TestCase):
 
         name2 = flexible_sheet_name({"date": "2026-09-23", "exercise_sequence": 2})
         self.assertEqual(name2, "23 Sep 26 RFQ2")
+
+    def test_blocks_expand_beyond_template_with_matching_styles(self):
+        wb = openpyxl.load_workbook(find_flexible_template())
+        ws = wb['23 Sep 26']
+        expected_styles = [[deepcopy(ws.cell(17 + i, c)._style) for c in range(1, 31)]
+                           for i in range(15)]
+        session = deepcopy(self.session)
+        for i in range(16, 25):
+            structure = deepcopy(session['requested_structures'][0])
+            structure.update(structure_id=f'extra-{i}', buy_put_strike=str(100 + i))
+            session['requested_structures'].append(structure)
+        populate_flexible_sheet(ws, session, self.approved_cps)
+        self.assertEqual(ws.max_row, 391)
+        for row in range(257, 392):
+            for col in range(1, 31):
+                expected = deepcopy(expected_styles[(row - 17) % 15][col - 1])
+                if col == 23:
+                    expected.numFmtId = ws.cell(row, col)._style.numFmtId
+                self.assertEqual(ws.cell(row, col)._style, expected,
+                                 ws.cell(row, col).coordinate)
+            self.assertEqual(ws.cell(row, 23).number_format, '[h]:mm:ss')
+        self.assertIn('$W$391', ws['K6'].value)
+        wb.close()
+
+    def test_export_retains_quote_times_and_rollover_dates(self):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        session = deepcopy(self.session)
+        session.update(rfq_t='23:50:00', counterparties=['ANZ'])
+        sid = session['requested_structures'][0]['structure_id']
+        approved = {'ANZ': {'quotes': [{'structure_id': sid, 'net_premium': '1.83',
+                                      'quoted_at': '2026-09-24T00:10:00+08:00'}]}}
+        populate_flexible_sheet(ws, session, approved)
+        self.assertEqual(ws['Q17'].value, datetime(2026, 9, 23, 23, 50))
+        self.assertEqual(ws['R17'].value, datetime(2026, 9, 24, 0, 10))
+        self.assertEqual((ws['R17'].value - ws['Q17'].value).total_seconds(), 1200)
+        self.assertIn('dd/mm/yyyy', ws['R17'].number_format)
+        self.assertIn('R17<Q17', ws['W17'].value)
+        # A clock-only arrival uses the same rollover policy as the dashboard.
+        approved['ANZ']['quotes'][0]['quoted_at'] = '00:10:00'
+        populate_flexible_sheet(ws, session, approved)
+        self.assertEqual(ws['R17'].value, datetime(2026, 9, 24, 0, 10))
+
+    def test_export_does_not_flatten_multimessage_arrivals_to_first_response(self):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        session = deepcopy(self.session)
+        session.update(rfq_t='16:36:00', counterparties=['MSCG', 'SCBB/S'])
+        sids = [s['structure_id'] for s in session['requested_structures'][:6]]
+        clocks = {'MSCG': ['16:38:36'] * 3 + ['16:41:09'] * 3,
+                  'SCBB/S': ['16:41:55'] * 4 + ['16:46:28'] * 2}
+        approved = {cp: {'first_quoted_at': f'2026-09-23T{times[0]}+08:00',
+                         'quotes': [{'structure_id': sid, 'net_premium': '2',
+                                     'quoted_at': f'2026-09-23T{clock}+08:00'}
+                                    for sid, clock in zip(sids, times)]}
+                    for cp, times in clocks.items()}
+        populate_flexible_sheet(ws, session, approved)
+        for index, (cp, expected) in enumerate((('MSCG', 232.5), ('SCBB/S', 446))):
+            gaps = [(ws.cell(17 + k * 15 + index, 18).value -
+                     ws.cell(17 + k * 15 + index, 17).value).total_seconds() for k in range(6)]
+            self.assertEqual(sum(gaps) / len(gaps), expected, cp)
 
     def test_find_flexible_template(self):
         tmpl = find_flexible_template()
