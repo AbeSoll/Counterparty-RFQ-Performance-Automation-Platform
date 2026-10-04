@@ -8371,3 +8371,13 @@ dialog.cp-dialog::backdrop {
 .bbg-api-mappings { display: grid; gap: 8px; }
 .bbg-api-mappings > div { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px; }
 .bbg-api-mappings span { overflow-wrap: anywhere; color: var(--text-secondary); }
+.bbg-api-mappings details, .bbg-strip-evidence { min-width: 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.bbg-strip-evidence { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.bbg-api-mappings summary, .bbg-strip-evidence summary { cursor: pointer; color: var(--text-primary); }
+.bbg-strip-evidence p, #flexibleComposerSection .composer-custom p { color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.bbg-strip-table { max-width: 100%; overflow-x: auto; }
+.bbg-strip-table table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.bbg-strip-table th, .bbg-strip-table td { padding: 8px 4px; text-align: right; white-space: normal; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.bbg-strip-table th:first-child, .bbg-strip-table td:first-child { text-align: left; }
+.bbg-strip-table th { background: var(--bg-elevated); }
+.bbg-strip-table td { border-top: 1px solid var(--border-subtle); }

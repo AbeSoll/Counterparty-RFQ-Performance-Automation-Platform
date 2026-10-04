@@ -1,4 +1,4 @@
-"""Phase 2: synthetic API data, real HTTP/SQLite; never contacts a Terminal."""
+"""BOP integration: synthetic API data, real HTTP/SQLite; no Terminal contact."""
 from copy import deepcopy
 import http.client
 from http.server import ThreadingHTTPServer
@@ -10,6 +10,7 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+from decimal import Decimal, localcontext
 
 from rfq_platform.application.bop_benchmarks import fetch_bop_benchmarks, prepare_bop_request
 from rfq_platform.application.benchmark_workflow import BenchmarkRequestError
@@ -17,6 +18,7 @@ from rfq_platform.application.flexible_benchmarks import reviewed_exact_benchmar
 from rfq_platform.domain.benchmark import reviewed_benchmarks
 from cp_parser.models import SessionConfig
 from session_manager import SessionManager
+from rfq_platform.domain.monthly_strip import aggregate_monthly_strip
 import web_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +57,191 @@ class FakeClient:
     def reference_data(self, securities, fields, overrides=None):
         self.calls.append((securities, fields, overrides))
         return deepcopy(self.response)
+
+
+def monthly_fixture(label="Q1'27", months=None, quantities=None):
+    from rfq_platform.domain.structures import preset_months
+    session, config, client = fixture()
+    months = list(months or preset_months(label))
+    quantities = quantities or ['500000'] * len(months)
+    session['delivery_periods'] = [dict(period_id='strip', label=label, delivery_months=months,
+                                       monthly_quantities_bbl=quantities)]
+    session['requested_structures'] = [dict(structure_id='s1', period_id='strip', buy_put_strike='72', sell_put_strike='65',
+        quote_basis='MONTHLY_STRIP', settlement_convention='INDEPENDENT_MONTHLY')]
+    mapping = dict(config['mappings'][0], delivery_months=months, monthly_quantities_bbl=quantities,
+                   quote_basis='MONTHLY_STRIP', settlement_convention='INDEPENDENT_MONTHLY',
+                   valuation_method='monthly_strip', monthly_settlement_verified=True, monthly_legs=[])
+    for name in ('buy_bop_id', 'sell_bop_id', 'buy_premium_multiplier', 'sell_premium_multiplier'):
+        mapping.pop(name)
+    client.response['securities'] = {}
+    for i, month in enumerate(months):
+        buy, sell = f'BOPM{month.replace("-", "")}72', f'BOPM{month.replace("-", "")}65'
+        mapping['monthly_legs'].append(dict(month=month, buy_bop_id=buy, sell_bop_id=sell,
+                                            buy_premium_multiplier=1, sell_premium_multiplier=-1))
+        for identifier, strike, premium in ((buy, '72', ['1.48','2.04','2.6'][i % 3]),
+                                            (sell, '65', ['-0.62','-0.92','-1.22'][i % 3])):
+            client.response['securities'][identifier + ' Comdty'] = dict(fields=dict(
+                TEST_PREMIUM=premium, TEST_STRIKE=strike, TEST_FORWARD=['90','84','81'][i % 3],
+                TEST_TIME='2026-10-04T16:30:00.123456+08:00'))
+    config['mappings'] = [mapping]
+    return session, config, client
+
+
+class MonthlyBopTests(unittest.TestCase):
+    def test_quarter_halves_calendar_and_cross_year_custom_schedules(self):
+        for label in ("Q1'27", "Q2'27", "Q3'27", "Q4'27", "1H'27", "2H'27", "Cal'27"):
+            with self.subTest(label=label):
+                session, config, client = monthly_fixture(label)
+                result = fetch_bop_benchmarks(session, config, client)
+                self.assertTrue(result['complete'], result)
+                row = result['benchmarks']['s1']
+                self.assertEqual(row['net_premium'], '1.12')
+                self.assertEqual(row['buy_leg_premium'], '2.04')
+                self.assertEqual(row['sell_leg_premium'], '0.92')
+                self.assertEqual(len(row['provenance']['monthly_values']), len(session['delivery_periods'][0]['delivery_months']))
+        session, config, client = monthly_fixture('Winter', ['2027-01', '2028-03'], ['100000', '300000'])
+        row = fetch_bop_benchmarks(session, config, client)['benchmarks']['s1']
+        self.assertEqual(row['net_premium'], '1.055')
+        self.assertEqual(row['swap_ref'], '85.5')
+        self.assertEqual(row['provenance']['aggregation']['total_quantity_bbl'], '400000')
+        self.assertEqual(row['provenance']['aggregation']['weighted_totals_usd']['net_premium'], '422000')
+        self.assertEqual(row['provenance']['aggregation']['rounding'], 'none')
+
+    def test_unequal_weights_are_exact_even_under_low_ambient_precision(self):
+        session, config, client = monthly_fixture(quantities=['100000', '200000', '100000'])
+        with localcontext() as ctx:
+            ctx.prec = 3
+            row = fetch_bop_benchmarks(session, config, client)['benchmarks']['s1']
+        self.assertEqual(row['net_premium'], '1.12')
+        self.assertEqual(row['swap_ref'], '84.75')
+        self.assertEqual(row['provenance']['monthly_values'][0]['raw_legs']['sell']['raw_values']['TEST_PREMIUM'], '-0.62')
+
+    def test_missing_month_wrong_fields_and_unsynchronized_times_block_entire_batch(self):
+        session, config, client = monthly_fixture()
+        for field, value in [('TEST_STRIKE','73'), ('TEST_PREMIUM',None), ('TEST_FORWARD','0'),
+                             ('TEST_TIME','2026-10-04T16:31:00+08:00')]:
+            provider = deepcopy(client)
+            provider.response['securities']['BOPM20270272 Comdty']['fields'][field] = value
+            with self.subTest(field=field):
+                result = fetch_bop_benchmarks(session, config, provider)
+                self.assertFalse(result['complete'], result)
+                self.assertEqual(result['benchmarks'], {})
+                self.assertEqual(result['count'], 0)
+                self.assertIn('2027-02', ' '.join(result['errors']))
+        provider = deepcopy(client)
+        del provider.response['securities']['BOPM20270365 Comdty']
+        self.assertFalse(fetch_bop_benchmarks(session, config, provider)['complete'])
+        # Same instant within each month but a stale February still cannot be blended.
+        for side in ('72', '65'):
+            client.response['securities'][f'BOPM202702{side} Comdty']['fields']['TEST_TIME'] = '2026-10-04T16:31:00+08:00'
+        self.assertIn('Monthly source', ' '.join(fetch_bop_benchmarks(session, config, client)['errors']))
+
+    def test_zero_premiums_remain_in_denominator_and_midnight_source_is_preserved(self):
+        session, config, client = monthly_fixture(quantities=['100000', '200000', '100000'])
+        session['rfq_t'] = '23:50:00'
+        stamp = '2026-10-05T00:10:00.123456+08:00'
+        for row in client.response['securities'].values(): row['fields']['TEST_TIME'] = stamp
+        for strike in ('72', '65'):
+            client.response['securities'][f'BOPM202702{strike} Comdty']['fields']['TEST_PREMIUM'] = '0'
+        result = fetch_bop_benchmarks(session, config, client)
+        self.assertTrue(result['complete'], result)
+        row = result['benchmarks']['s1']
+        self.assertEqual(row['net_premium'], '0.56')
+        self.assertEqual(row['valuation_at'], stamp)
+        self.assertEqual(row['provenance']['monthly_values'][1]['net_premium'], '0')
+
+    def test_basis_quantity_and_schedule_are_never_guessed(self):
+        session, config, client = monthly_fixture()
+        for change in [dict(quote_basis=None, settlement_convention=None),
+                       dict(quote_basis='WHOLE_PERIOD_APO', settlement_convention='SINGLE_PERIOD')]:
+            requested = deepcopy(session)
+            requested['requested_structures'][0].update(change)
+            self.assertFalse(prepare_bop_request(requested, config)['ready'])
+        for field, value in [('monthly_quantities_bbl',None), ('monthly_settlement_verified',False),
+                             ('valuation_method','guess'), ('quote_basis',None), ('monthly_legs',config['mappings'][0]['monthly_legs'][:2])]:
+            invalid = deepcopy(config); invalid['mappings'][0][field] = value
+            with self.subTest(field=field), self.assertRaises(BenchmarkRequestError):
+                fetch_bop_benchmarks(session, invalid, client)
+        requested = deepcopy(session); requested['delivery_periods'][0]['monthly_quantities_bbl'] = None
+        self.assertFalse(prepare_bop_request(requested, config)['ready'])
+        legacy, _, _ = fixture(legacy=True); legacy['tenor_band_pairs'][0]['tenor'] = 'Q127'
+        self.assertFalse(prepare_bop_request(legacy, config)['ready'])
+        self.assertEqual(client.calls, [])
+
+    def test_duplicate_months_ids_and_ambiguous_mapping_fail_before_api(self):
+        session, config, client = monthly_fixture()
+        for problem in ('duplicate_month', 'reversed', 'reused_id', 'ambiguous', 'direct_and_monthly'):
+            invalid = deepcopy(config); mapping = invalid['mappings'][0]
+            if problem == 'duplicate_month': mapping['monthly_legs'][1]['month'] = '2027-01'
+            if problem == 'reversed': mapping['monthly_legs'].reverse()
+            if problem == 'reused_id': mapping['monthly_legs'][1]['buy_bop_id'] = mapping['monthly_legs'][0]['buy_bop_id']
+            if problem == 'ambiguous': invalid['mappings'].append(deepcopy(mapping))
+            if problem == 'direct_and_monthly': mapping['buy_bop_id'] = 'BOPINVALID'
+            with self.subTest(problem=problem), self.assertRaises(BenchmarkRequestError):
+                fetch_bop_benchmarks(session, invalid, client)
+        self.assertEqual(client.calls, [])
+
+    def test_overlapping_periods_deduplicate_api_legs_not_weights(self):
+        session, config, client = monthly_fixture("Cal'27")
+        quarter, quarter_config, _ = monthly_fixture()
+        quarter['delivery_periods'][0]['period_id'] = 'q1'
+        quarter['requested_structures'][0].update(period_id='q1', structure_id='s2')
+        session['delivery_periods'] += quarter['delivery_periods']
+        session['requested_structures'] += quarter['requested_structures']
+        config['mappings'] += quarter_config['mappings']
+        result = fetch_bop_benchmarks(session, config, client)
+        self.assertTrue(result['complete'], result)
+        self.assertEqual(len(client.calls), 1)
+        self.assertEqual(len(client.calls[0][0]), 24)
+        self.assertEqual(result['benchmarks']['s1']['net_premium'], result['benchmarks']['s2']['net_premium'])
+        self.assertEqual(result['benchmarks']['s1']['provenance']['aggregation']['total_quantity_bbl'], '6000000')
+        self.assertEqual(result['benchmarks']['s2']['provenance']['aggregation']['total_quantity_bbl'], '1500000')
+
+    def test_recurring_means_fail_closed_without_backend_rounding(self):
+        session, config, client = monthly_fixture()
+        for row in client.response['securities'].values():
+            row['fields']['TEST_PREMIUM'] = '0'; row['fields']['TEST_FORWARD'] = '80'
+        client.response['securities']['BOPM20270172 Comdty']['fields']['TEST_PREMIUM'] = '1'
+        result = fetch_bop_benchmarks(session, config, client)
+        self.assertFalse(result['complete'])
+        self.assertEqual(result['benchmarks'], {})
+        self.assertIn('recurring (1/3)', ' '.join(result['errors']))
+
+    def test_source_precision_and_oversized_mean_contract(self):
+        session, config, client = monthly_fixture(quantities=['1','1','2'])
+        for row in client.response['securities'].values():
+            row['fields']['TEST_PREMIUM'] = '0'; row['fields']['TEST_FORWARD'] = '80'
+        client.response['securities']['BOPM20270172 Comdty']['fields']['TEST_PREMIUM'] = '1.000000000000000000000000001'
+        result = fetch_bop_benchmarks(session, config, client)
+        self.assertFalse(result['complete'])
+        self.assertIn('28 digits', ' '.join(result['errors']))
+        # A finite, supported mean keeps all digits; the presentation alone rounds.
+        for row in client.response['securities'].values():
+            if row['fields']['TEST_STRIKE'] == '72': row['fields']['TEST_PREMIUM'] = '1.000000000000000000000000001'
+        result = fetch_bop_benchmarks(session, config, client)
+        self.assertTrue(result['complete'], result)
+        self.assertEqual(result['benchmarks']['s1']['net_premium'], '1.000000000000000000000000001')
+
+    def test_transport_bound_rejects_before_request_and_explicit_subset_still_works(self):
+        session, config, client = monthly_fixture()
+        with patch('rfq_platform.application.bop_benchmarks.MAX_SECURITIES', 2):
+            with self.assertRaisesRegex(BenchmarkRequestError, 'smaller explicit scope'):
+                fetch_bop_benchmarks(session, config, client)
+        self.assertEqual(client.calls, [])
+        session['requested_structures'].append(dict(session['requested_structures'][0], structure_id='unmapped', buy_put_strike='87'))
+        self.assertFalse(prepare_bop_request(session, config)['ready'])
+        self.assertTrue(fetch_bop_benchmarks(session, config, client, ['s1'])['complete'])
+
+    def test_domain_rejects_missing_extra_or_duplicate_months(self):
+        period = dict(period_id='test', label='Custom', delivery_months=['2027-01', '2027-03'], monthly_quantities_bbl=['1','3'])
+        valid = [dict(month=m, buy_leg_premium='1.000000000000000000000000001', sell_leg_premium='0', swap_ref='80')
+                 for m in period['delivery_months']]
+        with localcontext() as ctx:
+            ctx.prec = 3
+            values, _ = aggregate_monthly_strip(period, valid)
+        self.assertEqual(values.net_premium, Decimal('1.000000000000000000000000001'))
+        for rows in [valid[:1], valid + [valid[0]], [valid[0], valid[0]], list(reversed(valid))]:
+            with self.subTest(rows=rows), self.assertRaises(ValueError): aggregate_monthly_strip(period, rows)
 
 
 class BopMappingTests(unittest.TestCase):
@@ -226,6 +413,44 @@ class BopHTTPTests(unittest.TestCase):
             self.assertEqual(row['source'], 'BOP_API')
             self.assertNotEqual(before['expected_revision_id'], self.context()['expected_revision_id'])
 
+    def test_monthly_strip_preview_save_reload_retains_complete_evidence(self):
+        session, self.config, self.client = monthly_fixture(quantities=['100000','200000','100000'])
+        self.activate(session)
+        before = self.context()
+        status, plan = self.request(action='plan')
+        self.assertEqual(status, 200, plan)
+        self.assertTrue(plan['ready'])
+        self.assertEqual(plan['rows'][0]['mapping']['valuation_method'], 'monthly_strip')
+        status, preview = self.request(action='fetch')
+        self.assertEqual(status, 200, preview)
+        self.assertEqual(before, self.context(), 'Fetch must not write SQLite')
+        values = [dict(structure_id=k, valuation_at=q['valuation_at'], **{f:q[f] for f in PRICE_FIELDS})
+                  for k,q in preview['benchmarks'].items()]
+        status, result = self.request('/api/bbg-benchmark', preview_id=preview['preview_id'], benchmarks=values)
+        self.assertEqual(status, 200, result)
+        stored = self.manager.load_session(session['session_id'])['session']['benchmarks'][0]
+        self.assertEqual(stored['net_premium'], '1.12')
+        self.assertEqual(stored['swap_ref'], '84.75')
+        evidence = stored['provenance']['original_capture']['provenance']
+        self.assertEqual(evidence['aggregation']['total_quantity_bbl'], '400000')
+        self.assertEqual([r['month'] for r in evidence['monthly_values']], ['2027-01','2027-02','2027-03'])
+        self.assertEqual(evidence['monthly_values'][1]['raw_legs']['sell']['raw_values']['TEST_PREMIUM'], '-0.92')
+        self.assertEqual(stored['source'], 'BOP_API')
+        status, _ = self.request('/api/bbg-benchmark', benchmarks=values)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.manager.load_session(session['session_id'])['session']['benchmarks'][0]['provenance'], stored['provenance'])
+
+    def test_incomplete_monthly_preview_never_changes_existing_benchmarks(self):
+        session, self.config, self.client = monthly_fixture()
+        self.activate(session)
+        before = self.context()
+        del self.client.response['securities']['BOPM20270365 Comdty']
+        status, result = self.request(action='fetch')
+        self.assertEqual(status, 422, result)
+        self.assertNotIn('preview_id', result)
+        self.assertEqual(before, self.context())
+        self.assertEqual(self.manager.load_session(session['session_id'])['session']['benchmarks'], [])
+
     def test_setup_failure_partial_results_and_missing_sdk_never_create_preview(self):
         for condition in ('unverified', 'partial', 'sdk'):
             _, self.config, self.client = fixture()
@@ -275,6 +500,38 @@ assert.equal(b.editedRow(row, {...values,premium:'0.8613456789012345678901234567
 assert.equal(b.serialize({'Jan27|-7':row})['Jan27|-7'].premium, row.premium);
 assert.equal(b.serialize({'Jan27|-7':{...row,premium:'0'}})['Jan27|-7'].premium, '0');
 assert.throws(() => b.serialize({'Jan27|-7':{...row,premium:'NaN'}}));
+""")
+
+    def test_monthly_review_is_ordered_escaped_and_presentation_only(self):
+        self.run_js("""
+const mapping={valuation_method:'monthly_strip', buy_put_strike:'72',sell_put_strike:'65',
+ monthly_legs:[{month:'2027-01',buy_bop_id:'<script>',sell_bop_id:'BOPJAN65'},{month:'2027-03',buy_bop_id:'BOPMAR72',sell_bop_id:'BOPMAR65'}]};
+const details=api.mappingHTML({label:'Winter <test>',mapping});
+assert(details.includes('Monthly strip')); assert(details.includes('&lt;script&gt;')); assert(!details.includes('<script>'));
+assert(details.indexOf('2027-01')<details.indexOf('2027-03'));
+const row={structure_id:'s1',net_premium:'1.055',valuation_at:'2026-10-04T16:30:00+08:00',
+ provenance:{valuation_method:'monthly_strip',requested_label:'Winter <test> · 72/65',mapping,aggregation:{total_quantity_bbl:'400000'},
+ monthly_values:[{month:'2027-01',quantity_bbl:'100000',buy_leg_premium:'1.48',sell_leg_premium:'0.62',net_premium:'0.86',swap_ref:'90'},
+ {month:'2027-03',quantity_bbl:'300000',buy_leg_premium:'2.04',sell_leg_premium:'0.92',net_premium:'1.12',swap_ref:'84'}]}};
+const data={benchmarks:{s1:row}}, original=JSON.stringify(data), html=api.reviewHTML(data);
+assert(html.includes('Σ(barrels'));assert(html.includes('Weighted net: 1.05')); // existing JS toFixed semantics
+assert(html.includes('Winter &lt;test&gt;')); assert.equal(JSON.stringify(data),original);
+assert.equal(api.reviewHTML({benchmarks:{s1:{provenance:{valuation_method:'direct'}}}}),'');
+assert(api.reviewHTML({benchmarks:{s1:{...row,source:'BOP_API',provenance:{original_capture:{provenance:row.provenance}}}}}).includes('Weighted net: 1.05'));
+""")
+
+    def test_monthly_evidence_cannot_enter_benchmark_row_operations(self):
+        source = (ROOT / 'web' / 'flexible_benchmarks.js').read_text(encoding='utf-8')
+        self.assertNotIn("root.querySelectorAll('tbody tr')", source)
+        self.assertNotIn("root.querySelector('tbody')", source)
+        self.run_js("""
+const fs=require('fs'),vm=require('vm');
+const source=fs.readFileSync('./web/flexible_benchmarks.js','utf8');
+const start=source.indexOf('const rows = () =>'),end=source.indexOf('const readyRows',start);
+const benchmark={dataset:{id:'s1'}},evidence={dataset:{}};
+const context={root:{querySelectorAll:selector=>selector==='.flex-review-table tbody tr[data-id]'?[benchmark]:[evidence,benchmark]}};
+vm.runInNewContext(source.slice(start,end)+'result=rows()',context);
+assert.equal(context.result.length,1);assert.equal(context.result[0].dataset.id,'s1');
 """)
 
     def test_late_preview_rejected_after_session_revision_or_input_changes(self):

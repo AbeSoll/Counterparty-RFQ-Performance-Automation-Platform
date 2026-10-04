@@ -36,7 +36,7 @@ window.RFQFlexibleBenchmarks = (() => {
   async function deleteBenchmark(structureId, label) {
     if (options.readOnly || busy) return;
     const isSaved = saved.has(structureId);
-    const row = root.querySelector(`tbody tr[data-id="${structureId}"]`);
+    const row = root.querySelector(`.flex-review-table tbody tr[data-id="${structureId}"]`);
     const structLabel = label || structureId;
 
     if (!isSaved) {
@@ -109,7 +109,7 @@ window.RFQFlexibleBenchmarks = (() => {
   }
 
   const same = ctx => JSON.stringify(ctx) === contextKey;
-  const rows = () => [...root.querySelectorAll('tbody tr')];
+  const rows = () => [...root.querySelectorAll('.flex-review-table tbody tr[data-id]')];
   const readyRows = () => rows().filter(r => {
     const values = rowValues(r);
     return values.net_premium !== null && values.valuation_at !== null;
@@ -187,7 +187,7 @@ window.RFQFlexibleBenchmarks = (() => {
     preview = data;
     const remoteStatus = root.querySelector('[data-remote-status]');
     if (remoteStatus) remoteStatus.textContent = 'Result loaded for review. No values saved automatically.';
-    root.querySelectorAll('tbody tr').forEach(row => {
+    rows().forEach(row => {
       const q = data.benchmarks[row.dataset.id];
       if (!q) return;
       fields.forEach(f => {
@@ -288,7 +288,7 @@ window.RFQFlexibleBenchmarks = (() => {
       if (options.session) {
         options.session.benchmarks = data.benchmarks;
       }
-      root.querySelectorAll('tbody tr').forEach(row => {
+      rows().forEach(row => {
         if (toSave.some(q => q.structure_id === row.dataset.id)) {
           const item = (data.benchmarks || []).find(q => q.structure_id === row.dataset.id) || toSave.find(q => q.structure_id === row.dataset.id);
           saved.set(row.dataset.id, item);
@@ -582,7 +582,7 @@ window.RFQFlexibleBenchmarks = (() => {
         sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
         const indicator = root.querySelector('[data-sort-indicator]');
         if (indicator) indicator.textContent = sortDirection === 'asc' ? '▲' : '▼';
-        const tbody = root.querySelector('tbody');
+        const tbody = root.querySelector('.flex-review-table tbody');
         if (tbody) {
           const allRows = rows();
           allRows.sort((a, b) => {
@@ -639,6 +639,7 @@ window.RFQFlexibleBenchmarks = (() => {
     counts();
     RFQBopBenchmarks.mount(root.querySelector('[data-api-panel]'), {
       context: () => options.context, fetch: config.fetch || window.fetch, readOnly: config.readOnly, toast: config.toast,
+      reviewed: () => Object.fromEntries(saved),
       canFetch: () => !busy && !preview && !run?.active,
       ticket: () => ({context:{...options.context}, version}),
       valid: ticket => !busy && !run?.active && version === ticket.version,

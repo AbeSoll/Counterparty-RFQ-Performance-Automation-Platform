@@ -139,15 +139,100 @@ mechanism or explicit mapping. Changing a strike label cannot reprice a saved ID
 
 ## Phase 3: Monthly strips and other tenors
 
-Expand only after the two-leg check passes. Retrieve every required delivery
-month and distinguish independently settled monthly strips from directly priced
-whole-period options. For a confirmed monthly-strip basis, calculate
-`sum(monthly_quantity × monthly_premium) / sum(monthly_quantity)` using all
-required months. Equal quantities reduce this to an arithmetic mean. Do not
-exclude valid zero premiums or silently average an incomplete schedule.
+Implemented as an opt-in extension of Phase 2. Production activation still
+requires live reconciliation of **every monthly BOP leg**, not just January.
+The same endpoint, Desktop API client, revision-bound preview and Save Benchmark
+flow are reused. No migration or operational-data rewrite is performed.
 
-Keep source/mapping failures visible per structure and preserve existing
-Standard/Flexible manual entry, screen capture, analytics and Excel exports.
+### Confirm the requested payoff
+
+For newly added Flexible structures, open **RFQ Structures → Settlement basis for
+new structures**. Choose **Monthly strip — each month settles independently**
+only when FO's requested contract actually has that settlement basis. It saves
+`quote_basis: "MONTHLY_STRIP"` and
+`settlement_convention: "INDEPENDENT_MONTHLY"` on new structures. An unspecified
+or whole-period option is never automatically converted to a monthly strip.
+Saved structure terms and quote evidence are preserved. A uniformly confirmed
+existing basis prefills the choice for future additions, without changing old
+structures. Mixed/unknown terms remain unspecified.
+
+Monthly, Q1–Q4, 1H/2H, Cal and explicit custom schedules use the saved delivery
+months, not guessed label dates. Non-contiguous and cross-year custom schedules
+are supported with explicit monthly quantities. No missing quantity is replaced
+by 500,000 or by equal weights.
+
+Standard ATM capture retains the Phase 2 direct-mapping/ATM validation path.
+Standard has no independently verified monthly strike/quantity schedule, so this
+phase deliberately does **not** average fixed-strike monthly BOPs into its ATM
+benchmark. A directly valued whole-period option still needs its own exact
+mapping. A monthly strip and one APO on the entire period average are different
+payoffs; their prices must not be interchanged.
+
+### Monthly mapping
+
+The existing schema-1 local configuration accepts a mapping with:
+
+- `valuation_method: "monthly_strip"` (omitted remains the Phase 2 direct path).
+- Exact product/unit, schedule, monthly quantities and both fixed strikes.
+- `quote_basis: "MONTHLY_STRIP"`,
+  `settlement_convention: "INDEPENDENT_MONTHLY"` and
+  `monthly_settlement_verified: true` after verifying monthly settlement terms.
+- `monthly_legs`: exactly one chronological entry per requested month, each
+  containing `month`, bought/sold BOP IDs and verified premium sign multipliers.
+  Do not also supply top-level direct leg IDs on this mapping.
+
+The disabled Q1 example in `config/bloomberg-bop.example.json` illustrates the
+shape; its BOP IDs are intentionally blank and settlement remains unverified.
+Remove unfinished example mappings from an active local configuration or finish
+verification: invalid mappings block setup, even if another mapping is valid.
+Existing Phase 2 configurations remain compatible without adding new fields.
+Do not reuse a single BOP ID for different months/strikes/notionals or settings.
+Overlapping Q1/1H/Cal strips can reuse identical verified monthly legs; retrieval
+is deduplicated, but each requested strip uses its own complete quantity schedule.
+
+### Calculation and evidence
+
+For each month: `net = bought put premium − sold put premium`.
+For each strip: `sum(quantity_bbl × monthly_value) / sum(quantity_bbl)` for
+Buy, Sell, Net and Swap Ref, all using the same requested weights. The strip net
+is consequently the weighted Buy minus weighted Sell. Equal quantities give an
+arithmetic mean. A numeric zero stays in both the evidence and denominator.
+
+Example: 100,000 / 200,000 / 100,000 barrels and monthly net premiums
+0.86 / 1.12 / 1.38 give **1.12 USD/bbl**, not a sum of premiums.
+The displayed swap is a quantity-weighted monthly reference, not a separate
+whole-period Bloomberg deal valuation. This aggregation does not infer missing
+leg volume percentages or confirm those allocations.
+
+Every month's two strikes, premiums, swap and source valuation time must pass
+the Phase 2 validation. All required months must share a source valuation
+instant. Missing months/fields, stale/mixed times, entitlement errors,
+wrong strikes/signs or ambiguous mappings reject the entire selected batch.
+Nothing is staged or saved from a partly failed batch. Limits are 100 selected
+structures and 2,400 distinct BOP legs per API request; choose a smaller explicit
+fetch scope for a larger request.
+
+Open **Monthly calculation** in the shared API panel to review chronological
+months, barrels, Buy/Sell/Net and Swap Ref. This remains available after an
+unchanged reviewed API benchmark is saved/reloaded. The SQLite revision retains
+all raw monthly leg values, source times, quantities, mappings, exact weighted
+totals and numerator/denominator ratios. Editing a saved API value is still a
+manual correction, with original evidence retained; it is not relabelled API.
+Benchmark editing/sorting/cursor jobs only select benchmark rows, never the
+read-only monthly evidence table.
+
+**Precision limit:** intermediate sums/products use exact rational arithmetic;
+no backend rounding or float conversion occurs. A final weighted mean must be
+an exactly representable Decimal within the existing 28-digit contract.
+Repeating means (for example `1/3`) or oversized results fail with a review
+message rather than silently rounding. This can affect premiums **or Swap Ref**.
+Use reviewed manual entry until FO approves a separately specified rounding
+policy; no such policy is assumed in Phase 3. Two decimals are display-only.
+
+Implementation: `rfq_platform/domain/monthly_strip.py` owns exact aggregation;
+`bop_benchmarks.py` owns monthly mapping/source validation; the existing shared
+API component owns review presentation. Manual entry, cursor capture, Standard
+direct API, analytics and Excel paths remain in place.
 
 ## Phase gates
 
@@ -168,5 +253,26 @@ Phase 1 diagnostic and Phase 2 integration code are implemented. Live
 reconciliation is still pending, so the example configuration deliberately
 cannot enable fetch. Production activation requires verified units, signs,
 economic terms, field mappings and source valuation time on the Bloomberg
-laptop. Phase 3 monthly aggregation is not implemented in this change; a mapped
-whole-period BOP must already represent that exact economic schedule.
+laptop. Phase 3 monthly-strip code is now implemented with those same production
+gates; a direct whole-period BOP must still represent its exact requested payoff.
+
+### Phase 3 verification — 4 October 2026
+
+- Full `pytest -q`: **995 tests and 590 subtests passed**, no failures.
+- Focused BOP/composer/UI gate: **52 tests and 63 subtests passed**.
+- `node --check` passed for the changed JavaScript modules;
+  `git diff --check` passed.
+- Synthetic tests cover quarters, half-years, calendars, custom/non-contiguous
+  schedules, unequal quantities, zero premiums, recurring/oversized means,
+  duplicate mappings/IDs, missing months, source timestamps and midnight rollover.
+- HTTP tests prove fetch does not write SQLite, reviewed save/reload preserves
+  monthly evidence, and failed retrieval cannot create a partial preview.
+- UI contracts protect existing settlement terms and isolate monthly evidence
+  from benchmark row operations. Browser tests use disposable SQLite and fake
+  API prices; they do not verify Bloomberg entitlements or real valuations.
+- At 1366×768, Flexible fetch/review/save/reload retained the monthly calculation
+  and source evidence; sorting the benchmark table left evidence months in
+  chronological order. No page-level horizontal overflow. Standard direct BOP
+  fetch/review/apply/save/reload remained operational with exact source premiums.
+
+Stop after Phase 3. Live reconciliation/production activation remain pending.

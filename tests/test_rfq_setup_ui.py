@@ -7,6 +7,31 @@ WEB = Path(__file__).resolve().parents[1] / 'web'
 
 
 class TestRFQSetupUI(unittest.TestCase):
+    def test_monthly_settlement_choice_only_applies_to_new_structures(self):
+        html = (WEB / 'index.html').read_text(encoding='utf-8')
+        self.assertIn('for="flexSettlementBasis"', html)
+        script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const app=fs.readFileSync(process.argv[1],'utf8');
+const source=app.slice(app.indexOf('function buildRequestedStructures('),app.indexOf('let flexPreviewDebounceTimer'));
+let selection='monthly_strip';
+const existing={structure_id:'old',period_id:'p',buy_put_strike:'72',sell_put_strike:'65',quote_basis:'CUSTOM_KEEP',settlement_convention:'KEEP'};
+const context={$:()=>({value:selection}),state:{isCreatingSession:false,session:{requested_structures:[existing]}},
+ flexComposerState:{periods:[{period_id:'p'}],strikePairs:[{buy_put_strike:'72',sell_put_strike:'65'},{buy_put_strike:'87',sell_put_strike:'77'}],
+ selectedKeys:new Set(['p|72|65','p|87|77'])}};
+vm.runInNewContext(source,context);
+let rows=context.buildRequestedStructures();
+assert.equal(rows[0].quote_basis,'CUSTOM_KEEP');assert.equal(rows[0].structure_id,'old');
+assert.equal(rows[1].quote_basis,'MONTHLY_STRIP');assert.equal(rows[1].settlement_convention,'INDEPENDENT_MONTHLY');
+selection='whole_period';rows=context.buildRequestedStructures();
+assert.equal(rows[0].settlement_convention,'KEEP');assert.equal(rows[1].quote_basis,'WHOLE_PERIOD_APO');
+selection='';rows=context.buildRequestedStructures();assert.equal(rows[1].quote_basis,undefined);
+context.state.isCreatingSession=true;selection='monthly_strip';rows=context.buildRequestedStructures();
+assert.equal(rows[0].quote_basis,'MONTHLY_STRIP');assert.notEqual(rows[0].structure_id,'old');
+'''
+        result = subprocess.run(['node', '-e', script, str(WEB / 'app.js')], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_cumulative_picker_groups_choices_and_preserves_selection(self):
         script = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');

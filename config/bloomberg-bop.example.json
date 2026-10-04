@@ -25,6 +25,23 @@
       "sell_bop_id": "BOP002G7S2S Comdty",
       "buy_premium_multiplier": 1,
       "sell_premium_multiplier": -1
+    },
+    {
+      "valuation_method": "monthly_strip",
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": ["2027-01", "2027-02", "2027-03"],
+      "monthly_quantities_bbl": ["500000", "500000", "500000"],
+      "quote_basis": "MONTHLY_STRIP",
+      "settlement_convention": "INDEPENDENT_MONTHLY",
+      "monthly_settlement_verified": false,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "monthly_legs": [
+        {"month": "2027-01", "buy_bop_id": "", "sell_bop_id": "", "buy_premium_multiplier": 1, "sell_premium_multiplier": -1},
+        {"month": "2027-02", "buy_bop_id": "", "sell_bop_id": "", "buy_premium_multiplier": 1, "sell_premium_multiplier": -1},
+        {"month": "2027-03", "buy_bop_id": "", "sell_bop_id": "", "buy_premium_multiplier": 1, "sell_premium_multiplier": -1}
+      ]
     }
   ]
 }

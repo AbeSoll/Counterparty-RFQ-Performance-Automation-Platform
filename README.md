@@ -96,6 +96,11 @@ live values from Excel. The supplied mapping example stays disabled until a live
 Excel/API comparison verifies the terms, units, signs and source-time fields.
 See [BOP integration and local setup](docs/bloomberg-bop-integration-phased-plan.md).
 The old extraction endpoints remain retired.
+Confirmed Flexible monthly strips can now build Q/H/Cal/custom benchmarks from
+all requested monthly BOP legs, weighted by their barrel quantities. The shared
+panel exposes the monthly calculation for review. Unknown settlement, missing
+months or a mean requiring backend rounding block automatic staging; whole-period
+options and Standard ATM are not silently converted to fixed-strike strips.
 
 ## Deployment Procedure
 

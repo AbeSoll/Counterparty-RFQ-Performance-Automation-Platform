@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.04.1';
+const FRONTEND_VERSION = '2026.10.04.2';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -951,6 +951,7 @@ async function init() {
   };
   newFlexBuyStrike?.addEventListener('input', updateWidthBadge);
   newFlexSellStrike?.addEventListener('input', updateWidthBadge);
+  $('#flexSettlementBasis')?.addEventListener('change', scheduleFlexPreview);
 
   flexChangeReason?.addEventListener('input', (e) => {
     flexComposerState.changeReason = e.target.value;
@@ -1606,6 +1607,7 @@ function setComposerMode(mode) {
 }
 
 function initDefaultFlexibleStructures() {
+  if ($('#flexSettlementBasis')) $('#flexSettlementBasis').value = '';
   const rfqDate = sessionDate?.value || state.session?.date || new Date().toISOString().slice(0, 10);
   $('#flexPresetYear').value = String(Number(rfqDate.slice(0, 4)) + 1);
   const q1 = resolvePresetPeriod('Q1', rfqDate);
@@ -1634,6 +1636,10 @@ function initDefaultFlexibleStructures() {
 function loadExistingFlexibleStructures() {
   const periods = state.session?.delivery_periods || [];
   const requested = state.session?.requested_structures || [];
+  if ($('#flexSettlementBasis')) {
+    $('#flexSettlementBasis').value = requested.length && requested.every(s => s.quote_basis === 'MONTHLY_STRIP' && s.settlement_convention === 'INDEPENDENT_MONTHLY') ? 'monthly_strip'
+      : requested.length && requested.every(s => s.quote_basis === 'WHOLE_PERIOD_APO' && s.settlement_convention === 'SINGLE_PERIOD') ? 'whole_period' : '';
+  }
   $('#flexPresetYear').value = periods[0]?.delivery_months?.[0]?.slice(0, 4) || '';
   const sizes = periods.flatMap(p => p.monthly_quantities_bbl || []);
   const uniform = periods.every(p => p.monthly_quantities_bbl?.length === p.delivery_months.length)
@@ -1885,6 +1891,7 @@ function buildRequestedStructures() {
   const periods = flexComposerState.periods || [];
   const pairs = flexComposerState.strikePairs || [];
   const selected = flexComposerState.selectedKeys;
+  const settlement = $('#flexSettlementBasis')?.value;
 
   periods.forEach(p => {
     pairs.forEach(pair => {
@@ -1905,6 +1912,11 @@ function buildRequestedStructures() {
           product: 'BRENT_APO_PUT_SPREAD',
           quote_unit: 'USD/bbl',
           strike_mode: 'EXPLICIT_STRIKES',
+          ...(!existing && settlement === 'monthly_strip' ? {
+            quote_basis: 'MONTHLY_STRIP', settlement_convention: 'INDEPENDENT_MONTHLY',
+          } : !existing && settlement === 'whole_period' ? {
+            quote_basis: 'WHOLE_PERIOD_APO', settlement_convention: 'SINGLE_PERIOD',
+          } : {}),
         });
         idx++;
       }
