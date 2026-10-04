@@ -22,8 +22,17 @@
     if (!text) return null;
     return /^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text) && Number.isFinite(Number(text)) ? Number(text) : NaN;
   };
+  const decimalSpelling = value => {
+    const text = valueText(value).replace(/%/g, '').trim();
+    if (!text) return null;
+    if (!/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(text)) return undefined;
+    const negative = text.startsWith('-');
+    const [whole, fraction = ''] = text.replace(/^[+-]/, '').split('.');
+    const result = `${whole.replace(/^0+/, '') || '0'}${fraction.replace(/0+$/, '') ? '.' + fraction.replace(/0+$/, '') : ''}`;
+    return (negative && result !== '0' ? '-' : '') + result;
+  };
   const equivalent = (field, left, right) => numericFields.includes(field)
-    ? Object.is(number(left), number(right))
+    ? decimalSpelling(left) === decimalSpelling(right)
     : valueText(left).trim() === valueText(right).trim();
 
   function validTimestamp(value) {
@@ -79,18 +88,19 @@
     for (const [key, row] of Object.entries(rows)) {
       if (fields.every(field => !valueText(row[field]).trim())) continue;
       const output = clone(row);
+      const exact = row.source === 'BOP_API' || row.provenance?.original_source === 'BOP_API' || row.provenance?.mapping_verified === true;
       const [tenor, band] = key.split('|');
       Object.assign(output, { tenor, band });
       for (const field of requiredNumericFields) {
-        output[field] = number(row[field]);
-        if (output[field] === null || !Number.isFinite(output[field])) {
+        output[field] = exact ? decimalSpelling(row[field]) : number(row[field]);
+        if (output[field] == null || (!exact && !Number.isFinite(output[field]))) {
           throw new Error(`${tenor} ${band}: ${field.replaceAll('_', ' ')} is required and must be a valid number.`);
         }
       }
       for (const field of optionalNumericFields) {
-        const val = number(row[field]);
+        const val = exact ? decimalSpelling(row[field]) : number(row[field]);
         if (val !== null) {
-          if (!Number.isFinite(val)) {
+          if (val === undefined || (!exact && !Number.isFinite(val))) {
             throw new Error(`${tenor} ${band}: ${field.replaceAll('_', ' ')} must be a valid number.`);
           }
           output[field] = val;

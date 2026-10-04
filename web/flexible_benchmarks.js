@@ -19,7 +19,7 @@ window.RFQFlexibleBenchmarks = (() => {
 
   const statusCellHTML = (structureId, label, isSaved, source) => {
     const badge = isSaved
-      ? `<span class="badge bbg-status-badge bbg-status-badge--saved">${esc(source === 'SCREEN_AUTOMATION' ? 'CAPTURED' : 'MANUAL')}</span>`
+      ? `<span class="badge bbg-status-badge bbg-status-badge--saved">${esc(source === 'SCREEN_AUTOMATION' ? 'CAPTURED' : source === 'BOP_API' ? 'API' : 'MANUAL')}</span>`
       : source === 'CAPTURED_PREVIEW'
       ? `<span class="badge badge--planning" style="font-size:10px;">Captured (Review)</span>`
       : `<span class="badge bbg-status-badge">Not saved</span>`;
@@ -129,6 +129,8 @@ window.RFQFlexibleBenchmarks = (() => {
       if (f === 'valuation_at' && v) v = formatClock(v);
       return [f, v];
     }));
+    const original = preview?.benchmarks?.[row.dataset.id] || saved.get(row.dataset.id);
+    if (original?.valuation_at && vals.valuation_at === clock(original.valuation_at)) vals.valuation_at = original.valuation_at;
     if (vals.upper_volume_pct != null) vals.upper_volume_allocation_pct = vals.upper_volume_pct;
     if (vals.lower_volume_pct != null) vals.lower_volume_allocation_pct = vals.lower_volume_pct;
     return vals;
@@ -288,7 +290,7 @@ window.RFQFlexibleBenchmarks = (() => {
       }
       root.querySelectorAll('tbody tr').forEach(row => {
         if (toSave.some(q => q.structure_id === row.dataset.id)) {
-          const item = toSave.find(q => q.structure_id === row.dataset.id);
+          const item = (data.benchmarks || []).find(q => q.structure_id === row.dataset.id) || toSave.find(q => q.structure_id === row.dataset.id);
           saved.set(row.dataset.id, item);
           const statusCell = row.querySelector('[data-status-cell]');
           if (statusCell) {
@@ -296,7 +298,7 @@ window.RFQFlexibleBenchmarks = (() => {
             const p = periods.get(pId) || {label: pId};
             const pair = row.dataset.pair || '';
             const lbl = `${p.label} · ${pair}`;
-            statusCell.innerHTML = statusCellHTML(row.dataset.id, lbl, true, 'MANUAL');
+            statusCell.innerHTML = statusCellHTML(row.dataset.id, lbl, true, item.source);
           }
         }
       });
@@ -635,6 +637,13 @@ window.RFQFlexibleBenchmarks = (() => {
 
     if (config.readOnly) root.querySelectorAll('input,textarea,button').forEach(e => e.disabled = true);
     counts();
+    RFQBopBenchmarks.mount(root.querySelector('[data-api-panel]'), {
+      context: () => options.context, fetch: config.fetch || window.fetch, readOnly: config.readOnly, toast: config.toast,
+      canFetch: () => !busy && !preview && !run?.active,
+      ticket: () => ({context:{...options.context}, version}),
+      valid: ticket => !busy && !run?.active && version === ticket.version,
+      preview: (data, ticket) => { applyPreview(data, ticket.context, ticket.version); config.toast?.('Bloomberg prices staged. Review the table, then Save Benchmark.', 'info'); }
+    });
   }
 
   return {mount, reset:()=>{contextKey=null; preview=null; version++; periods=new Map(); saved=new Map();}};

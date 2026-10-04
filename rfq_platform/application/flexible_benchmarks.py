@@ -224,12 +224,19 @@ def reviewed_exact_benchmarks(session, body, preview, *, reviewer, reviewed_at):
             raise ValueError('Benchmark requires a supplied net valuation; resolve invalid leg prices')
         stamp = valuation_timestamp(row.get('valuation_at'), session['date'], session.get('rfq_t'), allow_clock=True)
         original = (preview or {}).get('benchmarks', {}).get(key)
+        prior_api = prior.get(key) if prior.get(key, {}).get('source') == 'BOP_API' else None
+        original = original or prior_api
+        if original and original.get('source') == 'BOP_API' and original.get('validation_status') != 'ready':
+            raise ValueError('Direct Bloomberg preview must have verified fields and complete values')
         unchanged = original and all(values.to_dict()[f] == original.get(f) for f in PRICE_FIELDS) and stamp == original['valuation_at']
         s = PutSpreadStructure.from_dict(structures[key]); p = DeliveryPeriod.from_dict(periods[s.period_id])
         prior[key] = dict(structure_id=key, **values.to_dict(), **values.price_summary(), valuation_at=stamp,
-            source=SOURCE if unchanged else 'MANUAL', terms_confirmed=True, review_status='approved',
+            source=original.get('source', SOURCE) if unchanged else 'MANUAL', terms_confirmed=True, review_status='approved',
+            validation_status='ready' if unchanged else 'manual_reviewed',
             reviewed_by=reviewer, reviewed_at=reviewed_at, review_note=note.strip(),
             provenance=dict(economic_key=s.economic_key(p), terms=s.to_dict(), period=p.to_dict(),
                 method='reviewed_capture' if unchanged else 'manual_correction' if original else 'manual_entry',
                 original_capture=deepcopy(original)))
+        if unchanged and prior_api and not (preview or {}).get('benchmarks', {}).get(key):
+            prior[key]['provenance'] = deepcopy(prior_api['provenance'])
     return list(prior.values())

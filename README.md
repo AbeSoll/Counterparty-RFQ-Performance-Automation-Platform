@@ -89,6 +89,14 @@ The fallback for a different Bloomberg laptop is still **Download job → run th
 
 Calibration remains a one-time per-screen-layout task. Follow the [Bloomberg screen automation guide](docs/bloomberg-screen-automation-guide.md).
 
+The optional **Direct Bloomberg prices** panel reads verified saved BOP legs
+through Desktop API for Standard and Flexible RFQs. Fetch stages a preview;
+the existing Save Benchmark control persists it after review. It does not read
+live values from Excel. The supplied mapping example stays disabled until a live
+Excel/API comparison verifies the terms, units, signs and source-time fields.
+See [BOP integration and local setup](docs/bloomberg-bop-integration-phased-plan.md).
+The old extraction endpoints remain retired.
+
 ## Deployment Procedure
 
 The frontend and backend must be deployed and restarted together. The dashboard checks `/api/version` at startup and shows a warning banner when the browser and loaded server are not from the same deployment.

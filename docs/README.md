@@ -11,6 +11,8 @@ sync/export and review artefact.
   operator handover, viewer mode, snapshot recovery, and operating limits.
 - [Bloomberg screen automation guide](bloomberg-screen-automation-guide.md) —
   attended cursor automation, calibration, result naming, review, and import.
+- [Bloomberg BOP integration phased plan](bloomberg-bop-integration-phased-plan.md)
+  — two-leg API/Excel check, shared direct-price preview, local mapping setup and live activation gates.
 - [Parser response governance](parser-response-governance-implementation-plan.md)
   — accepted quote states, strike checks, ambiguity, and review policy.
 

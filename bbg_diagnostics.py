@@ -49,13 +49,18 @@ def main(argv=None):
     action.add_argument('--discover', metavar='BOP', help='Search and probe candidates, saving a local diagnostic report. Does not verify mappings.')
     action.add_argument('--search-fields', metavar='TEXT', help='Search Bloomberg field catalogue, including definitions.')
     action.add_argument('--field-info', action='append', metavar='FIELD', help='Read metadata for a field ID or mnemonic; repeat as needed.')
+    action.add_argument('--excel-check', metavar='WORKBOOK', help='Prepare a two-leg BOP comparison from the FO Option Refresh template.')
+    parser.add_argument('--month', default='2027-01', help='Source delivery month for --excel-check, YYYY-MM (default 2027-01).')
+    parser.add_argument('--buy-strike', default='72', help='Bought strike for --excel-check (default 72).')
+    parser.add_argument('--sell-strike', default='65', help='Sold strike for --excel-check (default 65).')
+    parser.add_argument('--live', action='store_true', help='With --excel-check, fetch existing BOP IDs through the local Desktop API.')
     parser.add_argument('--field', action='append', default=[], help='Requested field for --security, or additional candidate for --discover.')
     parser.add_argument('--override', action='append', default=[], help='FIELD=VALUE override for --security or --discover.')
     parser.add_argument('--leg', action='append', default=[], help='Additional supplied leg ID for --discover (max four); relationship is unverified.')
     parser.add_argument('--search', action='append', help='Replace default discovery searches; repeat up to ten times.')
     parser.add_argument('--max-fields', type=int, default=60, help='Discovery probe cap, 5-100 (default 60).')
     parser.add_argument('--budget-seconds', type=int, default=120, help='Discovery time budget, 1-300 (default 120).')
-    parser.add_argument('--output', help='New JSON report path for --discover; existing files are never overwritten.')
+    parser.add_argument('--output', help='New JSON report path for --discover or --excel-check; existing files are never overwritten.')
     args = parser.parse_args(argv)
     for name in ('discover', 'search_fields'):
         value = getattr(args, name)
@@ -63,8 +68,37 @@ def main(argv=None):
             parser.error(f'--{name.replace("_", "-")} requires nonempty text.')
     if args.config:
         os.environ['RFQ_BLOOMBERG_CONFIG'] = args.config
-    if not args.discover and (args.leg or args.search is not None or args.output or args.max_fields != 60 or args.budget_seconds != 120):
-        parser.error('--leg, --search, --output, --max-fields and --budget-seconds apply only to --discover.')
+    if not args.discover and (args.leg or args.search is not None or args.max_fields != 60 or args.budget_seconds != 120):
+        parser.error('--leg, --search, --max-fields and --budget-seconds apply only to --discover.')
+    if args.output and not (args.discover or args.excel_check):
+        parser.error('--output applies only to --discover or --excel-check.')
+    if not args.excel_check and (args.live or args.month != '2027-01' or args.buy_strike != '72' or args.sell_strike != '65'):
+        parser.error('--live, --month, --buy-strike and --sell-strike apply only to --excel-check.')
+    if args.excel_check:
+        if args.field or args.override:
+            parser.error('--excel-check uses the workbook fields without overrides.')
+        from bbg_excel_check import fetch_excel_check, prepare_excel_check
+        try:
+            result = prepare_excel_check(args.excel_check, args.month, args.buy_strike, args.sell_strike)
+        except (OSError, ValueError, KeyError) as exc:
+            print(json.dumps({'request_prepared': False, 'ready_to_save': False, 'errors': [str(exc)]}, indent=2))
+            return 2
+        if args.live:
+            config, errors = load_bloomberg_config()
+            if config.get('overrides'):
+                errors.append('Excel comparison requires no overrides; remove configured overrides for this check.')
+            if errors:
+                result['errors'].extend(errors)
+            else:
+                result = fetch_excel_check(result, BloombergClient(config))
+        successful = result['request_complete'] if args.live else result['request_prepared']
+        try:
+            result['report_path'] = str(save_report(result, args.output))
+        except OSError as exc:
+            result['errors'].append(f'Could not save report: {exc}')
+            successful = False
+        print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False, default=str))
+        return 0 if successful else 2
     if args.discover or args.search_fields or args.field_info:
         if not args.discover and (args.field or args.override):
             parser.error('Catalogue queries do not accept --field or --override; use --field-info FIELD.')

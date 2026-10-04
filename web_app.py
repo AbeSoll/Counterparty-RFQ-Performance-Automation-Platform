@@ -60,6 +60,8 @@ from session_manager import SessionManager
 from counterparty_store import directory, save_change, today as directory_today
 from rfq_platform.domain.counterparties import session_directory, session_cps
 from bbg_extractor import BloombergBOPExtractor
+from bbg_bop_api import bop_api_resources
+from rfq_platform.application.bop_benchmarks import prepare_bop_request, fetch_bop_benchmarks
 from rfq_platform.domain.benchmark import reviewed_benchmarks
 from rfq_platform.application import BenchmarkRequestError, BenchmarkWorkflow, ParseDraftStore
 from rfq_platform.application.screen_automation import (
@@ -91,7 +93,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.09.28.3"
+DEPLOYMENT_VERSION = "2026.10.04.1"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -312,6 +314,7 @@ def synchronized(method):
         if (method.__name__, path) in {
             ('do_GET', '/api/bbg-status'), ('do_POST', '/api/bbg-bop-extract'),
             ('do_POST', '/api/bbg-screen-job'), ('do_POST', '/api/bbg-screen-result'),
+            ('do_POST', '/api/bbg-api-prices'),
         }:
             handler._cached_body = None
             try:
@@ -1069,6 +1072,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/bbg-benchmark":
             return self._handle_save_bbg_benchmark()
 
+        if path == '/api/bbg-api-prices':
+            return self._handle_bbg_api_prices()
+
         if path == "/api/bbg-bop-extract":
             return self._json_response({"error": "Desktop API and pasted BOP extraction have been retired. Use manual benchmark entry or screen automation.", "code": "desktop_api_retired"}, 410)
 
@@ -1576,6 +1582,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 [f"{pair['tenor']}|{pair['band']}" for pair in current_session.tenor_band_pairs],
                 current_session.bbg_benchmarks, preview,
                 rfq_date=current_session.date,
+                blast_time=current_session.rfq_t,
             )
         except ValueError as exc:
             return self._json_response({'error': str(exc), 'code': 'INVALID_BENCHMARK'}, 422)
@@ -1650,6 +1657,49 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         """GET /api/bbg-status — check Bloomberg blpapi connection status."""
         result = get_benchmark_workflow().check_connection()
         return self._json_response(result, 503 if result.get("busy") else 200)
+
+    def _handle_bbg_api_prices(self):
+        """Plan or fetch an exact saved-leg batch without changing RFQ storage."""
+        body = json_body(self)
+        if not isinstance(body, dict):
+            return self._json_response({'error': 'A JSON object is required.'}, 400)
+        with state_lock:
+            context, session = self._bbg_context(body)
+            snapshot = session.to_dict()
+        mapping, client, config_errors = bop_api_resources()
+        if body.get('action') == 'plan':
+            try:
+                plan = prepare_bop_request(snapshot, mapping)
+            except (ValueError, TypeError, KeyError) as exc:
+                return self._json_response({'error': str(exc), 'code': 'BOP_MAPPING_NOT_READY'}, 422)
+            plan['errors'].extend(config_errors)
+            plan['available'] = client.available
+            if not client.available:
+                plan['errors'].append('Bloomberg Python SDK is unavailable on this laptop.')
+            plan['ready'] = bool(plan['ready'] and not plan['errors'])
+            with state_lock:
+                self._bbg_context(context)
+            return self._json_response({**plan, 'context': context})
+        if body.get('action') not in (None, 'fetch'):
+            return self._json_response({'error': 'Select plan or fetch.', 'code': 'INVALID_REQUEST'}, 400)
+        if config_errors or not client.available:
+            return self._json_response({'error': '; '.join(config_errors) or 'Bloomberg Python SDK is unavailable on this laptop.', 'code': 'BOP_API_UNAVAILABLE'}, 503)
+        if not bbg_request_slot.acquire(blocking=False):
+            return self._json_response({'error': 'A Bloomberg request is already running. Retry shortly.', 'code': 'BBG_BUSY'}, 503)
+        try:
+            try:
+                result = fetch_bop_benchmarks(snapshot, mapping, client, body.get('structure_ids'))
+            except BenchmarkRequestError as exc:
+                return self._json_response({'error': str(exc), 'code': exc.code}, exc.status)
+            except Exception as exc:
+                return self._json_response({'error': f'Bloomberg retrieval failed: {exc}', 'code': 'BOP_API_FAILED'}, 502)
+        finally:
+            bbg_request_slot.release()
+        with state_lock:
+            self._bbg_context(context)
+            if not result['complete']:
+                return self._json_response({**result, 'error': '; '.join(result['errors']), 'code': 'BOP_API_INCOMPLETE'}, 422)
+            return self._json_response(get_benchmark_workflow().bind_preview({**result, 'context': context}, context))
 
     def _bbg_context(self, body):
         """Caller holds state_lock; never let late market data attach to a new RFQ."""

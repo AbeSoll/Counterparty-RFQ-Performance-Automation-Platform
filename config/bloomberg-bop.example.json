@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "verified": false,
+  "verification_note": "",
+  "premium_unit": "USD/bbl",
+  "valuation_timezone": "Asia/Kuala_Lumpur",
+  "fields": {
+    "premium": "FXOPT_PREMIUM",
+    "strike": "",
+    "swap_ref": "FXOPT_FORWARD",
+    "valuation_at": "",
+    "valuation_date": ""
+  },
+  "mappings": [
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": ["2027-01"],
+      "monthly_quantities_bbl": ["500000"],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S2R Comdty",
+      "sell_bop_id": "BOP002G7S2S Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    }
+  ]
+}

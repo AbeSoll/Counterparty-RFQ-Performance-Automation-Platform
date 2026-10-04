@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.09.28.3';
+const FRONTEND_VERSION = '2026.10.04.1';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -3095,7 +3095,7 @@ function captureBbgDraft() {
       const input = tr.querySelector(`[data-field="${field}"]`);
       values[field] = field === 'timestamp' && input?.dataset.userEdited !== 'true'
         ? (bbgDraft.rows[tr.dataset.key]?.timestamp ?? '')
-        : (input?.value ?? '');
+        : (input?.value ?? bbgDraft.rows[tr.dataset.key]?.[field] ?? '');
     });
     bbgDraft.rows[tr.dataset.key] = BloombergReview.editedRow(bbgDraft.baseline[tr.dataset.key], values);
     const item = bbgDraft.rows[tr.dataset.key];
@@ -3117,6 +3117,7 @@ function captureBbgDraft() {
 
 function bbgRowStatus(item, isSaved = false) {
   if (item.source === 'MANUAL_EDIT') return 'REVIEW';
+  if (item.source === 'BOP_API') return 'API';
   if (item.source === 'SCREEN_AUTOMATION') return item.validation_status === 'ready' ? 'CAPTURED' : 'INCOMPLETE';
   if (item.source === 'MANUAL') return 'MANUAL';
   if (isSaved) return 'MANUAL';
@@ -3142,6 +3143,18 @@ function renderBbgTable() {
   if (tabCard) tabCard.style.display = 'block';
 
   const draft = ensureBbgDraft();
+  RFQBopBenchmarks.mount($('#bbgApiPanel'), {
+    context: bbgCurrentContext, fetch: rfqFetch, readOnly: state.isViewer, toast: showToast,
+    canFetch: () => !bbgSaveInFlight && !bbgDraft?.preview_id && !localBbgStarting && !localBbgPolling,
+    ticket: () => { captureBbgDraft(); return {context:{...draft.context}, version:bbgTableVersion}; },
+    valid: ticket => !bbgSaveInFlight && ticket.version === bbgTableVersion,
+    preview: (data, ticket) => {
+      bbgPreview = {...data, context:ticket.context, tableVersion:ticket.version};
+      renderBbgPreview();
+      $('#bbgPreviewPanel')?.scrollIntoView({block:'nearest', behavior:'smooth'});
+      showToast('Bloomberg prices returned. Review and apply them before saving.', 'info');
+    }
+  });
   bbgTableBody.innerHTML = '';
   const pairs = window.RFQStructureSorting.sortStructuresForDisplay(getSessionPairs());
   let filledCount = 0;
@@ -3303,6 +3316,7 @@ function renderBbgPreview() {
   const ready = rows.filter(([, item]) => item.validation_status === 'ready').length;
   const sourceLabel = {
     SCREEN_AUTOMATION: 'Screen automation',
+    BOP_API: 'Direct Bloomberg API',
   }[bbgPreview.source] || 'Imported result';
   $('#bbgPreviewSummary').textContent = `${sourceLabel} preview: ${ready}/${rows.length} returned rows ready. ${bbgPreview.complete ? 'Complete.' : 'Incomplete — resolve the details below and capture again.'} Saved benchmarks have not changed.`;
   const messages = [...(bbgPreview.errors || []), ...(bbgPreview.warnings || [])];

@@ -8361,3 +8361,13 @@ dialog.cp-dialog::backdrop {
   #sessionModal .composer-mode-selector { grid-template-columns: 1fr; }
   .flex-benchmark-review { padding: 12px; }
 }
+/* Shared API path: secondary to the existing reviewed benchmark workflow. */
+.bbg-api-panel { margin-top: 16px; padding: 16px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-card); }
+.bbg-api-heading h3 { margin: 0 0 6px; font-size: 13px; }
+.bbg-api-heading p, .bbg-api-panel [data-api-status] { font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
+.bbg-api-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 12px; }
+.bbg-api-controls label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+.bbg-api-controls select { width: min(320px, 100%); }
+.bbg-api-mappings { display: grid; gap: 8px; }
+.bbg-api-mappings > div { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12px; }
+.bbg-api-mappings span { overflow-wrap: anywhere; color: var(--text-secondary); }

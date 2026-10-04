@@ -8,7 +8,7 @@ window.RFQBloombergCapturePanel = (() => {
     reviewBbgCaptureBtn: 'review', downloadBbgAutomationJobBtn: 'download',
     importBbgAutomationResultBtn: 'import-trigger', bbgAutomationResultFile: 'import',
     bbgLocalCaptureStatus: 'capture-status', bbgAutomationStatus: 'remote-status',
-    bbgCaptureProgress: 'capture-progress'
+    bbgCaptureProgress: 'capture-progress', bbgApiPanel: 'api-panel'
   };
   function flexibleHTML() {
     const panel = template.cloneNode(true);
