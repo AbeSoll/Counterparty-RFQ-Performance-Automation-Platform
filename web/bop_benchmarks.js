@@ -117,6 +117,7 @@
       }
       const ticket = options.ticket();
       loading = true; controls();
+      options.onBusy?.(true);
       status.textContent = 'Fetching saved BOP legs. The mouse remains available; nothing is being saved.';
       try {
         const data = await fetchPreview({...options, valid:t => current() && options.valid(t)}, keys(), ticket);
@@ -125,7 +126,7 @@
           container.querySelector('[data-api-result]').innerHTML = reviewHTML(data);
         }
       } catch (error) { if (current()) status.textContent = error.message; options.toast?.(error.message, 'error'); }
-      finally { loading = false; if (current()) controls(); }
+      finally { loading = false; options.onBusy?.(false); if (current()) controls(); }
     };
     check();
   }

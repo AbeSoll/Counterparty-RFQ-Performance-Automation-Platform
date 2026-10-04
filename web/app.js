@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.04.2';
+const FRONTEND_VERSION = '2026.10.04.3';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -3155,9 +3155,13 @@ function renderBbgTable() {
   if (tabCard) tabCard.style.display = 'block';
 
   const draft = ensureBbgDraft();
+  const methodPicker = RFQBloombergCapturePanel.mount($('#bbgCapturePanel'), {
+    canSwitch: () => !bbgSaveInFlight && !localBbgStarting && !localBbgPolling,
+  });
   RFQBopBenchmarks.mount($('#bbgApiPanel'), {
     context: bbgCurrentContext, fetch: rfqFetch, readOnly: state.isViewer, toast: showToast,
     canFetch: () => !bbgSaveInFlight && !bbgDraft?.preview_id && !localBbgStarting && !localBbgPolling,
+    onBusy: value => methodPicker.setBusy('api', value),
     ticket: () => { captureBbgDraft(); return {context:{...draft.context}, version:bbgTableVersion}; },
     valid: ticket => !bbgSaveInFlight && ticket.version === bbgTableVersion,
     preview: (data, ticket) => {
@@ -3270,6 +3274,7 @@ async function handleSaveBbgBenchmarks() {
   const context = { ...bbgDraft.context };
   const payload = { ...context, benchmarks, preview_id: bbgDraft.preview_id };
   bbgSaveInFlight = true;
+  setBbgMethodBusy('save', true);
   saveBbgBtn.disabled = true;
   bbgTableBody.querySelectorAll('input').forEach(input => { input.disabled = true; });
   try {
@@ -3304,6 +3309,7 @@ async function handleSaveBbgBenchmarks() {
     showToast('Failed to save benchmarks: ' + error.message, 'error');
   } finally {
     bbgSaveInFlight = false;
+    setBbgMethodBusy('save', false);
     saveBbgBtn.disabled = false;
     bbgTableBody.querySelectorAll('input').forEach(input => { input.disabled = false; });
   }
@@ -3381,6 +3387,7 @@ async function handleDownloadBbgAutomationJob() {
   const status = $('#bbgAutomationStatus');
   button?.classList.add('loading');
   if (button) button.disabled = true;
+  setBbgMethodBusy('remote', true);
   try {
     const context = { ...draft.context };
     const res = await window.fetch('/api/bbg-screen-job', {
@@ -3407,9 +3414,14 @@ async function handleDownloadBbgAutomationJob() {
     if (status) status.textContent = `Job not created: ${error.message}`;
     showToast('Failed to create automation job: ' + error.message, 'error');
   } finally {
+    setBbgMethodBusy('remote', false);
     button?.classList.remove('loading');
     if (button) button.disabled = false;
   }
+}
+
+function setBbgMethodBusy(key, value) {
+  window.RFQBloombergCapturePanel?.mount($('#bbgCapturePanel'))?.setBusy(key, value);
 }
 
 async function handleImportBbgAutomationResult(event) {
@@ -3418,6 +3430,7 @@ async function handleImportBbgAutomationResult(event) {
   if (!file || bbgSaveInFlight) return;
   const status = $('#bbgAutomationStatus');
   const button = $('#importBbgAutomationResultBtn');
+  setBbgMethodBusy('remote', true);
   try {
     if (file.size > 1024 * 1024) throw new Error('Result file exceeds the 1 MB limit.');
     let result;
@@ -3466,6 +3479,7 @@ async function handleImportBbgAutomationResult(event) {
     if (status) status.textContent = `Result not loaded: ${error.message}`;
     showToast('Failed to import automation result: ' + error.message, 'error');
   } finally {
+    setBbgMethodBusy('remote', false);
     button?.classList.remove('loading');
     if (button) button.disabled = false;
     if (input) input.value = '';
@@ -3485,6 +3499,7 @@ function initLocalBloombergCapture() {
   $('#runBbgCaptureBtn')?.addEventListener('click', async () => {
     if (!consent.checked || localBbgStarting || localBbgPolling) return;
     localBbgStarting = true;
+    setBbgMethodBusy('capture', true);
     $('#runBbgCaptureBtn').disabled = true;
     $('#reviewBbgCaptureBtn').hidden = true;
     try {
@@ -3498,12 +3513,17 @@ function initLocalBloombergCapture() {
       $('#bbgLocalCaptureStatus').textContent = error.message;
     } finally {
       localBbgStarting = false;
+      if (!localBbgPolling) setBbgMethodBusy('capture', false);
       $('#runBbgCaptureBtn').disabled = !consent.checked || Boolean(localBbgPolling);
     }
   });
   $('#stopBbgCaptureBtn')?.addEventListener('click', async () => {
     if (!localBbgRun) return;
-    try { paintLocalCapture(await localCaptureRequest('/stop', { run_id: localBbgRun.run_id })); }
+    try {
+      const stopped = await localCaptureRequest('/stop', { run_id: localBbgRun.run_id });
+      paintLocalCapture(stopped);
+      if (!['countdown', 'running', 'stopping'].includes(stopped.state)) setBbgMethodBusy('capture', false);
+    }
     catch (error) { $('#bbgLocalCaptureStatus').textContent = error.message + ' Press Esc on the Bloomberg desktop to stop.'; }
   });
   $('#reviewBbgCaptureBtn')?.addEventListener('click', reviewLocalCapture);
@@ -3546,6 +3566,7 @@ async function pollLocalCapture() {
     }
     localBbgPolling = null;
     if (run.state === 'completed') await reviewLocalCapture();
+    setBbgMethodBusy('capture', false);
   } catch (error) {
     localBbgPolling = null;
     $('#bbgLocalCaptureStatus').textContent = error.message + ' If the bot is still moving, press Esc.';

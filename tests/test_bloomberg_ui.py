@@ -146,7 +146,7 @@ const handler = app.slice(app.indexOf('async function handleSaveBbgBenchmarks()'
   const sandbox={BloombergReview:b,bbgSaveInFlight:false,bbgDraft:{context,preview_id:'p1',rows:{'Jan27|-5':row}},
     current:{...context},revisionTokens:{...context},state:{session:{bbg_benchmarks:{untouched:true}}},
     bbgCurrentContext:()=>sandbox.current,captureBbgDraft:()=>{},showToast:()=>{},
-    saveBbgBtn:{disabled:false},bbgTableBody:{querySelectorAll:()=>[]},
+    saveBbgBtn:{disabled:false},bbgTableBody:{querySelectorAll:()=>[]},setBbgMethodBusy:()=>{},
     window:{fetch:(url,options)=>{sent=JSON.parse(options.body);return new Promise(resolve=>{finish=resolve;});}}};
   vm.createContext(sandbox);vm.runInContext(handler,sandbox);
   const pending=sandbox.handleSaveBbgBenchmarks();

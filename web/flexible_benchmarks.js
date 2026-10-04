@@ -1,5 +1,5 @@
 /* Exact-structure Bloomberg review; saved state changes only after explicit save.
-   Matches the institutional 2-column pathway layout of the standard ATM tab. */
+   Shares the single-method capture selector with the standard ATM tab. */
 window.RFQFlexibleBenchmarks = (() => {
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref', 'upper_volume_pct', 'lower_volume_pct', 'valuation_at'];
@@ -164,6 +164,7 @@ window.RFQFlexibleBenchmarks = (() => {
     root.querySelectorAll('.btn-icon-delete').forEach(btn => {
       btn.disabled = options.readOnly || busy;
     });
+    RFQBloombergCapturePanel.mount(root.querySelector('.bbg-capture-panel'))?.refresh();
   }
 
   async function request(path, body, capture = false) {
@@ -357,7 +358,12 @@ window.RFQFlexibleBenchmarks = (() => {
     root = container;
     options = config;
     const key = JSON.stringify(config.context);
-    if (contextKey === key && root.querySelector('[data-count]')) return;
+    if (contextKey === key && root.querySelector('[data-count]')) {
+      RFQBloombergCapturePanel.mount(root.querySelector('.bbg-capture-panel'), {
+        canSwitch: () => !busy && !run?.active,
+      });
+      return;
+    }
     contextKey = key;
     preview = null;
     version++;
@@ -636,11 +642,15 @@ window.RFQFlexibleBenchmarks = (() => {
     }
 
     if (config.readOnly) root.querySelectorAll('input,textarea,button').forEach(e => e.disabled = true);
+    const methodPicker = RFQBloombergCapturePanel.mount(root.querySelector('.bbg-capture-panel'), {
+      canSwitch: () => !busy && !run?.active,
+    });
     counts();
     RFQBopBenchmarks.mount(root.querySelector('[data-api-panel]'), {
       context: () => options.context, fetch: config.fetch || window.fetch, readOnly: config.readOnly, toast: config.toast,
       reviewed: () => Object.fromEntries(saved),
       canFetch: () => !busy && !preview && !run?.active,
+      onBusy: value => methodPicker.setBusy('api', value),
       ticket: () => ({context:{...options.context}, version}),
       valid: ticket => !busy && !run?.active && version === ticket.version,
       preview: (data, ticket) => { applyPreview(data, ticket.context, ticket.version); config.toast?.('Bloomberg prices staged. Review the table, then Save Benchmark.', 'info'); }

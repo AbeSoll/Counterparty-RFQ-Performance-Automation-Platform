@@ -105,7 +105,7 @@ function fn(name){
     let finish;
     const h={BloombergReview:b,revisionTokens:{...context},revisionMutations:s.revisionMutations,
       state:{session:{session_id:'a',bbg_benchmarks:{original:1}}},bbgDraft:{context,rows:{'Jan27|-5':row}},
-      bbgPreview:null,bbgSaveInFlight:false,saveBbgBtn:{},bbgTableBody:{querySelectorAll:()=>[]},
+      bbgPreview:null,bbgSaveInFlight:false,saveBbgBtn:{},bbgTableBody:{querySelectorAll:()=>[]},setBbgMethodBusy(){},
       bbgCurrentContext:()=>h.revisionTokens,captureBbgDraft(){},renderBbgTable(){},showToast(){},
       CustomEvent:class{},window:{dispatchEvent(){},fetch:()=>new Promise(r=>{finish=r;})}};
     vm.createContext(h);vm.runInContext(fn('rfqFetch')+fn('handleSaveBbgBenchmarks'),h);

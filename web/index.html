@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261004api2">
+<link rel="stylesheet" href="styles.css?v=20261004method1">
 </head>
 
 <body class="rfq-app">
@@ -643,25 +643,41 @@
 
 
         <!-- BOP / OVML capture and review panel -->
-        <div class="bbg-capture-panel">
+        <div id="bbgCapturePanel" class="bbg-capture-panel">
           <div class="bbg-panel-header">
             <div class="bbg-panel-header__title">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5m0 14h16"></path><rect x="7" y="11" width="3" height="5" rx="1"></rect><rect x="12" y="8" width="3" height="8" rx="1"></rect><rect x="17" y="6" width="3" height="10" rx="1"></rect></svg>
-              <span>Bloomberg valuation capture</span>
+              <span>Get Bloomberg benchmarks</span>
             </div>
-            <p class="bbg-panel-header__hint">Choose how to capture OVML benchmark valuations based on your workstation setup.</p>
+            <p class="bbg-panel-header__hint">Choose one method. Review the prices in the table below, then Save Benchmark.</p>
           </div>
+
+          <fieldset class="bbg-method-picker" aria-describedby="bbgMethodStatus">
+            <legend>Price source</legend>
+            <label class="bbg-method-choice" for="bbgMethodApi">
+              <input id="bbgMethodApi" name="bbg-price-method" type="radio" value="api" data-method-choice>
+              <span><strong>Bloomberg API</strong><small>Saved BOP prices · No cursor movement</small></span>
+            </label>
+            <label class="bbg-method-choice" for="bbgMethodScreen">
+              <input id="bbgMethodScreen" name="bbg-price-method" type="radio" value="screen" data-method-choice checked>
+              <span><strong>Screen capture · This laptop</strong><small>OVML automation · Uses the mouse</small></span>
+            </label>
+            <label class="bbg-method-choice" for="bbgMethodRemote">
+              <input id="bbgMethodRemote" name="bbg-price-method" type="radio" value="remote" data-method-choice>
+              <span><strong>Other laptop · Import</strong><small>Download job · Run there · Import result</small></span>
+            </label>
+          </fieldset>
+          <p id="bbgMethodStatus" class="bbg-method-status" data-method-status role="status" aria-live="polite">Changing method keeps your draft prices. You can also enter values directly in the table.</p>
 
           <div class="bbg-pathway-grid">
 
             <!-- ═══ PATH A: Same Laptop (Primary) ═══ -->
-            <section class="bbg-pathway-card bbg-pathway-card--primary" aria-labelledby="bbgAutomationHeading">
+            <section class="bbg-pathway-card bbg-pathway-card--primary" data-method-panel="screen" aria-labelledby="bbgAutomationHeading">
               <div class="bbg-pathway-card__header">
                 <h3 id="bbgAutomationHeading" class="bbg-pathway-card__title">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
                   Capture on this laptop
                 </h3>
-                <span class="bbg-pathway-badge bbg-pathway-badge--recommended">✦ Recommended</span>
               </div>
               <p class="bbg-pathway-card__desc">Bloomberg and this platform are running on the same machine. The bot drives the OVML screen directly.</p>
 
@@ -693,13 +709,12 @@
             </section>
 
             <!-- ═══ PATH B: Remote Bloomberg Laptop (Secondary) ═══ -->
-            <section class="bbg-pathway-card bbg-pathway-card--secondary" aria-labelledby="bbgRemoteHeading">
+            <section class="bbg-pathway-card bbg-pathway-card--secondary" data-method-panel="remote" aria-labelledby="bbgRemoteHeading" hidden>
               <div class="bbg-pathway-card__header">
                 <h3 id="bbgRemoteHeading" class="bbg-pathway-card__title">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
                   Capture on a different Bloomberg machine
                 </h3>
-                <span class="bbg-pathway-badge bbg-pathway-badge--advanced">Advanced</span>
               </div>
               <p class="bbg-pathway-card__desc">Bloomberg runs on a separate workstation. Transfer a job file, run it there via CMD, and import the result.</p>
 
@@ -744,8 +759,8 @@
               <p id="bbgAutomationStatus" class="bbg-automation__status" role="status" aria-live="polite">No result imported. Import stages values for review; Save Benchmark persists them.</p>
             </section>
 
+            <section id="bbgApiPanel" class="bbg-api-panel" data-method-panel="api" aria-label="Direct Bloomberg API prices" hidden></section>
           </div>
-          <section id="bbgApiPanel" class="bbg-api-panel" aria-label="Direct Bloomberg API prices"></section>
         </div>
 
           <section id="bbgPreviewPanel" hidden aria-labelledby="bbgPreviewHeading"
@@ -1242,8 +1257,8 @@
   </div>
 
     <script src="bbg_fields.js?v=1"></script>
-    <script src="bbg_capture_panel.js?v=20261004api1"></script>
-    <script src="bop_benchmarks.js?v=20261004api2"></script>
+    <script src="bbg_capture_panel.js?v=20261004method1"></script>
+    <script src="bop_benchmarks.js?v=20261004method1"></script>
     <script src="analysis_scope.js?v=20260925ui3"></script>
     <script src="bloomberg.js?v=20261004api1"></script>
     <script src="band_colors.js?v=1"></script>
@@ -1256,9 +1271,9 @@
 <script src="analytics.js?v=20261001precision1"></script>
 <script src="treasury_dashboard.js?v=20261001evidence2"></script>
 <script src="flexible_quotes.js?v=20261001save2"></script>
-  <script src="flexible_benchmarks.js?v=20261004api2"></script>
+  <script src="flexible_benchmarks.js?v=20261004method1"></script>
 <script src="flexible_comparison.js?v=20261001precision1"></script>
-  <script src="app.js?v=20261004api2"></script>
+  <script src="app.js?v=20261004method1"></script>
   <script src="counterparties.js?v=20260925ui3"></script>
 </body>
 

@@ -83,6 +83,14 @@ from a synchronized folder. Follow the [OneDrive local operating guide](docs/one
 
 ### Bloomberg benchmark capture
 
+Standard and Flexible RFQs share a **Price source** selector: **Bloomberg API**,
+**Screen capture · This laptop**, or **Other laptop · Import**. Only the chosen
+panel is shown. The last choice is remembered locally; the initial default is
+screen capture. Switching keeps draft prices and does not fetch or save anything.
+During fetch/capture/import the selector is locked, keeping progress and Stop
+visible. The common review table and Save Benchmark remain outside the selector;
+manual entry is always available.
+
 The Bloomberg tab uses **desktop capture → review preview → save benchmark**. The web interface starts a bounded, attended run on the Bloomberg laptop after the operator confirms that the terminal is ready. A five-second countdown, progress status, Stop control and Esc kill-switch protect the desktop. Nothing is saved to SQLite until the operator reviews the captured values and applies the preview.
 
 The fallback for a different Bloomberg laptop is still **Download job → run the bot there → Import result**. Result folders use `RFQ_YYYY-MM-DD_NN_BBG_YYYYMMDDTHHMMSSMYT/result.json`; screenshots are not generated or imported. The old Desktop API and pasted BOP extraction endpoints are retired.

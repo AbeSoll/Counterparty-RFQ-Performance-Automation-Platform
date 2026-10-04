@@ -276,3 +276,38 @@ gates; a direct whole-period BOP must still represent its exact requested payoff
   fetch/review/apply/save/reload remained operational with exact source premiums.
 
 Stop after Phase 3. Live reconciliation/production activation remain pending.
+
+### Benchmark method selector — 4 October 2026
+
+Standard and Flexible now share one native radio selector with three choices:
+**Bloomberg API**, **Screen capture · This laptop**, and **Other laptop · Import**.
+Only the selected panel is visible; hidden controls are excluded from keyboard
+navigation. The initial default preserves screen capture; subsequent choices are
+remembered locally, including between RFQ types. If browser storage is denied,
+the selector still works.
+
+Method changes neither rebuild benchmark rows nor fetch, apply or save prices.
+The review table and single Save Benchmark remain available for all methods,
+including manual entry. Switching is locked during fetch, capture, import or
+save, keeping the active operation and Stop visible. Completion/error releases
+the lock; an uncertain capture failure stays locked until capture is stopped.
+Cloned Flexible controls, radio groups, panel IDs and label references are
+isolated from Standard controls. Existing backend validation, source evidence,
+revision tokens, precision and explicit-save contracts are unchanged.
+
+Deployment version is **2026.10.04.3** for both frontend and backend. Restart the
+backend and refresh the browser together. This UI change does not enable an
+unverified BOP configuration or replace live Bloomberg reconciliation.
+
+Verification: the affected benchmark/UI/HTTP gate passed **83 tests and 81
+subtests**. Browser checks use disposable SQLite and simulated API prices, not
+operational RFQs, live Bloomberg capture or workbook synchronization.
+
+The final full suite passed **1,003 tests and 590 subtests** with no failures.
+JavaScript syntax checks and `git diff --check` passed. Browser verification
+covered all three choices, keyboard arrows, draft retention, remembered choice
+across both schemas, Standard/Flexible reviewed save/reload, and light/dark
+layouts at 1366px and 760px. No page-level horizontal overflow or console errors.
+Regression tests cover unique clone-root IDs and selector unlock after save
+success/error. The disposable test server was stopped; operational data and the
+user's server were not modified by these checks.
