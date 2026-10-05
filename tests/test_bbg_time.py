@@ -33,6 +33,28 @@ class TestValuationTime(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'conflicts'):
             normalize_valuation_timestamp('2026-09-07T08:30:00Z', 'UTC', '2026-09-08')
 
+    def test_saved_option_hhmm_is_explicit_minute_clock_not_a_timestamp_guess(self):
+        for raw, clock in [('1521', '15:21'), (1521, '15:21'), ('300', '03:00'),
+                           ('0010', '00:10'), (10, '00:10'), (0, '00:00'), ('0000', '00:00')]:
+            with self.subTest(raw=raw):
+                self.assertEqual(normalize_valuation_timestamp(raw, 'Asia/Kuala_Lumpur',
+                                                               '2026-10-05', clock_format='HHMM'),
+                                 f'2026-10-05T{clock}:00+08:00')
+        self.assertEqual(normalize_valuation_timestamp('1521', 'UTC', '2026-10-05', clock_format='HHMM'),
+                         '2026-10-05T23:21:00+08:00')
+        with self.assertRaisesRegex(ValueError, 'source valuation date'):
+            normalize_valuation_timestamp('1521', 'MYT', clock_format='HHMM')
+        with self.assertRaisesRegex(ValueError, 'source valuation timezone'):
+            normalize_valuation_timestamp('1521', '', '2026-10-05', clock_format='HHMM')
+
+    def test_saved_option_hhmm_rejects_invalid_clocks_and_other_formats(self):
+        for raw in ('2400', '2360', '1261', '152100', '15:21', '-1', '1521.0',
+                    1521.0, True, False, None, ''):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                normalize_valuation_timestamp(raw, 'MYT', '2026-10-05', clock_format='HHMM')
+        with self.assertRaises(ValueError):
+            normalize_valuation_timestamp('1521', 'MYT', '2026-10-05', clock_format='guess')
+
     def test_api_clock_only_needs_actual_bloomberg_date_field(self):
         mapping = fixtures.TestBloombergMapping()
         fields = mapping.valid_fields()

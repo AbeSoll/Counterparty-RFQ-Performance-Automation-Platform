@@ -57,6 +57,8 @@ def validate_config(config):
             raise ValueError(f'Configure a live-verified Bloomberg {field} field.')
     if fields.get('valuation_date') and not re.fullmatch(r'[A-Za-z0-9_]+', fields['valuation_date']):
         raise ValueError('Invalid source valuation date field.')
+    if fields['valuation_at'].upper() == 'OPT_TRADE_TIME' and not fields.get('valuation_date'):
+        raise ValueError('OPT_TRADE_TIME is HHMM and requires an explicit source valuation date field.')
     mappings = config.get('mappings')
     if not isinstance(mappings, list) or not mappings:
         raise ValueError('Configure at least one exact BOP leg mapping.')
@@ -181,8 +183,12 @@ def _read_legs(session, config, mapping, leg, source_rows):
         if prices[side] < 0:
             raise ValueError(f'{security}: normalized leg premium is negative; verify its sign and units.')
         prices[side + '_swap'] = decimal_value(str(raw[fields['swap_ref']]), 'swap reference', positive=True)
+        saved_option_time = fields['valuation_at'].upper() == 'OPT_TRADE_TIME'
         source_stamp = normalize_valuation_timestamp(raw[fields['valuation_at']], config['valuation_timezone'],
-                                                     raw.get(fields.get('valuation_date')))
+                                                     raw.get(fields.get('valuation_date')),
+                                                     clock_format='HHMM' if saved_option_time else None)
+        if saved_option_time:
+            captured[side]['valuation_time_precision'] = 'minute'
         stamps.append(valuation_timestamp(source_stamp, session['date'], session.get('rfq_t')))
     if stamps[0] != stamps[1]:
         raise ValueError('Bought and sold leg source valuation times differ; refresh both legs together.')
@@ -246,6 +252,8 @@ def fetch_bop_benchmarks(session, config, client, selected=None):
                               retrieved_at=response.get('retrieved_at'), valuation_at=stamp,
                               request_id=response.get('request_id'), net_method='bought_put_minus_sold_put',
                               valuation_method=method, requested_label=item['label'])
+            if fields['valuation_at'].upper() == 'OPT_TRADE_TIME':
+                provenance['valuation_time_precision'] = 'minute'
             if aggregation:
                 provenance.update(monthly_values=monthly, aggregation=aggregation)
             benchmark = dict(source=SOURCE, validation_status='ready', valuation_at=stamp, provenance=provenance)

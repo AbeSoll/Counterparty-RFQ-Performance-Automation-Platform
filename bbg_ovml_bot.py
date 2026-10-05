@@ -263,6 +263,16 @@ def validate_required_coordinates(coords: Mapping[str, Any], *, save_deal: bool 
             "Uncalibrated required coordinate(s): " + ", ".join(missing)
             + ". Run 'python bbg_ovml_bot.py calibrate' again."
         )
+    seen = {}
+    for name in required:
+        pt = tuple(coords[name])
+        if pt in seen:
+            other = seen[pt]
+            raise JobValidationError(
+                f"Duplicate coordinate {list(pt)} between required fields '{other}' and '{name}'. "
+                "Each field must have a distinct screen position. Run 'python bbg_ovml_bot.py calibrate' again."
+            )
+        seen[pt] = name
 
 
 def calibrate(
@@ -306,13 +316,15 @@ def calibrate(
         try:
             skip_field = False
             while True:
-                pressed = keyboard.read_key(suppress=False)
-                if pressed == "esc":
+                event = keyboard.read_event(suppress=False)
+                if getattr(event, "event_type", None) != "down":
+                    continue
+                if event.name == "esc":
                     stopped = True
                     break
-                if pressed == "space":
+                if event.name == "space":
                     break
-                if pressed == "s":
+                if event.name == "s":
                     skip_field = True
                     break
             if stopped:
@@ -321,9 +333,17 @@ def calibrate(
                 print(f"  skipped ({label})")
                 continue
             x, y = pyautogui.position()
+            duplicate_with = [
+                k for k, v in coords.items()
+                if k != field_key and is_coordinate(v) and v == [x, y]
+            ]
             coords[field_key] = [x, y]
             print(f"  captured ({x}, {y})")
-            time.sleep(0.3)
+            if duplicate_with:
+                print(f"  [!] WARNING: ({x}, {y}) is identical to '{duplicate_with[0]}'. Please ensure you hover directly over '{label}'.")
+            while keyboard.is_pressed("space") or keyboard.is_pressed("s"):
+                time.sleep(0.05)
+            time.sleep(0.15)
         except KeyboardInterrupt:
             break
     _atomic_write_json(target_path, coords)
@@ -847,7 +867,11 @@ def _process_structure(
                 row["raw_values"]["initial_swap_price_value"] = initial_swap_raw
                 upper_input = extract_number(initial_swap_raw)
             if upper_input is None or upper_input <= 0:
-                raise CaptureError("Wtd Swap Price was missing; ATM strike could not be derived")
+                swap_coord = _coord(coords, "swap_price_value")
+                raise CaptureError(
+                    f"Wtd Swap Price was missing from clipboard at {swap_coord}; ATM strike could not be derived. "
+                    "Verify screen calibration for 'Market Data - Wtd Swap Price'."
+                )
         if lower_input is None:
             lower_input = upper_input - width_input
         if lower_input <= 0 or upper_input <= lower_input:
@@ -1109,7 +1133,16 @@ def run_job_file(
 ) -> Dict[str, Any]:
     job = load_job(path)
     coords = None if dry_run else load_coordinates(coords_path)
-    result = execute_job(job, job_path=path, coords=coords, dry_run=dry_run, output_root=output_root)
+    def _cli_progress(p: dict) -> None:
+        if 'completed' in p and 'total' in p:
+            current = p.get('structure', '')
+            status = f" -> {p['row_status']}" if 'row_status' in p else "..."
+            print(f"  [{p['completed']}/{p['total']}] {current}{status}", flush=True)
+
+    result = execute_job(
+        job, job_path=path, coords=coords, dry_run=dry_run, output_root=output_root,
+        progress=_cli_progress if not dry_run else None,
+    )
     _print_results(result)
     return result
 
@@ -1166,6 +1199,21 @@ def _status(coords_path: Optional[Path] = None) -> None:
             print("Uncalibrated capture fields: " + (", ".join(capture_missing) if capture_missing else "none"))
             print("Uncalibrated optional Save Deal fields: " + (", ".join(save_missing) if save_missing else "none"))
             print(f"Delivery field: {delivery_status}")
+            seen = {}
+            duplicates = []
+            for name in CAPTURE_COORD_LABELS:
+                val = coords.get(name)
+                if is_coordinate(val):
+                    pt = tuple(val)
+                    if pt in seen:
+                        duplicates.append((seen[pt], name, list(pt)))
+                    else:
+                        seen[pt] = name
+            if duplicates:
+                print("\n[!] WARNING: Duplicate coordinates detected in calibration:")
+                for first, second, pt in duplicates:
+                    print(f"    - '{first}' and '{second}' share {pt}")
+                print("    Re-run 'python bbg_ovml_bot.py calibrate' to fix.")
         except JobValidationError as exc:
             print(f"Coordinate error: {exc}")
 

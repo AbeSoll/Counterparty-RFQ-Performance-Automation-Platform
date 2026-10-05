@@ -2,14 +2,14 @@
   "schema_version": 1,
   "verified": false,
   "verification_note": "",
-  "premium_unit": "USD/bbl",
-  "valuation_timezone": "Asia/Kuala_Lumpur",
+  "premium_unit": "",
+  "valuation_timezone": "",
   "fields": {
     "premium": "FXOPT_PREMIUM",
-    "strike": "",
+    "strike": "FXOPT_STRIKE",
     "swap_ref": "FXOPT_FORWARD",
-    "valuation_at": "",
-    "valuation_date": ""
+    "valuation_at": "OPT_TRADE_TIME",
+    "valuation_date": "FXOPT_TRADE_DATE"
   },
   "mappings": [
     {

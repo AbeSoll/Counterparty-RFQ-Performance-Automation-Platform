@@ -51,9 +51,17 @@ def infer_response_datetime(session_date, blast_time, response_clock):
     return datetime.combine(base, response, MYT)
 
 
-def normalize_valuation_timestamp(raw, source_timezone, valuation_date=None):
+def normalize_valuation_timestamp(raw, source_timezone, valuation_date=None, *, clock_format=None):
     """Return a canonical ISO instant in MYT without guessing a date."""
-    text = str(raw or "").strip()
+    text = str(raw if raw is not None else "").strip()
+    if clock_format is not None:
+        # Saved Bloomberg option time is integer HHMM (300 = 03:00), not
+        # seconds or a date. Opt in by field; other sources stay strict.
+        if (clock_format != "HHMM" or isinstance(raw, bool)
+                or not isinstance(raw, (str, int)) or not re.fullmatch(r"[0-9]{1,4}", text)):
+            raise ValueError("Saved option valuation time must be integer HHMM (for example 1521 or 300).")
+        text = text.zfill(4)
+        text = f"{text[:2]}:{text[2:]}"
     if re.fullmatch(CLOCK, text):
         stamp = datetime.combine(
             _source_date(valuation_date), time.fromisoformat(text.replace("Z", "+00:00"))

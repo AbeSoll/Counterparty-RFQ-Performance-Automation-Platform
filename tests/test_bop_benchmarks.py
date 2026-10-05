@@ -87,7 +87,27 @@ def monthly_fixture(label="Q1'27", months=None, quantities=None):
     return session, config, client
 
 
+def saved_option_clock(config, client, *, clock='1521', source_date='2026-10-04'):
+    previous = config['fields']['valuation_at']
+    config['fields'].update(valuation_at='OPT_TRADE_TIME', valuation_date='FXOPT_TRADE_DATE')
+    for row in client.response['securities'].values():
+        row['fields'].pop(previous)
+        row['fields'].update(OPT_TRADE_TIME=clock, FXOPT_TRADE_DATE=source_date)
+
+
 class MonthlyBopTests(unittest.TestCase):
+    def test_hhmm_monthly_strip_retains_raw_clocks_and_minute_precision(self):
+        session, config, client = monthly_fixture()
+        saved_option_clock(config, client)
+        result = fetch_bop_benchmarks(session, config, client)
+        self.assertTrue(result['complete'], result)
+        row = result['benchmarks']['s1']
+        self.assertEqual(row['valuation_at'], '2026-10-04T15:21:00+08:00')
+        self.assertEqual(row['provenance']['valuation_time_precision'], 'minute')
+        for month in row['provenance']['monthly_values']:
+            self.assertEqual(month['raw_legs']['buy']['raw_values']['OPT_TRADE_TIME'], '1521')
+            self.assertEqual(month['raw_legs']['sell']['valuation_time_precision'], 'minute')
+
     def test_quarter_halves_calendar_and_cross_year_custom_schedules(self):
         for label in ("Q1'27", "Q2'27", "Q3'27", "Q4'27", "1H'27", "2H'27", "Cal'27"):
             with self.subTest(label=label):
@@ -250,6 +270,64 @@ class BopMappingTests(unittest.TestCase):
 
     def fetch(self):
         return fetch_bop_benchmarks(self.session, self.config, self.client)
+
+    def test_saved_option_hhmm_uses_source_date_and_retains_minute_precision(self):
+        saved_option_clock(self.config, self.client)
+        result = self.fetch()
+        self.assertTrue(result['complete'], result)
+        row = result['benchmarks']['s1']
+        self.assertEqual(row['valuation_at'], '2026-10-04T15:21:00+08:00')
+        self.assertEqual(row['net_premium'], NET)
+        self.assertEqual(row['provenance']['valuation_time_precision'], 'minute')
+        self.assertEqual(row['provenance']['raw_legs']['buy']['raw_values']['OPT_TRADE_TIME'], '1521')
+        self.assertEqual(row['provenance']['retrieved_at'], self.client.response['retrieved_at'])
+        self.assertIn('FXOPT_TRADE_DATE', self.client.calls[0][1])
+
+    def test_hhmm_missing_stale_invalid_or_unsynchronized_source_is_rejected(self):
+        saved_option_clock(self.config, self.client)
+        for field, value in [('OPT_TRADE_TIME', '1522'), ('OPT_TRADE_TIME', '2360'),
+                             ('OPT_TRADE_TIME', None), ('FXOPT_TRADE_DATE', None),
+                             ('FXOPT_TRADE_DATE', '2026-10-03'), ('FXOPT_TRADE_DATE', '2026-10-05')]:
+            with self.subTest(field=field, value=value):
+                client = deepcopy(self.client)
+                client.response['securities']['BOPJAN65 Comdty']['fields'][field] = value
+                result = fetch_bop_benchmarks(self.session, self.config, client)
+                self.assertFalse(result['complete'])
+                self.assertEqual(result['benchmarks'], {})
+        self.config['fields'].pop('valuation_date')
+        self.client.calls.clear()
+        with self.assertRaisesRegex(BenchmarkRequestError, 'explicit source valuation date'):
+            self.fetch()
+        self.assertEqual(self.client.calls, [])
+
+    def test_hhmm_midnight_source_date_and_precision_survive_both_save_contracts(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                session, config, client = fixture(legacy=legacy)
+                session['rfq_t'] = '23:50:00'
+                saved_option_clock(config, client, clock=10, source_date='2026-10-05')
+                result = fetch_bop_benchmarks(session, config, client)
+                self.assertTrue(result['complete'], result)
+                if legacy:
+                    saved = reviewed_benchmarks(result['benchmarks'], ['Jan27|-7'], {}, result['benchmarks'],
+                                                rfq_date=session['date'], blast_time=session['rfq_t'])['Jan27|-7']
+                else:
+                    saved = self.save_flexible(session, result)[0]
+                self.assertEqual(saved['valuation_at'], '2026-10-05T00:10:00+08:00')
+                evidence = saved['provenance'] if legacy else saved['provenance']['original_capture']['provenance']
+                self.assertEqual(evidence['valuation_time_precision'], 'minute')
+                self.assertEqual(evidence['raw_legs']['buy']['raw_values']['OPT_TRADE_TIME'], 10)
+
+    def test_example_uses_discovered_fields_but_cannot_enable_prices(self):
+        config = json.loads((ROOT / 'config/bloomberg-bop.example.json').read_text(encoding='utf-8'))
+        self.assertFalse(config['verified'])
+        self.assertEqual(config['fields']['valuation_at'], 'OPT_TRADE_TIME')
+        self.assertEqual(config['fields']['valuation_date'], 'FXOPT_TRADE_DATE')
+        self.assertEqual(config['fields']['strike'], 'FXOPT_STRIKE')
+        self.assertFalse(prepare_bop_request(self.session, config)['ready'])
+        with self.assertRaises(BenchmarkRequestError):
+            fetch_bop_benchmarks(self.session, config, self.client)
+        self.assertEqual(self.client.calls, [])
 
     def test_exact_signed_legs_source_evidence_and_full_precision(self):
         result = self.fetch()
@@ -439,6 +517,31 @@ class BopHTTPTests(unittest.TestCase):
         status, _ = self.request('/api/bbg-benchmark', benchmarks=values)
         self.assertEqual(status, 200)
         self.assertEqual(self.manager.load_session(session['session_id'])['session']['benchmarks'][0]['provenance'], stored['provenance'])
+
+    def test_hhmm_preview_save_reload_retains_source_date_and_precision_in_both_schemas(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                session, self.config, self.client = fixture(legacy=legacy)
+                session['session_id'] = '20261004-02' if legacy else '20261004-01'
+                session['exercise_sequence'] = 2 if legacy else 1
+                saved_option_clock(self.config, self.client)
+                self.activate(session)
+                before = self.context()
+                status, preview = self.request(action='fetch')
+                self.assertEqual(status, 200, preview)
+                self.assertEqual(before, self.context())
+                values = preview['benchmarks'] if legacy else [
+                    dict(structure_id=k, valuation_at=q['valuation_at'], **{f: q[f] for f in PRICE_FIELDS})
+                    for k, q in preview['benchmarks'].items()]
+                status, result = self.request('/api/bbg-benchmark', preview_id=preview['preview_id'], benchmarks=values)
+                self.assertEqual(status, 200, result)
+                stored = self.manager.load_session(session['session_id'])['session']
+                row = stored['bbg_benchmarks']['Jan27|-7'] if legacy else stored['benchmarks'][0]
+                evidence = row['provenance'] if legacy else row['provenance']['original_capture']['provenance']
+                self.assertEqual(row['source'], 'BOP_API')
+                self.assertEqual(row['valuation_at'], '2026-10-04T15:21:00+08:00')
+                self.assertEqual(evidence['valuation_time_precision'], 'minute')
+                self.assertEqual(evidence['raw_legs']['sell']['raw_values']['FXOPT_TRADE_DATE'], '2026-10-04')
 
     def test_incomplete_monthly_preview_never_changes_existing_benchmarks(self):
         session, self.config, self.client = monthly_fixture()

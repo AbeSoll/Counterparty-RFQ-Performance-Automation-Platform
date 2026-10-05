@@ -46,6 +46,90 @@ def _require_formula(sheet, address, *expected):
         raise ValueError(f"Option Refresh!{address}: unsupported formula; check the template layout.")
 
 
+def _comparison_report(path, sheet, values, month, legs, swap_cell, swap_display,
+                       net_cell, calculated_cell, warnings):
+    addresses = [swap_cell, *(leg["raw_premium_cell"] for leg in legs),
+                 swap_display, *(leg["display_cell"] for leg in legs), net_cell, calculated_cell]
+    snapshots = {cell: json_value(values[cell].value) for cell in addresses}
+    if any(_number(values[cell].value) is None for cell in addresses[:-1]):
+        warnings.append("Saved Excel price caches include missing/error values; refresh and save on the Bloomberg laptop for comparison.")
+    return {"generated_at": datetime.now(timezone.utc).isoformat(),
+            "workbook": str(path), "sheet": sheet.title, "month": month,
+            "legs": legs, "fields": ["FXOPT_PREMIUM", "FXOPT_FORWARD"],
+            "swap_cell": swap_cell, "swap_display_cell": swap_display, "net_cell": net_cell,
+            "excel_formulas": {cell: getattr(sheet[cell].value, "text", sheet[cell].value)
+                               for cell in addresses}, "excel_cached_values": snapshots,
+            "excel_calculated_at": snapshots[calculated_cell], "source_valuation_at": None,
+            "request_prepared": True, "request_complete": False,
+            "mapping_verified": False, "ready_to_save": False,
+            "warnings": [*warnings, "Excel NOW() is calculation time; BOP terms, premium units, sign and valuation time still require verification."],
+            "errors": []}
+
+
+def _prepare_current_layout(path, sheet, values, month, strikes):
+    """Inspect the C2/D2, AH:AK source layout; never guess moved formulas."""
+    months = [r for r in range(5, 17)
+              if isinstance(sheet.cell(r, 2).value, (date, datetime))
+              and sheet.cell(r, 2).value.strftime("%Y-%m") == month]
+    if len(months) != 1:
+        raise ValueError(f"Expected exactly one source row for {month} in B5:B16.")
+    row, columns = months[0], []
+    for strike in strikes:
+        matches = [c for c in range(4, 8) if _number(sheet.cell(4, c).value) == strike]
+        if len(matches) != 1:
+            raise ValueError(f"Strike {strike} must appear exactly once in D4:G4.")
+        columns.append(matches[0])
+    if columns[0] != 4 or columns[1] not in (5, 6):
+        raise ValueError("This layout supports the displayed spreads buying D4 and selling E4 or F4.")
+    output_row = row + 1
+    if (sheet[f"I{output_row}"].value != sheet[f"B{row}"].value
+            or sheet[f"AG{row}"].value != sheet[f"B{row}"].value):
+        raise ValueError("Source month and displayed month differ; check the template layout.")
+    legs, warnings = [], []
+    for role, strike, col in zip(("buy", "sell"), strikes, columns):
+        raw_col = get_column_letter(col)
+        source_col = get_column_letter(col + 30)
+        source_cell, security_cell = f"{source_col}{row}", f"{source_col}{row + 14}"
+        identifier = str(sheet[source_cell].value or "").strip().upper()
+        if not re.fullmatch(r"BOP[A-Z0-9]+", identifier):
+            raise ValueError(f"{source_cell} must contain a BOP identifier, not a formula or empty cell.")
+        if _number(sheet[f"{source_col}4"].value) != strike:
+            raise ValueError(f"Strike headers disagree at {source_cell}.")
+        _require_formula(sheet, security_cell, f'={source_cell}&"COMDTY"')
+        raw_cell = f"{raw_col}{row}"
+        _require_formula(sheet, raw_cell, f"=_XLL.BDP({security_cell},D2)",
+                         f"=BDP({security_cell},D2)")
+        display_col = {4: "N", 5: "P", 6: "Q"}[col]
+        display_cell = f"{display_col}{output_row}"
+        _require_formula(sheet, f"{display_col}5", f"={raw_col}4")
+        formula = _formula(sheet[display_cell])
+        if formula not in (f"={raw_cell}", f"=-{raw_cell}"):
+            raise ValueError(f"{display_cell}: unsupported leg sign formula.")
+        duplicates = [f"{get_column_letter(c)}{r}" for r in range(5, 17)
+                      for c in range(34, 38)
+                      if str(sheet.cell(r, c).value or "").strip().upper() == identifier]
+        if len(duplicates) > 1:
+            warnings.append(f"{identifier} is reused in {', '.join(duplicates)}; verify its delivery terms.")
+        legs.append({"role": role, "strike": str(strike), "security": identifier + " Comdty",
+                     "identifier_cell": source_cell, "security_cell": security_cell,
+                     "raw_premium_cell": raw_cell, "display_cell": display_cell,
+                     "display_multiplier": -1 if formula.startswith("=-") else 1})
+    if legs[0]["security"] == legs[1]["security"]:
+        raise ValueError("Different strikes cannot use the same BOP identifier.")
+    swap_cell, swap_display = f"C{row}", f"J{output_row}"
+    _require_formula(sheet, swap_cell, f"=_XLL.BDP({legs[0]['security_cell']},C2)",
+                     f"=BDP({legs[0]['security_cell']},C2)")
+    _require_formula(sheet, swap_display, f"={swap_cell}")
+    net_col = {5: "U", 6: "T"}[columns[1]]
+    net_cell = f"{net_col}{output_row}"
+    sell_display_col = {5: "P", 6: "Q"}[columns[1]]
+    _require_formula(sheet, f"{net_col}5", f'=N5&"-"&{sell_display_col}5')
+    _require_formula(sheet, net_cell, f"={legs[0]['display_cell']}-{legs[1]['display_cell']}")
+    _require_formula(sheet, "E3", "=NOW()")
+    return _comparison_report(path, sheet, values, month, legs, swap_cell, swap_display,
+                              net_cell, "E3", warnings)
+
+
 def prepare_excel_check(workbook_path, month="2027-01", buy_strike="72", sell_strike="65"):
     """Resolve identifiers and formulas locally without refreshing the workbook."""
     if not re.fullmatch(r"\d{4}-(?:0[1-9]|1[0-2])", month):
@@ -61,8 +145,12 @@ def prepare_excel_check(workbook_path, month="2027-01", buy_strike="72", sell_st
         if "Option Refresh" not in workbook.sheetnames:
             raise ValueError("Workbook has no Option Refresh sheet.")
         sheet, values = workbook["Option Refresh"], cached["Option Refresh"]
+        if sheet["C2"].value == "FXOPT_FORWARD" and sheet["D2"].value == "FXOPT_PREMIUM":
+            if sheet["I2"].value == "FXOPT_FORWARD" and sheet["J2"].value == "FXOPT_PREMIUM":
+                raise ValueError("Ambiguous Option Refresh layout: both C2/D2 and I2/J2 contain field headers.")
+            return _prepare_current_layout(path, sheet, values, month, strikes)
         if sheet["I2"].value != "FXOPT_FORWARD" or sheet["J2"].value != "FXOPT_PREMIUM":
-            raise ValueError("Expected FXOPT_FORWARD and FXOPT_PREMIUM fields in I2/J2.")
+            raise ValueError("Expected FXOPT_FORWARD and FXOPT_PREMIUM fields in C2/D2 or I2/J2.")
         months = [row for row in range(5, 17)
                   if isinstance(sheet.cell(row, 2).value, (date, datetime))
                   and sheet.cell(row, 2).value.strftime("%Y-%m") == month]
@@ -119,22 +207,8 @@ def prepare_excel_check(workbook_path, month="2027-01", buy_strike="72", sell_st
         _require_formula(sheet, swap_display, f"={swap_cell}")
         net_cell = f"{get_column_letter(columns[1] + 17)}{output_row}"
         _require_formula(sheet, net_cell, f"={legs[0]['display_cell']}-{legs[1]['display_cell']}")
-        addresses = [swap_cell, *(leg["raw_premium_cell"] for leg in legs),
-                     swap_display, *(leg["display_cell"] for leg in legs), net_cell, "K3"]
-        snapshots = {cell: json_value(values[cell].value) for cell in addresses}
-        if any(_number(values[cell].value) is None for cell in addresses[:-1]):
-            warnings.append("Saved Excel price caches include missing/error values; refresh and save on the Bloomberg laptop for comparison.")
-        return {"generated_at": datetime.now(timezone.utc).isoformat(),
-                "workbook": str(path), "sheet": sheet.title, "month": month,
-                "legs": legs, "fields": ["FXOPT_PREMIUM", "FXOPT_FORWARD"],
-                "swap_cell": swap_cell, "swap_display_cell": swap_display, "net_cell": net_cell,
-                "excel_formulas": {cell: getattr(sheet[cell].value, "text", sheet[cell].value)
-                                   for cell in addresses}, "excel_cached_values": snapshots,
-                "excel_calculated_at": snapshots["K3"], "source_valuation_at": None,
-                "request_prepared": True, "request_complete": False,
-                "mapping_verified": False, "ready_to_save": False,
-                "warnings": [*warnings, "Excel NOW() is calculation time; BOP terms, premium units, sign and valuation time still require verification."],
-                "errors": []}
+        return _comparison_report(path, sheet, values, month, legs, swap_cell, swap_display,
+                                  net_cell, "K3", warnings)
     finally:
         workbook.close()
         if cached is not None:

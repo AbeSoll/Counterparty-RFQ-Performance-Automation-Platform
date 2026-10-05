@@ -37,7 +37,7 @@ Cached `#NAME?`, missing values and legitimate numeric zero remain distinct.
 Neither `request_complete` nor agreement with cached values verifies valuation
 terms or authorizes a benchmark save. `ready_to_save` remains false in this phase.
 
-For the supplied Jan 2027 template:
+For the earlier Jan 2027 template (field headers I2/J2):
 
 | Value | BOP / field | Excel cells |
 | --- | --- | --- |
@@ -53,6 +53,25 @@ decimal strings. A layout or formula change fails explicitly instead of guessing
 This template only contains spread output formulas buying the first strike in
 C4; a different bought strike requires a separately verified mapping.
 
+The updated `FO Daily Update Template (1).xlsx` layout uses field headers C2/D2.
+The checker also recognizes this layout, checking the source month, strike
+headers, BDP formulas, leg signs and displayed spread formula before preparing
+the request. It supports the displayed 72/65 and 72/62 monthly spreads; it does
+not infer uninspected formulas for the separate 79/69 or 87/77 blocks.
+
+| Value | Updated January cells |
+| --- | --- |
+| Bought 72 put | AH5 identifier → AH19 security → D5 raw premium → N6 displayed buy |
+| Sold 65 put | AI5 identifier → AI19 security → E5 raw premium → P6 = −E5 |
+| Swap reference | C5; J6 = C5 |
+| Displayed 72/65 spread | U6 = N6 − P6 |
+| Displayed 72/62 spread | AJ5 identifier; F5 raw sell; Q6 = −F5; T6 = N6 − Q6 |
+
+E3 `NOW()` is calculation time only. The source workbook is never saved or
+modified. Reused BOP identifiers produce a warning, not an automatic correction.
+In the supplied updated workbook, AJ11/AJ12 reuse a lower-62 identifier for July
+and August. Verify those BOP delivery terms before activating those mappings.
+
 Confirm all of the following from one live run before proceeding:
 
 - The BOP identifiers resolve to the requested Brent APO monthly schedule,
@@ -65,9 +84,11 @@ Confirm all of the following from one live run before proceeding:
   K3 `NOW()` is Excel calculation time, and `retrieved_at` is API retrieval time.
   Neither is automatically the source valuation time.
 
-Current local evidence: Jan 2027 IDs were resolved from the supplied workbook.
-The workbook's saved price caches are `#NAME?`; the Python runtime used for this
-check has no `blpapi`. Live prices and entitlements remain unverified.
+Earlier workbook evidence included `#NAME?` price caches. The updated workbook
+has numeric caches, but a saved cache alone does not verify the current API
+valuation. The user's 5 October live diagnostics resolve both January BOP legs
+and return premiums, strikes and forwards. Local tests here use simulated API
+responses; no live Bloomberg connection is available on this development laptop.
 
 ## Phase 2: RFQ mapping and capture preview
 
@@ -102,15 +123,63 @@ snapshot of the mapping in its SQLite revision evidence.
 Set these fields using **live-verified** Bloomberg field definitions:
 
 - `fields.premium`, `fields.strike`, `fields.swap_ref`, `fields.valuation_at`.
-  The example premium/forward names come from Excel; strike and valuation-time
-  fields are intentionally blank. A clock-only source also needs
-  `fields.valuation_date`. Do not substitute Excel `NOW()` or retrieval time.
+  The example now contains the field names returned by the user's 5 October
+  discovery report: `FXOPT_PREMIUM`, `FXOPT_STRIKE`, `FXOPT_FORWARD`,
+  `OPT_TRADE_TIME`, and `FXOPT_TRADE_DATE`. Successful field discovery is not
+  verification of their units, source timezone or the exact requested payoff.
+  Do not substitute Excel `NOW()` or retrieval time.
 - `premium_unit: "USD/bbl"`, source `valuation_timezone`, `verified: true` and
   a meaningful `verification_note` **only after** live reconciliation.
 - Each mapping: exact delivery months, monthly quantities where supplied,
   bought/sold strikes, product/unit, quote basis and settlement convention,
   saved bought/sold BOP identifiers, and independently verified +1/−1 premium
   multipliers. The example sold-leg −1 follows Excel but is not live-verified.
+
+### Saved option time and activation checklist — 5 October 2026
+
+Bloomberg FieldInfo describes `OPT_TRADE_TIME` as the saved option's valuation
+time, expressed as integer HHMM. The supplied response `"1521"` means 15:21;
+`300` means 03:00 and `0` means midnight. This interpretation is enabled only
+for that mapped field. Other timestamp sources retain their existing parsing.
+The paired `FXOPT_TRADE_DATE` supplies the saved option valuation date.
+
+Both legs must provide the date and clock, a configured source timezone, and
+the same source instant. The normal RFQ date/overnight checks still apply.
+No missing date is replaced with today or the RFQ date. Canonical ISO timestamps
+include `:00` seconds for storage, while raw HHMM and
+`valuation_time_precision: "minute"` remain in provenance. Seconds are not
+independently supplied by this source. `retrieved_at` remains separate.
+
+The discovery report rejects `FXOPT_VALUATION_TIME` as an invalid field. Do not
+use it for this BOP mapping. FieldInfo describes `FXOPT_PREMIUM` as a nominal
+premium in the price currency, calculated from price and notional. Confirm the
+actual BOP terms and returned unit against Terminal/Excel before treating it as
+USD/bbl. Do not automatically divide by the RFQ quantity.
+
+Next steps on the Bloomberg laptop:
+
+1. Copy the updated code and refresh/save a local workbook copy, then close it
+   if Excel/OneDrive denies file access. Run `--excel-check ... --live` again.
+2. Compare both leg values/signs, strikes, swap, units, notional and delivery
+   terms against the same Terminal valuation. Small changes between requests
+   do not prove a calculation error or exact parity.
+3. Confirm the timezone of `OPT_TRADE_TIME`; proximity to retrieval time alone
+   is insufficient. Read both `OPT_TRADE_TIME` and `FXOPT_TRADE_DATE` live.
+4. Copy the example to the ignored `config/bloomberg-bop.json`. Remove the
+   unfinished Q1 example for the initial January-only test. Populate
+   `premium_unit`, `valuation_timezone` and `verification_note` from verified
+   evidence, and only then change `verified` to true. The checked-in example
+   keeps unit/timezone blank and `verified: false`.
+5. Use a test RFQ with the actual source valuation date and matching January
+   72/65 economics. Check setup, fetch that one structure, review, save, and
+   reload. Add further verified monthly mappings afterwards. Fixed strikes
+   still cannot stand in for Standard ATM, or for an unconfirmed period payoff.
+
+`--excel-check` remains diagnostic: `ready_to_save: false` is expected even
+after a successful comparison. `--status` reports the older generic
+`config/bloomberg.json` field-map defaults; it does not activate the direct BOP
+mapping. Use the Bloomberg API panel's **Check setup** for
+`config/bloomberg-bop.json` once the live verification above is complete.
 
 Mapping labels and structure IDs do not establish economic equivalence. Mapping
 uses the requested months, quantities, strikes and conventions; duplicate
@@ -311,3 +380,21 @@ layouts at 1366px and 760px. No page-level horizontal overflow or console errors
 Regression tests cover unique clone-root IDs and selector unlock after save
 success/error. The disposable test server was stopped; operational data and the
 user's server were not modified by these checks.
+
+### Updated Excel layout and saved-option time verification — 5 October 2026
+
+- Final full `pytest -q`: **1,018 tests and 657 subtests passed**, no failures.
+- Focused Excel/time/BOP/architecture gate: **66 tests and 134 subtests passed**.
+- The actual supplied updated workbook prepared all 24 requested diagnostic
+  combinations (January–December 2027, 72/65 and 72/62). Its SHA256 checksum
+  was unchanged after checking. The July/August lower-62 duplicate warning
+  remains visible; no workbook identifier was changed.
+- Regression coverage includes the old layout, explicit formula/month/header
+  checks, signed exact arithmetic, integer/string HHMM including midnight,
+  missing source dates/timezones, stale or mixed source times, monthly strips,
+  and reviewed HTTP save/reload in both Standard and Flexible schemas.
+- `git diff --check` passed. API tests used synthetic responses and temporary
+  databases. No live Terminal request, active mapping file, unit conversion,
+  workbook rewrite or operational RFQ update was performed by this patch.
+
+Live unit, timezone and economic-term verification still gate activation.

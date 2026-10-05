@@ -67,6 +67,93 @@ class ExcelCheckTests(unittest.TestCase):
         book.save(self.path)
         book.close()
 
+    def current_layout(self):
+        book = Workbook()
+        sheet = book.active
+        sheet.title = "Option Refresh"
+        sheet["C2"], sheet["D2"], sheet["E3"] = "FXOPT_FORWARD", "FXOPT_PREMIUM", "=NOW()"
+        for raw, source, strike in zip("DEFG", ("AH", "AI", "AJ", "AK"), (72, 65, 62, 59)):
+            sheet[f"{raw}4"] = sheet[f"{source}4"] = strike
+        for raw, display in zip("DEF", "NPQ"):
+            sheet[f"{display}5"] = f"={raw}4"
+        sheet["T5"], sheet["U5"] = '=N5&"-"&Q5', '=N5&"-"&P5'
+        for month in range(1, 13):
+            row, output = month + 4, month + 5
+            sheet[f"B{row}"] = sheet[f"AG{row}"] = sheet[f"I{output}"] = datetime(2027, month, 1)
+            for raw, source, strike in zip("DEFG", ("AH", "AI", "AJ", "AK"), (72, 65, 62, 59)):
+                sheet[f"{source}{row}"] = f"BOPM{month:02d}K{strike}"
+                sheet[f"{source}{row + 14}"] = f'={source}{row}&" Comdty"'
+                sheet[f"{raw}{row}"] = f"=_xll.BDP({source}{row + 14},$D$2)"
+            sheet[f"C{row}"] = f"=_xll.BDP(AH{row + 14},$C$2)"
+            sheet[f"J{output}"] = f"=C{row}"
+            for raw, display in zip("DEF", "NPQ"):
+                sheet[f"{display}{output}"] = f"={'' if display == 'N' else '-'}{raw}{row}"
+            sheet[f"T{output}"], sheet[f"U{output}"] = f"=N{output}-Q{output}", f"=N{output}-P{output}"
+        book.save(self.path)
+        book.close()
+
+    def test_current_layout_resolves_ids_signs_and_keeps_workbook_unchanged(self):
+        self.current_layout()
+        before = self.path.read_bytes()
+        report = self.prepare()
+        self.assertEqual(self.path.read_bytes(), before)
+        self.assertEqual([r['identifier_cell'] for r in report['legs']], ['AH5', 'AI5'])
+        self.assertEqual([r['security_cell'] for r in report['legs']], ['AH19', 'AI19'])
+        self.assertEqual([r['raw_premium_cell'] for r in report['legs']], ['D5', 'E5'])
+        self.assertEqual([r['display_multiplier'] for r in report['legs']], [1, -1])
+        self.assertEqual(report['swap_cell'], 'C5')
+        self.assertEqual(report['swap_display_cell'], 'J6')
+        self.assertEqual(report['excel_formulas']['E3'], '=NOW()')
+        result = fetch_excel_check(report, self.provider(report))
+        self.assertEqual(result['excel_formula_results']['U6'], '0.861345678901234567890123456789')
+        self.assertFalse(result['ready_to_save'])
+        self.assertFalse(result['mapping_verified'])
+        self.assertIsNone(result['source_valuation_at'])
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_current_layout_resolves_both_spreads_for_every_month(self):
+        self.current_layout()
+        for month in range(1, 13):
+            for strike, net, display in ((65, 'U', 'P'), (62, 'T', 'Q')):
+                with self.subTest(month=month, strike=strike):
+                    report = prepare_excel_check(self.path, f'2027-{month:02d}', '72', str(strike))
+                    self.assertEqual(report['net_cell'], f'{net}{month + 5}')
+                    self.assertEqual(report['legs'][1]['display_cell'], f'{display}{month + 5}')
+                    result = fetch_excel_check(report, self.provider(report, buy='1.48', sell='0.62'))
+                    self.assertEqual(result['excel_formula_results'][report['net_cell']], '2.10')
+
+    def test_current_layout_rejects_moved_mismatched_or_ambiguous_formulas(self):
+        for cell, value in [('C2', 'UNKNOWN'), ('AH4', 73), ('N5', '=E4'),
+                            ('U5', '=N5&"-"&Q5'), ('E5', '=_xll.BDP(AH19,$D$2)'),
+                            ('AI19', '=AH5&" Comdty"'), ('P6', '=E5+1'),
+                            ('U6', '=N6+P6'), ('C5', '=_xll.BDP(AI19,$C$2)'),
+                            ('J6', '=D5'), ('E3', '=TODAY()'),
+                            ('AG5', datetime(2027, 2, 1)), ('I6', datetime(2027, 2, 1)),
+                            ('AI5', 'BOPM01K72')]:
+            with self.subTest(cell=cell):
+                self.current_layout()
+                self.mutate(lambda s: setattr(s[cell], 'value', value))
+                with self.assertRaises(ValueError):
+                    self.prepare()
+        self.current_layout()
+        self.mutate(lambda s: (setattr(s['I2'], 'value', 'FXOPT_FORWARD'),
+                               setattr(s['J2'], 'value', 'FXOPT_PREMIUM')))
+        with self.assertRaisesRegex(ValueError, 'Ambiguous'):
+            self.prepare()
+
+    def test_current_layout_warns_on_reused_monthly_ids_without_fixing_them(self):
+        self.current_layout()
+        self.mutate(lambda s: setattr(s['AJ12'], 'value', s['AJ11'].value))
+        report = prepare_excel_check(self.path, '2027-07', '72', '62')
+        self.assertIn('AJ11, AJ12', ' '.join(report['warnings']))
+        self.assertFalse(report['mapping_verified'])
+        self.assertEqual(report['legs'][1]['security'], 'BOPM07K62 Comdty')
+
+    def test_current_layout_rejects_uninspected_spread_outputs(self):
+        self.current_layout()
+        with self.assertRaisesRegex(ValueError, 'displayed spreads'):
+            prepare_excel_check(self.path, '2027-01', '72', '59')
+
     def test_prepare_resolves_actual_ids_and_does_not_change_workbook(self):
         before = self.path.read_bytes()
         report = self.prepare()

@@ -583,5 +583,27 @@ class ClipboardFreshnessTests(unittest.TestCase):
                 controller.copy_field([10, 20])
 
 
+
+
+class DuplicateCoordinateTests(unittest.TestCase):
+    def test_validate_required_coordinates_rejects_duplicates(self):
+        coords = coordinates()
+        coords["swap_price_value"] = coords["avg_price_premium"]
+        with self.assertRaisesRegex(bot.JobValidationError, "Duplicate coordinate.*between required fields"):
+            bot.validate_required_coordinates(coords)
+
+    def test_status_reports_duplicate_coordinates(self):
+        coords = coordinates()
+        coords["strip_period_count"] = coords["strip_date_start"]
+        with tempfile.TemporaryDirectory() as temporary:
+            coords_file = Path(temporary) / "ovml_coords.json"
+            coords_file.write_text(json.dumps(dict(schema_version=4, **coords)), encoding="utf-8")
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                bot._status(coords_path=coords_file)
+            output = buf.getvalue()
+            self.assertIn("Duplicate coordinates detected", output)
+            self.assertIn("'strip_date_start' and 'strip_period_count'", output)
+
 if __name__ == "__main__":
     unittest.main()
