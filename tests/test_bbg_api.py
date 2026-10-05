@@ -319,6 +319,19 @@ class TestBloombergMapping(unittest.TestCase):
                        {"overrides": {"X": float("inf")}}):
             self.assertTrue(load_bloomberg_config(config)[1])
 
+    def test_batch_timeout_settings_load_without_changing_mapping_verification(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / 'bloomberg.json'
+            path.write_text(json.dumps({'request_timeout_ms': 60000, 'total_timeout_ms': 90000}), encoding='utf-8')
+            with patch.dict(os.environ, {'RFQ_BLOOMBERG_CONFIG': str(path)}):
+                config, errors = load_bloomberg_config()
+        self.assertEqual(errors, [])
+        self.assertEqual(config['request_timeout_ms'], 60000)
+        self.assertEqual(config['total_timeout_ms'], 90000)
+        self.assertEqual(config['host'], '127.0.0.1')
+        self.assertFalse(config['verified'])
+        self.assertEqual(config['field_map'], DEFAULT_CONFIG['field_map'])
+
 
 class TestBloombergPasteRegressions(unittest.TestCase):
     def setUp(self):

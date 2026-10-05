@@ -367,6 +367,30 @@ class BopMappingTests(unittest.TestCase):
             with self.subTest(keys=keys), self.assertRaises(BenchmarkRequestError):
                 prepare_bop_request(self.session, self.config, keys)
 
+    def test_mapped_batch_in_mixed_month_and_whole_period_scope_is_explicit(self):
+        self.session['requested_structures'].append(dict(structure_id='s2', period_id='jan', buy_put_strike='87', sell_put_strike='77'))
+        self.config['mappings'].append(dict(self.config['mappings'][0], buy_put_strike='87', sell_put_strike='77',
+            buy_bop_id='BOPJAN87', sell_bop_id='BOPJAN77'))
+        for side, strike in (('72', '87'), ('65', '77')):
+            row = deepcopy(self.client.response['securities']['BOPJAN' + side + ' Comdty'])
+            row['fields']['TEST_STRIKE'] = strike
+            self.client.response['securities']['BOPJAN' + strike + ' Comdty'] = row
+        self.session['delivery_periods'].append(dict(period_id='q1', label="Q1'27",
+            delivery_months=['2027-01','2027-02','2027-03'], monthly_quantities_bbl=['500000'] * 3))
+        self.session['requested_structures'].append(dict(structure_id='whole-q1', period_id='q1',
+            buy_put_strike='72', sell_put_strike='65', quote_basis='WHOLE_PERIOD_APO', settlement_convention='SINGLE_PERIOD'))
+        before = deepcopy(self.session)
+        with self.assertRaisesRegex(BenchmarkRequestError, 'No exact mapping'):
+            fetch_bop_benchmarks(self.session, self.config, self.client)
+        self.assertEqual(self.client.calls, [])
+        result = fetch_bop_benchmarks(self.session, self.config, self.client, ['s1','s2'])
+        self.assertTrue(result['complete'], result)
+        self.assertEqual(set(result['benchmarks']), {'s1','s2'})
+        self.assertEqual(result['count'], 2)
+        self.assertEqual(len(self.client.calls), 1)
+        self.assertEqual(len(self.client.calls[0][0]), 4)
+        self.assertEqual(self.session, before)
+
     def test_source_errors_times_strikes_signs_and_partial_results_fail_closed(self):
         for field, value in [('TEST_TIME', '16:30:00'), ('TEST_TIME', '2026-10-03T16:30:00+08:00'),
                              ('TEST_TIME', '2026-10-04T16:31:00+08:00'), ('TEST_PREMIUM', '0.621'),
@@ -379,6 +403,40 @@ class BopMappingTests(unittest.TestCase):
         for change in [dict(complete=False), dict(response_received=False), dict(errors=['entitlement denied']), dict(securities={})]:
             client = deepcopy(self.client); client.response.update(change)
             self.assertFalse(fetch_bop_benchmarks(self.session, self.config, client)['complete'])
+
+    def test_timeout_reports_transport_error_without_cascading_missing_leg_errors(self):
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                session, config, client = fixture(legacy=legacy)
+                session_before = deepcopy(session)
+                client.response.update(complete=False, response_received=False, securities={},
+                    errors=['Bloomberg reference-data request timed out.'])
+                with patch('rfq_platform.application.bop_benchmarks._read_legs') as read_legs:
+                    result = fetch_bop_benchmarks(session, config, client)
+                read_legs.assert_not_called()
+                self.assertEqual(result['errors'], ['Bloomberg reference-data request timed out.',
+                    'Bloomberg request did not complete. No prices were applied.'])
+                self.assertFalse(result['success'])
+                self.assertFalse(result['complete'])
+                self.assertEqual(result['benchmarks'], {})
+                self.assertEqual(result['count'], 0)
+                self.assertEqual(session, session_before)
+
+    def test_partial_transport_failure_keeps_errors_and_warnings_but_stages_nothing(self):
+        for complete, received in ((False, False), (False, True), (True, False)):
+            with self.subTest(complete=complete, response_received=received):
+                session, config, client = fixture()
+                client.response.update(complete=complete, response_received=received,
+                    errors=['Bloomberg connection interrupted.'], warnings=['Partial response received.'])
+                with patch('rfq_platform.application.bop_benchmarks._read_legs') as read_legs:
+                    result = fetch_bop_benchmarks(session, config, client)
+                read_legs.assert_not_called()
+                self.assertEqual(result['errors'][0], 'Bloomberg connection interrupted.')
+                self.assertEqual(result['warnings'], ['Partial response received.'])
+                self.assertFalse(result['complete'])
+                self.assertEqual(result['benchmarks'], {})
+                self.assertEqual(result['count'], 0)
+                self.assertEqual(session['benchmarks'], [])
 
     def test_zero_and_separate_source_date_are_not_missing_values(self):
         self.config['fields']['valuation_date'] = 'TEST_DATE'
@@ -593,6 +651,41 @@ class BopFrontendTests(unittest.TestCase):
     def run_js(self, script):
         result = subprocess.run([shutil.which('node'), '-e', "const assert = require('assert'); const b = require('./web/bloomberg.js'); const api = require('./web/bop_benchmarks.js');\n" + script], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_scope_choices_keep_all_requested_distinct_from_explicit_mapped_subset(self):
+        self.run_js("""
+const plan={rows:[{key:'jan',label:'Jan27 · 72/65',mapping:{}},
+ {key:'feb',label:'Feb27 · 72/65',mapping:{}},
+ {key:'q1',label:'Q1 <test>',mapping:null}]}, before=JSON.stringify(plan);
+assert.deepEqual(api.scopeKeys(plan,'__all__'),['jan','feb','q1']);
+assert.deepEqual(api.scopeKeys(plan,'__mapped__'),['jan','feb']);
+assert.deepEqual(api.scopeKeys(plan,'jan'),['jan']);
+assert.deepEqual(api.scopeKeys(null,'__mapped__'),[]);
+assert.deepEqual(api.scopeKeys(plan,''),[]);
+const html=api.scopeOptionsHTML(plan);
+assert(html.indexOf('All requested structures')<html.indexOf('All mapped structures (2/3)'));
+assert(html.includes('value="q1" disabled')); assert(html.includes('Q1 &lt;test&gt;'));
+assert(!api.scopeOptionsHTML({rows:plan.rows.slice(0,2)}).includes('__mapped__'));
+assert(!api.scopeOptionsHTML({rows:[plan.rows[2]]}).includes('__mapped__'));
+assert.equal(JSON.stringify(plan),before);
+""")
+
+    def test_mapped_scope_fetch_sends_only_explicit_mapped_keys_without_saving(self):
+        self.run_js("""
+(async () => {
+ const plan={rows:[{key:'jan',mapping:{}},{key:'feb',mapping:{}},{key:'q1',mapping:null}]};
+ const context={session_id:'a',expected_revision_id:'r1',expected_row_version:1}, calls=[];
+ let staged;
+ const response={context,complete:true,preview_id:'preview',benchmarks:{jan:{net_premium:'1.00'},feb:{net_premium:'1.10'}}};
+ await api.fetchPreview({context:()=>context,valid:()=>true,preview:p=>{staged=p;},fetch:async(path,options)=>{
+  calls.push([path,JSON.parse(options.body)]);return {ok:true,json:async()=>response};
+ }},api.scopeKeys(plan,'__mapped__'),{context});
+ assert.equal(calls.length,1); assert.equal(calls[0][0],'/api/bbg-api-prices');
+ assert.deepEqual(calls[0][1].structure_ids,['jan','feb']);
+ assert.deepEqual(Object.keys(staged.benchmarks),['jan','feb']);
+ assert(!('q1' in staged.benchmarks));
+})().catch(e=>{console.error(e);process.exitCode=1;});
+""")
 
     def test_standard_draft_decimal_strings_and_zero_survive_serialization(self):
         self.run_js("""

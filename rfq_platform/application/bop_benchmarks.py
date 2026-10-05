@@ -218,6 +218,9 @@ def fetch_bop_benchmarks(session, config, client, selected=None):
                   warnings=list(response.get('warnings', [])), count=0)
     if not response.get('complete') or not response.get('response_received'):
         result['errors'].append('Bloomberg request did not complete. No prices were applied.')
+        # A transport failure does not establish missing or invalid BOP IDs.
+        # Keep the request-level errors and never stage a partial batch.
+        return result
     source_rows = {key.upper(): value for key, value in response.get('securities', {}).items()}
     for item in plan['rows']:
         mapping = item['mapping']

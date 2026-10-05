@@ -10,6 +10,21 @@
   const sameContext = (a, b) => Boolean(a && b && a.session_id &&
     ['session_id', 'expected_revision_id', 'expected_row_version'].every(k => a[k] === b[k]));
 
+  function scopeKeys(plan, scope) {
+    const rows = plan?.rows || [];
+    if (scope === '__all__') return rows.map(r => r.key);
+    if (scope === '__mapped__') return rows.filter(r => r.mapping).map(r => r.key);
+    return scope ? [scope] : [];
+  }
+
+  function scopeOptionsHTML(plan) {
+    const rows = plan.rows, mapped = rows.filter(r => r.mapping).length;
+    const mappedOption = mapped > 0 && mapped < rows.length ?
+      `<option value="__mapped__">All mapped structures (${mapped}/${rows.length})</option>` : '';
+    return '<option value="__all__">All requested structures</option>' + mappedOption + rows.map(r =>
+      `<option value="${esc(r.key)}" ${r.mapping ? '' : 'disabled'}>${esc(r.label)}${r.mapping ? '' : ' — no exact mapping'}</option>`).join('');
+  }
+
   function mappingHTML(row) {
     const mapping = row.mapping;
     if (!mapping) return `<div><strong>${esc(row.label)}</strong><span>${esc(row.issue)}</span></div>`;
@@ -75,7 +90,7 @@
     container.querySelector('[data-api-result]').innerHTML = reviewHTML({benchmarks:options.reviewed?.() || {}});
     let plan = null, loading = false;
     const current = () => mounts.get(container) === instance && sameContext(JSON.parse(binding), options.context());
-    const keys = () => select.value === '__all__' ? (plan?.rows || []).map(r => r.key) : [select.value];
+    const keys = () => scopeKeys(plan, select.value);
     const eligible = () => plan && plan.available && !plan.errors?.length && keys().length > 0 && keys().length <= 100 &&
       keys().every(k => plan.rows.some(r => r.key === k && r.mapping));
     function controls() {
@@ -97,11 +112,13 @@
         if (!current()) return;
         if (!response.ok || data.error) throw Error(data.error || 'Bloomberg setup check failed.');
         plan = data;
-        select.innerHTML = '<option value="__all__">All requested structures</option>' + plan.rows.map(r =>
-          `<option value="${esc(r.key)}" ${r.mapping ? '' : 'disabled'}>${esc(r.label)}${r.mapping ? '' : ' — no exact mapping'}</option>`).join('');
+        select.innerHTML = scopeOptionsHTML(plan);
         const mapped = plan.rows.filter(r => r.mapping).length;
+        const scopeHelp = !mapped ? 'No exact mappings are available. Configure verified BOP IDs before fetching.' :
+          mapped < plan.rows.length ? 'All requested is unavailable. Choose All mapped structures to fetch the available rows together; unmapped rows stay unchanged.' :
+          'Choose all requested structures or one mapped structure.';
         status.textContent = plan.errors.length ? plan.errors.join(' ') :
-          `${mapped}/${plan.rows.length} structures mapped. Choose all requested structures or one mapped structure. Prices are not saved automatically.`;
+          `${mapped}/${plan.rows.length} structures mapped. ${scopeHelp} Prices are not saved automatically.`;
         container.querySelector('[data-api-mappings]').innerHTML = plan.rows.map(mappingHTML).join('');
       } catch (error) {
         if (current()) { plan = null; status.textContent = error.message; }
@@ -118,11 +135,13 @@
       const ticket = options.ticket();
       loading = true; controls();
       options.onBusy?.(true);
-      status.textContent = 'Fetching saved BOP legs. The mouse remains available; nothing is being saved.';
+      const selectedKeys = keys();
+      status.textContent = `Fetching ${selectedKeys.length}/${plan.rows.length} requested structures. The mouse remains available; nothing is being saved.`;
       try {
-        const data = await fetchPreview({...options, valid:t => current() && options.valid(t)}, keys(), ticket);
+        const data = await fetchPreview({...options, valid:t => current() && options.valid(t)}, selectedKeys, ticket);
         if (current()) {
-          status.textContent = `${data.count} structures returned for review. Use Save Benchmark only after checking values and source time.`;
+          const remaining = plan.rows.length - selectedKeys.length;
+          status.textContent = `${data.count} structures returned for review.${remaining ? ` ${remaining} requested structures were outside this fetch and stay unchanged.` : ''} Use Save Benchmark only after checking values and source time.`;
           container.querySelector('[data-api-result]').innerHTML = reviewHTML(data);
         }
       } catch (error) { if (current()) status.textContent = error.message; options.toast?.(error.message, 'error'); }
@@ -130,5 +149,5 @@
     };
     check();
   }
-  return {mount, fetchPreview, sameContext, mappingHTML, reviewHTML};
+  return {mount, fetchPreview, sameContext, scopeKeys, scopeOptionsHTML, mappingHTML, reviewHTML};
 });

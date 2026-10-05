@@ -105,7 +105,7 @@ does not apply any values.
 
 | Control / status | Meaning |
 | --- | --- |
-| Fetch scope | All requested structures, or one explicitly selected mapped structure; at most 100 per request. Unmapped structures are never silently skipped. |
+| Fetch scope | All requested structures, an explicit All mapped structures subset when coverage is partial, or one mapped structure; at most 100 per request. Unmapped structures are never silently skipped. |
 | Fetch Bloomberg | Reads the saved BOP legs through Desktop API. No cursor movement; does not refresh or modify Excel. |
 | Check setup | Reloads the local mapping configuration and SDK availability. It does not prove that Bloomberg is connected or entitled. |
 | Mapping & setup details | Shows the bought/sold BOP identifiers for each requested structure, or its mapping problem. |
@@ -142,6 +142,57 @@ Set these fields using **live-verified** Bloomberg field definitions:
   bought/sold strikes, product/unit, quote basis and settlement convention,
   saved bought/sold BOP identifiers, and independently verified +1/−1 premium
   multipliers. The example sold-leg −1 follows Excel but is not live-verified.
+
+### Batch timeouts and whole-period APOs — 6 October 2026
+
+The reported 20-structure January-May batch needs 35 unique BOP leg IDs. The
+client's built-in request timeout is 10 seconds; a larger live batch may need
+more time. On the Bloomberg laptop, create `config/bloomberg.json` with:
+
+```json
+{
+  "request_timeout_ms": 60000,
+  "total_timeout_ms": 90000
+}
+```
+
+If that file already exists, merge only these timeout fields, preserving other
+settings. These are connection settings, not fields in `bloomberg-bop.json`.
+`RFQ_BLOOMBERG_CONFIG`, when set, overrides the default file path. Restart the
+backend and retry a known working single structure before retrying the mapped
+batch. A longer timeout is not proof that Bloomberg connectivity, entitlements
+or saved BOP valuations are correct. Timeout/incomplete requests retain their
+request-level errors and never stage prices or emit misleading missing-leg
+errors for every structure. The local file is Git-ignored and must be copied
+separately to another workstation; the tracked connection example uses these
+same timeout values without verifying any mapping.
+
+The user confirmed that requested Q1-Q4, 1H, 2H and Cal prices are for **one APO
+over the whole period**, not independently settled monthly contracts. The Excel
+quarter/half/calendar `AVERAGEIF` outputs are monthly-price aggregates and are
+not proof of the valuation of that whole-period payoff. Do not activate
+`monthly_strip` mappings for these RFQs. Each period and strike pair needs
+verified whole-period bought/sold BOP legs, with matching averaging/fixing
+schedule, expiry, settlement, notional, premium units, signs and valuation time.
+Use a direct mapping for those verified legs, matching the RFQ's quote basis
+and settlement convention; do not fabricate IDs or rewrite historical RFQ
+terms. Until those IDs and terms are supplied, these aggregate-tenor mappings
+remain inactive and **All requested structures** cannot include them. The shared
+Standard/Flexible panel now offers **All mapped structures (mapped/requested)**
+when some rows are unmapped. Choosing it explicitly fetches the available rows
+in one batch; the full RFQ remains unchanged and unmapped rows stay unsaved (or
+keep existing reviewed values). Progress and completion state the selected and
+unfetched counts. A failure in the selected batch still stages nothing. This is
+not a substitute price for whole-period APOs. Deployment version is
+`2026.10.06.1`; restart the backend and refresh the browser together.
+
+Verification: the full offline suite passed (`1030 passed, 662 subtests passed`).
+JavaScript syntax and `git diff --check` passed. The shared production capture
+component was exercised in an isolated browser fixture: explicit 20/24 mapped
+batch, all-requested with full mapping, no-mapping block, timeout preserving the
+previous draft, and 760px light/dark layouts without horizontal overflow. The
+fixture uses synthetic responses and does not call Bloomberg or save to SQLite.
+Live fetch timing and whole-period BOPs still require the Bloomberg workstation.
 
 ### Saved option time and activation checklist — 5 October 2026
 
