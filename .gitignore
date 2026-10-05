@@ -41,7 +41,6 @@ skills-lock.json
 config/ovml_coords.json
 config/bop_harvest_latest.json
 config/bloomberg.json
-config/bloomberg-bop.json
 config/ovml-results/
 ovml-job-results/
 data/bloomberg-diagnostics/

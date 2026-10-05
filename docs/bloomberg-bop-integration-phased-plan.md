@@ -113,12 +113,20 @@ does not apply any values.
 
 ### Configure on the Bloomberg laptop
 
-Use `config/bloomberg-bop.example.json` as the shape of the local settings file,
-not as verified market configuration. Create `config/bloomberg-bop.json` only
-after the live check resolves its placeholders. This local file is Git-ignored;
-`RFQ_BOP_API_CONFIG` can name another local JSON file. It is read on each setup
-check/fetch. No database schema change is required; a saved benchmark retains a
-snapshot of the mapping in its SQLite revision evidence.
+`config/bloomberg-bop.json` is now tracked for sharing the user-verified monthly
+mapping. It contains 46 active Jan-Dec 2027 mappings and a reference-only source
+catalogue; catalogue entries do not enable additional fetches. Quarterly,
+half-year and calendar mappings remain disabled. Publish saved BOP identifiers
+only to an authorized private repository. Back up a workstation's existing
+configuration before pulling a version that starts tracking this file.
+
+Use `config/bloomberg-bop.example.json` as the format for a new mapping, not as
+verified market configuration. `RFQ_BOP_API_CONFIG` can name an ignored local
+JSON file for a workstation-specific mapping without overwriting the shared
+file. Connection settings (`config/bloomberg.json`), calibration and harvest
+caches remain Git-ignored. The mapping is read on each setup check/fetch. No
+database schema change is required; a saved benchmark retains a snapshot of
+the mapping in its SQLite revision evidence.
 
 Set these fields using **live-verified** Bloomberg field definitions:
 
@@ -165,8 +173,11 @@ Next steps on the Bloomberg laptop:
    do not prove a calculation error or exact parity.
 3. Confirm the timezone of `OPT_TRADE_TIME`; proximity to retrieval time alone
    is insufficient. Read both `OPT_TRADE_TIME` and `FXOPT_TRADE_DATE` live.
-4. Copy the example to the ignored `config/bloomberg-bop.json`. Remove the
-   unfinished Q1 example for the initial January-only test. Populate
+4. Use the tracked mapping only where its verified economics match the RFQ and
+   the workstation can access the saved BOPs. For a new workstation-specific
+   mapping, copy the example to an ignored local JSON file and point
+   `RFQ_BOP_API_CONFIG` to it; do not overwrite the shared mapping. Remove the
+   unfinished Q1 example for an initial January-only test. Populate
    `premium_unit`, `valuation_timezone` and `verification_note` from verified
    evidence, and only then change `verified` to true. The checked-in example
    keeps unit/timezone blank and `verified: false`.

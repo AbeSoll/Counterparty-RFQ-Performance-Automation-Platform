@@ -1,0 +1,1919 @@
+{
+  "schema_version": 1,
+  "verified": true,
+  "verification_note": "User confirmed on 2026-10-05 that all included monthly BOP mappings were checked in Terminal for delivery month, strike, USD/bbl, and Buy/Sell premium signs. Field mapping and Asia/Kuala_Lumpur source clock confirmed from the supplied live January diagnostics. IDs and display multipliers extracted read-only from FO Daily Update Template (1).xlsx, Option Refresh; SHA256 2e83f45cab9e5bb1a89fc45e1302e84d5c84bdaf9d1c2e8b9488b327ba1a91f5. Monthly Jan-Dec 2027 only; quantity 500000 bbl/month. Jul27 and Aug27 72/62 excluded because source cells AJ11/AJ12 reuse BOP002G7SMZ across two months. Quarterly, half-year and calendar mappings are not enabled; independent monthly settlement has not been confirmed. Agent validation is offline, not an independent live Terminal check.",
+  "premium_unit": "USD/bbl",
+  "valuation_timezone": "Asia/Kuala_Lumpur",
+  "fields": {
+    "premium": "FXOPT_PREMIUM",
+    "strike": "FXOPT_STRIKE",
+    "swap_ref": "FXOPT_FORWARD",
+    "valuation_at": "OPT_TRADE_TIME",
+    "valuation_date": "FXOPT_TRADE_DATE"
+  },
+  "mappings": [
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-01"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "62",
+      "buy_bop_id": "BOP002G7S2R Comdty",
+      "sell_bop_id": "BOP002G7SBW Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-01"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S2R Comdty",
+      "sell_bop_id": "BOP002G7S2S Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-01"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "79",
+      "sell_put_strike": "69",
+      "buy_bop_id": "BOP002JBKJF Comdty",
+      "sell_bop_id": "BOP002JBKJG Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-01"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "87",
+      "sell_put_strike": "77",
+      "buy_bop_id": "BOP002JBLN7 Comdty",
+      "sell_bop_id": "BOP002JBLN8 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-02"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "62",
+      "buy_bop_id": "BOP002G7S28 Comdty",
+      "sell_bop_id": "BOP002G7SD5 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-02"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S28 Comdty",
+      "sell_bop_id": "BOP002G7S29 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-02"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "79",
+      "sell_put_strike": "69",
+      "buy_bop_id": "BOP002JBKK3 Comdty",
+      "sell_bop_id": "BOP002JBKK4 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-02"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "87",
+      "sell_put_strike": "77",
+      "buy_bop_id": "BOP002JBLNY Comdty",
+      "sell_bop_id": "BOP002JBLNZ Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-03"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "62",
+      "buy_bop_id": "BOP002G7S3F Comdty",
+      "sell_bop_id": "BOP002G7SG9 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-03"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S3F Comdty",
+      "sell_bop_id": "BOP002G7S3G Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-03"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "79",
+      "sell_put_strike": "69",
+      "buy_bop_id": "BOP002JBKKP Comdty",
+      "sell_bop_id": "BOP002JBKKQ Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-03"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "87",
+      "sell_put_strike": "77",
+      "buy_bop_id": "BOP002JBLPM Comdty",
+      "sell_bop_id": "BOP002JBLPN Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-04"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "62",
+      "buy_bop_id": "BOP002G7S43 Comdty",
+      "sell_bop_id": "BOP002G7SKW Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-04"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S43 Comdty",
+      "sell_bop_id": "BOP002G7S44 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-04"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "79",
+      "sell_put_strike": "69",
+      "buy_bop_id": "BOP002JBKMV Comdty",
+      "sell_bop_id": "BOP002JBKMW Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-04"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "87",
+      "sell_put_strike": "77",
+      "buy_bop_id": "BOP002JBLQ0 Comdty",
+      "sell_bop_id": "BOP002JBLQ1 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-05"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "62",
+      "buy_bop_id": "BOP002G7S4W Comdty",
+      "sell_bop_id": "BOP002G7SLZ Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-05"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S4W Comdty",
+      "sell_bop_id": "BOP002G7S4X Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-05"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "79",
+      "sell_put_strike": "69",
+      "buy_bop_id": "BOP002JBKNW Comdty",
+      "sell_bop_id": "BOP002JBKNX Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-05"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "87",
+      "sell_put_strike": "77",
+      "buy_bop_id": "BOP002JBLQT Comdty",
+      "sell_bop_id": "BOP002JBLQV Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-06"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "62",
+      "buy_bop_id": "BOP002G7S63 Comdty",
+      "sell_bop_id": "BOP002G7SM7 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-06"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S63 Comdty",
+      "sell_bop_id": "BOP002G7S64 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-06"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "79",
+      "sell_put_strike": "69",
+      "buy_bop_id": "BOP002JBKQ3 Comdty",
+      "sell_bop_id": "BOP002JBKQ4 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-06"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "87",
+      "sell_put_strike": "77",
+      "buy_bop_id": "BOP002JBLR4 Comdty",
+      "sell_bop_id": "BOP002JBLR5 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-07"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S6L Comdty",
+      "sell_bop_id": "BOP002G7S6M Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-07"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "79",
+      "sell_put_strike": "69",
+      "buy_bop_id": "BOP002JBKQZ Comdty",
+      "sell_bop_id": "BOP002JBKR0 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-07"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "87",
+      "sell_put_strike": "77",
+      "buy_bop_id": "BOP002JBLRG Comdty",
+      "sell_bop_id": "BOP002JBLRH Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-08"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S71 Comdty",
+      "sell_bop_id": "BOP002G7S72 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-08"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "79",
+      "sell_put_strike": "69",
+      "buy_bop_id": "BOP002JBKSQ Comdty",
+      "sell_bop_id": "BOP002JBKSR Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-08"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "87",
+      "sell_put_strike": "77",
+      "buy_bop_id": "BOP002JBLRP Comdty",
+      "sell_bop_id": "BOP002JBLRQ Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-09"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "62",
+      "buy_bop_id": "BOP002G7S7Y Comdty",
+      "sell_bop_id": "BOP002G7SPL Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-09"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S7Y Comdty",
+      "sell_bop_id": "BOP002G7S7Z Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-09"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "79",
+      "sell_put_strike": "69",
+      "buy_bop_id": "BOP002JBKVX Comdty",
+      "sell_bop_id": "BOP002JBKVY Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-09"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "87",
+      "sell_put_strike": "77",
+      "buy_bop_id": "BOP002JBLS0 Comdty",
+      "sell_bop_id": "BOP002JBLS1 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-10"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "62",
+      "buy_bop_id": "BOP002G7S8L Comdty",
+      "sell_bop_id": "BOP002G7SPX Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-10"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S8L Comdty",
+      "sell_bop_id": "BOP002G7S8M Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-10"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "79",
+      "sell_put_strike": "69",
+      "buy_bop_id": "BOP002JBKWG Comdty",
+      "sell_bop_id": "BOP002JBKWH Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-10"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "87",
+      "sell_put_strike": "77",
+      "buy_bop_id": "BOP002JBLS9 Comdty",
+      "sell_bop_id": "BOP002JBLSB Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-11"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "62",
+      "buy_bop_id": "BOP002G7S93 Comdty",
+      "sell_bop_id": "BOP002G7SQ9 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-11"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S93 Comdty",
+      "sell_bop_id": "BOP002G7S94 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-11"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "79",
+      "sell_put_strike": "69",
+      "buy_bop_id": "BOP002JBKX2 Comdty",
+      "sell_bop_id": "BOP002JBKX3 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-11"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "87",
+      "sell_put_strike": "77",
+      "buy_bop_id": "BOP002JBLT2 Comdty",
+      "sell_bop_id": "BOP002JBLT3 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-12"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "62",
+      "buy_bop_id": "BOP002G7S9K Comdty",
+      "sell_bop_id": "BOP002G7SQH Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-12"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "72",
+      "sell_put_strike": "65",
+      "buy_bop_id": "BOP002G7S9K Comdty",
+      "sell_bop_id": "BOP002G7S9L Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-12"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "79",
+      "sell_put_strike": "69",
+      "buy_bop_id": "BOP002JBKY8 Comdty",
+      "sell_bop_id": "BOP002JBKY9 Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    },
+    {
+      "product": "BRENT_APO_PUT_SPREAD",
+      "quote_unit": "USD/bbl",
+      "delivery_months": [
+        "2027-12"
+      ],
+      "monthly_quantities_bbl": [
+        "500000"
+      ],
+      "quote_basis": null,
+      "settlement_convention": null,
+      "buy_put_strike": "87",
+      "sell_put_strike": "77",
+      "buy_bop_id": "BOP002JBLTL Comdty",
+      "sell_bop_id": "BOP002JBLTM Comdty",
+      "buy_premium_multiplier": 1,
+      "sell_premium_multiplier": -1
+    }
+  ],
+  "reference_catalogue": {
+    "purpose": "Complete source inventory only. This section does not enable API fetches or certify BOP spread-parent fields/signs. Runtime fetches use only the mappings section.",
+    "verification_scope": "Only active mappings use the top-level verified flag; reference-only or blocked entries are not enabled.",
+    "source": "User-supplied Bloomberg Trade ID Source text, received 2026-10-05. Raw IDs and their Comdty-suffixed copies were reconciled; all 96 leg assignments also agree with the previously inspected Option Refresh workbook.",
+    "record_count": 144,
+    "unique_bop_id_count": 143,
+    "put_leg_record_count": 96,
+    "put_spread_record_count": 48,
+    "active_mapping_count": 46,
+    "active_unique_leg_id_count": 82,
+    "notes": [
+      "Strike 59 is retained for every month as reference only. It has no activated spread pair or verified normalization rule in the current four-pair configuration.",
+      "The 48 full-spread BOP IDs are retained as PUT_SPREAD references, not substituted for individual Buy or Sell leg IDs. The existing fetch engine derives Net from two verified leg premiums.",
+      "BOP002G7SMZ Comdty is assigned to strike 62 in both Jul27 and Aug27. Both records remain blocked pending corrected month-specific IDs.",
+      "No quarterly, half-year or calendar-period mapping is enabled."
+    ],
+    "securities": [
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-01",
+        "strike": "59",
+        "bop_id": "BOP002G7STC Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-01",
+        "strike": "62",
+        "bop_id": "BOP002G7SBW Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-01",
+        "strike": "65",
+        "bop_id": "BOP002G7S2S Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-01",
+        "strike": "69",
+        "bop_id": "BOP002JBKJG Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-01",
+        "strike": "72",
+        "bop_id": "BOP002G7S2R Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-01",
+        "strike": "77",
+        "bop_id": "BOP002JBLN8 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-01",
+        "strike": "79",
+        "bop_id": "BOP002JBKJF Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-01",
+        "strike": "87",
+        "bop_id": "BOP002JBLN7 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-01",
+        "buy_put_strike": "72",
+        "sell_put_strike": "62",
+        "bop_id": "BOP002G7SBT Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-01",
+        "buy_put_strike": "72",
+        "sell_put_strike": "65",
+        "bop_id": "BOP002G7S2Q Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-01",
+        "buy_put_strike": "79",
+        "sell_put_strike": "69",
+        "bop_id": "BOP002JBKJD Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-01",
+        "buy_put_strike": "87",
+        "sell_put_strike": "77",
+        "bop_id": "BOP002JBLN6 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-02",
+        "strike": "59",
+        "bop_id": "BOP002G7SX4 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-02",
+        "strike": "62",
+        "bop_id": "BOP002G7SD5 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-02",
+        "strike": "65",
+        "bop_id": "BOP002G7S29 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-02",
+        "strike": "69",
+        "bop_id": "BOP002JBKK4 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-02",
+        "strike": "72",
+        "bop_id": "BOP002G7S28 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-02",
+        "strike": "77",
+        "bop_id": "BOP002JBLNZ Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-02",
+        "strike": "79",
+        "bop_id": "BOP002JBKK3 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-02",
+        "strike": "87",
+        "bop_id": "BOP002JBLNY Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-02",
+        "buy_put_strike": "72",
+        "sell_put_strike": "62",
+        "bop_id": "BOP002G7SD3 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-02",
+        "buy_put_strike": "72",
+        "sell_put_strike": "65",
+        "bop_id": "BOP002G7S27 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-02",
+        "buy_put_strike": "79",
+        "sell_put_strike": "69",
+        "bop_id": "BOP002JBKK2 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-02",
+        "buy_put_strike": "87",
+        "sell_put_strike": "77",
+        "bop_id": "BOP002JBLNX Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-03",
+        "strike": "59",
+        "bop_id": "BOP002G7SX9 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-03",
+        "strike": "62",
+        "bop_id": "BOP002G7SG9 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-03",
+        "strike": "65",
+        "bop_id": "BOP002G7S3G Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-03",
+        "strike": "69",
+        "bop_id": "BOP002JBKKQ Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-03",
+        "strike": "72",
+        "bop_id": "BOP002G7S3F Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-03",
+        "strike": "77",
+        "bop_id": "BOP002JBLPN Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-03",
+        "strike": "79",
+        "bop_id": "BOP002JBKKP Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-03",
+        "strike": "87",
+        "bop_id": "BOP002JBLPM Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-03",
+        "buy_put_strike": "72",
+        "sell_put_strike": "62",
+        "bop_id": "BOP002G7SG7 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-03",
+        "buy_put_strike": "72",
+        "sell_put_strike": "65",
+        "bop_id": "BOP002G7S3D Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-03",
+        "buy_put_strike": "79",
+        "sell_put_strike": "69",
+        "bop_id": "BOP002JBKKN Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-03",
+        "buy_put_strike": "87",
+        "sell_put_strike": "77",
+        "bop_id": "BOP002JBLPL Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-04",
+        "strike": "59",
+        "bop_id": "BOP002G7SXG Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-04",
+        "strike": "62",
+        "bop_id": "BOP002G7SKW Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-04",
+        "strike": "65",
+        "bop_id": "BOP002G7S44 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-04",
+        "strike": "69",
+        "bop_id": "BOP002JBKMW Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-04",
+        "strike": "72",
+        "bop_id": "BOP002G7S43 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-04",
+        "strike": "77",
+        "bop_id": "BOP002JBLQ1 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-04",
+        "strike": "79",
+        "bop_id": "BOP002JBKMV Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-04",
+        "strike": "87",
+        "bop_id": "BOP002JBLQ0 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-04",
+        "buy_put_strike": "72",
+        "sell_put_strike": "62",
+        "bop_id": "BOP002G7SKT Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-04",
+        "buy_put_strike": "72",
+        "sell_put_strike": "65",
+        "bop_id": "BOP002G7S42 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-04",
+        "buy_put_strike": "79",
+        "sell_put_strike": "69",
+        "bop_id": "BOP002JBKMT Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-04",
+        "buy_put_strike": "87",
+        "sell_put_strike": "77",
+        "bop_id": "BOP002JBLPZ Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-05",
+        "strike": "59",
+        "bop_id": "BOP002G7SYB Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-05",
+        "strike": "62",
+        "bop_id": "BOP002G7SLZ Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-05",
+        "strike": "65",
+        "bop_id": "BOP002G7S4X Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-05",
+        "strike": "69",
+        "bop_id": "BOP002JBKNX Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-05",
+        "strike": "72",
+        "bop_id": "BOP002G7S4W Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-05",
+        "strike": "77",
+        "bop_id": "BOP002JBLQV Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-05",
+        "strike": "79",
+        "bop_id": "BOP002JBKNW Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-05",
+        "strike": "87",
+        "bop_id": "BOP002JBLQT Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-05",
+        "buy_put_strike": "72",
+        "sell_put_strike": "62",
+        "bop_id": "BOP002G7SLX Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-05",
+        "buy_put_strike": "72",
+        "sell_put_strike": "65",
+        "bop_id": "BOP002G7S4V Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-05",
+        "buy_put_strike": "79",
+        "sell_put_strike": "69",
+        "bop_id": "BOP002JBKNV Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-05",
+        "buy_put_strike": "87",
+        "sell_put_strike": "77",
+        "bop_id": "BOP002JBLQS Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-06",
+        "strike": "59",
+        "bop_id": "BOP002G7SYP Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-06",
+        "strike": "62",
+        "bop_id": "BOP002G7SM7 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-06",
+        "strike": "65",
+        "bop_id": "BOP002G7S64 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-06",
+        "strike": "69",
+        "bop_id": "BOP002JBKQ4 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-06",
+        "strike": "72",
+        "bop_id": "BOP002G7S63 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-06",
+        "strike": "77",
+        "bop_id": "BOP002JBLR5 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-06",
+        "strike": "79",
+        "bop_id": "BOP002JBKQ3 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-06",
+        "strike": "87",
+        "bop_id": "BOP002JBLR4 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-06",
+        "buy_put_strike": "72",
+        "sell_put_strike": "62",
+        "bop_id": "BOP002G7SM5 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-06",
+        "buy_put_strike": "72",
+        "sell_put_strike": "65",
+        "bop_id": "BOP002G7S62 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-06",
+        "buy_put_strike": "79",
+        "sell_put_strike": "69",
+        "bop_id": "BOP002JBKQ2 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-06",
+        "buy_put_strike": "87",
+        "sell_put_strike": "77",
+        "bop_id": "BOP002JBLR3 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-07",
+        "strike": "59",
+        "bop_id": "BOP002G7SZN Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-07",
+        "strike": "62",
+        "bop_id": "BOP002G7SMZ Comdty",
+        "usage": "BLOCKED_CONFLICTING_DELIVERY_MONTHS"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-07",
+        "strike": "65",
+        "bop_id": "BOP002G7S6M Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-07",
+        "strike": "69",
+        "bop_id": "BOP002JBKR0 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-07",
+        "strike": "72",
+        "bop_id": "BOP002G7S6L Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-07",
+        "strike": "77",
+        "bop_id": "BOP002JBLRH Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-07",
+        "strike": "79",
+        "bop_id": "BOP002JBKQZ Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-07",
+        "strike": "87",
+        "bop_id": "BOP002JBLRG Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-07",
+        "buy_put_strike": "72",
+        "sell_put_strike": "62",
+        "bop_id": "BOP002G7SMX Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-07",
+        "buy_put_strike": "72",
+        "sell_put_strike": "65",
+        "bop_id": "BOP002G7S6K Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-07",
+        "buy_put_strike": "79",
+        "sell_put_strike": "69",
+        "bop_id": "BOP002JBKQY Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-07",
+        "buy_put_strike": "87",
+        "sell_put_strike": "77",
+        "bop_id": "BOP002JBLRF Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-08",
+        "strike": "59",
+        "bop_id": "BOP002G7T0B Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-08",
+        "strike": "62",
+        "bop_id": "BOP002G7SMZ Comdty",
+        "usage": "BLOCKED_CONFLICTING_DELIVERY_MONTHS"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-08",
+        "strike": "65",
+        "bop_id": "BOP002G7S72 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-08",
+        "strike": "69",
+        "bop_id": "BOP002JBKSR Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-08",
+        "strike": "72",
+        "bop_id": "BOP002G7S71 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-08",
+        "strike": "77",
+        "bop_id": "BOP002JBLRQ Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-08",
+        "strike": "79",
+        "bop_id": "BOP002JBKSQ Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-08",
+        "strike": "87",
+        "bop_id": "BOP002JBLRP Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-08",
+        "buy_put_strike": "72",
+        "sell_put_strike": "62",
+        "bop_id": "BOP002G7SN6 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-08",
+        "buy_put_strike": "72",
+        "sell_put_strike": "65",
+        "bop_id": "BOP002G7S70 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-08",
+        "buy_put_strike": "79",
+        "sell_put_strike": "69",
+        "bop_id": "BOP002JBKSP Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-08",
+        "buy_put_strike": "87",
+        "sell_put_strike": "77",
+        "bop_id": "BOP002JBLRN Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-09",
+        "strike": "59",
+        "bop_id": "BOP002G7T1K Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-09",
+        "strike": "62",
+        "bop_id": "BOP002G7SPL Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-09",
+        "strike": "65",
+        "bop_id": "BOP002G7S7Z Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-09",
+        "strike": "69",
+        "bop_id": "BOP002JBKVY Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-09",
+        "strike": "72",
+        "bop_id": "BOP002G7S7Y Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-09",
+        "strike": "77",
+        "bop_id": "BOP002JBLS1 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-09",
+        "strike": "79",
+        "bop_id": "BOP002JBKVX Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-09",
+        "strike": "87",
+        "bop_id": "BOP002JBLS0 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-09",
+        "buy_put_strike": "72",
+        "sell_put_strike": "62",
+        "bop_id": "BOP002G7SPJ Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-09",
+        "buy_put_strike": "72",
+        "sell_put_strike": "65",
+        "bop_id": "BOP002G7S7X Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-09",
+        "buy_put_strike": "79",
+        "sell_put_strike": "69",
+        "bop_id": "BOP002JBKVV Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-09",
+        "buy_put_strike": "87",
+        "sell_put_strike": "77",
+        "bop_id": "BOP002JBLRZ Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-10",
+        "strike": "59",
+        "bop_id": "BOP002G7T28 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-10",
+        "strike": "62",
+        "bop_id": "BOP002G7SPX Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-10",
+        "strike": "65",
+        "bop_id": "BOP002G7S8M Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-10",
+        "strike": "69",
+        "bop_id": "BOP002JBKWH Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-10",
+        "strike": "72",
+        "bop_id": "BOP002G7S8L Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-10",
+        "strike": "77",
+        "bop_id": "BOP002JBLSB Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-10",
+        "strike": "79",
+        "bop_id": "BOP002JBKWG Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-10",
+        "strike": "87",
+        "bop_id": "BOP002JBLS9 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-10",
+        "buy_put_strike": "72",
+        "sell_put_strike": "62",
+        "bop_id": "BOP002G7SPV Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-10",
+        "buy_put_strike": "72",
+        "sell_put_strike": "65",
+        "bop_id": "BOP002G7S8K Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-10",
+        "buy_put_strike": "79",
+        "sell_put_strike": "69",
+        "bop_id": "BOP002JBKWF Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-10",
+        "buy_put_strike": "87",
+        "sell_put_strike": "77",
+        "bop_id": "BOP002JBLS8 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-11",
+        "strike": "59",
+        "bop_id": "BOP002G7T30 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-11",
+        "strike": "62",
+        "bop_id": "BOP002G7SQ9 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-11",
+        "strike": "65",
+        "bop_id": "BOP002G7S94 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-11",
+        "strike": "69",
+        "bop_id": "BOP002JBKX3 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-11",
+        "strike": "72",
+        "bop_id": "BOP002G7S93 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-11",
+        "strike": "77",
+        "bop_id": "BOP002JBLT3 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-11",
+        "strike": "79",
+        "bop_id": "BOP002JBKX2 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-11",
+        "strike": "87",
+        "bop_id": "BOP002JBLT2 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-11",
+        "buy_put_strike": "72",
+        "sell_put_strike": "62",
+        "bop_id": "BOP002G7SQ7 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-11",
+        "buy_put_strike": "72",
+        "sell_put_strike": "65",
+        "bop_id": "BOP002G7S92 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-11",
+        "buy_put_strike": "79",
+        "sell_put_strike": "69",
+        "bop_id": "BOP002JBKX1 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-11",
+        "buy_put_strike": "87",
+        "sell_put_strike": "77",
+        "bop_id": "BOP002JBLT1 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-12",
+        "strike": "59",
+        "bop_id": "BOP002G7T3Q Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-12",
+        "strike": "62",
+        "bop_id": "BOP002G7SQH Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-12",
+        "strike": "65",
+        "bop_id": "BOP002G7S9L Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-12",
+        "strike": "69",
+        "bop_id": "BOP002JBKY9 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-12",
+        "strike": "72",
+        "bop_id": "BOP002G7S9K Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-12",
+        "strike": "77",
+        "bop_id": "BOP002JBLTM Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-12",
+        "strike": "79",
+        "bop_id": "BOP002JBKY8 Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_LEG",
+        "delivery_month": "2027-12",
+        "strike": "87",
+        "bop_id": "BOP002JBLTL Comdty",
+        "usage": "REFERENCED_BY_ACTIVE_LEG_MAPPING"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-12",
+        "buy_put_strike": "72",
+        "sell_put_strike": "62",
+        "bop_id": "BOP002G7SQF Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-12",
+        "buy_put_strike": "72",
+        "sell_put_strike": "65",
+        "bop_id": "BOP002G7S9J Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-12",
+        "buy_put_strike": "79",
+        "sell_put_strike": "69",
+        "bop_id": "BOP002JBKY7 Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      },
+      {
+        "kind": "PUT_SPREAD",
+        "delivery_month": "2027-12",
+        "buy_put_strike": "87",
+        "sell_put_strike": "77",
+        "bop_id": "BOP002JBLTK Comdty",
+        "usage": "REFERENCE_ONLY_NOT_FETCHED"
+      }
+    ]
+  }
+}
