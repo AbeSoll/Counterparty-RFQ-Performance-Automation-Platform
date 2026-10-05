@@ -3,8 +3,38 @@
 window.RFQFlexibleBenchmarks = (() => {
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const fields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref', 'upper_volume_pct', 'lower_volume_pct', 'valuation_at'];
+  const priceFields = new Set(['net_premium', 'buy_leg_premium', 'sell_leg_premium']);
   const labels = ['BBG net', 'Buy leg (optional)', 'Sell leg (optional)', 'Swap ref', 'Upper Put Vol %', 'Lower Put Vol %', 'Valuation time (MYT)'];
   const clock = value => String(value ?? '').match(/(?:T|^)(\d{2}:\d{2}:\d{2})/)?.[1] || String(value ?? '');
+  const priceDisplay = value => {
+    const text = String(value ?? '').trim();
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text))
+      ? Number(text).toFixed(2) : text;
+  };
+  // Rounded text is presentation only. Submit the original decimal spelling unless edited.
+  const fieldValue = input => {
+    if (!input) return '';
+    return priceFields.has(input.dataset.field) && input.value === input.dataset.displayValue
+      ? input.dataset.exactValue : input.value;
+  };
+  const setFieldValue = (input, value) => {
+    if (!input) return;
+    const text = String(value ?? '');
+    if (priceFields.has(input.dataset.field)) {
+      input.dataset.exactValue = text;
+      input.dataset.displayValue = priceDisplay(text);
+      input.value = input.dataset.displayValue;
+      input.title = text ? `Full precision: ${text}. Focus to edit.` : '';
+    } else {
+      input.value = input.dataset.field === 'valuation_at' ? clock(text) : text;
+    }
+  };
+  const focusPrice = event => {
+    if (priceFields.has(event.target.dataset?.field)) event.target.value = fieldValue(event.target);
+  };
+  const blurPrice = event => {
+    if (priceFields.has(event.target.dataset?.field)) setFieldValue(event.target, fieldValue(event.target));
+  };
   const formatClock = value => {
     const raw = String(value ?? '').trim();
     const digits = /^\d{3}$/.test(raw) ? `0${raw.slice(0, 1)}:${raw.slice(1)}:00`
@@ -43,7 +73,7 @@ window.RFQFlexibleBenchmarks = (() => {
       if (row) {
         fields.forEach(f => {
           const inp = row.querySelector(`[data-field="${f}"]`);
-          if (inp) { inp.value = ''; inp.classList.remove('modified'); }
+          if (inp) { setFieldValue(inp, ''); inp.classList.remove('modified'); }
         });
         const statusCell = row.querySelector('[data-status-cell]');
         if (statusCell) {
@@ -86,7 +116,7 @@ window.RFQFlexibleBenchmarks = (() => {
       if (row) {
         fields.forEach(f => {
           const inp = row.querySelector(`[data-field="${f}"]`);
-          if (inp) { inp.value = ''; inp.classList.remove('modified'); }
+          if (inp) { setFieldValue(inp, ''); inp.classList.remove('modified'); }
         });
         const statusCell = row.querySelector('[data-status-cell]');
         if (statusCell) {
@@ -125,7 +155,7 @@ window.RFQFlexibleBenchmarks = (() => {
   const ids = () => rows().map(r => r.dataset.id);
   const rowValues = row => {
     const vals = Object.fromEntries(fields.map(f => {
-      let v = row.querySelector(`[data-field="${f}"]`)?.value?.trim() || null;
+      let v = fieldValue(row.querySelector(`[data-field="${f}"]`))?.trim() || null;
       if (f === 'valuation_at' && v) v = formatClock(v);
       return [f, v];
     }));
@@ -195,7 +225,7 @@ window.RFQFlexibleBenchmarks = (() => {
         const inp = row.querySelector(`[data-field="${f}"]`);
         if (inp) {
           const val = q[f] ?? (f === 'upper_volume_pct' ? q.upper_volume_allocation_pct : f === 'lower_volume_pct' ? q.lower_volume_allocation_pct : '');
-          inp.value = f === 'valuation_at' ? clock(val) : val ?? '';
+          setFieldValue(inp, val);
         }
       });
       const statusCell = row.querySelector('[data-status-cell]');
@@ -293,6 +323,7 @@ window.RFQFlexibleBenchmarks = (() => {
         if (toSave.some(q => q.structure_id === row.dataset.id)) {
           const item = (data.benchmarks || []).find(q => q.structure_id === row.dataset.id) || toSave.find(q => q.structure_id === row.dataset.id);
           saved.set(row.dataset.id, item);
+          priceFields.forEach(f => setFieldValue(row.querySelector(`[data-field="${f}"]`), item[f]));
           const statusCell = row.querySelector('[data-status-cell]');
           if (statusCell) {
             const pId = row.dataset.periodId;
@@ -469,7 +500,7 @@ window.RFQFlexibleBenchmarks = (() => {
                             class="input-field bbg-cell font-mono"
                             data-field="${f}"
                             aria-label="${labels[i]} for ${esc(s.structure_id)}"
-                            value="${esc(val)}"
+                            value="${esc(priceFields.has(f) ? priceDisplay(val) : val)}"
                             placeholder="${f === 'valuation_at' ? 'HH:MM:SS' : (f.includes('volume') ? '50%' : '—')}"
                             ${f === 'valuation_at' ? '' : 'inputmode="decimal"'}>
                         </td>
@@ -485,9 +516,14 @@ window.RFQFlexibleBenchmarks = (() => {
           </table>
         </div>
 
-        <p class="flex-review-footnote">Save commits reviewed benchmark values only; it does not execute a trade.</p>
+        <p class="flex-review-footnote">Prices display 2 decimals; full precision is saved. Focus a price to view or edit all digits. Saving does not execute a trade.</p>
       </section>
     `;
+
+    rows().forEach(row => {
+      const q = saved.get(row.dataset.id) || {};
+      priceFields.forEach(f => setFieldValue(row.querySelector(`[data-field="${f}"]`), q[f]));
+    });
 
     const applyTimeFormat = (input, updatePeers = true) => {
       if (!input || input.dataset.field !== 'valuation_at') return;
@@ -507,6 +543,12 @@ window.RFQFlexibleBenchmarks = (() => {
 
     root.oninput = event => {
       if (event.target.matches('[data-field]')) {
+        if (priceFields.has(event.target.dataset.field)) {
+          // Even typing the displayed rounded price explicitly is a real manual edit.
+          delete event.target.dataset.exactValue;
+          delete event.target.dataset.displayValue;
+          event.target.title = '';
+        }
         if (event.target.dataset.field === 'swap_ref') {
           const period = event.target.closest('tr')?.dataset.periodId;
           rows().filter(row => row.dataset.periodId === period).forEach(row => {
@@ -525,7 +567,16 @@ window.RFQFlexibleBenchmarks = (() => {
         counts();
       }
     };
+    // focusin/focusout are bubbling events, not portable onfocusin/out properties.
+    // Stable listener identities also prevent duplicate bindings after Restore.
+    if (typeof root.addEventListener === 'function') {
+      root.addEventListener('focusin', focusPrice);
+      root.addEventListener('focusout', blurPrice);
+    } else {
+      root.onfocusin = focusPrice;
+    }
     root.onfocusout = event => {
+      if (typeof root.addEventListener !== 'function') blurPrice(event);
       if (event.target.dataset.field === 'valuation_at') {
         applyTimeFormat(event.target, true);
       }
