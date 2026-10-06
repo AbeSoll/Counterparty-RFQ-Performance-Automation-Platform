@@ -12,6 +12,19 @@ WEB = ROOT / "web"
 
 
 class TenorPresetTests(unittest.TestCase):
+    def test_flexible_month_presets_replace_free_form_but_preserve_saved_schedules(self):
+        html = (WEB / 'index.html').read_text(encoding='utf-8')
+        for month in ('Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'):
+            self.assertIn(f'data-flex-preset="{month}"', html)
+        for preset in ('Q1', 'Q2', 'Q3', 'Q4', '1H', '2H', 'Cal'):
+            self.assertIn(f'data-flex-preset="{preset}"', html)
+        self.assertNotIn('Add a month or custom tenor', html)
+        self.assertNotIn('id="newFlexPeriodMonths"', html)
+        app = (WEB / 'app.js').read_text(encoding='utf-8')
+        self.assertIn('data-period-quantity', app)
+        self.assertIn('p.monthly_quantities_bbl = p.delivery_months.map(() => value)', app)
+        self.assertIn('JSON.parse(JSON.stringify(periods))', app)
+
     def test_quarter_controls_are_short_and_complete(self):
         html = (WEB / "index.html").read_text(encoding="utf-8")
         controls = re.findall(

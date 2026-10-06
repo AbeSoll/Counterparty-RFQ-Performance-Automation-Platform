@@ -16,6 +16,63 @@ import web_app
 
 
 class TestExactQuoteHTTP(unittest.TestCase):
+    def test_manual_draft_partial_approval_and_time_correction_are_revisioned(self):
+        self.session['rfq_t'] = '23:50:00'
+        self.manager.save_session(self.session, {})
+        web_app.current_session = SessionConfig.from_dict(self.manager.load_session(self.session['session_id'])['session'])
+        initial = self.binding()
+        status, parsed = self.request('/api/parse', dict(initial, cp_name='ANZ', entry_mode='manual', rfq_a='00:10:00'))
+        self.assertEqual(status, 200, parsed)
+        self.assertEqual(self.binding(), initial)  # creating a draft is not approval
+        self.assertEqual(parsed['candidates'], [])
+        self.assertEqual(parsed['entry_mode'], 'manual')
+        sid = self.session['requested_structures'][0]['structure_id']
+        body = self.approval(parsed)
+        body['selections'] = [dict(structure_id=sid, values={'net_premium': '1.123456789012345'},
+                                   quoted_at='001000', change_confirmed=True)]
+        status, saved = self.request('/api/approve', body)
+        self.assertEqual(status, 200, saved)
+        q = saved['response']['quotes'][0]
+        self.assertEqual(q['net_premium'], '1.123456789012345')
+        self.assertIsNone(q['buy_leg_premium'])
+        self.assertEqual(q['quoted_at'], '2030-09-25T00:10:00+08:00')
+        self.assertEqual(q['review_method'], 'manual_entry')
+        self.assertEqual(q['timestamp_basis'], 'user_entered_quote_time_MYT')
+        self.assertEqual(saved['response']['response_coverage'], 'partial')
+        self.assertEqual(len(self.manager.load_session(self.session['session_id'])['approved_cps']), 1)
+        self.assertEqual(self.request('/api/approve', body)[0], 409)
+        stored = self.manager.load_session(self.session['session_id'])
+        update = dict(self.binding(), cp_name='ANZ', edits=[dict(structure_id=sid, quoted_at='002000')])
+        status, changed = self.request('/api/exact-quote-update', update)
+        self.assertEqual(status, 200, changed)
+        q2 = changed['response']['quotes'][0]
+        self.assertEqual(q2['quoted_at'], '2030-09-25T00:20:00+08:00')
+        self.assertEqual(q2['edit_history'][-1]['quoted_at'], q['quoted_at'])
+        self.assertEqual(q2['net_premium'], q['net_premium'])
+        self.assertEqual(changed['response']['source_messages'], stored['approved_cps']['ANZ']['source_messages'])
+        after = self.manager.load_session(self.session['session_id'])
+        invalid = dict(self.binding(), cp_name='ANZ', edits=[dict(structure_id=sid, quoted_at='25:70:00')])
+        self.assertEqual(self.request('/api/exact-quote-update', invalid)[0], 422)
+        self.assertEqual(self.manager.load_session(self.session['session_id']), after)
+        self.assertEqual(self.request('/api/exact-quote-update', update)[0], 409)
+
+    def test_manual_entry_rejects_missing_time_bad_terms_and_viewer(self):
+        body = dict(self.binding(), cp_name='ANZ', entry_mode='manual', rfq_a='16:20:00')
+        with patch('web_app.is_viewer_mode', return_value=True):
+            self.assertEqual(self.request('/api/parse', body)[0], 403)
+        status, parsed = self.request('/api/parse', body)
+        self.assertEqual(status, 200, parsed)
+        approval = self.approval(parsed)
+        selection = dict(structure_id=self.session['requested_structures'][0]['structure_id'],
+                         values={'net_premium': '1.2'}, change_confirmed=True)
+        approval['selections'] = [selection]
+        initial = self.manager.load_session(self.session['session_id'])
+        self.assertEqual(self.request('/api/approve', approval)[0], 422)
+        selection['quoted_at'] = '16:21:00'
+        selection['structure_id'] = 'not_requested'
+        self.assertEqual(self.request('/api/approve', approval)[0], 422)
+        self.assertEqual(self.manager.load_session(self.session['session_id']), initial)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.manager = SessionManager(storage_dir=Path(self.temp.name) / 'sessions',

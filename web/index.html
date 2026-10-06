@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=20261004method1">
+<link rel="stylesheet" href="styles.css?v=20261006scroll2">
 </head>
 
 <body class="rfq-app">
@@ -334,6 +334,21 @@
             <!-- Quick Presets for Periods -->
             <label class="composer-year">Year for presets <input id="flexPresetYear" type="number" min="2000" max="2099" step="1" class="input-field" aria-label="Preset delivery year"></label>
             <label class="composer-year">Default quantity for new tenors (bbl/month) <input id="flexDefaultQty" type="number" min="1" step="any" value="500000" class="input-field font-mono" aria-label="Default monthly quantity" placeholder="Enter quantity"></label>
+            <div class="preset-group composer-month-presets" aria-label="Monthly tenor presets">
+              <span class="preset-label">Months:</span>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Jan">Jan</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Feb">Feb</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Mar">Mar</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Apr">Apr</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="May">May</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Jun">Jun</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Jul">Jul</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Aug">Aug</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Sep">Sep</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Oct">Oct</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Nov">Nov</button>
+              <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Dec">Dec</button>
+            </div>
             <div class="preset-group" style="margin-bottom:8px;">
               <span class="preset-label">Presets:</span>
               <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Q1">Q1</button>
@@ -349,16 +364,7 @@
             <!-- Active Period Tags Container -->
             <div class="tenor-tags-container" id="flexPeriodTags" style="min-height:34px; margin-bottom:8px;"></div>
 
-            <!-- Add Custom Period Input Bar -->
-            <details class="composer-custom">
-              <summary>Add a month or custom tenor</summary>
-              <div class="composer-custom-grid">
-                <label for="newFlexPeriodLabel">Tenor<input type="text" id="newFlexPeriodLabel" class="input-field" placeholder="e.g. Aug27 or Winter27"></label>
-                <label for="newFlexPeriodQty">Quantity (bbl/month)<input type="number" id="newFlexPeriodQty" class="input-field font-mono" value="500000" min="1"><small class="text-muted">Default: 500,000 bbl/month. Change if this RFQ differs.</small></label>
-                <label class="composer-months" for="newFlexPeriodMonths">Delivery months (custom only)<input type="text" id="newFlexPeriodMonths" class="input-field font-mono" placeholder="e.g. Jan27, Mar27 or 2027-01, 2027-03"><small class="text-muted">Automatically sorted; duplicate months count once.</small></label>
-                <button id="addFlexPeriodBtn" class="btn btn-primary btn-sm" type="button">+ Add Period</button>
-              </div>
-            </details>
+            <p class="text-muted composer-quantity-help">Choose a preset above, then adjust its quantity below. The default applies only to newly added tenors. Existing custom schedules are retained.</p>
           </div>
 
           <!-- 2. Exact Put Spread Strike Pairs -->
@@ -512,19 +518,22 @@
               placeholder="Paste counterparty message from Bloomberg Chat here...&#10;&#10;• Tables: Click 'Copy Formatted Table' in BBG Chat&#10;• Free-text: Select all → Ctrl+C"></textarea>
           </div>
 
-          <!-- Parse Button -->
-          <div class="btn-group">
-            <button id="parseBtn" class="btn btn-primary" style="flex:1;" disabled>
-              <span class="spinner"></span>
-              <span class="btn-text">⚡ Parse Response</span>
-            </button>
-            <button id="clearBtn" class="btn btn-secondary">Clear</button>
+          <!-- Keep all entry actions in one sidebar grid row. -->
+          <div class="parser-actions">
+            <div class="btn-group">
+              <button id="parseBtn" class="btn btn-primary" style="flex:1;" disabled>
+                <span class="spinner"></span>
+                <span class="btn-text">⚡ Parse Response</span>
+              </button>
+              <button id="clearBtn" class="btn btn-secondary">Clear</button>
+            </div>
+            <button id="manualQuotesBtn" type="button" class="btn btn-secondary manual-quotes-start" hidden>Enter quotes manually</button>
           </div>
 
           <!-- Approved List Sidebar -->
           <div class="history-panel" id="historyPanel">
             <div class="history-panel__title">Approved This RFQ (<span id="approvedSidebarCount">0</span>/<span id="cpPanelCount">0</span>)</div>
-            <div id="historyList">
+            <div id="historyList" tabindex="0" role="region" aria-label="Approved counterparties; scroll for more">
               <div class="empty-hint">No counterparties approved yet for this RFQ.</div>
             </div>
           </div>
@@ -1258,23 +1267,23 @@
 
     <script src="bbg_fields.js?v=1"></script>
     <script src="bbg_capture_panel.js?v=20261004method1"></script>
-    <script src="bop_benchmarks.js?v=20261006batch1"></script>
+    <script src="bop_benchmarks.js?v=20261006dates1"></script>
     <script src="analysis_scope.js?v=20260925ui3"></script>
     <script src="bloomberg.js?v=20261004api1"></script>
     <script src="band_colors.js?v=1"></script>
-    <script src="structure_sorting.js?v=20261001evidence2"></script>
+    <script src="structure_sorting.js?v=20261006manual2"></script>
     <script src="session_dropdown.js?v=2"></script>
     <script src="ranking.js?v=4"></script>
     <script src="tenor_presets.js?v=20260924p3"></script>
-    <script src="date_format.js?v=2"></script>
+    <script src="date_format.js?v=20261006dates1"></script>
     <script src="vendor/chart.umd.min.js"></script>
 <script src="analytics.js?v=20261001precision1"></script>
-<script src="treasury_dashboard.js?v=20261001evidence2"></script>
-<script src="flexible_quotes.js?v=20261001save2"></script>
+<script src="treasury_dashboard.js?v=20261006dates1"></script>
+<script src="flexible_quotes.js?v=20261006dates1"></script>
   <script src="flexible_benchmarks.js?v=20261004method1"></script>
 <script src="flexible_comparison.js?v=20261001precision1"></script>
-  <script src="app.js?v=20261006batch1"></script>
-  <script src="counterparties.js?v=20260925ui3"></script>
+  <script src="app.js?v=20261006dates1"></script>
+  <script src="counterparties.js?v=20261006dates1"></script>
 </body>
 
 </html>

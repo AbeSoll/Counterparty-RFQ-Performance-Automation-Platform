@@ -4,6 +4,33 @@ from dashboard_metrics import _quantile, _distribution_stats, _compute_pairwise_
 
 
 class TestPairwiseAnalytics(unittest.TestCase):
+    def test_cal_quantity_variants_have_readable_terms_without_fake_custom_schedule(self):
+        from rfq_platform.application.flexible_history import flexible_history
+        from rfq_platform.domain.structures import preset_months
+        session = dict(session_id='rfq', date='2026-09-30', rfq_t='16:00:00',
+                       structure_schema_version=2, delivery_periods=[], requested_structures=[])
+        for i, qty in enumerate(['25000', '500000'], 1):
+            session['delivery_periods'].append(dict(period_id=f'p{i}', label="CAL'27",
+                delivery_months=preset_months("CAL'27"), monthly_quantities_bbl=[qty] * 12))
+            session['requested_structures'].append(dict(structure_id=f's{i}', period_id=f'p{i}',
+                buy_put_strike='72', sell_put_strike='62', quote_basis='MONTHLY_AVERAGE', settlement_convention='ICE_INDEX'))
+        def response(cp):
+            return dict(cp_name=cp, quotes=[dict(structure_id=f's{i}', net_premium='1.5',
+                quoted_at='16:10:00', review_status='approved', terms_confirmed=True) for i in (1, 2)])
+        data = flexible_history({'rfq': dict(session=session, approved_cps={cp: response(cp) for cp in ('CITI', 'JPM')})})
+        evidence = data['pairwise']['CITI']['JPM']['evidence'][0]
+        self.assertEqual(evidence['shared_count'], 2)
+        self.assertEqual(len(set(evidence['structure_keys'])), 2)
+        self.assertEqual(set(evidence['structure_labels']), {"CAL'27 · 72/62 · 25000 bbl/month", "CAL'27 · 72/62 · 500000 bbl/month"})
+        self.assertTrue(all(not d['show_schedule'] for d in evidence['structure_details']))
+        self.assertEqual({d['quantity_label'] for d in evidence['structure_details']}, {'25000 bbl/month', '500000 bbl/month'})
+        # Different quantities are never shared if the two CPs quote different baskets.
+        approved = {'CITI': response('CITI'), 'JPM': response('JPM')}
+        approved['CITI']['quotes'] = approved['CITI']['quotes'][:1]
+        approved['JPM']['quotes'] = approved['JPM']['quotes'][1:]
+        pair = flexible_history({'rfq': dict(session=session, approved_cps=approved)})['pairwise']['CITI']['JPM']
+        self.assertEqual(pair['shared_sessions'], 0)
+
     def _timed_pair(self, times_a, times_b):
         observations = [dict(session_id='rfq', cp=cp, comparable=True, delta=0,
                              seconds=999, structure_deltas=prices, structure_seconds=times)

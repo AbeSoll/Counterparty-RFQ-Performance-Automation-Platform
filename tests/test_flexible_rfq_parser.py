@@ -143,6 +143,27 @@ class TestExactQuoteParsing(unittest.TestCase):
         self.assertEqual(second['source_messages'][0]['raw_text'], self.text)
         self.assertEqual(first['quotes'], second['quotes'][:2])
 
+    def test_missing_source_clock_uses_explicit_arrival_with_honest_provenance(self):
+        draft = self.draft()
+        for candidate in draft['result']['candidates']:
+            candidate['quoted_at'] = None
+            candidate['timestamp_basis'] = None
+        approved = self.approve(draft, self.body(draft))
+        self.assertTrue(all(q['quoted_at'] == draft['received_at'] for q in approved['quotes']))
+        self.assertTrue(all(q['timestamp_basis'] == 'user_provided_arrival_MYT' for q in approved['quotes']))
+        self.assertEqual(approved['source_messages'][0]['raw_text'], draft['raw_text'])
+
+    def test_source_clock_is_preserved_unless_explicitly_corrected(self):
+        draft = self.draft()
+        draft['result']['candidates'][0].update(quoted_at='2030-09-24T16:17:00+08:00', timestamp_basis='source_clock')
+        body = self.body(draft)
+        approved = self.approve(draft, body)
+        self.assertEqual(approved['quotes'][0]['quoted_at'], '2030-09-24T16:17:00+08:00')
+        body['selections'][0].update(quoted_at='1620', change_confirmed=True)
+        corrected = self.approve(draft, body)
+        self.assertEqual(corrected['quotes'][0]['quoted_at'], '2030-09-24T16:20:00+08:00')
+        self.assertEqual(corrected['quotes'][0]['source_evidence']['candidate']['quoted_at'], '2030-09-24T16:17:00+08:00')
+
     def test_duplicates_collapse_conflicts_require_choice(self):
         row = self.text.splitlines()[3]
         exact = extract_quotes(self.text + '\n' + row, self.session)

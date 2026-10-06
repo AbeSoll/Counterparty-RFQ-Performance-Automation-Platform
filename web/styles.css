@@ -6364,7 +6364,7 @@ body.rfq-app .brand-logo--lockup {
   }
 
   body.rfq-app #parserTab .panel-input > .panel-input__section,
-  body.rfq-app #parserTab .panel-input > .btn-group,
+  body.rfq-app #parserTab .panel-input > .parser-actions,
   body.rfq-app #parserTab .panel-input > .history-panel {
     min-width: 0;
   }
@@ -6530,7 +6530,10 @@ body.rfq-app #parserTab #cpSelect {
 
 @media (min-width: 1025px) {
   body.rfq-app #parserTab .panel-input {
-    grid-template-rows: auto 240px auto minmax(150px, 1fr);
+    grid-template-rows: auto minmax(120px, 240px) auto minmax(150px, 1fr);
+    /* Shrink the paste area first; very short windows may scroll the panel
+       rather than clipping the approved list below the footer. */
+    overflow-y: auto;
   }
 
   body.rfq-app #parserTab .panel-input > .panel-input__section[style*="flex:1"] {
@@ -6844,10 +6847,22 @@ button[disabled][title*="Viewer Mode"] {
   max-width: 100%;
 }
 .pbi-evidence-tenor-row > strong {
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-size: 11px;
   color: var(--text-secondary);
 }
+.pbi-evidence-quantity { display: block; font-size: 10px; font-weight: 400; color: var(--text-muted); }
+.tenor-quantity { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text-secondary); }
+#sessionModal .tenor-quantity input { width: 120px; padding: 5px 8px; min-height: 32px; }
+#sessionModal .tenor-quantity input[aria-invalid="true"] { border-color: var(--danger); }
+#sessionModal .tenor-tag { flex-wrap: wrap; }
+.composer-month-presets { margin-bottom: 8px; }
+.composer-quantity-help { font-size: 12px; line-height: 1.5; }
+.parser-actions { display: grid; gap: 8px; min-width: 0; align-content: start; }
+.manual-quotes-start { width: 100%; justify-content: center; }
+.flex-quote-time { min-width: 100px; max-width: 180px; }
+.flex-quote-time-note { display: block; font-size: 10px; color: var(--text-muted); margin-top: 4px; }
 .pbi-evidence-strikes {
   display: inline-flex;
   flex-wrap: wrap;

@@ -783,6 +783,33 @@ def extract_quotes(raw_text, session):
                 source_lines=[dict(line=i, text=text) for i, text in enumerate(lines, 1)])
 
 
+def manual_quote_draft(session):
+    """A review-only draft: no invented message, price, timestamp or CP response."""
+    _, structures = validate_request(session['delivery_periods'], session['requested_structures'])
+    return dict(parser_version=VERSION, entry_mode='manual', review_status='review_required',
+        candidates=[], unmapped_lines=[], source_lines=[], expected_count=len(structures),
+        missing_structure_ids=[s.structure_id for s in structures],
+        coverage=dict(direct_count=0, expected_count=len(structures), missing_count=len(structures)))
+
+
+def reviewed_quote_timestamp(raw, session):
+    """User-supplied clock uses the shared overnight policy; explicit dates stay explicit."""
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError('Enter a quote time for each manually entered structure')
+    text = raw.strip()
+    if re.fullmatch(r'\d{4}|\d{6}', text):
+        text = f'{text[:2]}:{text[2:4]}:{text[4:] or "00"}'
+    try:
+        if re.fullmatch(r'\d{2}:\d{2}(?::\d{2})?', text):
+            return infer_response_datetime(session['date'], session.get('rfq_t'), text).isoformat()
+        if not re.fullmatch(r'\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?', text):
+            raise ValueError('format')
+        stamp = datetime.fromisoformat(text.replace('Z', '+00:00'))
+        return (stamp.replace(tzinfo=MYT) if stamp.tzinfo is None else stamp.astimezone(MYT)).isoformat()
+    except ValueError as exc:
+        raise ValueError('Enter a valid quote time (HH:MM:SS) or full ISO date/time in MYT') from exc
+
+
 def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
     """Explicit row choices, immutable source and server-owned audit metadata."""
     if body.get("terms_confirmed") is not True:
@@ -799,7 +826,7 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         raise ValueError("Review note must be text of at most 2,000 characters")
     message_id = fingerprint({"text": draft["raw_text"], "parsed_at": draft["parsed_at"]}, VERSION)
     for selection in selections:
-        if not isinstance(selection, dict) or set(selection) - {"candidate_id", "source_line", "structure_id", "values", "reason", "change_confirmed"}:
+        if not isinstance(selection, dict) or set(selection) - {"candidate_id", "source_line", "structure_id", "values", "reason", "change_confirmed", "quoted_at"}:
             raise ValueError("Unsupported quote review fields")
         structure_id = selection.get("structure_id")
         if structure_id not in requested or structure_id in seen:
@@ -809,7 +836,10 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         if selection.get("candidate_id") is not None and candidate is None:
             raise ValueError("Unknown source candidate; parse again")
         manual = candidate is None
-        if manual:
+        manual_entry = draft.get('entry_mode') == 'manual'
+        if manual and manual_entry:
+            original_values, lines = {}, []
+        elif manual:
             line = selection.get("source_line")
             if type(line) is not int or not 1 <= line <= len(source_lines) or not source_lines[line - 1].strip():
                 raise ValueError("Manual mapping requires a non-empty original source line")
@@ -831,19 +861,33 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         orig_dict = QuoteValues.from_dict(original_values).to_dict() if original_values else {}
         needs_reason = manual or (candidate and (candidate["structure_id"] != structure_id or
             candidate["conflict"] or values.to_dict() != orig_dict))
+        if 'quoted_at' in selection:
+            reviewed_time = reviewed_quote_timestamp(selection['quoted_at'], session)
+            needs_reason = needs_reason or reviewed_time != (candidate or {}).get('quoted_at')
         replacing = any(q["structure_id"] == structure_id for q in (previous or {}).get("quotes", []))
         confirmed = selection.get('change_confirmed', False)
         if type(confirmed) is not bool:
             raise ValueError('Change confirmation must be a boolean')
         if (needs_reason or replacing) and not reason.strip() and not confirmed:
             raise ValueError("Confirm each manual mapping, correction, conflict choice or replacement")
+        quoted_at = candidate.get('quoted_at') if candidate else None
+        timestamp_basis = candidate.get('timestamp_basis') if candidate else None
+        if 'quoted_at' in selection:
+            quoted_at = reviewed_time
+            timestamp_basis = 'user_entered_quote_time_MYT'
+        elif manual_entry:
+            raise ValueError('Enter a quote time for each manually entered structure')
+        elif not quoted_at:
+            # Arrival was explicitly supplied by the reviewer. Do not claim it
+            # was extracted from a chat block or substitute the computer clock.
+            quoted_at = draft['received_at']
+            timestamp_basis = 'user_provided_arrival_MYT'
         quote_rows.append(dict(structure_id=structure_id, **values.to_dict(), **values.price_summary(), review_status="approved",
             terms_confirmed=True, reviewed_by=reviewer, reviewed_at=reviewed_at,
-            received_at=draft["received_at"], quoted_at=candidate.get("quoted_at") if candidate else None,
-            timestamp_basis=candidate.get('timestamp_basis') if candidate else None,
+            received_at=draft["received_at"], quoted_at=quoted_at, timestamp_basis=timestamp_basis,
             quote_type="unspecified", source_message_id=message_id,
             source_evidence=dict(source_lines=lines, candidate=deepcopy(candidate), original_values=original_values),
-            review_method="manual_mapping" if manual else "reviewed_extraction", review_reason=reason.strip(),
+            review_method="manual_entry" if manual_entry else "manual_mapping" if manual else "reviewed_extraction", review_reason=reason.strip(),
             change_confirmed=confirmed))
     result = deepcopy(previous or {})
     result.setdefault("source_messages", [])
@@ -852,6 +896,7 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
     result["source_messages"].append(dict(source_message_id=message_id, raw_text=draft["raw_text"],
         parsed_at=draft["parsed_at"], parser_version=VERSION, extraction=deepcopy(draft["result"]),
         review_note=note.strip(), reviewed_by=reviewer, reviewed_at=reviewed_at,
+        entry_mode=draft.get('entry_mode', 'parsed'),
         selected_structure_ids=sorted(seen), base_revision_id=draft["base_revision_id"]))
     merged = {q["structure_id"]: q for q in result.get("quotes", [])}
     merged.update({q["structure_id"]: q for q in quote_rows})
@@ -876,33 +921,41 @@ def revise_saved_quotes(record, session, edits, *, reviewer, reviewed_at):
     seen = set()
     changed_count = 0
     for edit in edits:
-        if not isinstance(edit, dict) or set(edit) != {'structure_id', 'values'}:
+        if (not isinstance(edit, dict) or 'structure_id' not in edit
+                or set(edit) - {'structure_id', 'values', 'quoted_at'}):
             raise ValueError('Unsupported saved quote edit')
         key = edit['structure_id']
         if key not in requested or key not in quotes or key in seen:
             raise ValueError('Edit exactly one existing quote per requested structure')
         seen.add(key)
-        changes = edit['values']
-        if not isinstance(changes, dict) or not changes or set(changes) - set(FIELDS):
+        changes = edit.get('values', {})
+        if not isinstance(changes, dict) or (not changes and 'quoted_at' not in edit) or set(changes) - set(FIELDS):
             raise ValueError('Only quote prices, volumes and swap reference can be edited')
         quote = quotes[key]
         before = {field: quote.get(field) for field in FIELDS}
+        before_time = quote.get('quoted_at')
+        new_time = reviewed_quote_timestamp(edit['quoted_at'], session) if 'quoted_at' in edit else before_time
         new_values = QuoteValues.derive_missing({**before, **changes}, derive_net=False)
         values = QuoteValues.from_dict(new_values)
         if values.effective_net is None or values.arithmetic_status == 'invalid_leg_order_or_values':
             raise ValueError('Resolve missing net or invalid leg prices before re-approval')
-        if values.to_dict() == QuoteValues.from_dict(before).to_dict():
+        if values.to_dict() == QuoteValues.from_dict(before).to_dict() and new_time == before_time:
             continue
         changed_count += 1
-        quote.setdefault('edit_history', []).append(dict(values=before, reviewed_by=quote.get('reviewed_by'),
+        quote.setdefault('edit_history', []).append(dict(values=before, quoted_at=before_time,
+            timestamp_basis=quote.get('timestamp_basis'), reviewed_by=quote.get('reviewed_by'),
             reviewed_at=quote.get('reviewed_at')))
         quote.update(values.to_dict())
         quote.update(values.price_summary())
+        if 'quoted_at' in edit:
+            quote.update(quoted_at=new_time, timestamp_basis='user_entered_quote_time_MYT')
         quote.update(review_status='approved', reviewed_by=reviewer, reviewed_at=reviewed_at,
-                     review_method='manual_correction', review_reason='In-place reviewed price correction',
+                     review_method='manual_correction', review_reason='In-place reviewed quote correction',
                      change_confirmed=True)
     if not changed_count:
-        raise ValueError('No quote values changed')
+        raise ValueError('No quote values or times changed')
     result['quotes'] = list(quotes.values())
     result['review_status'] = 'approved'
+    times = [q['quoted_at'] for q in result['quotes'] if q.get('quoted_at')]
+    result['first_quoted_at'] = min(times) if times else None
     return result

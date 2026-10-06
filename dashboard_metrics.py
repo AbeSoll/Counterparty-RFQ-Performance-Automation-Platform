@@ -127,7 +127,7 @@ def _distribution_stats(raw_values, min_box_samples=5):
     }
 
 
-def _compute_pairwise_matrix(observations, all_cps, structure_labels=None):
+def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, structure_details=None):
     """Compute head-to-head match-up win rates and pairwise overlap for rotating panels.
 
     Only observations in the same RFQ session with comparable quotes are compared.
@@ -216,6 +216,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None):
                         'session_id': sid,
                         'structure_keys': common,
                         'structure_labels': [structure_labels.get(key, key) for key in common] if structure_labels else common,
+                        'structure_details': [structure_details[key] for key in common if key in structure_details] if structure_details else [],
                         'advantage': float(diff),
                         'shared_count': len(common),
                         'time_gap_seconds': time_gap,

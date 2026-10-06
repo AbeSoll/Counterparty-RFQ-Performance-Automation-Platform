@@ -116,20 +116,19 @@ assert.equal(loads,2);
         self.assertEqual(re.search(r"FRONTEND_VERSION = '([^']+)'", app)[1],
                          re.search(r'DEPLOYMENT_VERSION = "([^"]+)"', server)[1])
 
-    def test_gemini_month_normalization_kept_in_recovered_composer(self):
+    def test_legacy_month_normalization_retained_without_free_form_tenor_ui(self):
         script = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const app=fs.readFileSync(process.argv[1],'utf8');
-const source=app.slice(app.indexOf('function normalizeMonthTokens('),app.indexOf('function handleAddCustomFlexPeriod('));
+const source=app.slice(app.indexOf('function normalizeMonthTokens('),app.indexOf('function handleAddCustomFlexStrike('));
 const context={}; vm.runInNewContext(source,context);
 const actual=Array.from(context.normalizeMonthTokens('July, Jan27; March 2027-02, January, 7/2027','2027'));
 assert.deepEqual(actual,['2027-01','2027-02','2027-03','2027-07']);
-const handle=app.slice(app.indexOf('function handleAddCustomFlexPeriod('),app.indexOf('function handleAddCustomFlexStrike('));
-assert(handle.includes('normalizeMonthTokens(rawMonths'));
-const invalidContext={newFlexPeriodLabel:{value:'Invalid'},newFlexPeriodMonths:{value:'2027-13'},newFlexPeriodQty:{value:'500000'},
- $:()=>({value:'2027'}),showToast:()=>invalidContext.rejected=true,addFlexPeriod:()=>{throw Error('Invalid month accepted');}};
-vm.runInNewContext(source+'\n'+handle,invalidContext);
-invalidContext.handleAddCustomFlexPeriod(); assert(invalidContext.rejected);
+// New tenor creation is preset-only; retaining this pure helper must not
+// bring back the removed free-form controls or rewrite historical schedules.
+assert(!app.includes('function handleAddCustomFlexPeriod('));
+const html=fs.readFileSync(process.argv[1].replace(/app\.js$/,'index.html'),'utf8');
+assert(!html.includes('id="newFlexPeriodMonths"'));
 '''
         result = subprocess.run(['node', '-e', script, str(WEB / 'app.js')], capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

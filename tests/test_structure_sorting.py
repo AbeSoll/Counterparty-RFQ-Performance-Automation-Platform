@@ -11,6 +11,25 @@ WEB = ROOT / "web"
 
 
 class TestStructureSorting(unittest.TestCase):
+    def test_pairwise_quantity_groups_sort_and_keep_presets_concise(self):
+        script = r'''
+const assert=require('assert'), sorting=require(process.argv[1]);
+const terms=(tenor,qty,strikes)=>({tenor,monthly_quantities_bbl:[qty],delivery_months:['2027-01'],strikes,show_schedule:false,quote_basis:'monthly',settlement_convention:'ICE'});
+const input=[terms("CAL'27",'500000','79/69'),terms("Q1'27",'500000','87/77'),terms("CAL'27",'25000','72/62'),terms("CAL'27",'500000','72/65')];
+const snapshot=JSON.stringify(input), groups=sorting.groupPairwiseEvidenceDetails(input);
+assert.equal(JSON.stringify(input),snapshot);
+assert.equal(groups.length,3);
+assert.equal(groups[0].heading,"Q1'27");
+assert.equal(groups[1].quantity,'25,000 bbl/month');
+assert.equal(groups[2].quantity,'500,000 bbl/month');
+assert.deepEqual(groups[2].details,['72/65','79/69']);
+assert(!groups[2].heading.includes('2027-01'));
+const custom=sorting.groupPairwiseEvidenceDetails([{...input[0],tenor:'Custom27',show_schedule:true}]);
+assert.equal(custom[0].heading,'Custom27 (2027-01)');
+'''
+        result = subprocess.run(['node', '-e', script, str(WEB / 'structure_sorting.js')], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_all_structure_tables_use_display_only_sorting(self):
         html = (WEB / "index.html").read_text(encoding="utf-8")
         script = (WEB / "app.js").read_text(encoding="utf-8")

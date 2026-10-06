@@ -167,16 +167,21 @@ errors for every structure. The local file is Git-ignored and must be copied
 separately to another workstation; the tracked connection example uses these
 same timeout values without verifying any mapping.
 
-The user confirmed that requested Q1-Q4, 1H, 2H and Cal prices are for **one APO
-over the whole period**, not independently settled monthly contracts. The Excel
+Hold update — 6 October 2026: the user has withdrawn the earlier whole-period
+APO confirmation pending a second check with the desk. Further Q/H/Cal work is
+on hold. Neither a whole-period APO nor independently settled monthly contracts
+is now considered confirmed for these requests; do not activate or rewrite
+aggregate-tenor mappings or historical RFQ terms on the earlier assumption.
+The Excel
 quarter/half/calendar `AVERAGEIF` outputs are monthly-price aggregates and are
-not proof of the valuation of that whole-period payoff. Do not activate
-`monthly_strip` mappings for these RFQs. Each period and strike pair needs
-verified whole-period bought/sold BOP legs, with matching averaging/fixing
+not proof of the valuation of a whole-period payoff. Do not activate
+`monthly_strip` mappings for these RFQs without desk confirmation. If the desk
+confirms a whole-period APO, each period and strike pair needs verified
+whole-period bought/sold BOP legs, with matching averaging/fixing
 schedule, expiry, settlement, notional, premium units, signs and valuation time.
 Use a direct mapping for those verified legs, matching the RFQ's quote basis
 and settlement convention; do not fabricate IDs or rewrite historical RFQ
-terms. Until those IDs and terms are supplied, these aggregate-tenor mappings
+terms. Until the desk confirms the basis and matching IDs/terms, aggregate-tenor mappings
 remain inactive and **All requested structures** cannot include them. The shared
 Standard/Flexible panel now offers **All mapped structures (mapped/requested)**
 when some rows are unmapped. Choosing it explicitly fetches the available rows

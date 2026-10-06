@@ -45,7 +45,7 @@
         <p>Each month settles independently. Net = Buy − Sell. Strip price = Σ(barrels × monthly price) ÷ Σ(barrels). Zero premiums are included.</p>
         <div class="bbg-strip-table"><table><thead><tr><th>Month</th><th>Barrels</th><th>Buy ($/bbl)</th><th>Sell ($/bbl)</th><th>Net ($/bbl)</th><th>Swap ($/bbl)</th></tr></thead><tbody>
           ${evidence.monthly_values.map(r => `<tr><td>${esc(r.month)}</td><td>${esc(r.quantity_bbl)}</td><td>${money(r.buy_leg_premium)}</td><td>${money(r.sell_leg_premium)}</td><td>${money(r.net_premium)}</td><td>${money(r.swap_ref)}</td></tr>`).join('')}
-        </tbody></table></div><p>Total: ${esc(evidence.aggregation.total_quantity_bbl)} bbl · Weighted net: ${money(q.net_premium)} USD/bbl · Source: ${esc(q.valuation_at)}. Display: 2 decimals; stored values are not rounded.</p></details>`;
+        </tbody></table></div><p>Total: ${esc(evidence.aggregation.total_quantity_bbl)} bbl · Weighted net: ${money(q.net_premium)} USD/bbl · Source: ${esc(RFQDates.dateTime(q.valuation_at))}. Display: 2 decimals; stored values are not rounded.</p></details>`;
     }).join('');
   }
 

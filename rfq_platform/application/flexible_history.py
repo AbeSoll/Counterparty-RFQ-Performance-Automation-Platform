@@ -241,10 +241,14 @@ def flexible_history(sessions, *, structure_key='', excluded_cps=()):
     pair_records = [dict(r, comparable=bool(r['pairwise_prices']), delta=r['delta_best'] if r['delta_best'] is not None else 0,
                          structure_deltas=r['pairwise_prices'], seconds=r.get('seconds')) for r in records]
     exact_labels = {}
-    label_keys = defaultdict(set)
+    exact_details = {}
+    label_schedules = defaultdict(set)
+    label_quantities = defaultdict(set)
     for s_entries in entries.values():
         for s, p, k, ek in s_entries:
-            label_keys[(p.label, s.buy_put_strike, s.sell_put_strike)].add(ek)
+            label_key = (p.label, s.buy_put_strike, s.sell_put_strike)
+            label_schedules[label_key].add(tuple(p.delivery_months))
+            label_quantities[label_key].add(p.monthly_quantities_bbl)
     for s_entries in entries.values():
         for s, p, k, ek in s_entries:
             if ek not in exact_labels:
@@ -252,10 +256,20 @@ def flexible_history(sessions, *, structure_key='', excluded_cps=()):
                     custom = tuple(preset_months(p.label)) != tuple(p.delivery_months)
                 except ValueError:
                     custom = True
-                collision = len(label_keys[(p.label, s.buy_put_strike, s.sell_put_strike)]) > 1
-                m_str = f" ({','.join(p.delivery_months)})" if custom or collision else ""
-                exact_labels[ek] = f"{p.label} · {decimal_text(s.buy_put_strike)}/{decimal_text(s.sell_put_strike)}{m_str}"
-    pairwise = _compute_pairwise_matrix(pair_records, [r['cp'] for r in rows], exact_labels)
+                label_key = (p.label, s.buy_put_strike, s.sell_put_strike)
+                show_schedule = custom or len(label_schedules[label_key]) > 1
+                m_str = f" ({','.join(p.delivery_months)})" if show_schedule else ""
+                quantities = [decimal_text(q) for q in (p.monthly_quantities_bbl or ())]
+                quantity_label = (f"{quantities[0]} bbl/month" if quantities and len(set(quantities)) == 1
+                                  else "Varied monthly quantity" if quantities else "Quantity not recorded")
+                q_str = f" · {quantity_label}" if len(label_quantities[label_key]) > 1 else ""
+                strikes = f"{decimal_text(s.buy_put_strike)}/{decimal_text(s.sell_put_strike)}"
+                exact_labels[ek] = f"{p.label} · {strikes}{m_str}{q_str}"
+                exact_details[ek] = dict(exact_key=ek, tenor=p.label, strikes=strikes,
+                    delivery_months=list(p.delivery_months), monthly_quantities_bbl=quantities,
+                    quantity_label=quantity_label, show_schedule=show_schedule,
+                    quote_basis=s.quote_basis, settlement_convention=s.settlement_convention)
+    pairwise = _compute_pairwise_matrix(pair_records, [r['cp'] for r in rows], exact_labels, exact_details)
     observations = [{k: v for k, v in r.items() if k != 'insight_score'} for r in records]
     return dict(structure_schema_version=2, calculation_version=VERSION, rows=rows, observations=observations,
         rfqs=len(session_rows), structure_choices=choices, selected_structure_key=structure_key,

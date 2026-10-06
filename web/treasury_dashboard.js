@@ -51,9 +51,9 @@
     if (!v) return '—';
     const s = String(v).trim();
     const mIso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
-    if (mIso) return `${mIso[3]}/${mIso[2]}/${mIso[1]}`;
+    if (mIso) return `${mIso[3]}-${mIso[2]}-${mIso[1]}`;
     const mRaw = s.match(/^(\d{4})(\d{2})(\d{2})/);
-    if (mRaw) return `${mRaw[3]}/${mRaw[2]}/${mRaw[1]}`;
+    if (mRaw) return `${mRaw[3]}-${mRaw[2]}-${mRaw[1]}`;
     return s;
   };
   let distributionObserver = null;
@@ -148,7 +148,7 @@
       <h1>${esc(title || 'RFQ Executive Pricing &amp; Performance Report')}</h1>
       <div class="td-print-meta">
         <span><strong>RFQ Session:</strong> ${esc(session?.session_id || 'Current')} (Date: ${esc(formatDate(session?.date))} · Sent: ${esc(RFQDates.time(session?.rfq_t, '—'))} MYT)</span>
-        <span><strong>Benchmark Valuation:</strong> ${esc(data?.benchmark?.timestamp || '—')} · <strong>Engine:</strong> ${esc(data?.calculation_version || '2026.09.07.1')}</span>
+        <span><strong>Benchmark Valuation:</strong> ${esc(RFQDates.dateTime(data?.benchmark?.timestamp, '—'))} · <strong>Engine:</strong> ${esc(data?.calculation_version || '2026.09.07.1')}</span>
         <span><strong>Generated:</strong> ${new Date().toLocaleString()}</span>
       </div>
     </div>`;
@@ -1646,8 +1646,10 @@
               const maxGap = r.max_abs_gap_seconds != null ? formatGapMinSec(r.max_abs_gap_seconds, false) : '—';
               const coverage = r.timestamp_coverage ? `${r.timestamp_coverage.matched} / ${r.timestamp_coverage.total}` : '—';
               const structures = r.structure_labels || r.structure_keys || [];
-              const groups = RFQStructureSorting.groupPairwiseEvidenceLabels(structures);
-              const structureRows = groups.map(group => `<div class="pbi-evidence-tenor-row"><strong>${esc(group.heading)}</strong><span class="pbi-evidence-strikes">${group.details.map(detail => `<span class="pbi-evidence-tag">${esc(detail)}</span>`).join('')}</span></div>`).join('');
+              const groups = r.structure_details?.length
+                ? RFQStructureSorting.groupPairwiseEvidenceDetails(r.structure_details)
+                : RFQStructureSorting.groupPairwiseEvidenceLabels(structures);
+              const structureRows = groups.map(group => `<div class="pbi-evidence-tenor-row" title="${esc(group.title || '')}"><strong>${esc(group.heading)}${group.quantity ? `<small class="pbi-evidence-quantity">${esc(group.quantity)}</small>` : ''}</strong><span class="pbi-evidence-strikes">${group.details.map(detail => `<span class="pbi-evidence-tag">${esc(detail)}</span>`).join('')}</span></div>`).join('');
               return `<tr><td data-label="RFQ session">${esc(r.session_id)}</td><td data-label="Common structures"><div class="pbi-evidence-structures">${structureRows || '—'}</div></td><td data-label="Shared">${sharedCount}</td><td data-label="Price advantage">${signed(r.advantage)}</td><td data-label="Mean arrival gap" title="B = ${esc(b)}; A = ${esc(a)}. Raw gap: ${r.time_gap_seconds != null ? (r.time_gap_seconds >= 0 ? '+' : '') + r.time_gap_seconds + 's' : '—'}">${gap}</td><td data-label="Largest gap" title="Raw largest gap: ${r.max_abs_gap_seconds != null ? r.max_abs_gap_seconds + 's' : '—'}">${maxGap}</td><td data-label="Timed / shared">${coverage}</td></tr>`;
             }).join('')}
             </tbody></table></div>${pair.evidence ? '' : '<p>Session details unavailable from this server version. Restart the application to load the updated analytics.</p>'}`;
@@ -1742,7 +1744,7 @@
         return String(rowA?.date || a).localeCompare(String(rowB?.date || b)) || String(a).localeCompare(String(b));
       });
 
-      // Construct clean DD/MM/YYYY labels for the x-axis with automatic same-day disambiguation
+      // Construct clean DD-MM-YYYY labels for the x-axis with automatic same-day disambiguation
       const sessionMeta = sessionIds.map(sid => {
         const row = observations.find(r => r.session_id === sid);
         const dStr = row?.date || (sid.length >= 8 ? `${sid.slice(0,4)}-${sid.slice(4,6)}-${sid.slice(6,8)}` : sid);
@@ -1829,7 +1831,7 @@
             grid: { color: gridColor },
             title: {
               display: true,
-              text: 'RFQ Session Date (DD/MM/YYYY)',
+              text: 'RFQ Session Date (DD-MM-YYYY)',
               color: textColor,
               font: { size: 11, weight: '600' }
             }

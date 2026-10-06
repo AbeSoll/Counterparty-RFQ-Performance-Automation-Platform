@@ -1,10 +1,69 @@
 """Decimal preview contract; browser interaction is checked separately."""
 from pathlib import Path
+from html.parser import HTMLParser
 import subprocess
 import unittest
 
 
 class TestFlexibleQuoteUI(unittest.TestCase):
+    def test_parser_actions_preserve_approved_list_grid_row(self):
+        class SidebarTree(HTMLParser):
+            void_tags = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'}
+
+            def __init__(self):
+                super().__init__()
+                self.stack, self.children, self.action_ids = [], [], set()
+                self.history = {}
+
+            def handle_starttag(self, tag, attrs):
+                attrs = dict(attrs)
+                if self.stack and 'panel-input' in self.stack[-1].get('class', '').split():
+                    self.children.append(attrs)
+                if any('parser-actions' in parent.get('class', '').split() for parent in self.stack):
+                    self.action_ids.add(attrs.get('id'))
+                if attrs.get('id') == 'historyList':
+                    self.history = attrs
+                if tag not in self.void_tags:
+                    self.stack.append(attrs)
+
+            def handle_endtag(self, tag):
+                if tag not in self.void_tags and self.stack:
+                    self.stack.pop()
+
+        tree = SidebarTree()
+        tree.feed((Path(__file__).resolve().parents[1] / 'web/index.html').read_text(encoding='utf-8'))
+        self.assertEqual(len(tree.children), 4, 'Additional grid children must not consume the approved-list track')
+        self.assertIn('parser-actions', tree.children[2]['class'].split())
+        self.assertEqual(tree.children[3]['id'], 'historyPanel')
+        self.assertTrue({'parseBtn', 'clearBtn', 'manualQuotesBtn'} <= tree.action_ids)
+        self.assertNotIn('manualQuotesHint', tree.action_ids)
+        self.assertEqual(tree.history['tabindex'], '0')
+        self.assertIn('scroll', tree.history['aria-label'])
+        css = (Path(__file__).resolve().parents[1] / 'web/styles.css').read_text(encoding='utf-8')
+        self.assertIn('grid-template-rows: auto minmax(120px, 240px) auto minmax(150px, 1fr)', css)
+
+    def test_manual_start_and_per_quote_time_are_available_without_parsing(self):
+        root = Path(__file__).resolve().parents[1]
+        html = (root / 'web/index.html').read_text(encoding='utf-8')
+        app = (root / 'web/app.js').read_text(encoding='utf-8')
+        self.assertIn('id="manualQuotesBtn"', html)
+        self.assertIn("handleExactParse(true)", app)
+        script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const panel={innerHTML:'',replaceChildren(){this.innerHTML='';}};
+const ctx={window:{},document:{getElementById(){return panel;}}};
+vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
+const quotes=ctx.window.RFQFlexibleQuotes;
+assert.equal(quotes.formatQuoteClock('1655'),'16:55:00');
+assert.equal(quotes.formatQuoteClock('001036'),'00:10:36');
+const session={date:'2026-10-02',rfq_t:'23:50:00',delivery_periods:[],requested_structures:[]};
+assert.equal(quotes.averageQuoteLatency({quotes:[{quoted_at:'00:10:00'},{quoted_at:'2026-10-03T00:30:00+08:00'}]},session),'+30m 0s');
+assert.equal(quotes.averageQuoteLatency({quotes:[{quoted_at:'23:49:40'}]},session),'—');
+assert.equal(quotes.averageQuoteLatency({quotes:[{quoted_at:null}]},session),'—');
+'''
+        result = subprocess.run(['node', '-e', script, str(root / 'web/flexible_quotes.js')], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_saved_quotes_are_click_editable_without_edit_gate(self):
         script = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');

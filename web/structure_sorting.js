@@ -211,6 +211,36 @@
       return group;
     });
   }
+
+  // Display terms, not hashes or guessed suffixes. Quantities remain separate
+  // groups even when the tenor and strike labels happen to be identical.
+  function groupPairwiseEvidenceDetails(details) {
+    var groups = new Map();
+    (details || []).forEach(function (item) {
+      var months = item.delivery_months || [];
+      var quantities = item.monthly_quantities_bbl || [];
+      var key = JSON.stringify([item.tenor, months, quantities, item.quote_basis, item.settlement_convention]);
+      var schedule = item.show_schedule ? ' (' + months.join(', ') + ')' : '';
+      var quantity = quantities.length && new Set(quantities).size === 1
+        ? Number(quantities[0]).toLocaleString('en-US', {maximumFractionDigits: 20}) + ' bbl/month'
+        : item.quantity_label;
+      if (!groups.has(key)) groups.set(key, {tenor: item.tenor, heading: item.tenor + schedule,
+        quantity: quantity, title: months.map(function (month, i) {
+          return month + ': ' + (quantities[i] || 'unknown') + ' bbl';
+        }).join('; ') + ' · ' + (item.quote_basis || 'Basis not recorded') + ' · ' + (item.settlement_convention || 'Settlement not recorded'), details: []});
+      groups.get(key).details.push(item.strikes);
+    });
+    return Array.from(groups.values()).sort(function (a, b) {
+      return compareTenors(a.tenor, b.tenor) || a.heading.localeCompare(b.heading) ||
+        a.quantity.localeCompare(b.quantity, undefined, {numeric: true});
+    }).map(function (group) {
+      group.details.sort(function (a, b) {
+        var x = a.split('/').map(Number), y = b.split('/').map(Number);
+        return x[0] - y[0] || x[1] - y[1];
+      });
+      return group;
+    });
+  }
   function isStandardPeriod(period) {
     var key = tenorSortKey(period.label);
     if (key[0] !== 0) return false;
@@ -237,6 +267,7 @@
     sortCandidatesForDisplay: sortCandidatesForDisplay,
     sortQuotesForDisplay: sortQuotesForDisplay,
     groupPairwiseEvidenceLabels: groupPairwiseEvidenceLabels,
+    groupPairwiseEvidenceDetails: groupPairwiseEvidenceDetails,
     isStandardPeriod: isStandardPeriod
   };
 }));

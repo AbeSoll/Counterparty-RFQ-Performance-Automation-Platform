@@ -82,7 +82,7 @@ from rfq_platform.application.structure_composer import (
     preview_configuration,
     apply_configuration,
 )
-from rfq_platform.application.flexible_quotes import extract_quotes, approve_quotes, revise_saved_quotes, MYT
+from rfq_platform.application.flexible_quotes import extract_quotes, approve_quotes, revise_saved_quotes, manual_quote_draft, MYT
 from rfq_platform.application.flexible_benchmarks import create_exact_job, reviewed_exact_benchmarks
 
 # ---------------------------------------------------------------------------
@@ -93,7 +93,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.10.06.1"
+DEPLOYMENT_VERSION = "2026.10.06.2"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -2085,19 +2085,28 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._json_response({'error': 'Counterparty is not in this RFQ panel'}, 400)
         try:
             arrival = parse_rfq_arrival_time(body.get('rfq_a'), current_session.date, current_session.rfq_t).replace(tzinfo=MYT)
-            result = extract_quotes(body.get('raw_text'), session)
+            entry_mode = body.get('entry_mode', 'parsed')
+            if entry_mode not in ('parsed', 'manual'):
+                raise ValueError('Unsupported quote entry mode')
+            raw_text = body.get('source_note', '') if entry_mode == 'manual' else body.get('raw_text')
+            if entry_mode == 'manual':
+                if not isinstance(raw_text, str) or len(raw_text) > 5000:
+                    raise ValueError('Manual source note must be text of at most 5,000 characters')
+                result = manual_quote_draft(session)
+            else:
+                result = extract_quotes(raw_text, session)
         except ValueError as exc:
             return self._json_response({'error': str(exc)}, 422)
         parsed_at = datetime.now(MYT).isoformat()
         revision = get_rfq_revision(current_session)
         draft = dict(rfq_id=current_session.session_id, rfq_revision=revision,
                      base_revision_id=stored['active_revision_id'], base_row_version=stored['row_version'],
-                     cp_name=cp, raw_text=body['raw_text'], parsed_at=parsed_at,
+                     cp_name=cp, raw_text=raw_text, entry_mode=entry_mode, parsed_at=parsed_at,
                      rfq_a=arrival.strftime('%H:%M:%S'), received_at=arrival.isoformat(), result=result)
         parse_id = parse_drafts.put(draft)
         return self._json_response(dict(result, structure_schema_version=2, cp_name=cp,
             parse_id=parse_id, rfq_id=current_session.session_id, rfq_revision=revision,
-            raw_text=body['raw_text'], rfq_a=draft['rfq_a'], parsed_at=parsed_at,
+            raw_text=raw_text, entry_mode=entry_mode, rfq_a=draft['rfq_a'], received_at=draft['received_at'], parsed_at=parsed_at,
             draft_expires_in_seconds=parse_drafts.ttl_seconds))
 
     def _handle_flexible_approve(self):

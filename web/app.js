@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.06.1';
+const FRONTEND_VERSION = '2026.10.06.2';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -161,10 +161,6 @@ const flexibleComposerSection = $('#flexibleComposerSection');
 
 const flexPeriodTags = $('#flexPeriodTags');
 const flexPeriodCountLabel = $('#flexPeriodCountLabel');
-const newFlexPeriodLabel = $('#newFlexPeriodLabel');
-const newFlexPeriodMonths = $('#newFlexPeriodMonths');
-const newFlexPeriodQty = $('#newFlexPeriodQty');
-const addFlexPeriodBtn = $('#addFlexPeriodBtn');
 
 const flexStrikeTags = $('#flexStrikeTags');
 const flexStrikeCountLabel = $('#flexStrikeCountLabel');
@@ -203,6 +199,7 @@ const updateRfqABadge = $('#updateRfqABadge');
 const rfqAInput = $('#rfqAInput');
 const pasteArea = $('#pasteArea');
 const parseBtn = $('#parseBtn');
+const manualQuotesBtn = $('#manualQuotesBtn');
 const clearBtn = $('#clearBtn');
 const emptyState = $('#emptyState');
 const statsRow = $('#statsRow');
@@ -886,15 +883,9 @@ async function init() {
     enabled[next].click();
     enabled[next].focus();
   });
-  addFlexPeriodBtn?.addEventListener('click', handleAddCustomFlexPeriod);
   addFlexStrikeBtn?.addEventListener('click', handleAddCustomFlexStrike);
   flexSelectAllBtn?.addEventListener('click', flexSelectAll);
   flexDeselectAllBtn?.addEventListener('click', flexDeselectAll);
-
-  $('#flexDefaultQty')?.addEventListener('input', (e) => {
-    const val = (e.target.value || '').trim();
-    if (newFlexPeriodQty) newFlexPeriodQty.value = val;
-  });
 
   document.querySelectorAll('.flex-period-preset').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1008,6 +999,7 @@ async function init() {
   });
 
   parseBtn.addEventListener('click', handleParse);
+  manualQuotesBtn?.addEventListener('click', () => handleExactParse(true));
   clearBtn.addEventListener('click', handleClearParser);
   approveBtn.addEventListener('click', handleApprove);
   approvalAcknowledge?.addEventListener('change', updateApprovalGate);
@@ -1265,6 +1257,11 @@ function applyRuntimeRole(versionData) {
 }
 
 function syncCpSelectState() {
+  if (manualQuotesBtn) {
+    const flexible = state.session?.structure_schema_version === 2;
+    manualQuotesBtn.hidden = !flexible;
+    manualQuotesBtn.disabled = Boolean(state.isViewer) || !cpSelect?.value;
+  }
   if (typeof parseBtn !== 'undefined' && parseBtn) {
     parseBtn.disabled = Boolean(state.isViewer) || !(cpSelect?.value && pasteArea?.value.trim());
   }
@@ -1646,7 +1643,6 @@ function loadExistingFlexibleStructures() {
     && sizes.length && sizes.every(q => Number(q) === Number(sizes[0]));
   const existingQty = uniform ? sizes[0] : '';
   if ($('#flexDefaultQty')) $('#flexDefaultQty').value = existingQty;
-  if ($('#newFlexPeriodQty')) $('#newFlexPeriodQty').value = existingQty;
 
   flexComposerState.periods = JSON.parse(JSON.stringify(periods));
   const pairMap = new Map();
@@ -1673,7 +1669,7 @@ function resolvePresetPeriod(preset, rfqDate) {
   const expanded = RFQTenorPresets.exactPeriod(preset, $('#flexPresetYear')?.value);
   const label = expanded.label;
   const months = expanded.delivery_months;
-  const defaultQty = ($('#flexDefaultQty')?.value ?? $('#newFlexPeriodQty')?.value ?? '500000').trim();
+  const defaultQty = ($('#flexDefaultQty')?.value ?? '500000').trim();
   if (!defaultQty || !Number.isFinite(Number(defaultQty)) || Number(defaultQty) <= 0) {
     throw new Error('Enter a positive default quantity for new tenors. Existing quantities are unchanged.');
   }
@@ -1821,52 +1817,6 @@ function normalizeMonthTokens(rawInput, fallbackYear) {
 
   // Deduplicate and strictly sort chronologically
   return Array.from(new Set(normalized)).sort();
-}
-
-function handleAddCustomFlexPeriod() {
-  const rawLabel = (newFlexPeriodLabel?.value || '').trim();
-  const rawMonths = (newFlexPeriodMonths?.value || '').trim();
-  const defaultQty = ($('#flexDefaultQty')?.value ?? '500000').trim();
-  const rawQty = (newFlexPeriodQty?.value || '').trim() || defaultQty;
-  if (!rawQty || !Number.isFinite(Number(rawQty)) || Number(rawQty) <= 0) {
-    showToast('Enter a positive quantity for this new tenor.', 'warning');
-    return;
-  }
-
-  if (!rawLabel) {
-    showToast('Enter a period label (e.g. Q1\'27, 1H\'27, Aug27)', 'warning');
-    return;
-  }
-
-  let months = [];
-  if (rawMonths) {
-    months = normalizeMonthTokens(rawMonths, $('#flexPresetYear')?.value);
-    const validMonthRegex = /^\d{4}-(0[1-9]|1[0-2])$/;
-    if (!months.length || !months.every(m => validMonthRegex.test(m))) {
-      showToast('Delivery months must be valid months (e.g. 2027-01, 2027-02 or Jan27, Feb27)', 'error');
-      return;
-    }
-  } else {
-    try {
-      const preset = resolvePresetPeriod(rawLabel, sessionDate?.value || state.session?.date);
-      months = preset.delivery_months.slice().sort();
-    } catch {
-      showToast('Please specify delivery months in YYYY-MM format', 'warning');
-      return;
-    }
-  }
-
-  const pid = `p_${rawLabel.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
-  const period = {
-    period_id: pid,
-    label: rawLabel,
-    delivery_months: months,
-    monthly_quantities_bbl: months.map(() => rawQty),
-  };
-
-  addFlexPeriod(period);
-  if (newFlexPeriodLabel) newFlexPeriodLabel.value = '';
-  if (newFlexPeriodMonths) newFlexPeriodMonths.value = '';
 }
 
 function handleAddCustomFlexStrike() {
@@ -2050,8 +2000,21 @@ function renderFlexPeriodTags() {
     tag.title = `${(p.delivery_months || []).join(', ')} · ${(p.monthly_quantities_bbl || []).join(', ')} bbl/month`;
     tag.innerHTML = `
       <span style="font-weight:700;">${escHtml(p.label)}</span>
+      <label class="tenor-quantity">bbl/month <input class="input-field font-mono" type="text" inputmode="decimal" data-period-quantity aria-label="Monthly quantity for ${escHtml(p.label)}" value="${escHtml(new Set(p.monthly_quantities_bbl || []).size === 1 ? p.monthly_quantities_bbl[0] : '')}" placeholder="Varied / unknown"></label>
       <button type="button" class="tenor-tag__remove" data-pid="${escHtml(p.period_id)}" aria-label="Remove ${escHtml(p.label)}">×</button>
     `;
+    const quantityInput = tag.querySelector('[data-period-quantity]');
+    quantityInput.addEventListener('change', () => {
+      const value = quantityInput.value.trim();
+      if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || !Number.isFinite(Number(value)) || Number(value) <= 0) {
+        quantityInput.setAttribute('aria-invalid', 'true');
+        showToast('Enter a positive monthly quantity. Existing quantities are unchanged.', 'warning');
+        return;
+      }
+      quantityInput.removeAttribute('aria-invalid');
+      p.monthly_quantities_bbl = p.delivery_months.map(() => value);
+      scheduleFlexPreview();
+    });
     tag.querySelector('.tenor-tag__remove').addEventListener('click', () => {
       removeFlexPeriod(p.period_id);
     });
@@ -2768,6 +2731,10 @@ function applyBandPreset(preset) {
 
 async function handleSaveSessionConfig() {
   if (flexComposerState.mode === 'flexible') {
+    if (flexPeriodTags?.querySelector('[data-period-quantity][aria-invalid="true"]')) {
+      showToast('Correct the highlighted tenor quantity before saving.', 'error');
+      return;
+    }
     if (!flexComposerState.periods.length) {
       showToast('Add at least one delivery period', 'error');
       return;
@@ -3696,26 +3663,27 @@ function showExactReviewPanel() {
   errorsPanel.classList.remove('visible');
 }
 
-async function handleExactParse() {
-  if (state.isViewer || !cpSelect.value || !pasteArea.value.trim()) return;
+async function handleExactParse(manual = false) {
+  if (state.isViewer || !cpSelect.value || (!manual && !pasteArea.value.trim())) return;
   const serial = ++exactParseRequest;
   const session = state.session;
   const cp = cpSelect.value;
   const binding = {...revisionTokens};
   parseBtn.disabled = true;
   parseBtn.classList.add('loading');
+  if (manualQuotesBtn) manualQuotesBtn.disabled = true;
   try {
     const res = await rfqFetch('/api/parse', {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({...binding, cp_name: cp, raw_text: pasteArea.value,
+      body: JSON.stringify({...binding, cp_name: cp, entry_mode: manual ? 'manual' : 'parsed', raw_text: manual ? '' : pasteArea.value,
         rfq_a: formatTimeString(rfqAInput.value)})});
     const data = await res.json();
-    if (serial !== exactParseRequest || state.session.session_id !== session.session_id) return;
+    if (serial !== exactParseRequest || state.session.session_id !== session.session_id || cpSelect.value !== cp) return;
     if (!res.ok || data.error) throw new Error(data.error || 'Could not parse this response');
     state.currentParseResult = data;
     showExactReviewPanel();
     RFQFlexibleQuotes.render(data, {session, readOnly: Boolean(state.isViewer),
       latency: calcLatency(session.rfq_t, data.rfq_a), approve: async payload => {
-      if (state.session.session_id !== session.session_id) throw new Error('RFQ changed. Parse again.');
+      if (state.session.session_id !== session.session_id || cpSelect.value !== cp) throw new Error('RFQ or counterparty changed. Start the review again.');
       const response = await rfqFetch('/api/approve', {method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({...data.revision_tokens, ...payload})});
       const saved = await response.json();
@@ -3736,6 +3704,7 @@ async function handleExactParse() {
   } finally {
     parseBtn.classList.remove('loading');
     parseBtn.disabled = state.isViewer || !(cpSelect.value && pasteArea.value.trim());
+    if (manualQuotesBtn) manualQuotesBtn.disabled = state.isViewer || !cpSelect.value;
   }
 }
 
@@ -6019,11 +5988,11 @@ function formatDateDDMMYYYY(dateStr) {
   const s = String(dateStr).trim();
   const match = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (match) {
-    return `${match[3]}/${match[2]}/${match[1]}`;
+    return `${match[3]}-${match[2]}-${match[1]}`;
   }
   const matchCompact = s.match(/^(\d{4})(\d{2})(\d{2})/);
   if (matchCompact) {
-    return `${matchCompact[3]}/${matchCompact[2]}/${matchCompact[1]}`;
+    return `${matchCompact[3]}-${matchCompact[2]}-${matchCompact[1]}`;
   }
   return s;
 }
@@ -6171,11 +6140,11 @@ function formatDateDDMMYYYY(dateStr) {
   const s = String(dateStr).trim();
   const match = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (match) {
-    return match[3] + '/' + match[2] + '/' + match[1];
+    return match[3] + '-' + match[2] + '-' + match[1];
   }
   const matchCompact = s.match(/^(\d{4})(\d{2})(\d{2})/);
   if (matchCompact) {
-    return matchCompact[3] + '/' + matchCompact[2] + '/' + matchCompact[1];
+    return matchCompact[3] + '-' + matchCompact[2] + '-' + matchCompact[1];
   }
   return s;
 }
