@@ -16,24 +16,45 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class TestImportDateDisplay(unittest.TestCase):
     @unittest.skipUnless(shutil.which('node'), 'Node.js is required for frontend date tests')
+    def test_numeric_date_labels_are_consistent_across_views(self):
+        script = r"""
+const assert=require('assert/strict'),fs=require('fs'),vm=require('vm');
+const app=fs.readFileSync('./web/app.js','utf8');
+for(const source of app.matchAll(/function formatDateDDMMYYYY\(dateStr\) \{[\s\S]*?\n\}/g)) {
+ const format=vm.runInNewContext(source[0]+'; formatDateDDMMYYYY');
+ assert.equal(format('2026-10-01'),'01-10-2026');
+ assert.equal(format('20261001-02'),'01-10-2026');
+ assert.equal(format('2026-10-02T00:10:00+08:00'),'02-10-2026');
+}
+for(const file of ['treasury_dashboard','counterparties']) {
+ const source=fs.readFileSync('./web/'+file+'.js','utf8').match(/const formatDate = (?:v|value) => \{[\s\S]*?\n  \};/)[0];
+ const format=vm.runInNewContext(source+'; formatDate');
+ assert.equal(format('2026-10-01'),'01-10-2026');
+}
+assert(fs.readFileSync('./web/treasury_dashboard.js','utf8').includes('RFQ Session Date (DD-MM-YYYY)'));
+"""
+        result = subprocess.run([shutil.which('node'), '-e', script], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    @unittest.skipUnless(shutil.which('node'), 'Node.js is required for frontend date tests')
     def test_explicit_day_first_and_malaysia_time_across_host_locales(self):
         script = r"""
 const assert = require('assert/strict');
 const dates = require('./web/date_format.js');
-assert.equal(dates.date('2026-09-06'), '06/09/2026');
-assert.equal(dates.date('2028-02-29'), '29/02/2028');
-assert.equal(dates.dateTime('2026-09-06T16:05:09Z'), '07/09/2026 00:05:09 MYT');
-assert.equal(dates.dateTime('2026-09-06T10:02:03+08:00'), '06/09/2026 10:02:03 MYT');
-assert.equal(dates.dateTime('2026-09-06T02:02:03.123456+00:00'), '06/09/2026 10:02:03 MYT');
-assert.equal(dates.dateTime('2026-12-31T16:00:00Z'), '01/01/2027 00:00:00 MYT');
+assert.equal(dates.date('2026-09-06'), '06-09-2026');
+assert.equal(dates.date('2028-02-29'), '29-02-2028');
+assert.equal(dates.dateTime('2026-09-06T16:05:09Z'), '07-09-2026 00:05:09 MYT');
+assert.equal(dates.dateTime('2026-09-06T10:02:03+08:00'), '06-09-2026 10:02:03 MYT');
+assert.equal(dates.dateTime('2026-09-06T02:02:03.123456+00:00'), '06-09-2026 10:02:03 MYT');
+assert.equal(dates.dateTime('2026-12-31T16:00:00Z'), '01-01-2027 00:00:00 MYT');
 assert.equal(dates.date(null, 'Unresolved'), 'Unresolved');
 assert.equal(dates.dateTime(null), 'Missing');
 assert.equal(dates.dateTime('06/09/2026'), '06/09/2026'); // Never guess a slash date.
 assert.equal(dates.dateTime('invalid'), 'invalid');
-assert.equal(dates.comparison('/date', '2026-09-06'), '06/09/2026');
-assert.equal(dates.comparison('/sent_at/value', '2026-09-06T10:02:03+08:00'), '06/09/2026 10:02:03 MYT');
-assert.equal(dates.comparison('/responses/ANZ/arrival_at/value', '2026-09-06T10:02:03+08:00'), '06/09/2026 10:02:03 MYT');
-assert.equal(dates.comparison('/benchmarks/Apr28|-6/valuation_at', '2026-09-06T10:02:03+08:00'), '06/09/2026 10:02:03 MYT');
+assert.equal(dates.comparison('/date', '2026-09-06'), '06-09-2026');
+assert.equal(dates.comparison('/sent_at/value', '2026-09-06T10:02:03+08:00'), '06-09-2026 10:02:03 MYT');
+assert.equal(dates.comparison('/responses/ANZ/arrival_at/value', '2026-09-06T10:02:03+08:00'), '06-09-2026 10:02:03 MYT');
+assert.equal(dates.comparison('/benchmarks/Apr28|-6/valuation_at', '2026-09-06T10:02:03+08:00'), '06-09-2026 10:02:03 MYT');
 assert.equal(dates.comparison('/insights/ANZ/rationale', '2026-09-06'), '2026-09-06');
 assert.equal(dates.comparison('/date', null), null);
 """

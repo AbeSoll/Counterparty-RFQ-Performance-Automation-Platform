@@ -649,7 +649,7 @@ class BopHTTPTests(unittest.TestCase):
 @unittest.skipUnless(shutil.which('node'), 'Node required for presentation contracts')
 class BopFrontendTests(unittest.TestCase):
     def run_js(self, script):
-        result = subprocess.run([shutil.which('node'), '-e', "const assert = require('assert'); const b = require('./web/bloomberg.js'); const api = require('./web/bop_benchmarks.js');\n" + script], cwd=ROOT, capture_output=True, text=True)
+        result = subprocess.run([shutil.which('node'), '-e', "const assert = require('assert'); require('./web/date_format.js'); const b = require('./web/bloomberg.js'); const api = require('./web/bop_benchmarks.js');\n" + script], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_scope_choices_keep_all_requested_distinct_from_explicit_mapped_subset(self):
@@ -710,6 +710,7 @@ const row={structure_id:'s1',net_premium:'1.055',valuation_at:'2026-10-04T16:30:
  monthly_values:[{month:'2027-01',quantity_bbl:'100000',buy_leg_premium:'1.48',sell_leg_premium:'0.62',net_premium:'0.86',swap_ref:'90'},
  {month:'2027-03',quantity_bbl:'300000',buy_leg_premium:'2.04',sell_leg_premium:'0.92',net_premium:'1.12',swap_ref:'84'}]}};
 const data={benchmarks:{s1:row}}, original=JSON.stringify(data), html=api.reviewHTML(data);
+assert(html.includes('04-10-2026 16:30:00 MYT')); assert(!html.includes('2026-10-04'));
 assert(html.includes('Σ(barrels'));assert(html.includes('Weighted net: 1.05')); // existing JS toFixed semantics
 assert(html.includes('Winter &lt;test&gt;')); assert.equal(JSON.stringify(data),original);
 assert.equal(api.reviewHTML({benchmarks:{s1:{provenance:{valuation_method:'direct'}}}}),'');

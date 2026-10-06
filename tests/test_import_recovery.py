@@ -70,7 +70,7 @@ const dates = require('./web/date_format.js');
 assert.equal(dates.time('2026-08-06T16:40:22+08:00'), '16:40:22');
 assert.equal(dates.time('2026-08-06T08:40:22Z'), '16:40:22');
 assert.equal(dates.time(null, ''), '');
-assert.equal(dates.dateTime('2026-08-06T16:35:00+08:00'), '06/08/2026 16:35:00 MYT');
+assert.equal(dates.dateTime('2026-08-06T16:35:00+08:00'), '06-08-2026 16:35:00 MYT');
 const source = fs.readFileSync('./web/app.js', 'utf8');
 const quotes = [{tenor:'Jan27',band:'-5',atm_strike:74,lower_strike:69,premium:2.66,swap_ref:74,is_synthetic:true}];
 const context = {state:{currentParseResult:{quotes,expected_count:1,confidence:1},session:{},modifiedFields:new Set()}, getSessionPairs:()=>[{tenor:'Jan27',band:'-5'}]};

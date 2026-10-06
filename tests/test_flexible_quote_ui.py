@@ -6,6 +6,26 @@ import unittest
 
 
 class TestFlexibleQuoteUI(unittest.TestCase):
+    def test_quote_time_dates_are_day_first_without_changing_stored_timestamps(self):
+        script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert'),path=require('path');
+const panel={innerHTML:'',replaceChildren(){this.innerHTML='';}};
+const ctx={window:{},document:{getElementById(){return panel;}}};
+vm.runInNewContext(fs.readFileSync(path.join(path.dirname(process.argv[1]),'date_format.js'),'utf8'),ctx);
+vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),ctx);
+const session={date:'2026-10-01',rfq_t:'23:50:00',requested_structures:[{structure_id:'s1',period_id:'p1',buy_put_strike:'72',sell_put_strike:'65'}],delivery_periods:[{period_id:'p1',label:'Jan27'}]};
+for(const [timestamp,display] of [['2026-10-01T16:23:27+08:00','01-10-2026'],['2026-10-02T00:10:00+08:00','02-10-2026']]) {
+ const record={cp_name:'JPM',quotes:[{structure_id:'s1',net_premium:'1.23456789',quoted_at:timestamp,timestamp_basis:'source_clock',review_status:'approved'}]};
+ const before=JSON.stringify(record);
+ ctx.window.RFQFlexibleQuotes.saved(record,session);
+ assert(panel.innerHTML.includes(display+' · Source time'));
+ assert(!panel.innerHTML.includes(timestamp.slice(0,10)));
+ assert.equal(JSON.stringify(record),before);
+}
+'''
+        result = subprocess.run(['node', '-e', script, str(Path(__file__).resolve().parents[1] / 'web/flexible_quotes.js')], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_parser_actions_preserve_approved_list_grid_row(self):
         class SidebarTree(HTMLParser):
             void_tags = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'}

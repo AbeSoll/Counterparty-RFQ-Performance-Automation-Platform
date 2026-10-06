@@ -149,7 +149,7 @@
       <div class="td-print-meta">
         <span><strong>RFQ Session:</strong> ${esc(session?.session_id || 'Current')} (Date: ${esc(formatDate(session?.date))} · Sent: ${esc(RFQDates.time(session?.rfq_t, '—'))} MYT)</span>
         <span><strong>Benchmark Valuation:</strong> ${esc(RFQDates.dateTime(data?.benchmark?.timestamp, '—'))} · <strong>Engine:</strong> ${esc(data?.calculation_version || '2026.09.07.1')}</span>
-        <span><strong>Generated:</strong> ${new Date().toLocaleString()}</span>
+        <span><strong>Generated:</strong> ${esc(RFQDates.dateTime(new Date().toISOString()))}</span>
       </div>
     </div>`;
   }
