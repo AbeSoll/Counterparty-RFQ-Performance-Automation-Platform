@@ -62,6 +62,7 @@ exports/maintenance-reports/
 # Temporary / Scratch scripts and Excel locks
 scratch/
 instructions/exports/
+outputs/
 *.xlsx.tmp
 ~$*.xlsx
 
