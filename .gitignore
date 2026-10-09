@@ -53,6 +53,7 @@ data/sessions/
 data/workbook_sources/
 data/workbooks/
 data/workbook-backups/
+data/migration-backups/
 
 # Local maintenance evidence and SQLite backups
 exports/*.xlsx

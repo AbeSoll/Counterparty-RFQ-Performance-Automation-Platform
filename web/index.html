@@ -188,7 +188,7 @@
       <div class="modal-header">
         <div class="modal-title-block">
           <div class="modal-title" id="sessionModalTitle">RFQ Configuration</div>
-          <div class="modal-title__hint">Set the tenors and put spreads to request.</div>
+          <div class="modal-title__hint">Set the tenors and bought puts / put spreads to request.</div>
         </div>
         <button class="modal-close" id="closeSessionModal" aria-label="Close RFQ configuration">✕</button>
       </div>
@@ -388,9 +388,14 @@
             <div class="tenor-tags-container" id="flexStrikeTags" style="min-height:34px; margin-bottom:8px;"></div>
 
             <!-- Add Custom Strike Pair Input Bar -->
+            <label class="label" for="flexProduct">Product for new structures</label>
+            <select id="flexProduct" class="input-field">
+              <option value="BRENT_APO_PUT_SPREAD">Put Spread — buy higher put, sell lower put</option>
+              <option value="BRENT_APO_PUT">Outright Buy Put — one strike, no sell leg</option>
+            </select>
             <div class="flex-add-row composer-strike-inputs">
               <label for="newFlexBuyStrike">Buy / upper strike<input type="number" step="0.01" id="newFlexBuyStrike" class="input-field font-mono" placeholder="e.g. 72.00"></label>
-              <label for="newFlexSellStrike">Sell / lower strike<input type="number" step="0.01" id="newFlexSellStrike" class="input-field font-mono" placeholder="e.g. 62.00"></label>
+              <label for="newFlexSellStrike" id="flexSellStrikeLabel">Sell / lower strike<input type="number" step="0.01" id="newFlexSellStrike" class="input-field font-mono" placeholder="e.g. 62.00"></label>
               <div class="flex-width-badge" id="flexWidthBadge">Width: —</div>
               <button id="addFlexStrikeBtn" class="btn btn-primary btn-sm" type="button">+ Add Strike Pair</button>
             </div>

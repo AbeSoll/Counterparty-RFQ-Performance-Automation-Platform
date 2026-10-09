@@ -142,7 +142,7 @@
   function printHeaderHtml(session, data, title) {
     return `<div class="td-print-header">
       <div class="td-print-meta">
-        <span><strong>GROUP TREASURY &amp; TAX (GCEM)</strong> · Crude Oil Brent APO Put Spread</span>
+        <span><strong>GROUP TREASURY &amp; TAX (GCEM)</strong> · Crude Oil Brent APO structures</span>
         <span>Classification: <strong>CONFIDENTIAL / RISK COMMITTEE</strong></span>
       </div>
       <h1>${esc(title || 'RFQ Executive Pricing &amp; Performance Report')}</h1>
@@ -448,7 +448,7 @@
     if (!node) return;
     const previous = preferVal && values.includes(preferVal) ? preferVal : (values.includes(node.value) ? node.value : (values[0] || ''));
     const label = v => id === 'tdBand'
-      ? (v === 'both' ? 'Both widths · side-by-side' : String(v).includes('/') ? `${v} Put Spread` : `USD${Math.abs(Number(v))}/bbl wide`)
+      ? (v === 'both' ? 'Both widths · side-by-side' : String(v).endsWith(' Put') ? v : String(v).includes('/') ? `${v} Put Spread` : `USD${Math.abs(Number(v))}/bbl wide`)
       : v;
     node.innerHTML = values.map(v => `<option value="${esc(v)}">${esc(label(v))}</option>`).join('');
     if (values.includes(previous)) node.value = previous;
@@ -468,14 +468,10 @@
       ? RFQStructureSorting.sortPeriodsForDisplay(session.delivery_periods).map(p => p.label || p.period_id)
       : (session.tenors || []);
     const bands = isV2
-      ? Array.from(new Set((session.requested_structures || []).map(s => {
-          const buy = parseFloat(s.buy_put_strike);
-          const sell = parseFloat(s.sell_put_strike);
-          return !isNaN(buy) && !isNaN(sell) ? `${buy}/${sell}` : `${s.buy_put_strike}/${s.sell_put_strike}`;
-        })))
+      ? Array.from(new Set((session.requested_structures || []).map(s => RFQStructureSorting.strikeLabel(s))))
       : (session.bands || ['-5','-10']);
     el('tdTenorLabel').textContent = view === 'history' ? 'Historical Scope' : 'Tenor Scope';
-    el('tdBandLabel').textContent = isV2 ? 'Strike Pair' : 'Spread Width';
+    el('tdBandLabel').textContent = isV2 ? 'Product / strikes' : 'Spread Width';
     selectOptions('tdTenor', tenors, preferTenor);
     selectOptions('tdBand', bands, preferBand);
   }
@@ -641,6 +637,7 @@
   }
 
   function daily(data) {
+    const outright = data.product === 'BRENT_APO_PUT';
     const matched=data.rows.filter(r=>r.comparable);
     const direct=data.rows.filter(r=>r.source==='Quoted');
     const quoted=direct.filter(r=>Number.isFinite(Number(r.premium)) && Number(r.premium)>0);
@@ -705,7 +702,7 @@
               <h3 class="pbi-visual-title">Counterparty Quote Details</h3>
               <div class="pbi-benchmark-chips">
                 <span class="pbi-chip"><strong>${esc(el('tdTenor').value)}</strong> · ${esc(el('tdBand').selectedOptions[0]?.textContent)}</span>
-                <span class="pbi-chip" title="Bloomberg Benchmark Net Premium">BBG Net: <strong>${num(data.benchmark.premium)} USD/bbl</strong> <small class="text-muted">(${num(data.benchmark.atm_strike)} / ${num(data.benchmark.lower_strike)})</small></span>
+                <span class="pbi-chip" title="Bloomberg benchmark premium">${outright ? 'BBG Put' : 'BBG Net'}: <strong>${num(data.benchmark.premium)} USD/bbl</strong> <small class="text-muted">(${num(data.benchmark.atm_strike)}${outright ? ' Put' : ' / ' + num(data.benchmark.lower_strike)})</small></span>
                 <span class="pbi-chip" title="Bloomberg Valuation Snapshot Time">🕒 Valued: <strong>${esc(formatValuationTime(data.benchmark.timestamp))}</strong></span>
               </div>
             </div>
@@ -720,7 +717,7 @@
                   <th>Counterparty</th>
                   <th>Upper / Lower Strike</th>
                   <th>Swap Ref</th>
-                  <th>Net Premium</th>
+                  <th>${outright ? 'Put Premium' : 'Net Premium'}</th>
                   <th>${metricColHeader}</th>
                   <th>Response</th>
                   <th>Arrival</th>
@@ -766,15 +763,15 @@
                     const netVal = r.quoted_net != null && r.quoted_net !== ''
                       ? r.quoted_net
                       : (r.calculated_net != null && r.calculated_net !== '' ? r.calculated_net : r.premium);
-                    const netLabel = r.net_basis === 'derived_from_legs' ? 'Calculated net' : 'Quoted net';
+                    const netLabel = outright ? 'Bought put premium' : r.net_basis === 'derived_from_legs' ? 'Calculated net' : 'Quoted net';
                     premiumCell = `<strong>${legNumber(r.premium)}</strong>`;
                     premiumCell += `<details class="analytics-legs"><summary>Leg prices</summary>
                       <dl class="quote-legs">
                         <div><dt>Buy / Upper</dt><dd>${legNumber(r.buy_leg_premium)}</dd></div>
-                        <div><dt>Sell / Lower</dt><dd>${legNumber(r.sell_leg_premium)}</dd></div>
+                        ${outright ? '<div><dt>Sell leg</dt><dd>Not applicable</dd></div>' : `<div><dt>Sell / Lower</dt><dd>${legNumber(r.sell_leg_premium)}</dd></div>`}
                         <div class="quote-legs__net"><dt>${netLabel}</dt><dd>${legNumber(netVal)}</dd></div>
                       </dl>
-                      ${r.buy_leg_premium == null || r.sell_leg_premium == null ? '<span class="quote-basis">Leg breakdown not supplied</span>' : ''}
+                      ${!outright && (r.buy_leg_premium == null || r.sell_leg_premium == null) ? '<span class="quote-basis">Leg breakdown not supplied</span>' : ''}
                       ${r.arithmetic_status === 'mismatch' ? `<span class="quote-basis quote-net--warning">Leg math differs: ${legNumber(r.calculated_net)}</span>` : ''}
                       </details>`;
                     if (r.net_basis === 'derived_from_legs') premiumCell += '<span class="quote-basis">Calculated</span>';
@@ -786,7 +783,7 @@
                         : '');
                   return `<tr data-cp="${esc(r.cp)}">
                     <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)} ${isdaBadge(r.cp, true, r.isda_category)} ${cpException}</th>
-                    <td>${num(r.upper)} / ${num(r.lower)}</td>
+                    <td>${num(r.upper)}${outright ? ' Put' : ' / ' + num(r.lower)}</td>
                     <td>${num(r.swap)}</td>
                     <td class="pbi-val-cell">${premiumCell}</td>
                     <td>${metricPill}</td>
@@ -1146,112 +1143,56 @@
     return `--win-bg:rgb(${rgb.join(',')});--win-text:${textColor};--win-subtext:${subtextColor};`;
   }
 
-  function pairwiseTableHtml(pairwise, activeCps) {
-    if (!pairwise || !activeCps || !activeCps.length) {
-      return '<p class="td-empty" style="padding:16px;">No pairwise comparison data available for selected scope.</p>';
-    }
-    const cols = activeCps;
-    return `<div class="pbi-win-legend" aria-label="Win-rate diverging heatmap colour scale: Red indicates rarely cheaper, Slate indicates even split, Royal Blue indicates more often cheaper">
-      <div class="pbi-win-legend-main">
-        <div class="pbi-win-legend-title-wrap">
-          <span class="pbi-badge pbi-badge--primary">Diverging Heatmap</span>
-          <strong>Head-to-Head Win Rate Scale</strong>
-          <span class="pbi-win-legend-sub">Percentage of common sessions where Row CP quoted lower premium than Column CP</span>
-        </div>
-        <div class="pbi-win-scale-wrap">
-          <div class="pbi-win-gradient" aria-hidden="true"></div>
-          <div class="pbi-win-ticks">
-            <span>0% (Rarely Cheaper)</span>
-            <span>25%</span>
-            <span>50% (Even Split)</span>
-            <span>75%</span>
-            <span>100% (More Often Cheaper)</span>
-          </div>
-        </div>
-      </div>
-      <div class="pbi-win-legend-meta">
-        <span><strong>Evaluation Scope:</strong> Compares shared RFQ sessions only. Indicative panel quotes, not executed trades. Ties count as non-wins for both CPs.</span>
-        <span><strong>Sample Depth:</strong> Shown as <code>n=X</code>. Pairs with n &lt; 5 denote early sample. Click any populated cell for session quote evidence &amp; arrival gaps.</span>
-      </div>
-    </div><div class="pbi-table-wrap pbi-pairwise-wrap">
-      <table class="pbi-pairwise-table">
-        <thead>
-          <tr>
-            <th class="pbi-th-sticky" title="Row Counterparty (A) compared against Column Counterparty (B). Cell value shows how often Row CP was cheaper.">
-              <div class="pbi-matrix-corner-header">
-                <span>Row (A) ↓</span>
-                <span class="pbi-matrix-corner-vs">vs</span>
-                <span>Col (B) →</span>
-              </div>
-            </th>
-            ${cols.map(cp => `<th>${cpLabel(cp)}</th>`).join('')}
-          </tr>
-        </thead>
-        <tbody>
-          ${cols.map(cpA => `
-            <tr>
-              <th class="pbi-th-sticky" scope="row">${cpLabel(cpA)}</th>
-              ${cols.map(cpB => {
-                if (cpA === cpB) return '<td class="pbi-matrix-cell pbi-cell--diagonal" title="Self comparison">—</td>';
-                const pair = pairwise[cpA]?.[cpB];
-                if (!pair || !pair.shared_sessions) return '<td class="pbi-matrix-cell pbi-cell--empty" title="No shared comparable structure in the same session">—</td>';
-                const winRate = pair.win_rate_pct;
-
-                const advText = pair.median_advantage != null ? `${pair.median_advantage > 0 ? '+' : ''}${pair.median_advantage.toFixed(2)} USD/bbl` : '—';
-                const sampleNote = pair.shared_sessions < 5 ? ' (Early sample, n < 5)' : '';
-                const tooltip = `${esc(cpA)} vs ${esc(cpB)}: Met in ${pair.shared_sessions} session(s)${sampleNote}. ${esc(cpA)} cheaper ${pair.wins} times (${winRate.toFixed(1)}%), higher quote ${pair.losses} times, ${pair.ties} ties. Median price advantage: ${advText}. Click to view session details.`;
-
-                return `<td class="pbi-matrix-cell pbi-win-heat" style="${winRateColour(winRate)}" title="${tooltip}">
-                  <button type="button" class="pbi-pair-detail" data-pair-a="${esc(cpA)}" data-pair-b="${esc(cpB)}" aria-label="Inspect ${esc(cpA)} versus ${esc(cpB)}: ${pair.wins} wins, ${pair.losses} losses, ${pair.ties} ties in ${pair.shared_sessions} sessions">
-                    <span class="pbi-matrix-win-val">${winRate.toFixed(1)}%</span>
-                    <span class="pbi-matrix-sub">${pair.wins}W · ${pair.losses}L · ${pair.ties}T (n=${pair.shared_sessions})</span>
-                    ${pair.shared_sessions < 5 ? '<span class="pbi-sample-warning" title="Early sample: fewer than 5 shared sessions">Small sample</span>' : ''}
-                  </button>
-                </td>`;
-              }).join('')}
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    </div>`;
+  const pairMetrics = {
+    winrate: {title: 'Cheaper Win Rate', unit: '%', note: 'Session wins ÷ (wins + losses + ties) × 100. One outcome per shared RFQ; ties remain in the denominator.'},
+    count: {title: 'Matched Quote Count', unit: 'RFQ × structure observations', note: 'Common exact structures counted once per shared RFQ. Not messages, not both counterparties’ combined quote count.'},
+    median: {title: 'Median Price Advantage', unit: 'USD/bbl', note: 'Median of RFQ mean differences (B − A). Each eligible RFQ contributes once.'},
+    mean: {title: 'Mean Price Advantage', unit: 'USD/bbl', note: 'Average of RFQ mean differences (B − A). Equal weight per eligible RFQ, regardless of basket size.'}
+  };
+  function pairMetricValue(pair, mode) {
+    if (!pair?.shared_sessions) return null;
+    if (mode === 'count') return pair.matched_quote_count ?? (pair.structure_wins + pair.structure_losses + pair.structure_ties);
+    if (mode === 'median') return pair.median_advantage;
+    if (mode === 'mean') return pair.mean_advantage;
+    return pair.win_rate_pct;
   }
-
-  function overlapTableHtml(overlapMatrix, activeCps) {
-    if (!overlapMatrix || !activeCps || !activeCps.length) {
-      return '<p class="td-empty" style="padding:16px;">No overlap data available for selected scope.</p>';
-    }
-    const cols = activeCps;
-    return `<div class="pbi-table-wrap pbi-pairwise-wrap">
-      <table class="pbi-pairwise-table">
-        <thead>
-          <tr>
-            <th class="pbi-th-sticky">Counterparty Pair</th>
-            ${cols.map(cp => `<th>${cpLabel(cp)}</th>`).join('')}
-          </tr>
-        </thead>
-        <tbody>
-          ${cols.map(cpA => `
-            <tr>
-              <th class="pbi-th-sticky" scope="row">${cpLabel(cpA)}</th>
-              ${cols.map(cpB => {
-                if (cpA === cpB) return '<td class="pbi-matrix-cell pbi-cell--diagonal">—</td>';
-                const shared = overlapMatrix[cpA]?.[cpB] ?? 0;
-                if (!shared) return '<td class="pbi-matrix-cell pbi-cell--empty">0</td>';
-                let cellClass = 'pbi-overlap--sparse';
-                let confidence = 'Sparse evidence (n < 5)';
-                if (shared >= 10) { cellClass = 'pbi-overlap--high'; confidence = '10 or more shared sessions; count is not confidence'; }
-                else if (shared >= 5) { cellClass = 'pbi-overlap--mid'; confidence = '5–9 shared sessions; count is not confidence'; }
-                const tooltip = `${esc(cpA)} & ${esc(cpB)}: Shared ${shared} comparison session(s). ${confidence}.`;
-                return `<td class="pbi-matrix-cell ${cellClass}" title="${tooltip}">
-                  <span class="pbi-matrix-win-val">${shared}</span>
-                  <span class="pbi-matrix-sub">RFQs</span>
-                </td>`;
-              }).join('')}
-            </tr>
-          `).join('')}
-        </tbody>
-      </table>
-    </div>`;
+  function pairMetricScale(pairwise, cps, mode) {
+    const values = cps.flatMap(a => cps.filter(b => b !== a).map(b => pairMetricValue(pairwise[a]?.[b], mode))).filter(Number.isFinite);
+    return mode === 'winrate' ? 100 : Math.max(mode === 'count' ? 1 : 0.001, ...values.map(Math.abs));
+  }
+  function pairMetricColour(value, mode, limit) {
+    if (mode === 'winrate') return winRateColour(value);
+    if (mode === 'count') return winRateColour(50 + 50 * value / limit);
+    return winRateColour(Math.abs(value) <= 0.001 ? 50 : 50 + 50 * value / limit);
+  }
+  function pairMetricText(value, mode) {
+    return mode === 'count' ? String(value) : mode === 'winrate' ? Number(value).toFixed(1) + '%' : signed(value);
+  }
+  function pairwiseTableHtml(pairwise, activeCps) {
+    if (!pairwise || !activeCps?.length) return '<p class="td-empty">No pairwise comparison data available for selected scope.</p>';
+    const mode = pairMetrics[activePairwiseMode] ? activePairwiseMode : 'winrate';
+    const metric = pairMetrics[mode], cols = activeCps, limit = pairMetricScale(pairwise, cols, mode);
+    const ticks = mode === 'winrate' ? ['0% · Rarely cheaper', '50%', '100% · More often cheaper']
+      : mode === 'count' ? ['0 · No depth', 'Sample depth only', limit + ' observations']
+      : [signed(-limit) + ' · A dearer', '0 · Neutral', signed(limit) + ' · A cheaper'];
+    const early = cols.some(a => cols.some(b => a !== b && pairwise[a]?.[b]?.shared_sessions > 0 && pairwise[a][b].shared_sessions < 5));
+    return `<div class="pbi-win-legend" aria-label="${esc(metric.title)} colour scale">
+      <div class="pbi-win-legend-main"><div class="pbi-win-legend-title-wrap">
+        <strong>${esc(metric.title)} · ${esc(metric.unit)}</strong><span class="pbi-win-legend-sub">${esc(metric.note)}</span>
+      </div><div class="pbi-win-scale-wrap"><div class="pbi-win-gradient ${mode === 'count' ? 'pbi-count-gradient' : ''}" aria-hidden="true"></div>
+        <div class="pbi-win-ticks">${ticks.map(t => `<span>${esc(t)}</span>`).join('')}</div></div></div>
+      <div class="pbi-win-legend-meta"><span>Row = A; column = B. Exact common structures within the same RFQ only. Positive B − A means A cheaper. Indicative quotes may arrive at different times; not simultaneous executable prices.</span>
+      <span>${early ? 'Early sample: some pairs have fewer than 5 shared RFQs. Descriptive evidence only. ' : ''}Activate a cell for sample depth, prices, timing and sources. — = no overlap; diagonal = not compared. Price display is rounded; calculations are not.</span></div>
+    </div><div class="pbi-table-wrap pbi-pairwise-wrap" tabindex="0" role="region" aria-label="Scrollable pairwise matrix">
+      <table class="pbi-pairwise-table"><thead><tr><th class="pbi-th-sticky" scope="col">Row (A) ↓ / Col (B) →</th>${cols.map(cp => `<th scope="col">${cpLabel(cp)}</th>`).join('')}</tr></thead><tbody>
+      ${cols.map(a => `<tr><th class="pbi-th-sticky" scope="row">${cpLabel(a)}</th>${cols.map(b => {
+        if (a === b) return '<td class="pbi-matrix-cell pbi-cell--diagonal" title="Not compared: same counterparty">—</td>';
+        const pair = pairwise[a]?.[b], value = pairMetricValue(pair, mode);
+        if (!Number.isFinite(value)) return '<td class="pbi-matrix-cell pbi-cell--empty" title="No common exact structure within a shared RFQ">—</td>';
+        const text = pairMetricText(value, mode);
+        const title = `${a} versus ${b}: ${metric.title} ${text} ${metric.unit}; ${pair.shared_sessions} shared RFQs; ${pair.matched_quote_count ?? pair.structure_wins + pair.structure_losses + pair.structure_ties} matched structure comparisons. ${pair.shared_sessions < 5 ? 'Early sample. ' : ''}Open quote evidence.`;
+        return `<td class="pbi-matrix-cell pbi-win-heat" style="${pairMetricColour(value, mode, limit)}" title="${esc(title)}"><button type="button" class="pbi-pair-detail" data-pair-a="${esc(a)}" data-pair-b="${esc(b)}" aria-label="${esc(title)}"><span class="pbi-matrix-win-val">${esc(text)}</span></button></td>`;
+      }).join('')}</tr>`).join('')}</tbody></table></div>`;
   }
 
   function historical(data) {
@@ -1500,49 +1441,16 @@
     const panelCps = data.active_pairwise_cps || sortedMatched.map(r=>r.cp);
     const activeCpsList = panelCps; // Server already applied the master counterparty scope.
 
-    const winrateCardHtml = `
-      <article class="pbi-card pbi-matrix-card">
-        <div class="pbi-visual-header">
-          <div>
-            <h3 class="pbi-visual-title">Head-to-Head Cheaper Quote Rate (%)</h3>
-            <span class="pbi-visual-sub">Win rate of Row CP quoting lower (cheaper) premiums than Column CP across common RFQ sessions.</span>
-          </div>
-          <div class="pbi-visual-actions">
-            <span class="pbi-badge pbi-badge--info">W: Cheaper · L: Higher · T: Tie (±$0.001/bbl)</span>
-            <span class="pbi-badge">Same-Session Filter</span>
-          </div>
-        </div>
-        ${pairwiseTableHtml(data.pairwise, activeCpsList)}
-      </article>
-    `;
-
-    const overlapCardHtml = `
-      <article class="pbi-card pbi-matrix-card">
-        <div class="pbi-visual-header">
-          <div>
-            <h3 class="pbi-visual-title">Shared Comparable Sessions</h3>
-            <span class="pbi-visual-sub">Number of shared comparison sessions between rotating counterparty pairs · Early sample (n &lt; 5) highlighted</span>
-          </div>
-          <div class="pbi-visual-actions">
-            <span class="pbi-badge">Pairwise Session Coverage</span>
-          </div>
-        </div>
-        ${overlapTableHtml(data.overlap_matrix, activeCpsList)}
-      </article>
-    `;
+    const metric = pairMetrics[activePairwiseMode] || pairMetrics.winrate;
+    const metricCardHtml = `<article class="pbi-card pbi-matrix-card"><div class="pbi-visual-header"><div>
+      <h3 class="pbi-visual-title">Head-to-Head · ${esc(metric.title)}</h3>
+      <span class="pbi-visual-sub">${esc(metric.note)}</span></div><span class="pbi-badge">Same RFQ · Exact structures</span></div>
+      ${pairwiseTableHtml(data.pairwise, activeCpsList)}</article>`;
 
     const pairwiseViewHtml = `
       <div class="pbi-pairwise-toolbar">
         <div class="pbi-pairwise-mode-selector" role="group" aria-label="Matrix Display Mode">
-          <button type="button" class="pbi-mode-btn ${activePairwiseMode === 'winrate' ? 'is-active' : ''}" data-pwmode="winrate">
-            <span>⚔️</span> <span>Cheaper Quote Rate (%)</span>
-          </button>
-          <button type="button" class="pbi-mode-btn ${activePairwiseMode === 'overlap' ? 'is-active' : ''}" data-pwmode="overlap">
-            <span>🔗</span> <span>Comparison coverage</span>
-          </button>
-          <button type="button" class="pbi-mode-btn ${activePairwiseMode === 'both' ? 'is-active' : ''}" data-pwmode="both">
-            <span>📑</span> <span>View Both Matrices</span>
-          </button>
+          ${Object.entries(pairMetrics).map(([key, value]) => `<button type="button" class="pbi-mode-btn ${activePairwiseMode === key ? 'is-active' : ''}" data-pwmode="${key}" aria-pressed="${activePairwiseMode === key}">${esc(value.title)}</button>`).join('')}
         </div>
         <div class="pbi-pairwise-toolbar-right">
           <span class="pbi-badge">${activeCpsList.length} CPs with quotes · Includes CPs with no overlap</span>
@@ -1550,7 +1458,7 @@
       </div>
 
       <div class="pbi-pairwise-grid">
-        ${activePairwiseMode === 'winrate' ? winrateCardHtml : activePairwiseMode === 'overlap' ? overlapCardHtml : (winrateCardHtml + overlapCardHtml)}
+${metricCardHtml}
       </div>
       <section id="tdPairEvidence" class="pbi-card pbi-pair-evidence" tabindex="-1" aria-live="polite">
         <div class="pbi-evidence-placeholder">
@@ -1637,9 +1545,9 @@
             ? `<div><span>Structure comparisons won</span><strong>${pair.structure_wins} won · ${pair.structure_losses} lost · ${pair.structure_ties} tied</strong></div>`
             : '';
           target.innerHTML = `<div class="pbi-evidence-heading"><div><h3>${esc(a)} vs ${esc(b)}</h3><span>Quote evidence · ${pair.shared_sessions} shared RFQ${pair.shared_sessions === 1 ? '' : 's'}</span></div></div>
-            <div class="pbi-evidence-summary"><div><span>Session results</span><strong>${pair.wins} won · ${pair.losses} lost · ${pair.ties} tied</strong></div>${structSummary}<div><span>Median price advantage</span><strong>${signed(pair.median_advantage)} USD/bbl</strong></div></div>
-            <p class="pbi-evidence-note">Positive price advantage indicates ${esc(a)} quoted lower premiums than ${esc(b)}. Structure counts aggregate observations across common tenors and strikes.${pair.shared_sessions < 5 ? ' Early sample (n < 5) — descriptive evidence only.' : ''}</p>
-            <div class="pbi-table-wrap pbi-evidence-wrap"><table class="pbi-table pbi-evidence-table"><thead><tr><th>RFQ session</th><th>${data.structure_schema_version === 2 ? 'Common tenors / strikes' : 'Common tenors / bands'}</th><th>Shared</th><th>Price advantage (USD/bbl)</th><th title="Mean gap over common structures with both timestamps. Positive = B later than A; negative = B earlier than A.">Mean arrival gap (B − A)</th><th title="Largest absolute arrival-time gap among matched structures">Largest gap</th><th title="Common structures with timestamps for both counterparties / all shared structures">Timed / shared</th></tr></thead><tbody>
+            <div class="pbi-evidence-summary"><div><span>Session results</span><strong>${pair.wins} won · ${pair.losses} lost · ${pair.ties} tied</strong></div>${structSummary}<div><span>Matched quote count</span><strong>${pair.matched_quote_count ?? pair.structure_wins + pair.structure_losses + pair.structure_ties} RFQ × structures</strong></div><div><span>Median price advantage</span><strong>${signed(pair.median_advantage)} USD/bbl</strong></div><div><span>Mean price advantage</span><strong>${signed(pair.mean_advantage)} USD/bbl</strong></div></div>
+            <p class="pbi-evidence-note">Positive price advantage indicates ${esc(a)} quoted lower premiums than ${esc(b)}. Each RFQ contributes once to mean/median advantage. Structure counts are RFQ × structure observations, not independent samples. Indicative quotes are asynchronous, not simultaneous executable prices.${pair.shared_sessions < 5 ? ' Early sample (n < 5) — descriptive evidence only.' : ''}</p>
+            <div class="pbi-table-wrap pbi-evidence-wrap"><table class="pbi-table pbi-evidence-table"><thead><tr><th>RFQ session</th><th>${data.structure_schema_version === 2 ? 'Common tenors / strikes' : 'Common tenors / bands'}</th><th>Shared</th><th>Price advantage (USD/bbl)</th><th title="Mean gap over common structures with both timestamps. Positive = B later than A; negative = B earlier than A.">Matched quote gap: B − A</th><th title="Largest absolute arrival-time gap among matched structures">Largest gap</th><th title="Common structures with timestamps for both counterparties / all shared structures">Timed / shared</th></tr></thead><tbody>
             ${(pair.evidence || []).map(r => {
               const sharedCount = r.shared_count != null ? `${r.shared_count} structure(s)` : '—';
               const gap = r.time_gap_seconds != null ? formatGapMinSec(r.time_gap_seconds, true) : '—';
@@ -1650,7 +1558,9 @@
                 ? RFQStructureSorting.groupPairwiseEvidenceDetails(r.structure_details)
                 : RFQStructureSorting.groupPairwiseEvidenceLabels(structures);
               const structureRows = groups.map(group => `<div class="pbi-evidence-tenor-row" title="${esc(group.title || '')}"><strong>${esc(group.heading)}${group.quantity ? `<small class="pbi-evidence-quantity">${esc(group.quantity)}</small>` : ''}</strong><span class="pbi-evidence-strikes">${group.details.map(detail => `<span class="pbi-evidence-tag">${esc(detail)}</span>`).join('')}</span></div>`).join('');
-              return `<tr><td data-label="RFQ session">${esc(r.session_id)}</td><td data-label="Common structures"><div class="pbi-evidence-structures">${structureRows || '—'}</div></td><td data-label="Shared">${sharedCount}</td><td data-label="Price advantage">${signed(r.advantage)}</td><td data-label="Mean arrival gap" title="B = ${esc(b)}; A = ${esc(a)}. Raw gap: ${r.time_gap_seconds != null ? (r.time_gap_seconds >= 0 ? '+' : '') + r.time_gap_seconds + 's' : '—'}">${gap}</td><td data-label="Largest gap" title="Raw largest gap: ${r.max_abs_gap_seconds != null ? r.max_abs_gap_seconds + 's' : '—'}">${maxGap}</td><td data-label="Timed / shared">${coverage}</td></tr>`;
+              const quotes = (r.matched_quotes || []).map(q => `<div class="pbi-quote-observation"><strong>${esc(q.label)}</strong>
+                <dl>${[[a, q.a], [b, q.b]].map(([cp, value]) => `<div><dt>${esc(cp)}</dt><dd>Premium: ${value ? num(value.premium) + ' USD/bbl' : 'Not recorded'}<br>RFQ.T: ${esc(value ? (value.date ? RFQDates.date(value.date) + ' ' : '') + (value.rfq_t || 'Not recorded') : 'Not recorded')}<br>RFQ.A: ${esc(value?.quoted_at ? RFQDates.dateTime(value.quoted_at) : 'Not recorded')}<br>Source: ${esc(value?.review_method || 'Not recorded')}${value?.source_lines?.length ? ' · lines ' + esc(value.source_lines.join(', ')) : ''}<br>Time basis: ${esc(value?.timestamp_basis || 'Not recorded')}</dd></div>`).join('')}</dl></div>`).join('');
+              return `<tr><td data-label="RFQ session">${esc(r.session_id)}${quotes ? `<details class="pbi-quote-observations"><summary>Prices, RFQ.T / RFQ.A &amp; sources</summary>${quotes}</details>` : ''}</td><td data-label="Common structures"><div class="pbi-evidence-structures">${structureRows || '—'}</div></td><td data-label="Shared">${sharedCount}</td><td data-label="Price advantage">${signed(r.advantage)}</td><td data-label="Mean arrival gap" title="B = ${esc(b)}; A = ${esc(a)}. Raw gap: ${r.time_gap_seconds != null ? (r.time_gap_seconds >= 0 ? '+' : '') + r.time_gap_seconds + 's' : '—'}">${gap}</td><td data-label="Largest gap" title="Raw largest gap: ${r.max_abs_gap_seconds != null ? r.max_abs_gap_seconds + 's' : '—'}">${maxGap}</td><td data-label="Timed / shared">${coverage}</td></tr>`;
             }).join('')}
             </tbody></table></div>${pair.evidence ? '' : '<p>Session details unavailable from this server version. Restart the application to load the updated analytics.</p>'}`;
           target.focus();

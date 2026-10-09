@@ -2,6 +2,8 @@
    Filters affect only this table. Rankings and arithmetic come from the server. */
 window.RFQFlexibleComparison = (() => {
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const strikeLabel = s => typeof RFQStructureSorting !== 'undefined' && RFQStructureSorting.strikeLabel
+    ? RFQStructureSorting.strikeLabel(s) : s.product === 'BRENT_APO_PUT' ? s.buy_put_strike + ' Put' : s.buy_put_strike + '/' + s.sell_put_strike;
   const present = v => v !== null && v !== undefined && v !== '';
   const roundHalfUp = (v, digits = 2) => {
     if (v == null || !Number.isFinite(Number(v))) return null;
@@ -18,7 +20,7 @@ window.RFQFlexibleComparison = (() => {
   let sessionId = null, periodId = '', pair = '', showLegs = false;
   let options = null;
 
-  function priceCell(row, benchmark = false) {
+  function priceCell(row, benchmark = false, product = '') {
     if (!row) return '<span class="text-muted">—</span>';
     const net = benchmark ? row.net_premium : row.effective_net;
     const supplied = benchmark ? row.net_premium : row.quoted_net;
@@ -35,18 +37,21 @@ window.RFQFlexibleComparison = (() => {
     const volText = (present(upperVol) || present(lowerVol))
       ? ` | Vol: Upper ${upperVol ?? 50}%${upperBbl ? ` (${Number(upperBbl).toLocaleString()} bbl)` : ''} / Lower ${lowerVol ?? 50}%${lowerBbl ? ` (${Number(lowerBbl).toLocaleString()} bbl)` : ''}`
       : '';
-    const tooltip = `Net Off: $${money(net)}${present(buyLeg) ? ` (Upper: $${money(buyLeg)} − Lower: $${money(sellLeg)})` : ''}${volText}${deltaBbg}${deltaBest}`;
+    const outright = product === 'BRENT_APO_PUT';
+    const tooltip = outright ? `Outright bought put premium: $${money(net)} USD/bbl${deltaBbg}${deltaBest}` : `Net Off: $${money(net)}${present(buyLeg) ? ` (Upper: $${money(buyLeg)} − Lower: $${money(sellLeg)})` : ''}${volText}${deltaBbg}${deltaBest}`;
 
     let html = `<div class="quote-cell-wrap" title="${esc(tooltip)}" style="display:flex; flex-direction:column; align-items:center; justify-content:center;">`;
     html += `<div><span class="matrix-net-val font-mono${mismatch ? ' quote-net--warning' : ''}">${money(net)}</span>`;
-    if (row.is_best) html += '<span class="matrix-best-star" title="Lowest net spread (Rank 1)"> ★</span>';
+    if (row.is_best) html += '<span class="matrix-best-star" title="Lowest premium for this exact structure (Rank 1)"> ★</span>';
     html += '</div>';
 
-    if (derived) html += '<span class="quote-basis" title="Net calculated from leg prices" aria-label="Net calculated from leg prices">≈</span>';
+    if (derived && !outright) html += '<span class="quote-basis" title="Net calculated from leg prices" aria-label="Net calculated from leg prices">≈</span>';
     if (mismatch) html += '<span class="quote-basis quote-net--warning" style="font-size:9px; margin-top:1px;">Net differs</span>';
 
     if (showLegs) {
-      if (present(buyLeg) && present(sellLeg)) {
+      if (outright) {
+        html += '<div class="quote-legs text-muted">Bought put · sell leg N/A</div>';
+      } else if (present(buyLeg) && present(sellLeg)) {
         html += `<div class="matrix-leg-math font-mono" style="display:flex; align-items:center; justify-content:center; gap:2px; margin-top:3px; font-size:10px;" title="Buy − Sell">
           <span class="leg-pill leg-buy" title="Upper Put (Bought)">Buy ${money(buyLeg)}</span>
           <span class="leg-minus" style="font-weight:bold; color:var(--text-muted);" title="Buy − Sell">−</span>
@@ -56,7 +61,7 @@ window.RFQFlexibleComparison = (() => {
       } else {
         html += `<div class="quote-legs text-muted" title="${present(buyLeg) || present(sellLeg) ? 'Partial leg prices' : 'Net only; leg prices unavailable'}">Buy ${money(buyLeg)} · Sell ${money(sellLeg)}</div>`;
       }
-      if (benchmark && (present(upperVol) || present(lowerVol))) {
+      if (!outright && benchmark && (present(upperVol) || present(lowerVol))) {
         html += `<div class="matrix-vol-alloc font-mono" style="display:flex; align-items:center; justify-content:center; gap:4px; margin-top:2px; font-size:9.5px; color:var(--text-secondary);" title="Volume Allocation %">
           <span title="Upper Put Volume %">Vol: ${upperVol ?? 50}%${upperBbl ? ` (${Number(upperBbl).toLocaleString()} bbl)` : ''}</span>
           <span>/</span>
@@ -71,7 +76,7 @@ window.RFQFlexibleComparison = (() => {
 
   function filteredStructures(data) {
     return RFQStructureSorting.sortExactStructuresForDisplay(data.structures, data.periods).filter(s => (!periodId || s.period_id === periodId) &&
-      (!pair || `${s.buy_put_strike}/${s.sell_put_strike}` === pair));
+      (!pair || strikeLabel(s) === pair));
   }
 
   function renderRows() {
@@ -83,11 +88,11 @@ window.RFQFlexibleComparison = (() => {
     const boundary = index => grouped && index === isda && non ? ' isda-group-boundary' : '';
     let headers = '';
     if (grouped && summaries.length) headers = `<tr><th colspan="3"></th>${isda ? `<th colspan="${isda}" class="group-header-isda">ISDA CP</th>` : ''}${non ? `<th colspan="${non}" class="group-header-nonisda">NON-ISDA CP</th>` : ''}</tr>`;
-    head.innerHTML = headers + `<tr><th scope="col">Tenor</th><th scope="col">Upper / Lower strike</th><th scope="col" class="matrix-bbg-cell">BBG net</th>${summaries.map((c, i) => `<th scope="col" class="${boundary(i)}">${esc(c.cp_name)}${!grouped ? `<span class="quote-basis">${esc(c.isda_category)}</span>` : ''}</th>`).join('')}</tr>`;
+    head.innerHTML = headers + `<tr><th scope="col">Tenor</th><th scope="col">Product / strikes</th><th scope="col" class="matrix-bbg-cell">BBG premium</th>${summaries.map((c, i) => `<th scope="col" class="${boundary(i)}">${esc(c.cp_name)}${!grouped ? `<span class="quote-basis">${esc(c.isda_category)}</span>` : ''}</th>`).join('')}</tr>`;
     body.innerHTML = rows.map(s => `<tr data-structure-id="${esc(s.structure_id)}"><th scope="row" title="${esc(s.delivery_months.join(', '))}">${esc(s.period_label)}</th>
-      <td class="quote-strikes">${esc(s.buy_put_strike)} / ${esc(s.sell_put_strike)}${s.default_monthly_quantity_bbl ? `<br><small class="text-muted font-mono" style="font-size:9.5px;">${Number(s.default_monthly_quantity_bbl).toLocaleString()} bbl/m</small>` : ''}</td>
-      <td class="matrix-bbg-cell">${s.bbg_benchmark?.available ? priceCell(s.bbg_benchmark, true) : '<span class="text-muted">—</span>'}</td>
-      ${summaries.map((cp, i) => { const q = s.leaderboard.find(r => r.cp_name === cp.cp_name); return `<td class="${q?.is_best ? 'matrix-best-cell' : ''}${boundary(i)}">${priceCell(q)}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${3 + summaries.length}" class="empty-hint">No requested structures match these filters.</td></tr>`;
+      <td class="quote-strikes">${esc(strikeLabel(s))}${s.default_monthly_quantity_bbl ? `<br><small class="text-muted font-mono" style="font-size:9.5px;">${Number(s.default_monthly_quantity_bbl).toLocaleString()} bbl/m</small>` : ''}</td>
+      <td class="matrix-bbg-cell">${s.bbg_benchmark?.available ? priceCell(s.bbg_benchmark, true, s.product) : '<span class="text-muted">—</span>'}</td>
+      ${summaries.map((cp, i) => { const q = s.leaderboard.find(r => r.cp_name === cp.cp_name); return `<td class="${q?.is_best ? 'matrix-best-cell' : ''}${boundary(i)}">${priceCell(q, false, s.product)}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${3 + summaries.length}" class="empty-hint">No requested structures match these filters.</td></tr>`;
     table.classList.add('exact-price-matrix');
     table.classList.toggle('exact-price-matrix--legs', showLegs);
     const countEl = controls.querySelector('[data-count]');
@@ -107,9 +112,10 @@ window.RFQFlexibleComparison = (() => {
   function mount(config) {
     options = config;
     const {data, controls} = config;
+    const hasOutright = data.structures.some(s => s.product === 'BRENT_APO_PUT');
     if (sessionId !== data.session_id) { sessionId = data.session_id; periodId = ''; pair = ''; showLegs = false; }
     const periods = RFQStructureSorting.sortPeriodsForDisplay(data.periods);
-    const pairs = [...new Set((data.structures || []).map(s => `${s.buy_put_strike}/${s.sell_put_strike}`))];
+    const pairs = [...new Set((data.structures || []).map(s => strikeLabel(s)))];
     if (!periods.some(p => p.period_id === periodId)) periodId = '';
     if (!pairs.includes(pair)) pair = '';
     controls.hidden = false;
@@ -131,8 +137,8 @@ window.RFQFlexibleComparison = (() => {
             </select>
           </label>
           <div class="pill-group" role="group" aria-label="Price display">
-            <button type="button" class="pill-btn ${!showLegs ? 'active' : ''}" id="btnModeNetOnly" aria-pressed="${!showLegs}">Net only</button>
-            <button type="button" class="pill-btn ${showLegs ? 'active' : ''}" id="btnModeShowLegs" aria-pressed="${showLegs}">Net &amp; legs</button>
+            <button type="button" class="pill-btn ${!showLegs ? 'active' : ''}" id="btnModeNetOnly" aria-pressed="${!showLegs}">${hasOutright ? 'Premium only' : 'Net only'}</button>
+            <button type="button" class="pill-btn ${showLegs ? 'active' : ''}" id="btnModeShowLegs" aria-pressed="${showLegs}">${hasOutright ? 'Premium' : 'Net'} &amp; legs</button>
           </div>
         </div>
         <div style="display:flex; align-items:center; gap:10px;">

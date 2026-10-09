@@ -34,6 +34,7 @@ from rfq_platform.domain.structures import (
     DeliveryPeriod,
     PutSpreadStructure,
     QuoteValues,
+    structure_quote_values,
     calculate_leg_barrels,
     decimal_text,
     exact_difference,
@@ -101,7 +102,7 @@ def compare_structure(
             bbg_sell_leg = safe_decimal_text(benchmark.get("sell_leg_premium"))
             bbg_swap_ref = safe_decimal_text(benchmark.get("swap_ref"))
             bbg_valuation_at = benchmark.get("valuation_at")
-            bm_values = QuoteValues.from_dict(benchmark)
+            bm_values = structure_quote_values(benchmark, structure)
             bbg_calculated_net = decimal_text(bm_values.calculated_net)
             bbg_upper_vol_pct = bm_values.upper_volume_allocation_pct
             bbg_lower_vol_pct = bm_values.lower_volume_allocation_pct
@@ -119,7 +120,7 @@ def compare_structure(
             continue
 
         try:
-            values = QuoteValues.from_dict(q)
+            values = structure_quote_values(q, structure)
             net_dec = values.effective_net
             if net_dec is None or net_dec < 0:
                 continue
@@ -272,7 +273,7 @@ def calculate_flexible_summary(
         structure_results.append(comp)
         matrix_by_period[p.period_id].append({
             "structure_id": s.structure_id,
-            "pair_label": f"{decimal_text(s.buy_put_strike)}/{decimal_text(s.sell_put_strike)}",
+            "pair_label": s.strike_label,
             "buy_put_strike": decimal_text(s.buy_put_strike),
             "sell_put_strike": decimal_text(s.sell_put_strike),
             "width": decimal_text(s.width),
@@ -596,9 +597,9 @@ def flexible_dashboard_metrics(
             for s in structures:
                 p = period_map.get(s.period_id)
                 p_label = p.label.lower() if p else ""
-                pair_str = f"{decimal_text(s.buy_put_strike)}/{decimal_text(s.sell_put_strike)}".lower()
-                width_str = f"-{decimal_text(s.width)}".lower()
-                width_pos = decimal_text(s.width).lower()
+                pair_str = s.strike_label.lower()
+                width_str = f"-{decimal_text(s.width)}".lower() if s.width is not None else ''
+                width_pos = (decimal_text(s.width) or '').lower()
 
                 tenor_match = not tenor_q or (tenor_q in (p_label, s.period_id.lower()))
                 band_match = not band_q or (band_q in pair_str or band_q in (width_str, width_pos))
@@ -690,12 +691,13 @@ def flexible_dashboard_metrics(
     best_premium = float(comp["best_net"]) if comp.get("best_net") is not None else None
     best_cps = [row["cp_name"] for row in comp["leaderboard"] if row["effective_net"] == comp["best_net"]]
 
-    pair_text = f"{decimal_text(target_structure.buy_put_strike)}/{decimal_text(target_structure.sell_put_strike)}"
+    pair_text = target_structure.strike_label
     period_title = target_period.label if target_period else target_structure.period_id
 
     return {
         "status": session.get("workflow_status", "ready"),
         "structure_schema_version": 2,
+        "product": target_structure.product,
         "rows": rows,
         "benchmark": {
             "premium": float(bbg_info["net_premium"]) if bbg_info.get("available") and bbg_info.get("net_premium") is not None else None,
@@ -727,7 +729,7 @@ def flexible_dashboard_metrics(
         "method": {
             "mode": "exact_strike_rfq",
             "weighting": "direct_per_structure",
-            "scope": f"{period_title} · {pair_text} (${decimal_text(target_structure.width)}/bbl wide)",
+            "scope": f"{period_title} · {pair_text}" + (f" (${decimal_text(target_structure.width)}/bbl wide)" if target_structure.width is not None else ''),
             "eligibility": "direct_exact_strike",
             "calculation_version": "2026.09.24.flex2",
         },
@@ -753,7 +755,8 @@ def flexible_dashboard_metrics(
                 "period_label": period_map[s.period_id].label if s.period_id in period_map else s.period_id,
                 "buy_put_strike": decimal_text(s.buy_put_strike),
                 "sell_put_strike": decimal_text(s.sell_put_strike),
-                "pair_label": f"{decimal_text(s.buy_put_strike)}/{decimal_text(s.sell_put_strike)}",
+                "pair_label": s.strike_label,
+                "product": s.product,
                 "width": decimal_text(s.width),
             }
             for s in structures

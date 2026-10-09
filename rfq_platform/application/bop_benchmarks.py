@@ -32,7 +32,7 @@ def request_rows(session):
     if session.get('structure_schema_version') == 2:
         periods, structures = validate_request(session['delivery_periods'], session['requested_structures'])
         by_period = {p.period_id: p for p in periods}
-        return [dict(key=s.structure_id, label=f'{by_period[s.period_id].label} · {decimal_text(s.buy_put_strike)}/{decimal_text(s.sell_put_strike)}',
+        return [dict(key=s.structure_id, label=f'{by_period[s.period_id].label} · {s.strike_label}',
                      terms=s.economic_terms(by_period[s.period_id])) for s in structures]
     rows = []
     for pair in session_tenor_band_pairs(session):

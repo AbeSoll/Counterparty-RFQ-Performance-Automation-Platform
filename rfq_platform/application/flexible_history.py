@@ -49,7 +49,7 @@ def _catalogue(sessions):
             quantity = period.monthly_quantities_bbl
             size = (f'{decimal_text(quantity[0])} bbl/month' if quantity and len(set(quantity)) == 1 else
                     'Variable monthly size' if quantity else 'Size unconfirmed')
-            label = f'{period_label} · {buy_strike}/{sell_strike} Put Spread'
+            label = f'{period_label} · {structure.strike_label}' + (' Put Spread' if sell_strike is not None else '')
             if key not in choices:
                 choices[key] = dict(
                     key=key,
@@ -83,7 +83,7 @@ def _catalogue(sessions):
         c.pop('_sizes', None)
         c.pop('_terms', None)
     return sorted(choices.values(), key=lambda c: (c['delivery_months'][0][:4], len(c['delivery_months']),
-                   c['delivery_months'], Decimal(c['buy_put_strike']), Decimal(c['sell_put_strike']), c['key'])), entries
+                   c['delivery_months'], Decimal(c['buy_put_strike']), Decimal(c['sell_put_strike'] or '0'), c['key'])), entries
 
 
 def _records(sessions, structure_key='', excluded_cps=()):
@@ -114,6 +114,7 @@ def _records(sessions, structure_key='', excluded_cps=()):
             details = []
             quote_times = {q['structure_id']: q.get('quoted_at')
                            for q in clean.get(cp, {}).get('quotes', [])}
+            quote_rows = {q['structure_id']: q for q in clean.get(cp, {}).get('quotes', [])}
             for result, key, ek in results:
                 row = next((r for r in result['leaderboard'] if r['cp_name'] == cp), None)
                 if row:
@@ -141,6 +142,13 @@ def _records(sessions, structure_key='', excluded_cps=()):
                 # Pairwise compares only common exact structures within ONE RFQ;
                 # using exact economic key ensures zero collision across custom periods.
                 pairwise_prices={r['exact_key']: r['effective_net'] for r in details},
+                structure_quote_details={r['exact_key']: dict(
+                    premium=r['effective_net'], quoted_at=quote_times.get(r['structure_id']),
+                    rfq_t=session.get('rfq_t'), date=session.get('date'),
+                    timestamp_basis=quote_rows[r['structure_id']].get('timestamp_basis'),
+                    source_lines=quote_rows[r['structure_id']].get('source_evidence', {}).get('source_lines', []),
+                    source_message_id=quote_rows[r['structure_id']].get('source_message_id'),
+                    review_method=quote_rows[r['structure_id']].get('review_method')) for r in details},
                 structure_seconds={r['exact_key']: response_seconds(
                     session.get('rfq_t'), quote_times[r['structure_id']], session.get('date'))
                     for r in details if quote_times.get(r['structure_id'])})
@@ -263,9 +271,9 @@ def flexible_history(sessions, *, structure_key='', excluded_cps=()):
                 quantity_label = (f"{quantities[0]} bbl/month" if quantities and len(set(quantities)) == 1
                                   else "Varied monthly quantity" if quantities else "Quantity not recorded")
                 q_str = f" · {quantity_label}" if len(label_quantities[label_key]) > 1 else ""
-                strikes = f"{decimal_text(s.buy_put_strike)}/{decimal_text(s.sell_put_strike)}"
+                strikes = s.strike_label
                 exact_labels[ek] = f"{p.label} · {strikes}{m_str}{q_str}"
-                exact_details[ek] = dict(exact_key=ek, tenor=p.label, strikes=strikes,
+                exact_details[ek] = dict(exact_key=ek, tenor=p.label, strikes=strikes, product=s.product,
                     delivery_months=list(p.delivery_months), monthly_quantities_bbl=quantities,
                     quantity_label=quantity_label, show_schedule=show_schedule,
                     quote_basis=s.quote_basis, settlement_convention=s.settlement_convention)

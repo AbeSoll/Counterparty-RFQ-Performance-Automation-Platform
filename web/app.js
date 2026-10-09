@@ -918,6 +918,10 @@ async function init() {
   });
 
   const updateWidthBadge = () => {
+    if ($('#flexProduct')?.value === 'BRENT_APO_PUT') {
+      if (flexWidthBadge) flexWidthBadge.textContent = 'Outright put · no spread width';
+      return;
+    }
     const buy = parseFloat(newFlexBuyStrike?.value);
     const sell = parseFloat(newFlexSellStrike?.value);
     if (!isNaN(buy) && !isNaN(sell)) {
@@ -942,6 +946,13 @@ async function init() {
   };
   newFlexBuyStrike?.addEventListener('input', updateWidthBadge);
   newFlexSellStrike?.addEventListener('input', updateWidthBadge);
+  $('#flexProduct')?.addEventListener('change', () => {
+    const outright = $('#flexProduct').value === 'BRENT_APO_PUT';
+    if ($('#flexSellStrikeLabel')) $('#flexSellStrikeLabel').hidden = outright;
+    if (newFlexSellStrike) newFlexSellStrike.disabled = outright;
+    if (addFlexStrikeBtn) addFlexStrikeBtn.textContent = outright ? '+ Add Buy Put' : '+ Add Strike Pair';
+    updateWidthBadge();
+  });
   $('#flexSettlementBasis')?.addEventListener('change', scheduleFlexPreview);
 
   flexChangeReason?.addEventListener('input', (e) => {
@@ -1649,7 +1660,7 @@ function loadExistingFlexibleStructures() {
   requested.forEach(s => {
     const key = `${s.buy_put_strike}|${s.sell_put_strike}`;
     if (!pairMap.has(key)) {
-      pairMap.set(key, { buy_put_strike: s.buy_put_strike, sell_put_strike: s.sell_put_strike });
+      pairMap.set(key, { buy_put_strike: s.buy_put_strike, sell_put_strike: s.sell_put_strike, product: s.product });
     }
   });
   flexComposerState.strikePairs = Array.from(pairMap.values());
@@ -1709,26 +1720,27 @@ function removeFlexPeriod(periodId) {
   scheduleFlexPreview();
 }
 
-function addFlexStrikePair(buy, sell) {
+function addFlexStrikePair(buy, sell, product = 'BRENT_APO_PUT_SPREAD') {
+  const outright = product === 'BRENT_APO_PUT';
   const buyNum = parseFloat(buy);
   const sellNum = parseFloat(sell);
-  if (isNaN(buyNum) || isNaN(sellNum) || buyNum <= 0 || sellNum <= 0) {
+  if (isNaN(buyNum) || buyNum <= 0 || (!outright && (isNaN(sellNum) || sellNum <= 0))) {
     showToast('Strikes must be positive numbers', 'error');
     return;
   }
-  if (buyNum <= sellNum) {
+  if (!outright && buyNum <= sellNum) {
     showToast('Bought put strike must exceed sold put strike', 'error');
     return;
   }
   const buyStr = String(buy).trim().replace(/^0+(\d)/, '$1');
-  const sellStr = String(sell).trim().replace(/^0+(\d)/, '$1');
+  const sellStr = outright ? null : String(sell).trim().replace(/^0+(\d)/, '$1');
 
   if (flexComposerState.strikePairs.some(p => p.buy_put_strike === buyStr && p.sell_put_strike === sellStr)) {
-    showToast(`Strike pair ${buyStr}/${sellStr} already exists`, 'warning');
+    showToast(`${outright ? buyStr + ' Put' : 'Strike pair ' + buyStr + '/' + sellStr} already exists`, 'warning');
     return;
   }
 
-  flexComposerState.strikePairs.push({ buy_put_strike: buyStr, sell_put_strike: sellStr });
+  flexComposerState.strikePairs.push({ buy_put_strike: buyStr, sell_put_strike: sellStr, product });
   flexComposerState.periods.forEach(p => {
     flexComposerState.selectedKeys.add(`${p.period_id}|${buyStr}|${sellStr}`);
   });
@@ -1820,17 +1832,18 @@ function normalizeMonthTokens(rawInput, fallbackYear) {
 }
 
 function handleAddCustomFlexStrike() {
+  const product = $('#flexProduct')?.value || 'BRENT_APO_PUT_SPREAD';
   const buy = (newFlexBuyStrike?.value || '').trim();
   const sell = (newFlexSellStrike?.value || '').trim();
-  if (!buy || !sell) {
-    showToast('Enter both bought and sold put strikes', 'warning');
+  if (!buy || (!sell && product !== 'BRENT_APO_PUT')) {
+    showToast(product === 'BRENT_APO_PUT' ? 'Enter the bought put strike' : 'Enter both bought and sold put strikes', 'warning');
     return;
   }
-  addFlexStrikePair(buy, sell);
+  addFlexStrikePair(buy, sell, product);
   if (newFlexBuyStrike) newFlexBuyStrike.value = '';
   if (newFlexSellStrike) newFlexSellStrike.value = '';
   if (flexWidthBadge) {
-    flexWidthBadge.textContent = 'Width: —';
+    flexWidthBadge.textContent = product === 'BRENT_APO_PUT' ? 'Outright put · no spread width' : 'Width: —';
     flexWidthBadge.className = 'flex-width-badge';
   }
 }
@@ -1858,8 +1871,8 @@ function buildRequestedStructures() {
           structure_id: structId,
           period_id: p.period_id,
           buy_put_strike: buyStr,
-          sell_put_strike: sellStr,
-          product: 'BRENT_APO_PUT_SPREAD',
+          sell_put_strike: pair.product === 'BRENT_APO_PUT' ? null : sellStr,
+          product: pair.product || 'BRENT_APO_PUT_SPREAD',
           quote_unit: 'USD/bbl',
           strike_mode: 'EXPLICIT_STRIKES',
           ...(!existing && settlement === 'monthly_strip' ? {
@@ -1955,7 +1968,7 @@ async function triggerFlexPreview() {
           if (s) {
             const p = periodMap.get(s.period_id);
             const pLabel = p ? p.label : s.period_id;
-            return `<strong>${escHtml(pLabel)} · ${escHtml(s.buy_put_strike)}/${escHtml(s.sell_put_strike)}</strong> (<code>${escHtml(id)}</code>)`;
+            return `<strong>${escHtml(pLabel)} · ${escHtml(RFQStructureSorting.strikeLabel(s))}</strong> (<code>${escHtml(id)}</code>)`;
           }
           return `<code>${escHtml(id)}</code>`;
         }).join(', ');
@@ -2026,7 +2039,7 @@ function renderFlexStrikeTags() {
   if (!flexStrikeTags) return;
   flexStrikeTags.innerHTML = '';
   if (flexStrikeCountLabel) {
-    flexStrikeCountLabel.textContent = `${flexComposerState.strikePairs.length} pairs configured`;
+    flexStrikeCountLabel.textContent = `${flexComposerState.strikePairs.length} products / strikes configured`;
   }
   flexComposerState.strikePairs.forEach(pair => {
     const buy = parseFloat(pair.buy_put_strike);
@@ -2034,10 +2047,10 @@ function renderFlexStrikeTags() {
     const width = !isNaN(buy) && !isNaN(sell) ? (buy - sell).toFixed(2) : '—';
     const tag = document.createElement('span');
     tag.className = 'tenor-tag';
-    tag.title = `Spread width: ${width} USD/bbl`;
+    tag.title = pair.product === 'BRENT_APO_PUT' ? 'Outright bought put · no sell leg' : `Spread width: ${width} USD/bbl`;
     tag.innerHTML = `
-      <span class="font-mono" style="font-weight:700;">${escHtml(pair.buy_put_strike)} / ${escHtml(pair.sell_put_strike)}</span>
-      <button type="button" class="tenor-tag__remove" data-buy="${escHtml(pair.buy_put_strike)}" data-sell="${escHtml(pair.sell_put_strike)}" aria-label="Remove ${escHtml(pair.buy_put_strike)} / ${escHtml(pair.sell_put_strike)}">×</button>
+      <span class="font-mono" style="font-weight:700;">${escHtml(RFQStructureSorting.strikeLabel(pair))}</span>
+      <button type="button" class="tenor-tag__remove" data-buy="${escHtml(pair.buy_put_strike)}" data-sell="${escHtml(pair.sell_put_strike)}" aria-label="Remove ${escHtml(RFQStructureSorting.strikeLabel(pair))}">×</button>
     `;
     tag.querySelector('.tenor-tag__remove').addEventListener('click', () => {
       removeFlexStrikePair(pair.buy_put_strike, pair.sell_put_strike);
@@ -2064,7 +2077,7 @@ function renderFlexMatrix() {
           <th style="min-width:140px;">Delivery Period</th>
           ${pairs.map(pair => {
             const width = (parseFloat(pair.buy_put_strike) - parseFloat(pair.sell_put_strike)).toFixed(2);
-            return `<th style="text-align:center;"><span class="font-mono">${escHtml(pair.buy_put_strike)}/${escHtml(pair.sell_put_strike)}</span><div style="font-size:10px; color:var(--text-muted);">$${width}w</div></th>`;
+            return `<th style="text-align:center;"><span class="font-mono">${escHtml(RFQStructureSorting.strikeLabel(pair))}</span><div style="font-size:10px; color:var(--text-muted);">${pair.product === 'BRENT_APO_PUT' ? 'Outright bought put' : '$' + width + 'w'}</div></th>`;
           }).join('')}
         </tr>
       </thead>
@@ -2197,8 +2210,8 @@ function renderPlanningStructuresCard(title, structures, periods) {
         <td style="font-weight:700; color:var(--text-primary);">${escHtml(pLabel)}</td>
         <td style="font-size:11px; color:var(--text-muted); max-width:200px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escHtml(mos)}">${escHtml(mos)}</td>
         <td class="font-mono" style="font-weight:600;">$${escHtml(s.buy_put_strike)}</td>
-        <td class="font-mono" style="font-weight:600;">$${escHtml(s.sell_put_strike)}</td>
-        <td class="font-mono" style="font-weight:700; color:var(--accent);">$${width}/bbl</td>
+        <td class="font-mono" style="font-weight:600;">${s.product === 'BRENT_APO_PUT' ? 'N/A' : '$' + escHtml(s.sell_put_strike)}</td>
+        <td class="font-mono" style="font-weight:700; color:var(--accent);">${s.product === 'BRENT_APO_PUT' ? 'Outright Buy Put' : '$' + width + '/bbl'}</td>
         <td><span class="badge badge--planning">Planning</span></td>
       </tr>
     `;
@@ -2208,7 +2221,7 @@ function renderPlanningStructuresCard(title, structures, periods) {
     <div class="planning-structures-card">
       <div class="planning-structures-card__header">
         <div class="planning-structures-card__title">📐 ${escHtml(title)} (${(structures || []).length} Structures)</div>
-        <span class="text-muted" style="font-size:11px;">Brent APO Put Spread · USD/bbl</span>
+        <span class="text-muted" style="font-size:11px;">Brent APO structures · USD/bbl</span>
       </div>
       <div style="overflow-x:auto;">
         <table class="planning-structures-table">
@@ -5905,7 +5918,7 @@ function renderFlexCumulativeStructurePicker(data) {
     }
     const opt = document.createElement('option');
     opt.value = c.key;
-    opt.textContent = `${c.buy_put_strike}/${c.sell_put_strike} Put Spread`;
+    opt.textContent = c.sell_put_strike == null ? `${c.buy_put_strike} Put` : `${c.buy_put_strike}/${c.sell_put_strike} Put Spread`;
     opt.title = c.label;
     if (c.key === currentValue) opt.selected = true;
     groups.get(tenor).appendChild(opt);

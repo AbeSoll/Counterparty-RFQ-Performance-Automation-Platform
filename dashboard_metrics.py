@@ -1,5 +1,5 @@
 """Read-only, comparable indicative pricing metrics for the treasury dashboard."""
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from statistics import median
 from analytics_engine import _decimal, _float, _find_quote, _canonical_approved, response_seconds
 from analytics_engine import _benchmark_mismatch_reason, STRIKE_MATCH_TOLERANCE
@@ -134,6 +134,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
     """
     session_cp_deltas = {}
     session_cp_latencies = {}
+    session_quote_details = {}
     for r in observations:
         if not r.get('comparable') or r.get('delta') is None:
             continue
@@ -144,6 +145,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
         if sid not in session_cp_deltas:
             session_cp_deltas[sid] = {}
             session_cp_latencies[sid] = {}
+            session_quote_details[sid] = {}
         # Combined records retain structure-level deltas: independently
         # averaged baskets cannot establish a head-to-head price advantage.
         values = r.get('structure_deltas')
@@ -155,6 +157,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
         }
         # Never infer matched timing from an average over a different basket.
         session_cp_latencies[sid][cp] = r.get('structure_seconds') or {}
+        session_quote_details[sid][cp] = r.get('structure_quote_details') or {}
 
     pairwise = {}
     overlap_matrix = {cp1: {cp2: 0 for cp2 in all_cps} for cp1 in all_cps}
@@ -174,6 +177,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                     'structure_ties': 0,
                     'median_advantage': None,
                     'mean_advantage': None,
+                    'matched_quote_count': 0,
                 }
                 continue
 
@@ -195,10 +199,16 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                     if not common:
                         continue
                     shared += 1
-                    diff = sum((d2[key] - d1[key] for key in common), Decimal('0')) / len(common)
+                    # No display quantisation in financial aggregation. The
+                    # domain accepts 28-digit terms; use guard precision for
+                    # differences, basket means and equal-per-RFQ statistics.
+                    with localcontext() as context:
+                        context.prec = 100
+                        structure_advantages = {key: d2[key] - d1[key] for key in common}
+                        diff = sum(structure_advantages.values(), Decimal('0')) / len(common)
                     advantages.append(diff)
                     for k in common:
-                        s_diff = d2[k] - d1[k]
+                        s_diff = structure_advantages[k]
                         if abs(s_diff) <= Decimal('0.001'):
                             struct_ties += 1
                         elif s_diff > 0:
@@ -218,6 +228,12 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                         'structure_labels': [structure_labels.get(key, key) for key in common] if structure_labels else common,
                         'structure_details': [structure_details[key] for key in common if key in structure_details] if structure_details else [],
                         'advantage': float(diff),
+                        'raw_advantage': str(diff),
+                        'matched_quotes': [dict(exact_key=k,
+                            label=(structure_labels or {}).get(k, k),
+                            a=session_quote_details[sid].get(cp1, {}).get(k),
+                            b=session_quote_details[sid].get(cp2, {}).get(k),
+                            advantage=str(structure_advantages[k])) for k in common],
                         'shared_count': len(common),
                         'time_gap_seconds': time_gap,
                         'max_abs_gap_seconds': max(map(abs, gaps)) if gaps else None,
@@ -232,8 +248,12 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
 
             overlap_matrix[cp1][cp2] = shared
             win_rate = round((cp1_wins / shared) * 100.0, 1) if shared > 0 else None
-            med_adv = float(round(median(advantages), 4)) if advantages else None
-            mean_adv = float(round(sum(advantages) / len(advantages), 4)) if advantages else None
+            with localcontext() as context:
+                context.prec = 100
+                med_decimal = median(advantages) if advantages else None
+                mean_decimal = sum(advantages) / len(advantages) if advantages else None
+            med_adv = float(med_decimal) if advantages else None
+            mean_adv = float(mean_decimal) if advantages else None
 
             pairwise[cp1][cp2] = {
                 'shared_sessions': shared,
@@ -246,6 +266,9 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                 'structure_ties': struct_ties,
                 'median_advantage': med_adv,
                 'mean_advantage': mean_adv,
+                'raw_median_advantage': str(med_decimal) if advantages else None,
+                'raw_mean_advantage': str(mean_decimal) if advantages else None,
+                'matched_quote_count': struct_wins + struct_losses + struct_ties,
                 'tie_tolerance': 0.001,
                 'evidence': evidence,
             }

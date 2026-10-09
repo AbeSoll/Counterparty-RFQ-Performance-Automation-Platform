@@ -220,7 +220,7 @@ def populate_flexible_sheet(
         p = period_map[s.period_id]
         bm = benchmarks_by_sid.get(s.structure_id)
 
-        strike_text = f"{decimal_text(s.buy_put_strike)}/{decimal_text(s.sell_put_strike)}"
+        strike_text = s.strike_label
         tenor_text = p.label.replace("'", "-")  # e.g. Q1-27 or 1H-27
 
         bm_prem = float(bm["net_premium"]) if bm and bm.get("net_premium") is not None else None

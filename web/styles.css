@@ -8409,3 +8409,31 @@ dialog.cp-dialog::backdrop {
 .bbg-strip-table th:first-child, .bbg-strip-table td:first-child { text-align: left; }
 .bbg-strip-table th { background: var(--bg-elevated); }
 .bbg-strip-table td { border-top: 1px solid var(--border-subtle); }
+
+/* Pairwise: one metric per cell; depth is distinct from price quality. */
+.pbi-count-gradient { background: linear-gradient(90deg, var(--bg-elevated), #1d4ed8); }
+.pbi-pairwise-mode-selector { flex-wrap: wrap; }
+.pbi-mode-btn { min-height: 44px; }
+.pbi-mode-btn:focus-visible, .pbi-quote-observations summary:focus-visible,
+.pbi-pairwise-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.pbi-pairwise-table td.pbi-win-heat .pbi-pair-detail { min-height: 44px; }
+.pbi-quote-observations { text-align: left; margin-top: 8px; min-width: 0; }
+.pbi-quote-observations summary { cursor: pointer; color: var(--text-primary); white-space: normal; }
+.pbi-quote-observation { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--border-subtle); overflow-wrap: anywhere; }
+.pbi-quote-observation dl { display: grid; gap: 8px; }
+.pbi-quote-observation dt { font-weight: 700; }
+.pbi-quote-observation dd { margin: 0; line-height: 1.6; }
+#flexProduct { max-width: 100%; margin-bottom: 12px; }
+#flexSellStrikeLabel[hidden] { display: none; }
+@media (max-width: 700px) {
+  .pbi-pairwise-mode-selector { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .pbi-mode-btn { white-space: normal; }
+  .pbi-win-legend-main { flex-wrap: wrap; }
+  .pbi-win-scale-wrap { min-width: 0; max-width: 100%; width: 100%; }
+  .pbi-slicer-left, .pbi-slicer-field { min-width: 0; max-width: 100%; }
+  .pbi-slicer-field { flex-wrap: wrap; }
+  .pbi-metric-slicer { flex-wrap: wrap; height: auto; max-width: 100%; }
+}
+@media (max-width: 900px) {
+  .pbi-evidence-wrap { max-height: none; overflow-y: visible; }
+}

@@ -16,6 +16,33 @@ import web_app
 
 
 class TestExactQuoteHTTP(unittest.TestCase):
+    def test_outright_manual_approval_benchmark_and_dashboard_contract(self):
+        from test_outright_put import request as outright_request
+        self.session = outright_request()
+        self.manager.save_session(self.session, {})
+        web_app.current_session = SessionConfig.from_dict(self.manager.load_session(self.session['session_id'])['session'])
+        status, draft = self.request('/api/parse', dict(self.binding(), cp_name='ANZ', entry_mode='manual', rfq_a='00:10:00'))
+        self.assertEqual(status, 200, draft)
+        body = self.approval(draft)
+        body['selections'] = [dict(structure_id='put', values={'buy_leg_premium':'1.1234567890123456789'},
+            quoted_at='00:10:00', change_confirmed=True)]
+        status, saved = self.request('/api/approve', body)
+        self.assertEqual(status, 200, saved)
+        quote = saved['response']['quotes'][0]
+        self.assertEqual(quote['net_premium'], '1.1234567890123456789')
+        self.assertIsNone(quote['sell_leg_premium'])
+        status, benchmark = self.request('/api/bbg-benchmark', dict(self.binding(), benchmarks=[dict(
+            structure_id='put', net_premium='1.1', valuation_at='00:10:00')]))
+        self.assertEqual(status, 200, benchmark)
+        status, daily = self.request('/api/dashboard?scope=daily&structure_id=put', method='GET')
+        self.assertEqual(status, 200, daily)
+        self.assertEqual(daily['product'], 'BRENT_APO_PUT')
+        self.assertEqual(daily['scope']['strike_pair'], '72 Put')
+        row = next(r for r in daily['rows'] if r['cp']=='ANZ')
+        self.assertEqual(row['quoted_net'], quote['net_premium'])
+        self.assertIsNone(row['sell_leg_premium'])
+        self.assertEqual(self.manager.load_session(self.session['session_id'])['approved_cps']['ANZ']['quotes'][0]['net_premium'], quote['net_premium'])
+
     def test_manual_draft_partial_approval_and_time_correction_are_revisioned(self):
         self.session['rfq_t'] = '23:50:00'
         self.manager.save_session(self.session, {})

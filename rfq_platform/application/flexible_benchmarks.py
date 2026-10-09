@@ -10,7 +10,7 @@ import re
 from uuid import uuid4
 
 from rfq_platform.domain.structures import (DeliveryPeriod, PutSpreadStructure, QuoteValues,
-    decimal_value, decimal_text, validate_request)
+    decimal_value, decimal_text, validate_request, requested_structure, structure_quote_values, OUTRIGHT_PUT)
 from rfq_platform.domain.time import infer_response_datetime, normalize_valuation_timestamp
 from rfq_platform.application.screen_automation import (
     SOURCE, ScreenAutomationValidationError, _revision_context, _aware_timestamp, _freeze)
@@ -55,6 +55,8 @@ def _job_rows(session, selected):
     for s in structures:
         if s.structure_id not in selected:
             continue
+        if s.product == OUTRIGHT_PUT:
+            raise ValueError('Outright put screen capture is not calibrated. Enter a reviewed manual benchmark; no spread mapping is substituted.')
         p = period_map[s.period_id]
         rows.append(dict(key=s.structure_id, structure_id=s.structure_id, terms=s.to_dict(),
             period=p.to_dict(), economic_key=s.economic_key(p), tenor=p.label, band='',
@@ -219,7 +221,7 @@ def reviewed_exact_benchmarks(session, body, preview, *, reviewer, reviewed_at):
         if key not in structures or key in seen:
             raise ValueError('Unexpected or duplicate benchmark structure')
         seen.add(key)
-        values = QuoteValues.from_dict(row)
+        values = structure_quote_values(row, requested_structure(structures[key]))
         if values.net_premium is None or values.arithmetic_status == 'invalid_leg_order_or_values':
             raise ValueError('Benchmark requires a supplied net valuation; resolve invalid leg prices')
         stamp = valuation_timestamp(row.get('valuation_at'), session['date'], session.get('rfq_t'), allow_clock=True)
@@ -229,7 +231,7 @@ def reviewed_exact_benchmarks(session, body, preview, *, reviewer, reviewed_at):
         if original and original.get('source') == 'BOP_API' and original.get('validation_status') != 'ready':
             raise ValueError('Direct Bloomberg preview must have verified fields and complete values')
         unchanged = original and all(values.to_dict()[f] == original.get(f) for f in PRICE_FIELDS) and stamp == original['valuation_at']
-        s = PutSpreadStructure.from_dict(structures[key]); p = DeliveryPeriod.from_dict(periods[s.period_id])
+        s = requested_structure(structures[key]); p = DeliveryPeriod.from_dict(periods[s.period_id])
         prior[key] = dict(structure_id=key, **values.to_dict(), **values.price_summary(), valuation_at=stamp,
             source=original.get('source', SOURCE) if unchanged else 'MANUAL', terms_confirmed=True, review_status='approved',
             validation_status='ready' if unchanged else 'manual_reviewed',

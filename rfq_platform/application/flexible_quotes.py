@@ -10,7 +10,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import re
 
-from rfq_platform.domain.structures import QuoteValues, fingerprint, preset_months, validate_request
+from rfq_platform.domain.structures import (QuoteValues, fingerprint, preset_months, validate_request,
+    requested_structure, structure_quote_values, OUTRIGHT_PUT, PRODUCT)
 from rfq_platform.domain.time import infer_response_datetime
 
 VERSION = "exact-quotes-v6"
@@ -117,9 +118,9 @@ def _leg_tables(lines, periods):
             header_line, group, swaps = number, group + 1, None
             recognized.add(number)
             continue
-        single = re.fullmatch(rf"(.+?)\s+({NUMBER})\s+put\s+(\$?{NUMBER})", text, re.I)
+        single = re.fullmatch(rf"(.+?)\s+({NUMBER})\s*(?:put|p)\s+(?:@\s*)?(\$?{NUMBER})(?:\s+(?:swap\s+ref|ref)\s+({NUMBER}))?", text, re.I)
         if single and len(resolve_periods(single[1], periods)) == 1:
-            facts.append((group, clock, single[1], Decimal(single[2]), single[3].lstrip('$'), None, [number]))
+            facts.append((group, clock, single[1], Decimal(single[2]), single[3].lstrip('$'), single[4], [number]))
             recognized.add(number)
             mode = None
             continue
@@ -259,11 +260,12 @@ def extract_quotes(raw_text, session):
     def add(line_no, label, buy, sell, values, layout, *, evidence_lines=None, clock_value=...):
         nonlocal candidate_sequence
         candidate_sequence += 1
-        buy_s = str(max(Decimal(buy), Decimal(sell)))
-        sell_s = str(min(Decimal(buy), Decimal(sell)))
+        buy_s = str(Decimal(buy) if sell is None else max(Decimal(buy), Decimal(sell)))
+        sell_s = None if sell is None else str(min(Decimal(buy), Decimal(sell)))
+        product = OUTRIGHT_PUT if sell is None else PRODUCT
 
         candidate = dict(candidate_id=f"q{candidate_sequence}", period_label=label,
-                         buy_put_strike=buy_s, sell_put_strike=sell_s, values=values,
+                         buy_put_strike=buy_s, sell_put_strike=sell_s, product=product, values=values,
                          source_lines=sorted(set(evidence_lines or [line_no])), layout=layout, quoted_at=None,
                          timestamp_basis=None, structure_id=None, warnings=[])
         effective_clock = source_clock if clock_value is ... else clock_value
@@ -277,13 +279,18 @@ def extract_quotes(raw_text, session):
                 candidate["warnings"].append("Invalid message time; not inferred")
         period_ids = resolve_periods(label, periods)
         matched = [s.structure_id for s in structures if s.period_id in period_ids
-                   and s.buy_put_strike == Decimal(buy_s) and s.sell_put_strike == Decimal(sell_s)]
+                   and s.product == product and s.buy_put_strike == Decimal(buy_s)
+                   and s.sell_put_strike == (Decimal(sell_s) if sell_s is not None else None)]
         candidate["mapping_status"] = "ambiguous" if len(period_ids) > 1 or len(matched) > 1 else "out_of_scope"
         if len(period_ids) == 1 and len(matched) == 1:
             candidate.update(structure_id=matched[0], mapping_status="matched")
         try:
-            values = QuoteValues.derive_missing(values, derive_net=False)
-            prices = QuoteValues.from_dict(values)
+            structure = next((s for s in structures if s.structure_id == candidate['structure_id']), None)
+            if structure is None and product == OUTRIGHT_PUT:
+                structure = requested_structure(dict(structure_id='unmapped', period_id='unmapped',
+                    product=OUTRIGHT_PUT, buy_put_strike=buy_s))
+            prices = (structure_quote_values(values, structure, derive=True) if structure else
+                      QuoteValues.from_dict(QuoteValues.derive_missing(values, derive_net=False)))
             candidate.update(values=prices.to_dict(), **prices.price_summary())
             if prices.effective_net is None:
                 candidate["warnings"].append("Net premium missing; review required")
@@ -637,7 +644,20 @@ def extract_quotes(raw_text, session):
         for s in structures:
             b_key = ("buy", s.buy_put_strike)
             s_key = ("sell", s.sell_put_strike)
-            if b_key in chains and s_key in chains:
+            if s.product == OUTRIGHT_PUT and b_key in chains:
+                period = next(p for p in periods if p.period_id == s.period_id)
+                bought = chains[b_key]
+                if len({(tuple(n), t) for _, n, t in bought}) == 1:
+                    number, nums, quote_clock = bought[0]
+                    for idx, label in enumerate(column_periods):
+                        if resolve_periods(label, periods) == [period.period_id] and nums[idx] is not None:
+                            refs = [n for n, _, _ in bought]
+                            candidate = add(number, period.label, str(s.buy_put_strike), None,
+                                dict(net_premium=nums[idx]), 'outright_put_chain',
+                                evidence_lines=refs, clock_value=quote_clock)
+                            table['quotes'].append((candidate, idx))
+                            consumed.update(refs)
+            elif b_key in chains and s_key in chains:
                 bought, sold = chains[b_key], chains[s_key]
                 if len({(tuple(n), t) for _, n, t in bought}) > 1 or len({(tuple(n), t) for _, n, t in sold}) > 1:
                     continue
@@ -680,6 +700,8 @@ def extract_quotes(raw_text, session):
                 continue
             values, refs, ambiguous = {}, [], False
             for field, strike in (("buy_leg_premium", structure.buy_put_strike), ("sell_leg_premium", structure.sell_put_strike)):
+                if strike is None:
+                    continue
                 observations = puts.get(strike, [])
                 if len({(Decimal(v), Decimal(s) if s is not None else None) for v, s, _ in observations}) > 1:
                     ambiguous = True
@@ -693,13 +715,16 @@ def extract_quotes(raw_text, session):
                     refs.extend(n for _, _, ns in observations for n in ns)
             if values and not ambiguous:
                 period = next(p for p in periods if p.period_id == period_id)
-                add(min(refs), period.label, str(structure.buy_put_strike), str(structure.sell_put_strike),
+                add(min(refs), period.label, str(structure.buy_put_strike),
+                    str(structure.sell_put_strike) if structure.sell_put_strike is not None else None,
                     values, 'individual_puts', evidence_lines=refs, clock_value=clock)
                 consumed.update(refs)
 
     # A later breakdown can supplement an earlier net matrix. Preserve the net
     # quote's clock; join only unique, identical supplied net/swap values.
     for leg in list(candidates):
+        if leg.get('product') == OUTRIGHT_PUT:
+            continue  # No spread arithmetic or complementary sold leg exists.
         if leg['layout'] not in ('paired_leg_rows', 'individual_puts', 'mscg_line') or not leg['structure_id'] or not leg['quoted_at']:
             continue
         peers = [q for q in candidates if q is not leg and q['structure_id'] == leg['structure_id']
@@ -727,6 +752,7 @@ def extract_quotes(raw_text, session):
         peers = [q for q in candidates if q['source_lines'][0] < number
                  and resolve_periods(q['period_label'], periods) == resolve_periods(label, periods)
                  and Decimal(q['buy_put_strike']) == max(Decimal(buy), Decimal(sell))
+                 and q['sell_put_strike'] is not None
                  and Decimal(q['sell_put_strike']) == min(Decimal(buy), Decimal(sell))]
         previous = peers[0] if len(peers) == 1 and peers[0]['structure_id'] else None
         values = dict(previous['values']) if previous else {}
@@ -745,8 +771,12 @@ def extract_quotes(raw_text, session):
     for candidate in candidates:
         # Late table metadata has the same decimal contract as inline values.
         try:
-            candidate['values'] = QuoteValues.derive_missing(candidate['values'], derive_net=False)
-            prices = QuoteValues.from_dict(candidate['values'])
+            structure = next((s for s in structures if s.structure_id == candidate['structure_id']), None)
+            if structure is None and candidate.get('product') == OUTRIGHT_PUT:
+                structure = requested_structure(dict(structure_id='unmapped', period_id='unmapped',
+                    product=OUTRIGHT_PUT, buy_put_strike=candidate['buy_put_strike']))
+            prices = (structure_quote_values(candidate['values'], structure, derive=True) if structure else
+                      QuoteValues.from_dict(QuoteValues.derive_missing(candidate['values'], derive_net=False)))
             candidate.update(values=prices.to_dict(), **prices.price_summary())
             if prices.arithmetic_status in ('mismatch', 'invalid_leg_order_or_values'):
                 warning = 'Net and leg prices disagree; resolve before approval'
@@ -818,6 +848,7 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
     if not isinstance(selections, list) or not selections or len(selections) > len(session["requested_structures"]):
         raise ValueError("Select at least one quote, at most one per requested structure")
     requested = {s["structure_id"] for s in session["requested_structures"]}
+    request_objects = {s['structure_id']: requested_structure(s) for s in session['requested_structures']}
     candidates = {c["candidate_id"]: c for c in draft["result"]["candidates"]}
     source_lines = draft["raw_text"].splitlines()
     quote_rows, seen = [], set()
@@ -849,8 +880,7 @@ def approve_quotes(draft, body, session, previous, *, reviewer, reviewed_at):
         supplied = selection.get("values", original_values)
         if not isinstance(supplied, dict) or set(supplied) - ALLOWED_QUOTE_FIELDS:
             raise ValueError("Only net, optional leg premiums and swap reference can be edited")
-        supplied = QuoteValues.derive_missing(supplied, derive_net=False)
-        values = QuoteValues.from_dict(supplied)
+        values = structure_quote_values(supplied, request_objects[structure_id], derive=True)
         if values.effective_net is None or values.arithmetic_status == "invalid_leg_order_or_values":
             raise ValueError("Resolve missing net or invalid leg prices before approval")
         if candidate and 'Conflicting swap references; confirm before approval' in candidate['warnings'] and values.swap_ref is None:
@@ -916,6 +946,7 @@ def revise_saved_quotes(record, session, edits, *, reviewer, reviewed_at):
     if not isinstance(edits, list) or not edits:
         raise ValueError('Edit at least one saved quote before re-approving')
     requested = {s['structure_id'] for s in session['requested_structures']}
+    request_objects = {s['structure_id']: requested_structure(s) for s in session['requested_structures']}
     result = deepcopy(record)
     quotes = {q['structure_id']: q for q in result.get('quotes', [])}
     seen = set()
@@ -935,8 +966,7 @@ def revise_saved_quotes(record, session, edits, *, reviewer, reviewed_at):
         before = {field: quote.get(field) for field in FIELDS}
         before_time = quote.get('quoted_at')
         new_time = reviewed_quote_timestamp(edit['quoted_at'], session) if 'quoted_at' in edit else before_time
-        new_values = QuoteValues.derive_missing({**before, **changes}, derive_net=False)
-        values = QuoteValues.from_dict(new_values)
+        values = structure_quote_values({**before, **changes}, request_objects[key], derive=True)
         if values.effective_net is None or values.arithmetic_status == 'invalid_leg_order_or_values':
             raise ValueError('Resolve missing net or invalid leg prices before re-approval')
         if values.to_dict() == QuoteValues.from_dict(before).to_dict() and new_time == before_time:

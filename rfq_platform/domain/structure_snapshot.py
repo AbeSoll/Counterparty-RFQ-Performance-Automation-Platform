@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from .rules import session_tenor_band_pairs
 from .structures import (
     QuoteValues, canonical_json, decimal_text, fingerprint, identifier,
-    preset_months, validate_request,
+    preset_months, validate_request, structure_quote_values,
 )
 
 
@@ -39,7 +39,7 @@ def _normalise_quote(row, structure_ids, *, benchmark=False):
     if not isinstance(row, dict) or row.get("structure_id") not in structure_ids:
         raise ValueError("Quote/benchmark refers to an unrequested structure_id")
     result = deepcopy(row)
-    values = QuoteValues.from_dict(row)
+    values = structure_quote_values(row, structure_ids[row['structure_id']])
     result.setdefault('submitted_values', {
         field: str(row[field]) if isinstance(row.get(field), Decimal) else row.get(field)
         for field in QuoteValues.__dataclass_fields__
@@ -93,7 +93,7 @@ def flexible_payload(session, responses, ratings):
     periods, structures = validate_request(session.get("delivery_periods"), session.get("requested_structures"))
     session["delivery_periods"] = [p.to_dict() for p in periods]
     session["requested_structures"] = [s.to_dict() for s in structures]
-    structure_ids = {s.structure_id for s in structures}
+    structure_ids = {s.structure_id: s for s in structures}
     responses = deepcopy(responses)
     if not isinstance(responses, dict):
         raise ValueError("CP responses must be keyed by counterparty code")

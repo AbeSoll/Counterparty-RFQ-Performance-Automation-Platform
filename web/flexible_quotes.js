@@ -3,6 +3,35 @@ window.RFQFlexibleQuotes = (() => {
   const fields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref'];
   const labels = ['Net', 'Buy leg', 'Sell leg', 'Swap ref'];
   const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+  const priceDisplay = (field, value) => {
+    const text = String(value ?? '');
+    return field !== 'swap_ref' && /^[+]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(text) && Number.isFinite(Number(text))
+      ? Number(text).toFixed(2) : text;
+  };
+  const inputPrice = input => {
+    if (!input) return '';
+    return input.dataset && input.value === input.dataset.displayValue
+      ? (input.dataset.exactValue ?? input.value)
+      : (input.value ?? '');
+  };
+  const setInputPrice = (input, value) => {
+    if (!input) return;
+    const display = priceDisplay(input.dataset?.price, value);
+    if (input.dataset) {
+      input.dataset.exactValue = String(value ?? '');
+      input.dataset.displayValue = display;
+    }
+    input.value = display;
+  };
+  const priceAttributes = (field, value) => `value="${escape(priceDisplay(field, value))}" data-exact-value="${escape(value ?? '')}" data-display-value="${escape(priceDisplay(field, value))}" title="${escape(value == null ? '' : 'Full precision: ' + value + '. Focus to edit.')}"`;
+  const focusPrice = event => {
+    if (event.target.matches('[data-price]')) event.target.value = inputPrice(event.target);
+  };
+  const blurPrice = event => {
+    if (event.target.matches('[data-price]')) setInputPrice(event.target, inputPrice(event.target));
+  };
+  const strikeLabel = s => typeof RFQStructureSorting !== 'undefined' && RFQStructureSorting.strikeLabel
+    ? RFQStructureSorting.strikeLabel(s) : s.product === 'BRENT_APO_PUT' ? s.buy_put_strike + ' Put' : s.buy_put_strike + '/' + s.sell_put_strike;
   const root = () => document.getElementById('flexQuoteReview');
   let draft = null;
   let context = null;
@@ -53,7 +82,7 @@ window.RFQFlexibleQuotes = (() => {
   }
 
   // Exact decimal preview only; the backend remains authoritative on approval.
-  function priceSummary(values) {
+  function priceSummary(values, product) {
     const parse = value => {
       if (value == null || String(value).trim() === '') return null;
       const text = String(value).trim();
@@ -64,6 +93,13 @@ window.RFQFlexibleQuotes = (() => {
     };
     try {
       const net = parse(values.net_premium), buy = parse(values.buy_leg_premium), sell = parse(values.sell_leg_premium);
+      if (product === 'BRENT_APO_PUT') {
+        if (sell) return {label:'Sell leg not applicable to outright put', calculated:null, blocked:true};
+        if (net && buy && net.value * 10n ** BigInt(buy.scale) !== buy.value * 10n ** BigInt(net.scale)) return {label:'Outright premium and bought premium disagree', calculated:null, blocked:true};
+        const premium = values.net_premium || values.buy_leg_premium;
+        return premium ? {label:'Outright bought put premium', effective:premium, calculated:null, blocked:false,
+          derived:net ? null : {field:'net_premium', value:premium}} : {label:'Enter outright put premium', calculated:null, blocked:true};
+      }
       const scale = Math.max(net?.scale || 0, buy?.scale || 0, sell?.scale || 0);
       const atScale = v => v.value * 10n ** BigInt(scale - v.scale);
       const delta = buy && sell ? atScale(buy) - atScale(sell) : null;
@@ -97,17 +133,17 @@ window.RFQFlexibleQuotes = (() => {
   function updateRow(tr, autoDerive = false) {
     let values = Object.fromEntries(fields.map(f => {
       const input = tr.querySelector(`[data-price="${f}"]`);
-      return [f, tr.dataset.saved === 'true' && !input.classList.contains('modified')
-        ? tr.originalValues[f] : input.value];
+      return [f, tr.dataset?.saved === 'true' && !input?.classList?.contains('modified')
+        ? tr.originalValues[f] : inputPrice(input)];
     }));
-    let summary = priceSummary(values);
+    let summary = priceSummary(values, tr.dataset.product);
     if (autoDerive && summary.derived) {
       const targetInput = tr.querySelector(`[data-price="${summary.derived.field}"]`);
       if (targetInput && !targetInput.value.trim()) {
-        targetInput.value = summary.derived.value;
+        setInputPrice(targetInput, summary.derived.value);
         targetInput.classList.add('modified');
         values[summary.derived.field] = summary.derived.value;
-        summary = priceSummary(values);
+        summary = priceSummary(values, tr.dataset.product);
       }
     }
     const hasDiff = summary.arithmetic_status === 'mismatch';
@@ -120,7 +156,8 @@ window.RFQFlexibleQuotes = (() => {
     }
     const calc = tr.querySelector('[data-calculated]');
     if (calc) {
-      calc.textContent = (summary.blocked || hasDiff) && summary.calculated !== null ? `Calculated: ${summary.calculated}` : '';
+      calc.textContent = (summary.blocked || hasDiff) && summary.calculated !== null ? `Calculated: ${priceDisplay('net_premium', summary.calculated)}` : '';
+      calc.title = summary.calculated || '';
     }
     if (draft?.entry_mode === 'manual' && fields.every(f => !tr.querySelector(`[data-price="${f}"]`).value.trim())) {
       if (arith) arith.textContent = '';
@@ -130,7 +167,7 @@ window.RFQFlexibleQuotes = (() => {
 
   function reset() {
     draft = context = null;
-    if (root()) { root().onchange = root().oninput = root().onfocusout = null; root().replaceChildren(); root().hidden = true; }
+    if (root()) { root().onchange = root().oninput = root().onfocusin = root().onfocusout = null; root().replaceChildren(); root().hidden = true; }
   }
 
   function structureOptions(selected = '') {
@@ -143,7 +180,7 @@ window.RFQFlexibleQuotes = (() => {
       const p = periods.get(s.period_id);
       const qty = p?.monthly_quantities_bbl || [];
       const qtyLabel = new Set(qty).size === 1 ? `${Number(qty[0]).toLocaleString('en-US')} bbl/m` : 'Varied / unknown quantity';
-      return `<option value="${escape(s.structure_id)}" ${selected === s.structure_id ? 'selected' : ''}>${escape(p?.label || '')} · ${escape(s.buy_put_strike)}/${escape(s.sell_put_strike)} · ${escape(qtyLabel)}</option>`;
+      return `<option value="${escape(s.structure_id)}" ${selected === s.structure_id ? 'selected' : ''}>${escape(p?.label || '')} · ${escape(strikeLabel(s))} · ${escape(qtyLabel)}</option>`;
     }).join('');
   }
 
@@ -165,11 +202,12 @@ window.RFQFlexibleQuotes = (() => {
     const buyStrike = s?.buy_put_strike ?? candidate.buy_put_strike;
     const sellStrike = s?.sell_put_strike ?? candidate.sell_put_strike;
     const pair = (buyStrike != null && sellStrike != null && String(buyStrike) !== '' && String(sellStrike) !== '')
-      ? `${buyStrike}/${sellStrike}`
+      ? `${buyStrike}/${sellStrike}` : s?.product === 'BRENT_APO_PUT' ? strikeLabel(s)
       : '';
 
     tr.dataset.periodId = periodId;
     tr.dataset.pair = pair;
+    tr.dataset.product = s?.product || candidate.product || 'BRENT_APO_PUT_SPREAD';
 
     const manualEntry = draft.entry_mode === 'manual';
     const status = manual ? (manualEntry ? 'Manual entry · leave unquoted prices blank' : 'Manual mapping') : candidate.conflict ? 'Conflicting quotes — choose one' :
@@ -181,32 +219,33 @@ window.RFQFlexibleQuotes = (() => {
     tr.innerHTML = `
       <td style="vertical-align:top;">
         <select class="editable" data-structure aria-label="Requested structure for ${escape(id || 'manual quote')}" style="font-weight:700; color:var(--text-primary); text-align:left; width:auto; max-width:240px; padding:4px 6px;">${structureOptions(candidate.structure_id)}</select>
-        ${manual ? '' : `<div style="font-size:11px; color:var(--text-muted); margin-top:3px;">${escape(candidate.period_label + ' · ' + candidate.buy_put_strike + '/' + candidate.sell_put_strike + ' in source')}</div>`}
+        ${manual ? '' : `<div style="font-size:11px; color:var(--text-muted); margin-top:3px;">${escape(candidate.period_label + ' · ' + strikeLabel(candidate) + ' in source')}</div>`}
         ${status ? `<div class="flex-quote-status" style="font-size:11px; margin-top:2px;">${escape(status)}</div>` : ''}
         <div data-arithmetic style="font-size:11px; color:var(--danger, #ef4444); font-weight:600; margin-top:2px;"></div>
       </td>
       <td style="vertical-align:top;">
-        <input class="editable font-mono" style="color:var(--accent); font-weight:700; font-size:13px;" type="text" inputmode="decimal" data-price="net_premium" aria-label="Net for ${escape(rowName)}" value="${escape(candidate.values?.net_premium ?? '')}" placeholder="—">
+        <input class="editable font-mono" style="color:var(--accent); font-weight:700; font-size:13px;" type="text" inputmode="decimal" data-price="net_premium" aria-label="${tr.dataset.product === 'BRENT_APO_PUT' ? 'Put premium' : 'Net'} for ${escape(rowName)}" ${priceAttributes('net_premium', candidate.values?.net_premium)} placeholder="—">
         <div data-calculated style="font-size:10.5px; color:var(--text-secondary); font-family:var(--font-mono); text-align:center; margin-top:2px;"></div>
       </td>
       <td style="vertical-align:top;">
-        <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="buy_leg_premium" aria-label="Buy leg for ${escape(rowName)}" value="${escape(candidate.values?.buy_leg_premium ?? '')}" placeholder="—">
+        <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="buy_leg_premium" aria-label="Buy leg for ${escape(rowName)}" ${priceAttributes('buy_leg_premium', candidate.values?.buy_leg_premium)} placeholder="—">
       </td>
       <td style="vertical-align:top;">
-        <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="sell_leg_premium" aria-label="Sell leg for ${escape(rowName)}" value="${escape(candidate.values?.sell_leg_premium ?? '')}" placeholder="—">
+        <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="sell_leg_premium" aria-label="Sell leg for ${escape(rowName)}" ${priceAttributes('sell_leg_premium', candidate.values?.sell_leg_premium)} placeholder="—">
       </td>
       <td style="vertical-align:top;">
-        <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="swap_ref" aria-label="Swap ref for ${escape(rowName)}" value="${escape(candidate.values?.swap_ref ?? '')}" placeholder="—">
+        <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="swap_ref" aria-label="Swap ref for ${escape(rowName)}" ${priceAttributes('swap_ref', candidate.values?.swap_ref)} placeholder="—">
       </td>
       <td><input class="editable font-mono flex-quote-time" type="text" data-quoted-at aria-label="Quote time MYT for ${escape(rowName)}" value="${escape(displayedQuoteClock(candidate.quoted_at) || draft.rfq_a || '')}" placeholder="HH:MM:SS"><small class="flex-quote-time-note">${candidate.quoted_at ? escape(RFQDates.date(candidate.quoted_at.slice(0, 10))) + ' · source clock' : 'Arrival default — confirm or edit'} · MYT</small></td>
       <td style="vertical-align:top;">${evidence}</td>`;
+    if (tr.dataset.product === 'BRENT_APO_PUT') { const input = tr.querySelector('[data-price="sell_leg_premium"]'); input.disabled = true; input.placeholder = 'N/A'; }
     updateRow(tr, true);
     return tr;
   }
 
   function selections() {
     return [...root().querySelectorAll('tbody tr')].map(tr => {
-      const values = {...tr.originalValues, ...Object.fromEntries(fields.map(f => [f, tr.querySelector(`[data-price="${f}"]`).value.trim() || null]))};
+      const values = {...tr.originalValues, ...Object.fromEntries(fields.map(f => [f, inputPrice(tr.querySelector(`[data-price="${f}"]`)).trim() || null]))};
       const choice = {
         structure_id: tr.querySelector('[data-structure]').value,
         values,
@@ -255,8 +294,8 @@ window.RFQFlexibleQuotes = (() => {
 
     const pairSet = new Set();
     (options?.session?.requested_structures || []).forEach(s => {
-      if (s.buy_put_strike != null && s.sell_put_strike != null) {
-        pairSet.add(`${s.buy_put_strike}/${s.sell_put_strike}`);
+      if (s.buy_put_strike != null) {
+        pairSet.add(strikeLabel(s));
       }
     });
     (data?.candidates || []).forEach(c => {
@@ -265,15 +304,15 @@ window.RFQFlexibleQuotes = (() => {
       }
     });
     const distinctPairs = Array.from(pairSet).sort((a, b) => {
-      const [b1, s1] = a.split('/').map(Number);
-      const [b2, s2] = b.split('/').map(Number);
+      const [b1, s1 = 0] = a.split('/').map(parseFloat);
+      const [b2, s2 = 0] = b.split('/').map(parseFloat);
       return (b1 - b2) || (s1 - s2);
     });
 
     panel.innerHTML = `${metrics(data, options.session, false, options)}
       <div class="table-container" style="margin-bottom:16px;">
         <div class="table-header"><div><div class="table-header__title">${escape(data.cp_name)} · ${data.entry_mode === 'manual' ? 'Enter Quotes Manually' : 'Review Quotes'}</div>
-          <div class="table-header__sub">USD/bbl · Buy − sell = net · Leg prices optional</div></div>
+          <div class="table-header__sub">USD/bbl · Put spread: buy − sell. Outright put: bought premium only.</div></div>
           <div class="table-header__tag" data-count role="status"></div></div>
         <div class="flex-review-toolbar flex-quote-filter-bar" style="display:flex; justify-content:space-between; align-items:center; padding:10px 14px; border-bottom:1px solid var(--border-subtle, rgba(255,255,255,0.08)); flex-wrap:wrap; gap:12px;">
           <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
@@ -298,7 +337,7 @@ window.RFQFlexibleQuotes = (() => {
           </div>
         </div>
         <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0" aria-label="Exact-strike quote review table"><table><thead><tr>
-          <th style="min-width:140px; text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">Delivery Period · Strikes <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Quote time (MYT)</th><th>Source</th></tr></thead><tbody></tbody></table></div>
+          <th style="min-width:140px; text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">Delivery Period · Strikes <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th><th>${context?.session?.requested_structures?.some(s => s.product === 'BRENT_APO_PUT') ? 'Premium' : 'Net'}</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Quote time (MYT)</th><th>Source</th></tr></thead><tbody></tbody></table></div>
       </div>
       <details class="flex-review-source"><summary>${data.entry_mode === 'manual' ? 'Manual source note (optional)' : `Original message & unmapped text (${data.unmapped_lines.length})`}</summary>
       ${data.entry_mode === 'manual' ? '<textarea class="input-field" data-source-note maxlength="2000" aria-label="Manual quote source note" placeholder="Optional: chat reference or trade recap; keep indicative and execution prices separate"></textarea>' : ''}
@@ -397,14 +436,19 @@ window.RFQFlexibleQuotes = (() => {
     panel.oninput = event => {
       if (event.target.matches('[data-price], [data-quoted-at]')) {
         event.target.classList.add('modified');
-        if (event.target.matches('[data-price]')) updateRow(event.target.closest('tr'), true);
+        if (event.target.matches('[data-price]')) {
+          delete event.target.dataset.displayValue;
+          updateRow(event.target.closest('tr'), true);
+        }
         const confirmEl = panel.querySelector?.('[data-confirm]');
         if (confirmEl) confirmEl.checked = false;
         updateCount();
       }
     };
 
+    panel.onfocusin = focusPrice;
     panel.onfocusout = event => {
+      blurPrice(event);
       if (event.target.matches('[data-quoted-at]')) {
         event.target.value = formatQuoteClock(event.target.value);
         event.target.setAttribute('aria-invalid', String(!validQuoteTime(event.target.value)));
@@ -418,7 +462,12 @@ window.RFQFlexibleQuotes = (() => {
         const selected = structMap.get(event.target.value);
         if (rowEl) {
           rowEl.dataset.periodId = selected?.period_id || '';
-          rowEl.dataset.pair = selected ? `${selected.buy_put_strike}/${selected.sell_put_strike}` : '';
+          rowEl.dataset.pair = selected ? strikeLabel(selected) : '';
+          rowEl.dataset.product = selected?.product || '';
+          const sell = rowEl.querySelector('[data-price="sell_leg_premium"]');
+          sell.disabled = selected?.product === 'BRENT_APO_PUT';
+          sell.placeholder = sell.disabled ? 'N/A' : '—';
+          updateRow(rowEl, false);
         }
         const confirmEl = panel.querySelector?.('[data-confirm]');
         if (confirmEl) confirmEl.checked = false;
@@ -469,8 +518,8 @@ window.RFQFlexibleQuotes = (() => {
 
     const pairSet = new Set();
     (session?.requested_structures || []).forEach(s => {
-      if (s.buy_put_strike != null && s.sell_put_strike != null) {
-        pairSet.add(`${s.buy_put_strike}/${s.sell_put_strike}`);
+      if (s.buy_put_strike != null) {
+        pairSet.add(strikeLabel(s));
       }
     });
     (record?.quotes || []).forEach(q => {
@@ -480,8 +529,8 @@ window.RFQFlexibleQuotes = (() => {
       if (b != null && k != null) pairSet.add(`${b}/${k}`);
     });
     const distinctPairs = Array.from(pairSet).sort((a, b) => {
-      const [b1, s1] = a.split('/').map(Number);
-      const [b2, s2] = b.split('/').map(Number);
+      const [b1, s1 = 0] = a.split('/').map(parseFloat);
+      const [b2, s2 = 0] = b.split('/').map(parseFloat);
       return (b1 - b2) || (s1 - s2);
     });
 
@@ -509,25 +558,25 @@ window.RFQFlexibleQuotes = (() => {
             <span data-filter-count class="text-muted font-mono" style="font-size:11.5px;"></span>
           </div>
         </div>
-        <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0"><table><thead><tr><th style="min-width:140px; text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">Period · Strikes <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th><th>Net</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Message Time</th><th>Status</th></tr></thead><tbody>${sortedQuotes.map((q, idx) => {
+        <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0"><table><thead><tr><th style="min-width:140px; text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">Period · Strikes <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th><th>${session?.requested_structures?.some(s => s.product === 'BRENT_APO_PUT') ? 'Premium' : 'Net'}</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Message Time</th><th>Status</th></tr></thead><tbody>${sortedQuotes.map((q, idx) => {
           const s = structures.get(q.structure_id);
           const calculated = q.net_basis === 'derived_from_legs';
           const net = q.effective_net ?? q.net_premium;
-          const basis = calculated ? 'Net derived from reviewed leg prices' : 'Net recorded from source';
+          const basis = s?.product === 'BRENT_APO_PUT' ? 'Outright bought put premium' : calculated ? 'Net derived from reviewed leg prices' : 'Net recorded from source';
           const period = periods.get(s?.period_id);
           const periodId = s?.period_id || q.period_id || '';
           const buyVal = s?.buy_put_strike ?? q.buy_put_strike;
           const sellVal = s?.sell_put_strike ?? q.sell_put_strike;
-          const pair = (buyVal != null && sellVal != null && String(buyVal) !== '' && String(sellVal) !== '') ? `${buyVal}/${sellVal}` : '';
+          const pair = (buyVal != null && sellVal != null && String(buyVal) !== '' && String(sellVal) !== '') ? `${buyVal}/${sellVal}` : s?.product === 'BRENT_APO_PUT' ? strikeLabel(s) : '';
           const periodLabel = period?.label || s?.period_label || q.period_label || periodId;
 
-          return `<tr data-id="${escape(q.structure_id)}" data-period-id="${escape(periodId)}" data-pair="${escape(pair)}" data-sort-index="${idx}" data-saved="true">
-            <td style="font-weight:700; color:var(--text-primary);">${escape(periodLabel)} · ${escape(buyVal)}/${escape(sellVal)}</td>
+          return `<tr data-id="${escape(q.structure_id)}" data-period-id="${escape(periodId)}" data-pair="${escape(pair)}" data-sort-index="${idx}" data-saved="true" data-product="${escape(s?.product || '')}">
+            <td style="font-weight:700; color:var(--text-primary);">${escape(periodLabel)} · ${escape(s ? strikeLabel(s) : buyVal + '/' + sellVal)}</td>
             ${fields.map((f, index) => {
               const val = index === 0 ? net : q[f];
               return `<td class="font-mono flex-net" title="${index === 0 ? basis : labels[index]}">${options.update
-                ? `<input class="editable font-mono" type="text" inputmode="decimal" data-price="${f}" aria-label="${labels[index]} for ${escape(q.structure_id)}" value="${escape(val ?? '')}" placeholder="—">`
-                : escape(val ?? '—')}${index === 0 ? '<div data-arithmetic class="flex-quote-edit-error"></div><div data-calculated></div>' : ''}</td>`;
+                ? `<input class="editable font-mono" type="text" inputmode="decimal" data-price="${f}" aria-label="${s?.product === 'BRENT_APO_PUT' && index === 0 ? 'Put premium' : labels[index]} for ${escape(q.structure_id)}" ${priceAttributes(f, val)} placeholder="${s?.product === 'BRENT_APO_PUT' && f === 'sell_leg_premium' ? 'N/A' : '—'}" ${s?.product === 'BRENT_APO_PUT' && f === 'sell_leg_premium' ? 'disabled' : ''}>`
+                : escape(val == null ? '—' : priceDisplay(f, val))}${index === 0 ? '<div data-arithmetic class="flex-quote-edit-error"></div><div data-calculated></div>' : ''}</td>`;
             }).join('')}
             <td class="font-mono" title="${escape(q.quoted_at ? RFQDates.dateTime(q.quoted_at) : 'No quote time recorded')} · ${escape(q.timestamp_basis || 'Unknown time basis')}">${options.update ? `<input class="editable font-mono flex-quote-time" type="text" data-quoted-at aria-label="Quote time MYT for ${escape(q.structure_id)}" value="${escape(displayedQuoteClock(q.quoted_at))}" placeholder="HH:MM:SS">` : escape(q.quoted_at ? displayedQuoteClock(q.quoted_at) + ' MYT' : 'Not recorded')}<small class="flex-quote-time-note">${escape(/^\d{4}-\d{2}-\d{2}[T ]/.test(q.quoted_at || '') ? RFQDates.date(q.quoted_at.slice(0, 10)) : 'Date inferred / not recorded')} · ${escape(!q.quoted_at ? 'Time not recorded' : q.timestamp_basis === 'user_provided_arrival_MYT' ? 'Arrival supplied by user' : q.timestamp_basis === 'user_entered_quote_time_MYT' ? 'Time supplied by user' : q.timestamp_basis ? 'Source time' : 'Basis not recorded')}</small></td>
             <td style="font-size:12px; color:var(--text-secondary);">${escape(q.review_status)}</td>
@@ -618,12 +667,17 @@ window.RFQFlexibleQuotes = (() => {
       panel.oninput = event => {
         if (!event.target.matches('[data-price], [data-quoted-at]')) return;
         event.target.classList.add('modified');
-        if (event.target.matches('[data-price]')) updateRow(event.target.closest('tr'), true);
+        if (event.target.matches('[data-price]')) {
+          delete event.target.dataset.displayValue;
+          updateRow(event.target.closest('tr'), true);
+        }
         button.disabled = !panel.querySelector('.editable.modified') ||
           [...panel.querySelectorAll('tbody tr')].some(tr => tr.dataset.priceBlocked === 'true' ||
             (tr.querySelector('[data-quoted-at]').classList.contains('modified') && !validQuoteTime(tr.querySelector('[data-quoted-at]').value)));
       };
+      panel.onfocusin = focusPrice;
       panel.onfocusout = event => {
+        blurPrice(event);
         if (event.target.matches('[data-quoted-at]')) {
           event.target.value = formatQuoteClock(event.target.value);
           event.target.setAttribute('aria-invalid', String(!validQuoteTime(event.target.value)));
@@ -633,7 +687,7 @@ window.RFQFlexibleQuotes = (() => {
         const edits = [...panel.querySelectorAll('tbody tr')].map(tr => {
           const edit = {structure_id:tr.dataset.id,
             values:Object.fromEntries(fields.filter(f => tr.querySelector(`[data-price="${f}"]`).classList.contains('modified'))
-              .map(f => [f, tr.querySelector(`[data-price="${f}"]`).value.trim() || null]))};
+              .map(f => [f, inputPrice(tr.querySelector(`[data-price="${f}"]`)).trim() || null]))};
           const time = tr.querySelector('[data-quoted-at]');
           if (time.classList.contains('modified')) edit.quoted_at = formatQuoteClock(time.value);
           return edit;

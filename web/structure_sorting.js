@@ -219,7 +219,7 @@
     (details || []).forEach(function (item) {
       var months = item.delivery_months || [];
       var quantities = item.monthly_quantities_bbl || [];
-      var key = JSON.stringify([item.tenor, months, quantities, item.quote_basis, item.settlement_convention]);
+      var key = JSON.stringify([item.tenor, months, quantities, item.quote_basis, item.settlement_convention, item.product]);
       var schedule = item.show_schedule ? ' (' + months.join(', ') + ')' : '';
       var quantity = quantities.length && new Set(quantities).size === 1
         ? Number(quantities[0]).toLocaleString('en-US', {maximumFractionDigits: 20}) + ' bbl/month'
@@ -235,8 +235,8 @@
         a.quantity.localeCompare(b.quantity, undefined, {numeric: true});
     }).map(function (group) {
       group.details.sort(function (a, b) {
-        var x = a.split('/').map(Number), y = b.split('/').map(Number);
-        return x[0] - y[0] || x[1] - y[1];
+        var x = a.match(/\d+(?:\.\d+)?/g) || [], y = b.match(/\d+(?:\.\d+)?/g) || [];
+        return Number(x[0]) - Number(y[0]) || Number(x[1] || 0) - Number(y[1] || 0) || a.localeCompare(b);
       });
       return group;
     });
@@ -255,6 +255,7 @@
   }
 
   return {
+    strikeLabel: function (s) { return s.product === 'BRENT_APO_PUT' ? s.buy_put_strike + ' Put' : s.buy_put_strike + '/' + s.sell_put_strike; },
     tenorSortKey: tenorSortKey,
     compareTenors: compareTenors,
     sortTenors: sortTenors,

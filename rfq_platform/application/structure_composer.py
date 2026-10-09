@@ -14,6 +14,7 @@ from rfq_platform.domain.structures import (
     fingerprint,
     preset_months,
     validate_request,
+    requested_structure, OUTRIGHT_PUT, PRODUCT,
 )
 
 
@@ -48,8 +49,10 @@ def build_structure_matrix(
         for pair in strike_pairs:
             if isinstance(pair, dict):
                 buy = decimal_value(pair["buy_put_strike"], "buy_put_strike", positive=True)
-                sell = decimal_value(pair["sell_put_strike"], "sell_put_strike", positive=True)
+                product = pair.get('product', PRODUCT)
+                sell = decimal_value(pair.get("sell_put_strike"), "sell_put_strike", optional=product == OUTRIGHT_PUT, positive=True)
             else:
+                product = PRODUCT
                 buy = decimal_value(pair[0], "buy_put_strike", positive=True)
                 sell = decimal_value(pair[1], "sell_put_strike", positive=True)
 
@@ -63,7 +66,7 @@ def build_structure_matrix(
                 "period_id": p_id,
                 "buy_put_strike": decimal_text(buy),
                 "sell_put_strike": decimal_text(sell),
-                "product": "BRENT_APO_PUT_SPREAD",
+                "product": product,
                 "quote_unit": "USD/bbl",
                 "strike_mode": "EXPLICIT_STRIKES",
             })
@@ -131,7 +134,7 @@ def normalize_configuration(body: dict, session_id: str, sequence: int) -> dict:
     periods, structures = validate_request(body.get("delivery_periods"), body.get("requested_structures"))
     periods.sort(key=lambda p: (p.delivery_months, p.label, p.period_id))
     order = {p.period_id: i for i, p in enumerate(periods)}
-    structures.sort(key=lambda s: (order[s.period_id], s.buy_put_strike, s.sell_put_strike, s.structure_id))
+    structures.sort(key=lambda s: (order[s.period_id], s.buy_put_strike, s.product, s.sell_put_strike or Decimal(0), s.structure_id))
 
     result = {
         "session_id": session_id,
@@ -159,7 +162,7 @@ def preview_configuration(body: dict, session_id: str, sequence: int, previous: 
         periods = {p["period_id"]: DeliveryPeriod.from_dict(p) for p in session.get("delivery_periods", [])}
         return {
             s.structure_id: s.economic_key(periods[s.period_id])
-            for s in (PutSpreadStructure.from_dict(row) for row in session.get("requested_structures", []))
+            for s in (requested_structure(row) for row in session.get("requested_structures", []))
         }
 
     before = identities(old) if old else {}

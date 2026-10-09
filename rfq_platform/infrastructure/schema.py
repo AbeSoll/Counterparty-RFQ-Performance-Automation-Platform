@@ -1,5 +1,5 @@
 """Supported storage version, shared by repositories and snapshot transport."""
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 
 
 def read_schema_version(connection):

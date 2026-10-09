@@ -16,6 +16,7 @@ import re
 
 STRUCTURE_SCHEMA_VERSION = 2
 PRODUCT = "BRENT_APO_PUT_SPREAD"
+OUTRIGHT_PUT = "BRENT_APO_PUT"
 QUOTE_UNIT = "USD/bbl"
 MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
           "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -211,6 +212,68 @@ class PutSpreadStructure:
     def economic_key(self, period):
         return fingerprint(self.economic_terms(period), "rfq-economic-structure-v2")
 
+    @property
+    def strike_label(self):
+        return f"{decimal_text(self.buy_put_strike)}/{decimal_text(self.sell_put_strike)}"
+
+
+@dataclass(frozen=True)
+class OutrightPutStructure(PutSpreadStructure):
+    """A bought Brent APO put; no sold strike, sold premium or spread width."""
+    sell_put_strike: None = None
+    product: str = OUTRIGHT_PUT
+
+    def __post_init__(self):
+        identifier(self.structure_id, "structure_id")
+        identifier(self.period_id, "period_id")
+        object.__setattr__(self, 'buy_put_strike', decimal_value(self.buy_put_strike, 'buy_put_strike', positive=True))
+        if self.sell_put_strike is not None:
+            raise ValueError('Outright buy puts cannot have a sold strike')
+        if self.product != OUTRIGHT_PUT or self.quote_unit != QUOTE_UNIT or self.strike_mode != 'EXPLICIT_STRIKES':
+            raise ValueError('Outright contract requires a Brent APO buy put in USD/bbl')
+        for field in ('quote_basis', 'settlement_convention'):
+            value = getattr(self, field)
+            if value is not None and (not isinstance(value, str) or not value.strip() or len(value) > 256):
+                raise ValueError(f'{field} must be supplied text or null when unknown')
+
+    @property
+    def width(self):
+        return None
+
+    @property
+    def strike_label(self):
+        return f'{decimal_text(self.buy_put_strike)} Put'
+
+    @classmethod
+    def from_dict(cls, row):
+        if not isinstance(row, dict) or set(row) - cls.__dataclass_fields__.keys():
+            raise ValueError('Unsupported outright-put fields')
+        if not {'structure_id', 'period_id', 'buy_put_strike'} <= row.keys():
+            raise ValueError('Outright put requires structure ID, period ID and bought strike')
+        return cls(**row)
+
+
+def requested_structure(row):
+    """Explicit product dispatch; missing product retains the existing spread contract."""
+    return (OutrightPutStructure if isinstance(row, dict) and row.get('product') == OUTRIGHT_PUT
+            else PutSpreadStructure).from_dict(row)
+
+
+def structure_quote_values(row, structure, *, derive=False):
+    """Normalise product-specific values without ever deriving a fake sold leg."""
+    if structure.product != OUTRIGHT_PUT:
+        data = QuoteValues.derive_missing(row, derive_net=False) if derive else row
+        return QuoteValues.from_dict(data)
+    values = QuoteValues.from_dict(row)
+    if values.sell_leg_premium is not None or values.lower_volume_pct is not None:
+        raise ValueError('Outright buy puts cannot have sold-leg values or lower-leg volume')
+    if values.net_premium is not None and values.buy_leg_premium is not None and values.net_premium != values.buy_leg_premium:
+        raise ValueError('Outright premium and buy premium disagree; review the source')
+    data = values.to_dict()
+    if values.net_premium is None:
+        data['net_premium'] = decimal_text(values.buy_leg_premium)
+    return QuoteValues.from_dict(data)
+
 
 def calculate_leg_barrels(
     monthly_quantity_bbl: Decimal | int | str | None,
@@ -397,7 +460,7 @@ def validate_request(period_rows, structure_rows):
     if not isinstance(period_rows, list) or not isinstance(structure_rows, list) or not period_rows or not structure_rows:
         raise ValueError("At least one explicit delivery period and requested structure are required")
     periods = [DeliveryPeriod.from_dict(row) for row in period_rows]
-    structures = [PutSpreadStructure.from_dict(row) for row in structure_rows]
+    structures = [requested_structure(row) for row in structure_rows]
     by_id = {p.period_id: p for p in periods}
     if len(by_id) != len(periods) or len({s.structure_id for s in structures}) != len(structures):
         raise ValueError("Duplicate period or structure ID")

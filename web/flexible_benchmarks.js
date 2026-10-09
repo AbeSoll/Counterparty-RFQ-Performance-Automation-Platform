@@ -2,6 +2,8 @@
    Shares the single-method capture selector with the standard ATM tab. */
 window.RFQFlexibleBenchmarks = (() => {
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const strikeLabel = s => typeof RFQStructureSorting !== 'undefined' && RFQStructureSorting.strikeLabel
+    ? RFQStructureSorting.strikeLabel(s) : s.product === 'BRENT_APO_PUT' ? s.buy_put_strike + ' Put' : s.buy_put_strike + '/' + s.sell_put_strike;
   const fields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref', 'upper_volume_pct', 'lower_volume_pct', 'valuation_at'];
   const priceFields = new Set(['net_premium', 'buy_leg_premium', 'sell_leg_premium']);
   const labels = ['BBG net', 'Buy leg (optional)', 'Sell leg (optional)', 'Swap ref', 'Upper Put Vol %', 'Lower Put Vol %', 'Valuation time (MYT)'];
@@ -403,7 +405,7 @@ window.RFQFlexibleBenchmarks = (() => {
     saved = new Map((config.session.benchmarks || []).map(q => [q.structure_id, q]));
     const structures = RFQStructureSorting.sortExactStructuresForDisplay(config.session.requested_structures || [], config.session.delivery_periods || []);
     const sortedPeriods = RFQStructureSorting.sortPeriodsForDisplay(config.session.delivery_periods || []);
-    const distinctPairs = [...new Set((structures || []).map(s => `${s.buy_put_strike}/${s.sell_put_strike}`))];
+    const distinctPairs = [...new Set((structures || []).map(s => strikeLabel(s)))];
 
     root.innerHTML = `
       <section class="flex-quote-review flex-benchmark-review bbg-panel-wrapper" aria-label="Exact-strike Bloomberg benchmarks">
@@ -468,7 +470,7 @@ window.RFQFlexibleBenchmarks = (() => {
             <thead>
               <tr>
                 <th style="min-width:140px; text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">TENOR · STRIKES <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th>
-                <th style="min-width:110px; text-align:center;">BBG NET ($/BBL)</th>
+                <th style="min-width:110px; text-align:center;">BBG PREMIUM ($/BBL)</th>
                 <th style="min-width:110px; text-align:center;">BUY LEG (OPTIONAL)</th>
                 <th style="min-width:110px; text-align:center;">SELL LEG (OPTIONAL)</th>
                 <th style="min-width:110px; text-align:center;">SWAP REF ($/BBL)</th>
@@ -484,10 +486,10 @@ window.RFQFlexibleBenchmarks = (() => {
                 const q = saved.get(s.structure_id) || {};
                 const schedule = RFQStructureSorting.isStandardPeriod(p) ? '' : `<details class="benchmark-schedule" style="margin-top:2px; font-size:10px; color:var(--text-muted);"><summary>Custom schedule</summary><small>${esc(p.delivery_months.join(', '))}</small></details>`;
                 const isSaved = q.net_premium != null || !!q.source;
-                const rowLabel = `${p.label} · ${s.buy_put_strike}/${s.sell_put_strike}`;
+                const rowLabel = `${p.label} · ${strikeLabel(s)}`;
 
                 return `
-                  <tr data-id="${esc(s.structure_id)}" data-period-id="${esc(s.period_id)}" data-pair="${esc(s.buy_put_strike)}/${esc(s.sell_put_strike)}" data-sort-index="${idx}">
+                  <tr data-id="${esc(s.structure_id)}" data-period-id="${esc(s.period_id)}" data-pair="${esc(strikeLabel(s))}" data-sort-index="${idx}">
                     <td>
                       <div style="font-weight:700; color:var(--text-primary); font-size:12.5px;">${esc(rowLabel)}</div>
                       ${schedule}
@@ -499,9 +501,10 @@ window.RFQFlexibleBenchmarks = (() => {
                           <input type="text"
                             class="input-field bbg-cell font-mono"
                             data-field="${f}"
+                            ${(s.product === 'BRENT_APO_PUT' && (f === 'sell_leg_premium' || f === 'lower_volume_pct')) ? 'disabled aria-disabled="true"' : ''}
                             aria-label="${labels[i]} for ${esc(s.structure_id)}"
                             value="${esc(priceFields.has(f) ? priceDisplay(val) : val)}"
-                            placeholder="${f === 'valuation_at' ? 'HH:MM:SS' : (f.includes('volume') ? '50%' : '—')}"
+                            placeholder="${s.product === 'BRENT_APO_PUT' && (f === 'sell_leg_premium' || f === 'lower_volume_pct') ? 'N/A' : f === 'valuation_at' ? 'HH:MM:SS' : (f.includes('volume') ? '50%' : '—')}"
                             ${f === 'valuation_at' ? '' : 'inputmode="decimal"'}>
                         </td>
                       `;

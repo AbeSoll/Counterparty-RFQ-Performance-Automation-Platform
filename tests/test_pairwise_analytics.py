@@ -4,6 +4,40 @@ from dashboard_metrics import _quantile, _distribution_stats, _compute_pairwise_
 
 
 class TestPairwiseAnalytics(unittest.TestCase):
+    def test_raw_pairwise_advantage_retains_decimal_guard_precision(self):
+        values = ['1000000000000000000000000000', '0.1234567890123456789012345678']
+        records = [dict(session_id='precision', cp=cp, comparable=True, delta=0,
+            structure_deltas={'same': value}) for cp, value in zip(['A', 'B'], values)]
+        pair = _compute_pairwise_matrix(records, ['A', 'B'])['matrix']['A']['B']
+        from decimal import localcontext
+        with localcontext() as context:
+            context.prec = 100
+            expected = Decimal(values[1]) - Decimal(values[0])
+        self.assertEqual(Decimal(pair['raw_mean_advantage']), expected)
+        self.assertEqual(Decimal(pair['raw_median_advantage']), expected)
+        self.assertEqual(Decimal(pair['evidence'][0]['matched_quotes'][0]['advantage']), expected)
+
+    def test_four_metrics_equal_per_rfq_and_tie_denominator(self):
+        records = []
+        # Larger basket does not outweigh either of the two smaller RFQs.
+        for sid, differences in [('large', ['0.03'] * 10), ('small', ['-0.01']), ('tie', ['0.001'])]:
+            for cp in ['A', 'B']:
+                records.append(dict(session_id=sid, cp=cp, comparable=True, delta=0,
+                    structure_deltas={str(i): str(Decimal('1') + (Decimal(d) if cp == 'B' else 0))
+                        for i, d in enumerate(differences)}))
+        records.append(dict(session_id='solo', cp='C', comparable=True, delta=0, structure_deltas={'unmatched': '1'}))
+        matrix = _compute_pairwise_matrix(records, ['A', 'B', 'C'])['matrix']
+        pair, reverse = matrix['A']['B'], matrix['B']['A']
+        self.assertEqual((pair['wins'], pair['losses'], pair['ties']), (1, 1, 1))
+        self.assertAlmostEqual(pair['win_rate_pct'], 33.3)
+        self.assertEqual(pair['matched_quote_count'], 12)
+        self.assertEqual(pair['median_advantage'], .001)
+        self.assertAlmostEqual(pair['mean_advantage'], .007)
+        self.assertEqual(reverse['mean_advantage'], -pair['mean_advantage'])
+        self.assertEqual(reverse['median_advantage'], -pair['median_advantage'])
+        self.assertIsNone(matrix['A']['C']['win_rate_pct'])
+        self.assertEqual(matrix['A']['C']['matched_quote_count'], 0)
+
     def test_cal_quantity_variants_have_readable_terms_without_fake_custom_schedule(self):
         from rfq_platform.application.flexible_history import flexible_history
         from rfq_platform.domain.structures import preset_months
