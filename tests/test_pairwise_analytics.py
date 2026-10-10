@@ -1,9 +1,70 @@
 import unittest
 from decimal import Decimal
-from dashboard_metrics import _quantile, _distribution_stats, _compute_pairwise_matrix, history_combined
+from dashboard_metrics import _quantile, _distribution_stats, _compute_pairwise_matrix, history, history_combined
 
 
 class TestPairwiseAnalytics(unittest.TestCase):
+    def test_standard_evidence_carries_prices_recorded_arrivals_and_source(self):
+        from test_dashboard_metrics import fixture
+        from copy import deepcopy
+        payload = fixture()
+        payload['approved_cps']['ANZ']['quotes'][0]['premium'] = '2.5000000000123'
+        payload['approved_cps']['ANZ']['quotes'][0]['source_evidence'] = {'source_lines': [3, 4]}
+        payload['approved_cps']['ANZ']['quotes'][0]['review_method'] = 'parsed_chat'
+        payload['approved_cps']['MERC'] = deepcopy(payload['approved_cps']['ANZ'])
+        payload['approved_cps']['MERC']['rfq_a'] = '00:05:00'
+        payload['approved_cps']['MERC']['quotes'][0]['premium'] = '2.6000000000123'
+        pair = history({'20260824-01': payload}, 'Jan27', '-5')['pairwise']['ANZ']['MERC']
+        evidence = pair['evidence'][0]
+        quote = evidence['matched_quotes'][0]
+        self.assertEqual(quote['a']['premium'], '2.5000000000123')
+        self.assertEqual(quote['a']['quoted_at'], '2026-08-25T00:03:00+08:00')
+        self.assertEqual(quote['a']['timestamp_basis'], 'recorded_response_arrival_MYT')
+        self.assertEqual(quote['a']['rfq_t'], '23:58:00')
+        self.assertEqual(quote['a']['source_lines'], [3, 4])
+        self.assertEqual(quote['a']['review_method'], 'parsed_chat')
+        self.assertEqual(evidence['structure_labels'], ['Jan27 · 80/75'])
+        self.assertEqual(evidence['time_gap_seconds'], 120)
+        self.assertEqual(evidence['timestamp_coverage'], {'matched': 1, 'total': 1})
+        self.assertEqual(pair['wins'], 1)
+        self.assertEqual(Decimal(evidence['raw_advantage']), Decimal('-0.1'))
+
+    def test_standard_combined_evidence_uses_common_structure_times_not_response_mean(self):
+        from test_dashboard_metrics import fixture
+        from copy import deepcopy
+        payload = fixture()
+        payload['approved_cps']['MERC'] = deepcopy(payload['approved_cps']['ANZ'])
+        for cp, clock in [('ANZ', '00:03:00'), ('MERC', '00:08:00')]:
+            payload['approved_cps'][cp]['quotes'][0]['quoted_at'] = clock
+            payload['approved_cps'][cp]['rfq_a'] = '00:45:00'
+        payload['session']['tenor_band_pairs'].append({'tenor': 'Feb27', 'band': '-5'})
+        payload['session']['bbg_benchmarks']['Feb27|-5'] = dict(premium=2.6, atm_strike=80, lower_strike=75)
+        extra = dict(payload['approved_cps']['ANZ']['quotes'][0], tenor='Feb27', quoted_at='01:00:00')
+        payload['approved_cps']['ANZ']['quotes'].append(extra)
+        evidence = history_combined({'rfq': payload}, 'monthly', '-5')['pairwise']['ANZ']['MERC']['evidence'][0]
+        self.assertEqual(evidence['shared_count'], 1)
+        self.assertEqual(evidence['time_gap_seconds'], 300)
+        self.assertEqual(evidence['matched_quotes'][0]['a']['timestamp_basis'], 'recorded_quote_time_MYT')
+        payload['approved_cps']['MERC']['quotes'][0].pop('quoted_at')
+        payload['approved_cps']['MERC'].pop('rfq_a')
+        missing = history_combined({'rfq': payload}, 'monthly', '-5')['pairwise']['ANZ']['MERC']['evidence'][0]
+        self.assertIsNone(missing['time_gap_seconds'])
+        self.assertEqual(missing['timestamp_coverage'], {'matched': 0, 'total': 1})
+        self.assertIsNone(missing['matched_quotes'][0]['b']['quoted_at'])
+        self.assertEqual(missing['matched_quotes'][0]['b']['premium'], 2.5)
+
+    def test_standard_invalid_quote_clock_is_not_replaced_with_response_arrival(self):
+        from test_dashboard_metrics import fixture
+        from copy import deepcopy
+        payload = fixture()
+        payload['approved_cps']['ANZ']['quotes'][0]['quoted_at'] = 'not a timestamp'
+        payload['approved_cps']['MERC'] = deepcopy(payload['approved_cps']['ANZ'])
+        original = deepcopy(payload)
+        pair = history({'rfq': payload}, 'Jan27', '-5')['pairwise']['ANZ']['MERC']
+        self.assertIsNone(pair['evidence'][0]['matched_quotes'][0]['a']['quoted_at'])
+        self.assertIsNone(pair['evidence'][0]['time_gap_seconds'])
+        self.assertEqual(payload, original)
+
     def test_negative_price_difference_means_cheaper_without_changing_wins_or_timing(self):
         for price_b, results in [('1.60', (1, 0, 0)), ('1.40', (0, 1, 0)),
                                  ('1.501', (0, 0, 1)), ('1.499', (0, 0, 1)), ('1.50', (0, 0, 1))]:

@@ -26,8 +26,19 @@
     return `${p.day}-${p.month}-${p.year} ${p.hour}:${p.minute}:${p.second} MYT`;
   }
 
+  function sessionId(value, missing = '—') {
+    if (value == null || value === '') return missing;
+    // Presentation only. API keys, links, sorting and stored IDs stay canonical.
+    const match = /^(\d{4})(\d{2})(\d{2})(-\d+)$/.exec(String(value));
+    if (!match) return String(value);
+    const calendar = new Date(`${match[1]}-${match[2]}-${match[3]}T00:00:00Z`);
+    if (Number.isNaN(calendar.getTime()) || calendar.toISOString().slice(0, 10) !== `${match[1]}-${match[2]}-${match[3]}`) return String(value);
+    return `${match[3]}${match[2]}${match[1]}${match[4]}`;
+  }
+
   function comparison(path, value) {
     if (typeof value !== 'string') return value;
+    if (/\/(?:session_id|source_session_id)$/.test(path)) return sessionId(value);
     if (/\/(?:date|delivery_start|delivery_end)$/.test(path)) return date(value);
     if (/\/(?:sent_at|arrival_at)\/value$|\/valuation_at$/.test(path)) return dateTime(value);
     return value;
@@ -39,5 +50,5 @@
     return match ? match[1] : formatted;
   }
 
-  return Object.freeze({ date, dateTime, time, comparison });
+  return Object.freeze({ date, dateTime, time, sessionId, comparison });
 });

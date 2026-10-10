@@ -43,6 +43,23 @@ const assert = require('assert/strict');
 const dates = require('./web/date_format.js');
 assert.equal(dates.date('2026-09-06'), '06-09-2026');
 assert.equal(dates.date('2028-02-29'), '29-02-2028');
+assert.equal(dates.sessionId('20260806-01'), '06082026-01');
+assert.equal(dates.sessionId('20280229-12'), '29022028-12');
+assert.equal(dates.sessionId('20260229-01'), '20260229-01'); // Invalid date: do not guess.
+assert.equal(dates.sessionId('s1'), 's1');
+assert.equal(dates.sessionId(null), '—');
+assert.equal(dates.comparison('/session_id', '20260806-01'), '06082026-01');
+assert.equal(dates.comparison('/insights/ANZ/source_session_id', '20260806-01'), '06082026-01');
+const session = {session_id:'20260806-01'};
+assert.equal(dates.sessionId(session.session_id), '06082026-01');
+assert.equal(session.session_id, '20260806-01');
+// Execute the import target renderer: visible label changes, selected API ID does not.
+const fs=require('fs'),vm=require('vm'),targets=[];
+const statement=fs.readFileSync('./web/import.js','utf8').split('\n').find(line=>line.includes('candidate.target_options.forEach'));
+vm.runInNewContext(statement, {candidate:{target_options:[{session_id:session.session_id,date:'2026-08-06',exercise_sequence:1}]},target:{},RFQDates:dates,
+ option:(target,value,label)=>targets.push({value,label})});
+assert.equal(targets[0].value, '20260806-01');
+assert(targets[0].label.includes('06082026-01'));assert(!targets[0].label.includes('20260806-01'));
 assert.equal(dates.dateTime('2026-09-06T16:05:09Z'), '07-09-2026 00:05:09 MYT');
 assert.equal(dates.dateTime('2026-09-06T10:02:03+08:00'), '06-09-2026 10:02:03 MYT');
 assert.equal(dates.dateTime('2026-09-06T02:02:03.123456+00:00'), '06-09-2026 10:02:03 MYT');

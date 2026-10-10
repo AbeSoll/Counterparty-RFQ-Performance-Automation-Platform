@@ -5,6 +5,7 @@ from analytics_engine import _decimal, _float, _find_quote, _canonical_approved,
 from analytics_engine import _benchmark_mismatch_reason, STRIKE_MATCH_TOLERANCE
 from rfq_platform.domain.counterparties import session_cps, session_category, combined_category
 from rfq_platform.domain.rules import CALCULATION_VERSION, session_tenor_band_pairs
+from rfq_platform.domain.time import infer_response_datetime, normalize_valuation_timestamp
 
 
 # Numeric representation tolerance only. Market drift is not a strike match.
@@ -225,15 +226,18 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                             if t1.get(k) is not None and t2.get(k) is not None]
                     time_gap = round(sum(gaps) / len(gaps), 1) if gaps else None
 
+                    labels = {k: (structure_labels or {}).get(k) or
+                              session_quote_details[sid].get(cp1, {}).get(k, {}).get('label') or k
+                              for k in common}
                     evidence.append({
                         'session_id': sid,
                         'structure_keys': common,
-                        'structure_labels': [structure_labels.get(key, key) for key in common] if structure_labels else common,
+                        'structure_labels': [labels[k] for k in common],
                         'structure_details': [structure_details[key] for key in common if key in structure_details] if structure_details else [],
                         'advantage': float(diff),
                         'raw_advantage': str(diff),
                         'matched_quotes': [dict(exact_key=k,
-                            label=(structure_labels or {}).get(k, k),
+                            label=labels[k],
                             a=session_quote_details[sid].get(cp1, {}).get(k),
                             b=session_quote_details[sid].get(cp2, {}).get(k),
                             advantage=str(structure_advantages[k])) for k in common],
@@ -286,6 +290,36 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
     }
 
 
+def _standard_quote_evidence(session, response, quote, tenor, band):
+    """Carry recorded Standard prices/times, without inventing message times.
+
+    Older responses record one user-supplied arrival for the response, not a
+    separate clock for every quote. Expose that basis explicitly in evidence.
+    """
+    recorded = quote.get('quoted_at') or response.get('received_at') or response.get('rfq_a')
+    quoted_at = None
+    if recorded:
+        try:
+            if 'T' not in str(recorded) and ' ' not in str(recorded):
+                blast = str(session.get('rfq_t') or '').split('T')[-1][:8]
+                quoted_at = infer_response_datetime(session.get('date'), blast, recorded).isoformat()
+            else:
+                quoted_at = normalize_valuation_timestamp(recorded, 'MYT')
+        except (TypeError, ValueError):
+            # Invalid or absent clocks must not create a timing observation.
+            pass
+    upper, lower = quote.get('atm_strike'), quote.get('lower_strike')
+    label = f'{tenor} · {upper}/{lower}' if upper is not None and lower is not None else f'{tenor} · USD{abs(Decimal(band))}/bbl wide'
+    source = quote.get('source_evidence') or {}
+    return dict(premium=quote.get('premium'), label=label,
+                rfq_t=session.get('rfq_t'), date=session.get('date'), quoted_at=quoted_at,
+                timestamp_basis=(quote.get('timestamp_basis') or
+                    ('recorded_quote_time_MYT' if quote.get('quoted_at') else 'recorded_response_arrival_MYT')) if quoted_at else None,
+                review_method=quote.get('review_method') or response.get('review_method'),
+                source_lines=source.get('source_lines', []),
+                source_message_id=quote.get('source_message_id'))
+
+
 def comparison(payload, tenor, band):
     session = payload.get('session', {})
     approved = _canonical_approved(payload.get('approved_cps', {}))
@@ -308,6 +342,9 @@ def comparison(payload, tenor, band):
             same = mismatch_reason is None
 
         delta = premium - bp if same else None
+        key = f'{tenor}|{band}'
+        evidence = _standard_quote_evidence(session, obj, q, tenor, band) if direct else None
+        quote_seconds = response_seconds(session.get('rfq_t'), evidence['quoted_at'], session.get('date')) if evidence else None
 
         if q:
             source = 'Calculated' if not direct else 'Quoted'
@@ -349,7 +386,9 @@ def comparison(payload, tenor, band):
             comparable=bool(same), source=source, status=status, comparison_reason=comparison_reason, disposition=disp,
             comparison_basis=('confirmed' if same else 'assumed' if mismatch_reason in {'missing_strikes', 'assumed_terms'} else 'not_comparable'),
             seconds=response_seconds(session.get('rfq_t'),obj.get('received_at') or obj.get('rfq_a'),session.get('date')) if direct else None,
-            arrival=obj.get('received_at') or obj.get('rfq_a')))
+            arrival=obj.get('received_at') or obj.get('rfq_a'),
+            structure_quote_details={key: evidence} if evidence else {},
+            structure_seconds={key: quote_seconds} if quote_seconds is not None else {}))
 
     comparable_rows = [r for r in rows if r['comparable'] and r['premium'] is not None]
     quoted_rows = [r for r in rows if r.get('source') == 'Quoted' and r['premium'] is not None]
@@ -525,6 +564,8 @@ def history_combined(sessions, tenor_scope, band):
                 'seconds': seconds,
                 'structure_keys': [f"{pair['tenor']}|{pair['band']}" for pair in structures],
                 'structure_deltas': {row['structure_key']: row['raw_delta'] for row in matched},
+                'structure_seconds': {key: value for row in matched for key, value in row['structure_seconds'].items()},
+                'structure_quote_details': {key: value for row in matched for key, value in row['structure_quote_details'].items()},
             })
 
     rows = []

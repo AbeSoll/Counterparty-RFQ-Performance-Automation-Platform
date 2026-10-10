@@ -147,7 +147,7 @@
       </div>
       <h1>${esc(title || 'RFQ Executive Pricing &amp; Performance Report')}</h1>
       <div class="td-print-meta">
-        <span><strong>RFQ Session:</strong> ${esc(session?.session_id || 'Current')} (Date: ${esc(formatDate(session?.date))} · Sent: ${esc(RFQDates.time(session?.rfq_t, '—'))} MYT)</span>
+        <span><strong>RFQ Session:</strong> ${esc(RFQDates.sessionId(session?.session_id, 'Current'))} (Date: ${esc(formatDate(session?.date))} · Sent: ${esc(RFQDates.time(session?.rfq_t, '—'))} MYT)</span>
         <span><strong>Benchmark Valuation:</strong> ${esc(RFQDates.dateTime(data?.benchmark?.timestamp, '—'))} · <strong>Engine:</strong> ${esc(data?.calculation_version || '2026.09.07.1')}</span>
         <span><strong>Generated:</strong> ${esc(RFQDates.dateTime(new Date().toISOString()))}</span>
       </div>
@@ -1152,6 +1152,7 @@
   function pairMetricValue(pair, mode) {
     if (!pair?.shared_sessions) return null;
     if (mode === 'count') return pair.matched_quote_count ?? (pair.structure_wins + pair.structure_losses + pair.structure_ties);
+    if ((mode === 'median' || mode === 'mean') && pair.price_difference_convention !== 'A_MINUS_B') return null;
     if (mode === 'median') return pair.median_advantage;
     if (mode === 'mean') return pair.mean_advantage;
     return pair.win_rate_pct;
@@ -1176,7 +1177,8 @@
       : mode === 'count' ? ['0 · No depth', 'Sample depth only', limit + ' observations']
       : [signed(-limit) + ' · A cheaper', '0 · Neutral / tie', signed(limit) + ' · A dearer'];
     const early = cols.some(a => cols.some(b => a !== b && pairwise[a]?.[b]?.shared_sessions > 0 && pairwise[a][b].shared_sessions < 5));
-    return `<div class="pbi-win-legend" aria-label="${esc(metric.title)} colour scale">
+    const outdated = cols.some(a => cols.some(b => a !== b && pairwise[a]?.[b]?.shared_sessions > 0 && pairwise[a][b].price_difference_convention !== 'A_MINUS_B'));
+    return `${outdated ? '<p class="deployment-warning" role="alert">Backend update required. Restart the application and refresh this page. Price differences are hidden until the server confirms A − B.</p>' : ''}<div class="pbi-win-legend" aria-label="${esc(metric.title)} colour scale">
       <div class="pbi-win-legend-main"><div class="pbi-win-legend-title-wrap">
         <strong>${esc(metric.title)} · ${esc(metric.unit)}</strong>
       </div><div class="pbi-win-scale-wrap"><div class="pbi-win-gradient ${mode === 'count' ? 'pbi-count-gradient' : mode === 'winrate' ? '' : 'pbi-price-difference-gradient'}" aria-hidden="true"></div>
@@ -1197,11 +1199,51 @@
       ${cols.map(a => `<tr><th class="pbi-th-sticky" scope="row">${cpLabel(a)}</th>${cols.map(b => {
         if (a === b) return '<td class="pbi-matrix-cell pbi-cell--diagonal" title="Not compared: same counterparty">—</td>';
         const pair = pairwise[a]?.[b], value = pairMetricValue(pair, mode);
-        if (!Number.isFinite(value)) return '<td class="pbi-matrix-cell pbi-cell--empty" title="No common exact structure within a shared RFQ">—</td>';
+        if (!Number.isFinite(value)) return `<td class="pbi-matrix-cell pbi-cell--empty" title="${pair?.shared_sessions ? 'Price difference unavailable: backend update required' : 'No common exact structure within a shared RFQ'}">—</td>`;
         const text = pairMetricText(value, mode);
         const title = `${a} versus ${b}: ${metric.title} ${text} ${metric.unit}; ${pair.shared_sessions} shared RFQs; ${pair.matched_quote_count ?? pair.structure_wins + pair.structure_losses + pair.structure_ties} matched structure comparisons. ${pair.shared_sessions < 5 ? 'Early sample. ' : ''}Open quote evidence.`;
         return `<td class="pbi-matrix-cell pbi-win-heat" style="${pairMetricColour(value, mode, limit)}" title="${esc(title)}"><button type="button" class="pbi-pair-detail" data-pair-a="${esc(a)}" data-pair-b="${esc(b)}" aria-label="${esc(title)}"><span class="pbi-matrix-win-val">${esc(text)}</span></button></td>`;
       }).join('')}</tr>`).join('')}</tbody></table></div>`;
+  }
+
+  function pairwiseEvidenceHtml(pair, a, b) {
+    const heading = `<div class="pbi-evidence-heading"><div><h3>${esc(a)} vs ${esc(b)}</h3><span>Quote evidence · ${pair.shared_sessions} shared RFQ${pair.shared_sessions === 1 ? '' : 's'}</span></div></div>`;
+    if (pair.price_difference_convention !== 'A_MINUS_B') return heading + '<p class="deployment-warning" role="alert">Backend update required. Restart the application and refresh this page before viewing price evidence.</p>';
+    const evidence = [...(pair.evidence || [])].sort((x, y) => String(x.session_id).localeCompare(String(y.session_id)));
+    const hasTiming = evidence.some(r => r.time_gap_seconds != null);
+    const columns = hasTiming ? 5 : 4;
+    const count = pair.matched_quote_count ?? (pair.structure_wins + pair.structure_losses + pair.structure_ties);
+    const quoteValue = (cp, value) => {
+      const basis = value?.timestamp_basis === 'recorded_response_arrival_MYT' ? 'Saved response arrival; individual message time was not recorded.'
+        : value?.timestamp_basis?.replaceAll('_', ' ');
+      const metadata = [value?.review_method?.replaceAll('_', ' '), value?.source_lines?.length ? 'Source lines: ' + value.source_lines.join(', ') : null, basis].filter(Boolean);
+      return `<div class="pbi-quote-cp"><strong>${esc(cp)}</strong><span class="pbi-quote-price">${value?.premium != null ? num(value.premium) + ' USD/bbl' : 'Price unavailable'}</span>
+        ${value?.quoted_at ? `<span>RFQ.A: ${esc(RFQDates.dateTime(value.quoted_at))}</span>` : '<span class="pbi-evidence-unavailable">Quote time unavailable</span>'}
+        ${metadata.length ? `<details class="pbi-quote-source"><summary>Source &amp; time basis</summary>${metadata.map(item => `<span>${esc(item)}</span>`).join('')}</details>` : ''}</div>`;
+    };
+    const rows = evidence.map(r => {
+      const structures = r.structure_labels || r.structure_keys || [];
+      const groups = r.structure_details?.length ? RFQStructureSorting.groupPairwiseEvidenceDetails(r.structure_details)
+        : RFQStructureSorting.groupPairwiseEvidenceLabels(structures);
+      const structureRows = groups.map(group => `<div class="pbi-evidence-tenor-row" title="${esc(group.title || '')}"><strong>${esc(group.heading)}${group.quantity ? `<small class="pbi-evidence-quantity">${esc(group.quantity)}</small>` : ''}</strong><span class="pbi-evidence-strikes">${group.details.map(detail => `<span class="pbi-evidence-tag">${esc(detail)}</span>`).join('')}</span></div>`).join('');
+      const quotes = [...(r.matched_quotes || [])].sort((x, y) => RFQStructureSorting.compareTenors(String(x.label).split(' · ')[0], String(y.label).split(' · ')[0]) || String(x.label).localeCompare(String(y.label), undefined, {numeric: true}));
+      const hasPrices = quotes.some(q => q.a?.premium != null || q.b?.premium != null);
+      const terms = quotes.flatMap(q => [q.a, q.b]).find(value => value?.rfq_t);
+      const blast = terms ? (String(terms.rfq_t).includes('T') ? RFQDates.dateTime(terms.rfq_t) : (terms.date ? RFQDates.date(terms.date) + ' ' : '') + terms.rfq_t + ' MYT') : null;
+      const timing = r.time_gap_seconds != null ? `<p class="pbi-evidence-note">Timed structures: ${r.timestamp_coverage?.matched ?? '—'} / ${r.shared_count ?? r.timestamp_coverage?.total ?? '—'} · Largest arrival gap: ${formatGapMinSec(r.max_abs_gap_seconds)}. Positive gap means ${esc(b)} replied later.</p>` : '<p class="pbi-evidence-note">No matched arrival gap: both counterparties’ quote times are required.</p>';
+      const details = hasPrices ? `<details class="pbi-quote-observations"><summary>View prices &amp; quote times · ${esc(RFQDates.sessionId(r.session_id))}</summary>
+        ${blast ? `<p class="pbi-evidence-note">RFQ.T: ${esc(blast)}</p>` : ''}${timing}
+        <div class="pbi-quote-grid">${quotes.map(q => `<article class="pbi-quote-observation"><header><strong>${esc(q.label)}</strong><span title="A minus B; negative means A cheaper">A − B: ${signed(q.advantage)} USD/bbl</span></header><div class="pbi-quote-cps">${quoteValue(a, q.a)}${quoteValue(b, q.b)}</div></article>`).join('')}</div></details>`
+        : '<p class="pbi-evidence-note">Underlying prices were not supplied by this server. Refresh after restarting the updated backend.</p>';
+      return `<tr><td data-label="RFQ session">${esc(RFQDates.sessionId(r.session_id))}</td><td data-label="Common structures"><div class="pbi-evidence-structures">${structureRows || '—'}</div></td><td data-label="Matched quotes">${r.shared_count ?? '—'}</td><td data-label="Price difference: A − B">${signed(r.advantage)}</td>${hasTiming ? `<td data-label="Matched quote gap: B − A">${formatGapMinSec(r.time_gap_seconds, true)}</td>` : ''}</tr>
+        <tr class="pbi-evidence-detail-row"><td colspan="${columns}">${details}</td></tr>`;
+    }).join('');
+    return `${heading}<div class="pbi-evidence-summary"><div><span>Session results</span><strong>${pair.wins} won · ${pair.losses} lost · ${pair.ties} tied</strong></div>
+      <div><span>Matched quote count</span><strong>${count} RFQ × structures</strong></div><div><span>Median price difference</span><strong>${signed(pair.median_advantage)} USD/bbl</strong></div><div><span>Mean price difference</span><strong>${signed(pair.mean_advantage)} USD/bbl</strong></div></div>
+      <p class="pbi-evidence-note">A = ${esc(a)}; B = ${esc(b)}. Negative = A cheaper; positive = A more expensive. Indicative quotes; times may differ.${pair.shared_sessions < 5 ? ' Early sample: fewer than 5 shared RFQs.' : ''}</p>
+      <details class="pbi-evidence-counts"><summary>Structure results</summary>${pair.structure_wins ?? '—'} won · ${pair.structure_losses ?? '—'} lost · ${pair.structure_ties ?? '—'} tied. RFQ × structure observations, not independent samples.</details>
+      ${!hasTiming && evidence.length ? '<p class="pbi-evidence-note">Matched quote times are unavailable. Arrival-gap columns are omitted.</p>' : ''}
+      ${evidence.length ? `<div class="pbi-table-wrap pbi-evidence-wrap"><table class="pbi-table pbi-evidence-table${hasTiming ? ' pbi-evidence-table--timed' : ''}"><thead><tr><th>RFQ session (DDMMYYYY-NN)</th><th>Common structures</th><th>Matched quotes</th><th title="Mean premium difference over common exact structures. Negative means A is cheaper.">Price difference: A − B (USD/bbl)</th>${hasTiming ? '<th title="Mean gap over common structures with both timestamps. Positive = B later than A.">Matched quote gap: B − A</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="pbi-evidence-note">Session details unavailable from this server. Restart the updated application.</p>'}`;
   }
 
   function historical(data) {
@@ -1548,28 +1590,7 @@ ${metricCardHtml}
           const a = button.dataset.pairA, b = button.dataset.pairB;
           const pair = data.pairwise[a][b];
           const target = el('tdPairEvidence');
-          const structSummary = pair.structure_wins != null
-            ? `<div><span>Structure comparisons won</span><strong>${pair.structure_wins} won · ${pair.structure_losses} lost · ${pair.structure_ties} tied</strong></div>`
-            : '';
-          target.innerHTML = `<div class="pbi-evidence-heading"><div><h3>${esc(a)} vs ${esc(b)}</h3><span>Quote evidence · ${pair.shared_sessions} shared RFQ${pair.shared_sessions === 1 ? '' : 's'}</span></div></div>
-            <div class="pbi-evidence-summary"><div><span>Session results</span><strong>${pair.wins} won · ${pair.losses} lost · ${pair.ties} tied</strong></div>${structSummary}<div><span>Matched quote count</span><strong>${pair.matched_quote_count ?? pair.structure_wins + pair.structure_losses + pair.structure_ties} RFQ × structures</strong></div><div><span>Median price difference</span><strong>${signed(pair.median_advantage)} USD/bbl</strong></div><div><span>Mean price difference</span><strong>${signed(pair.mean_advantage)} USD/bbl</strong></div></div>
-            <p class="pbi-evidence-note">Price difference = ${esc(a)} (A) − ${esc(b)} (B). Negative means ${esc(a)} quoted lower premiums; positive means higher premiums. Each RFQ contributes once to mean/median difference. Structure counts are RFQ × structure observations, not independent samples. Arrival gaps remain B − A: positive means B replied later. Indicative quotes are asynchronous, not simultaneous executable prices.${pair.shared_sessions < 5 ? ' Early sample (n < 5) — descriptive evidence only.' : ''}</p>
-            <div class="pbi-table-wrap pbi-evidence-wrap"><table class="pbi-table pbi-evidence-table"><thead><tr><th>RFQ session</th><th>${data.structure_schema_version === 2 ? 'Common tenors / strikes' : 'Common tenors / bands'}</th><th>Shared</th><th title="Mean premium difference over common exact structures: A minus B. Negative means A is cheaper.">Price difference: A − B (USD/bbl)</th><th title="Mean gap over common structures with both timestamps. Positive = B later than A; negative = B earlier than A.">Matched quote gap: B − A</th><th title="Largest absolute arrival-time gap among matched structures">Largest gap</th><th title="Common structures with timestamps for both counterparties / all shared structures">Timed / shared</th></tr></thead><tbody>
-            ${(pair.evidence || []).map(r => {
-              const sharedCount = r.shared_count != null ? `${r.shared_count} structure(s)` : '—';
-              const gap = r.time_gap_seconds != null ? formatGapMinSec(r.time_gap_seconds, true) : '—';
-              const maxGap = r.max_abs_gap_seconds != null ? formatGapMinSec(r.max_abs_gap_seconds, false) : '—';
-              const coverage = r.timestamp_coverage ? `${r.timestamp_coverage.matched} / ${r.timestamp_coverage.total}` : '—';
-              const structures = r.structure_labels || r.structure_keys || [];
-              const groups = r.structure_details?.length
-                ? RFQStructureSorting.groupPairwiseEvidenceDetails(r.structure_details)
-                : RFQStructureSorting.groupPairwiseEvidenceLabels(structures);
-              const structureRows = groups.map(group => `<div class="pbi-evidence-tenor-row" title="${esc(group.title || '')}"><strong>${esc(group.heading)}${group.quantity ? `<small class="pbi-evidence-quantity">${esc(group.quantity)}</small>` : ''}</strong><span class="pbi-evidence-strikes">${group.details.map(detail => `<span class="pbi-evidence-tag">${esc(detail)}</span>`).join('')}</span></div>`).join('');
-              const quotes = (r.matched_quotes || []).map(q => `<div class="pbi-quote-observation"><strong>${esc(q.label)}</strong>
-                <dl>${[[a, q.a], [b, q.b]].map(([cp, value]) => `<div><dt>${esc(cp)}</dt><dd>Premium: ${value ? num(value.premium) + ' USD/bbl' : 'Not recorded'}<br>RFQ.T: ${esc(value ? (value.date ? RFQDates.date(value.date) + ' ' : '') + (value.rfq_t || 'Not recorded') : 'Not recorded')}<br>RFQ.A: ${esc(value?.quoted_at ? RFQDates.dateTime(value.quoted_at) : 'Not recorded')}<br>Source: ${esc(value?.review_method || 'Not recorded')}${value?.source_lines?.length ? ' · lines ' + esc(value.source_lines.join(', ')) : ''}<br>Time basis: ${esc(value?.timestamp_basis || 'Not recorded')}</dd></div>`).join('')}</dl></div>`).join('');
-              return `<tr><td data-label="RFQ session">${esc(r.session_id)}${quotes ? `<details class="pbi-quote-observations"><summary>Prices, RFQ.T / RFQ.A &amp; sources</summary>${quotes}</details>` : ''}</td><td data-label="Common structures"><div class="pbi-evidence-structures">${structureRows || '—'}</div></td><td data-label="Shared">${sharedCount}</td><td data-label="Price difference: A − B">${signed(r.advantage)}</td><td data-label="Mean arrival gap" title="B = ${esc(b)}; A = ${esc(a)}. Raw gap: ${r.time_gap_seconds != null ? (r.time_gap_seconds >= 0 ? '+' : '') + r.time_gap_seconds + 's' : '—'}">${gap}</td><td data-label="Largest gap" title="Raw largest gap: ${r.max_abs_gap_seconds != null ? r.max_abs_gap_seconds + 's' : '—'}">${maxGap}</td><td data-label="Timed / shared">${coverage}</td></tr>`;
-            }).join('')}
-            </tbody></table></div>${pair.evidence ? '' : '<p>Session details unavailable from this server version. Restart the application to load the updated analytics.</p>'}`;
+          target.innerHTML = pairwiseEvidenceHtml(pair, a, b);
           target.focus();
         });
       });
@@ -1792,7 +1813,7 @@ ${metricCardHtml}
                 }
               }
               return `<tr data-cp="${esc(r.cp)}">
-                <td>${esc(r.session_id)}</td>
+                <td>${esc(RFQDates.sessionId(r.session_id))}</td>
                 <td>${esc(formatDate(r.date))}</td>
                 <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)}</th>
                 <td>${isdaBadge(r.cp, true, r.isda_category)}</td>
@@ -1859,7 +1880,7 @@ ${metricCardHtml}
 
       const contextText = history
         ? `${formatDate(el('tdFrom').value)} to ${formatDate(el('tdTo').value)} · ${el('tdTenor').value}`
-        : `RFQ ${session.session_id || 'Active'} · ${formatDate(session.date)} (${RFQDates.time(session.rfq_t, '—')} MYT)`;
+        : `RFQ ${RFQDates.sessionId(session.session_id, 'Active')} · ${formatDate(session.date)} (${RFQDates.time(session.rfq_t, '—')} MYT)`;
 
       el('tdContext').textContent = contextText;
 

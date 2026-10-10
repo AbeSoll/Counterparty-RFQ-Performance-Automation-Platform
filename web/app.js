@@ -486,7 +486,7 @@ function renderSessionTree(filter = '') {
   if (!sessionPickerOptions) return;
   const query = String(filter).trim().toLowerCase();
   const visible = sessionPickerData.filter(s =>
-    `${rfqDropdownLabel(s)} ${s.session_id} ${s.date || ''} ${s.approved_count || 0} cps`.toLowerCase().includes(query)
+    `${rfqDropdownLabel(s)} ${s.session_id} ${RFQDates.sessionId(s.session_id)} ${s.date || ''} ${s.approved_count || 0} cps`.toLowerCase().includes(query)
   );
 
   const years = {};
@@ -589,7 +589,7 @@ function renderSessionTree(filter = '') {
 function renderSessionPicker(filter = '') {
   const query = String(filter).trim().toLowerCase();
   const visible = sessionPickerData.filter(s =>
-    `${rfqDropdownLabel(s)} ${s.session_id} ${s.date || ''} ${s.approved_count || 0} cps ${s.approved_count > 0 ? '' : 'empty draft'}`.toLowerCase().includes(query)
+    `${rfqDropdownLabel(s)} ${s.session_id} ${RFQDates.sessionId(s.session_id)} ${s.date || ''} ${s.approved_count || 0} cps ${s.approved_count > 0 ? '' : 'empty draft'}`.toLowerCase().includes(query)
   );
 
   if (sessionPickerHint) {
@@ -1469,7 +1469,7 @@ async function loadSessionList() {
 async function handleSwitchSession() {
   const sessionId = sessionSelect.value;
   if (!sessionId) return;
-  showToast(`Loading RFQ date ${sessionId}...`, 'info');
+  showToast(`Loading RFQ ${RFQDates.sessionId(sessionId)}...`, 'info');
   try {
     const res = await rfqFetch('/api/sessions/load', {
       method: 'POST',
@@ -2335,7 +2335,7 @@ async function handleOpenSessionHistory() {
     }
     const data = await res.json();
     if (summaryEl) {
-      summaryEl.textContent = `Session: ${data.session_id} · Total Revisions: ${data.total_revisions} · Active: ${data.active_revision_id ? data.active_revision_id.slice(0, 8) + '…' : 'None'} (Row Version: ${data.row_version ?? 1})`;
+      summaryEl.textContent = `Session: ${RFQDates.sessionId(data.session_id)} · Total Revisions: ${data.total_revisions} · Active: ${data.active_revision_id ? data.active_revision_id.slice(0, 8) + '…' : 'None'} (Row Version: ${data.row_version ?? 1})`;
     }
 
     timelineEl.innerHTML = '';
@@ -2443,7 +2443,7 @@ async function inspectSessionSnapshot(sessionId, revisionId) {
       insightsHtml = `
         <h5 style="margin:12px 0 6px; font-size:13px; color:#e2e8f0;">Market Insight Scores (${insights.length})</h5>
         <div style="display:flex; flex-wrap:wrap; gap:8px;">
-          ${insights.map(i => `<span style="padding:3px 8px; background:rgba(56,189,248,0.1); border:1px solid #38bdf8; border-radius:4px; font-size:12px;"><strong>${escHtml(i.cp)}:</strong> ${i.score} (${escHtml(i.source_session_id || i.source_kind || 'session')})</span>`).join('')}
+          ${insights.map(i => `<span style="padding:3px 8px; background:rgba(56,189,248,0.1); border:1px solid #38bdf8; border-radius:4px; font-size:12px;"><strong>${escHtml(i.cp)}:</strong> ${i.score} (${escHtml(RFQDates.sessionId(i.source_session_id, i.source_kind || 'session'))})</span>`).join('')}
         </div>
       `;
     }

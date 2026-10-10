@@ -196,7 +196,7 @@
 
     if (batch.items && batch.items.length) {
       const rows = batch.items.map(item => [
-        item.session_id || 'None',
+        RFQDates.sessionId(item.session_id, 'None'),
         item.action.replace('_', ' '),
         item.prior_revision_id ? item.prior_revision_id.slice(0, 8) + '…' : 'None',
         item.new_revision_id ? item.new_revision_id.slice(0, 8) + '…' : 'None',
@@ -280,13 +280,13 @@
     [['', 'Choose an action'], ['create', 'Create distinct RFQ'], ['revision', 'Create revision of existing RFQ'], ['no_change', 'Verify no change'], ['skip', 'Skip this candidate']].forEach(([v, t]) => option(action, v, t));
     action.value = saved.action || '';
     const target = control(panel, 'Existing RFQ to compare', 'select'); option(target, '', 'Choose existing RFQ');
-    candidate.target_options.forEach(t => option(target, t.session_id, `${RFQDates.date(t.date)} · RFQ ${t.exercise_sequence} · ${t.session_id}${t.deleted ? ' (deleted)' : ''}`, t.deleted));
+    candidate.target_options.forEach(t => option(target, t.session_id, `${RFQDates.date(t.date)} · RFQ ${t.exercise_sequence} · ${RFQDates.sessionId(t.session_id)}${t.deleted ? ' (deleted)' : ''}`, t.deleted));
     target.value = saved.target_session_id || '';
     const reason = control(panel, 'Decision reason'); reason.value = saved.reason || ''; reason.maxLength = 2000;
     const distinct = checkbox(panel, 'This is a separate exercise, even if the date or content matches', saved.distinct_exercise);
     const removals = checkbox(panel, 'I reviewed and accept all removed values in the saved comparison', saved.acknowledge_removals);
     panel.append(element('p', `Saved result: ${(candidate.effective_action || 'undecided').replace('_', ' ')}. Insight policy: ${(candidate.insight_policy || '').replaceAll('_', ' ')}.`));
-    if (candidate.proposed_snapshot.insights.length) panel.append(table(['CP', 'Frozen Insight score', 'Source'], candidate.proposed_snapshot.insights.map(i => [i.cp, i.score, i.source_session_id || i.source_kind])));
+    if (candidate.proposed_snapshot.insights.length) panel.append(table(['CP', 'Frozen Insight score', 'Source'], candidate.proposed_snapshot.insights.map(i => [i.cp, i.score, RFQDates.sessionId(i.source_session_id, i.source_kind)])));
     if (candidate.diff.length) {
       const display = (present, value) => !present ? 'Absent' : value === null ? 'Missing (null)' : value === '' ? 'Blank' : String(value);
       const comparison = table(['Field', 'Change', 'Existing RFQ', 'Incoming workbook'], candidate.diff.map(d => [d.path, d.change, display(d.existing_present, RFQDates.comparison(d.path, d.existing)), display(d.incoming_present, RFQDates.comparison(d.path, d.incoming))]));
@@ -422,7 +422,7 @@
       if (preview.rollback_info) {
         const record = preview.rollback_info;
         body.append(element('p', `Rolled back: ${RFQDates.dateTime(record.rolled_back_at)} · Reason: ${record.reason}`));
-        body.append(table(['Session ID', 'Recorded Action', 'Row Version'], record.items.map(item => [item.session_id, item.action.replaceAll('_', ' '), `v${item.before_row_version} → v${item.after_row_version}`])));
+        body.append(table(['Session ID', 'Recorded Action', 'Row Version'], record.items.map(item => [RFQDates.sessionId(item.session_id), item.action.replaceAll('_', ' '), `v${item.before_row_version} → v${item.after_row_version}`])));
       }
     } else if (preview.can_rollback) {
       const banner = element('div', undefined, 'rollback-banner rollback-banner-success');
@@ -446,7 +446,7 @@
       body.append(element('h4', 'Compensating Session Actions'));
       const effectLabels = {deactivate: 'Deactivate (mark deleted)', restore_prior: 'Restore prior revision', none: 'No change'};
       const rows = preview.effects.map(s => [
-        s.session_id,
+        RFQDates.sessionId(s.session_id),
         s.status === 'blocked' ? 'Blocked' : effectLabels[s.action] || s.action,
         s.target_revision_id ? s.target_revision_id.slice(0, 8) + '…' : 'None',
         s.current_revision_id ? s.current_revision_id.slice(0, 8) + '…' : 'None',
