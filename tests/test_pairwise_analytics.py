@@ -4,6 +4,34 @@ from dashboard_metrics import _quantile, _distribution_stats, _compute_pairwise_
 
 
 class TestPairwiseAnalytics(unittest.TestCase):
+    def test_negative_price_difference_means_cheaper_without_changing_wins_or_timing(self):
+        for price_b, results in [('1.60', (1, 0, 0)), ('1.40', (0, 1, 0)),
+                                 ('1.501', (0, 0, 1)), ('1.499', (0, 0, 1)), ('1.50', (0, 0, 1))]:
+            with self.subTest(price_b=price_b):
+                records = [dict(session_id='rfq', cp=cp, comparable=True, delta=0,
+                    structure_deltas={'same': price}, structure_seconds={'same': seconds},
+                    structure_quote_details={'same': {'premium': price}})
+                    for cp, price, seconds in [('A', '1.50', 600), ('B', price_b, 900)]]
+                matrix = _compute_pairwise_matrix(records, ['A', 'B'])['matrix']
+                pair, reverse = matrix['A']['B'], matrix['B']['A']
+                difference = Decimal('1.50') - Decimal(price_b)
+                self.assertEqual(pair['price_difference_convention'], 'A_MINUS_B')
+                self.assertEqual(Decimal(pair['raw_mean_advantage']), difference)
+                self.assertEqual(Decimal(pair['raw_median_advantage']), difference)
+                self.assertEqual((pair['wins'], pair['losses'], pair['ties']), results)
+                self.assertEqual((pair['structure_wins'], pair['structure_losses'], pair['structure_ties']), results)
+                self.assertEqual(pair['win_rate_pct'], 100.0 if results[0] else 0.0)
+                self.assertEqual(pair['matched_quote_count'], 1)
+                evidence = pair['evidence'][0]
+                self.assertEqual(Decimal(evidence['raw_advantage']), difference)
+                self.assertEqual(Decimal(evidence['matched_quotes'][0]['advantage']), difference)
+                self.assertEqual(evidence['matched_quotes'][0]['a']['premium'], '1.50')
+                self.assertEqual(evidence['matched_quotes'][0]['b']['premium'], price_b)
+                self.assertEqual(Decimal(reverse['raw_mean_advantage']), -difference)
+                self.assertEqual((reverse['wins'], reverse['losses'], reverse['ties']), (results[1], results[0], results[2]))
+                self.assertEqual(evidence['time_gap_seconds'], 300)
+                self.assertEqual(reverse['evidence'][0]['time_gap_seconds'], -300)
+
     def test_raw_pairwise_advantage_retains_decimal_guard_precision(self):
         values = ['1000000000000000000000000000', '0.1234567890123456789012345678']
         records = [dict(session_id='precision', cp=cp, comparable=True, delta=0,
@@ -12,7 +40,7 @@ class TestPairwiseAnalytics(unittest.TestCase):
         from decimal import localcontext
         with localcontext() as context:
             context.prec = 100
-            expected = Decimal(values[1]) - Decimal(values[0])
+            expected = Decimal(values[0]) - Decimal(values[1])
         self.assertEqual(Decimal(pair['raw_mean_advantage']), expected)
         self.assertEqual(Decimal(pair['raw_median_advantage']), expected)
         self.assertEqual(Decimal(pair['evidence'][0]['matched_quotes'][0]['advantage']), expected)
@@ -31,8 +59,8 @@ class TestPairwiseAnalytics(unittest.TestCase):
         self.assertEqual((pair['wins'], pair['losses'], pair['ties']), (1, 1, 1))
         self.assertAlmostEqual(pair['win_rate_pct'], 33.3)
         self.assertEqual(pair['matched_quote_count'], 12)
-        self.assertEqual(pair['median_advantage'], .001)
-        self.assertAlmostEqual(pair['mean_advantage'], .007)
+        self.assertEqual(pair['median_advantage'], -.001)
+        self.assertAlmostEqual(pair['mean_advantage'], -.007)
         self.assertEqual(reverse['mean_advantage'], -pair['mean_advantage'])
         self.assertEqual(reverse['median_advantage'], -pair['median_advantage'])
         self.assertIsNone(matrix['A']['C']['win_rate_pct'])
@@ -95,7 +123,7 @@ class TestPairwiseAnalytics(unittest.TestCase):
         pair = self._timed_pair({}, {})['A']['B']
         self.assertEqual((pair['wins'], pair['losses'], pair['ties']), (1, 0, 0))
         self.assertEqual((pair['structure_wins'], pair['structure_losses'], pair['structure_ties']), (1, 1, 0))
-        self.assertAlmostEqual(pair['mean_advantage'], .005)
+        self.assertAlmostEqual(pair['mean_advantage'], -.005)
 
     def test_flexible_matched_timing_and_single_month_labels(self):
         from rfq_platform.application.flexible_history import flexible_history
@@ -224,7 +252,7 @@ class TestPairwiseAnalytics(unittest.TestCase):
         result = history_combined({'s1': payload}, 'monthly', '-5')
         pair = result['pairwise']['CITI']['JPM']
         self.assertEqual(pair['losses'], 1)
-        self.assertEqual(pair['median_advantage'], -0.01)
+        self.assertEqual(pair['median_advantage'], 0.01)
         self.assertEqual(pair['evidence'][0]['structure_keys'], ['Jan27|-5'])
 
     def test_ties_and_isolated_counterparty(self):

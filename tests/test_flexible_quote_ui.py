@@ -176,7 +176,7 @@ console.log('Exact decimal UI preview assertions passed');
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const panel = {innerHTML:'', replaceChildren(){this.innerHTML='';}, querySelector(){return {appendChild(){}, querySelectorAll(){return [];}, addEventListener(){}};}, querySelectorAll(){return [];}};
-const ctx = {window:{}, document:{getElementById(){return panel;}, createElement(){return {dataset:{}, appendChild(){}, querySelector(){return {textContent:'', title:''};}, querySelectorAll(){return [];}};}}};
+const ctx = {window:{}, document:{getElementById(){return panel;}, createElement(){return {dataset:{}, appendChild(){}, querySelector(){return {dataset:{},value:'',textContent:'', title:''};}, querySelectorAll(){return [];}};}}};
 vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
 const data = {cp_name:'ANZ', candidates:[{candidate_id:'c1', structure_id:'s1', mapping_status:'matched', conflict:false, warnings:[], source_lines:[7], period_label:"2H'27", buy_put_strike:'87', sell_put_strike:'77', values:{net_premium:'5.9'}}], source_lines:[{line:7, text:"2H27 87/77 5.9"}], unmapped_lines:[], expected_count:1};
 const options = {session:{requested_structures:[{structure_id:'s1', period_id:'p1', buy_put_strike:'87', sell_put_strike:'77'}], delivery_periods:[{period_id:'p1', label:"2H'27"}]}, approve(){}};
@@ -195,7 +195,7 @@ console.log('Flexi render parity assertions passed');
         script = r'''
 const fs = require('fs'), vm = require('vm'), assert = require('assert');
 const panel = {innerHTML:'', replaceChildren(){this.innerHTML='';}, querySelector(){return {appendChild(){}, querySelectorAll(){return [];}, addEventListener(){}};}, querySelectorAll(){return [];}};
-const ctx = {window:{}, document:{getElementById(){return panel;}, createElement(){return {dataset:{}, appendChild(){}, querySelector(){return {textContent:'', title:''};}, querySelectorAll(){return [];}};}}};
+const ctx = {window:{}, document:{getElementById(){return panel;}, createElement(){return {dataset:{}, appendChild(){}, querySelector(){return {dataset:{},value:'',textContent:'', title:''};}, querySelectorAll(){return [];}};}}};
 vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
 
 // 1. Test render() table (Review Quotes)

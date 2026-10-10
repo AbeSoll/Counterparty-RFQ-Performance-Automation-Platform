@@ -131,6 +131,8 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
     """Compute head-to-head match-up win rates and pairwise overlap for rotating panels.
 
     Only observations in the same RFQ session with comparable quotes are compared.
+    Price differences use row A minus column B: negative means A is cheaper.
+    Historical ``*_advantage`` payload keys retain their names for compatibility.
     """
     session_cp_deltas = {}
     session_cp_latencies = {}
@@ -177,6 +179,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                     'structure_ties': 0,
                     'median_advantage': None,
                     'mean_advantage': None,
+                    'price_difference_convention': 'A_MINUS_B',
                     'matched_quote_count': 0,
                 }
                 continue
@@ -188,7 +191,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
             struct_wins = 0
             struct_losses = 0
             struct_ties = 0
-            advantages = []  # (delta_cp2 - delta_cp1): positive means cp1 is cheaper by X
+            advantages = []  # Historical payload name; A - B is negative when A is cheaper.
             evidence = []
 
             for sid, cp_map in session_cp_deltas.items():
@@ -204,14 +207,14 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                     # differences, basket means and equal-per-RFQ statistics.
                     with localcontext() as context:
                         context.prec = 100
-                        structure_advantages = {key: d2[key] - d1[key] for key in common}
+                        structure_advantages = {key: d1[key] - d2[key] for key in common}
                         diff = sum(structure_advantages.values(), Decimal('0')) / len(common)
                     advantages.append(diff)
                     for k in common:
                         s_diff = structure_advantages[k]
                         if abs(s_diff) <= Decimal('0.001'):
                             struct_ties += 1
-                        elif s_diff > 0:
+                        elif s_diff < 0:
                             struct_wins += 1
                         else:
                             struct_losses += 1
@@ -241,7 +244,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                     })
                     if abs(diff) <= Decimal('0.001'):  # tie within 0.1 cent/bbl
                         ties += 1
-                    elif diff > 0:
+                    elif diff < 0:
                         cp1_wins += 1
                     else:
                         cp2_wins += 1
@@ -266,6 +269,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                 'structure_ties': struct_ties,
                 'median_advantage': med_adv,
                 'mean_advantage': mean_adv,
+                'price_difference_convention': 'A_MINUS_B',
                 'raw_median_advantage': str(med_decimal) if advantages else None,
                 'raw_mean_advantage': str(mean_decimal) if advantages else None,
                 'matched_quote_count': struct_wins + struct_losses + struct_ties,

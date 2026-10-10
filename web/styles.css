@@ -6649,6 +6649,12 @@ button[disabled][title*="Viewer Mode"] {
   border: 1px solid #cbd5e1;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.1);
 }
+.pbi-win-gradient.pbi-price-difference-gradient {
+  background: linear-gradient(to right, #1d4ed8 0%, #1e293b 50%, #991b1b 100%);
+}
+[data-theme="light"] .pbi-win-gradient.pbi-price-difference-gradient {
+  background: linear-gradient(to right, #1d4ed8 0%, #f1f5f9 50%, #be1818 100%);
+}
 .pbi-win-ticks {
   display: flex;
   justify-content: space-between;

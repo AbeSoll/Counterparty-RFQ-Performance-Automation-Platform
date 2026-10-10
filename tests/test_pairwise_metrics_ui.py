@@ -15,10 +15,10 @@ const context={document:{documentElement:{getAttribute(){return 'light';}}},acti
 vm.createContext(context);
 vm.runInContext(code+';this.api={pairwiseTableHtml,pairMetricValue,pairMetricColour,pairMetricScale,pairMetricText};',context);
 const api=context.api,pair={shared_sessions:3,wins:1,losses:1,ties:1,win_rate_pct:33.3,
- matched_quote_count:12,structure_wins:10,structure_losses:1,structure_ties:1,median_advantage:.001,mean_advantage:.007};
-const pairs={A:{B:pair},B:{A:{...pair,median_advantage:-.001,mean_advantage:-.007}},C:{}};
+ matched_quote_count:12,structure_wins:10,structure_losses:1,structure_ties:1,median_advantage:-.001,mean_advantage:-.007};
+const pairs={A:{B:pair},B:{A:{...pair,median_advantage:.001,mean_advantage:.007}},C:{}};
 for(const [mode,label,text] of [['winrate','Cheaper Win Rate','33.3%'],['count','Matched Quote Count','12'],
- ['median','Median Price Advantage','+0.00'],['mean','Mean Price Advantage','+0.01']]) {
+ ['median','Median Price Difference','-0.00'],['mean','Mean Price Difference','-0.01']]) {
  context.activePairwiseMode=mode;
  const html=api.pairwiseTableHtml(pairs,['A','B','C']);
  assert(html.includes(label));assert(html.includes('>'+text+'</span>'));
@@ -27,6 +27,11 @@ for(const [mode,label,text] of [['winrate','Cheaper Win Rate','33.3%'],['count',
  assert(html.includes('Early sample'));assert(html.includes('not simultaneous executable prices'));
  assert(html.includes('pbi-cell--empty'));assert(!html.includes('>0%</span>'));
  assert(html.includes('Not compared: same counterparty'));
+ assert(html.includes('Price difference = A − B: negative / blue means A cheaper; positive / red means A dearer'));
+ if(mode==='median' || mode==='mean') {
+   assert(html.includes('pbi-price-difference-gradient'));
+   assert(html.includes(' · A cheaper'));assert(html.includes(' · A dearer'));
+ }
 }
 assert.equal(api.pairMetricValue(null,'count'),null);
 assert.equal(api.pairMetricValue(pair,'count'),12);
@@ -34,9 +39,22 @@ assert.equal(api.pairMetricColour(0,'count',12),api.pairMetricColour(0,'mean',1)
 assert(!api.pairMetricColour(12,'count',12).includes('190,24,24'));
 assert.equal(api.pairMetricColour(.0005,'mean',1),api.pairMetricColour(0,'mean',1));
 assert.notEqual(api.pairMetricColour(.1,'mean',.1),api.pairMetricColour(-.1,'mean',.1));
+for(const theme of ['light','dark']) {
+ context.document.documentElement.getAttribute=()=>theme;
+ for(const mode of ['median','mean']) {
+   assert.equal(api.pairMetricColour(-.1,mode,.1),api.pairMetricColour(100,'winrate',100));
+   assert.equal(api.pairMetricColour(.1,mode,.1),api.pairMetricColour(0,'winrate',100));
+ }
+}
+const styles=fs.readFileSync(path.join(root,'web/styles.css'),'utf8');
+assert(styles.includes('.pbi-win-gradient.pbi-price-difference-gradient'));
+assert(styles.includes('linear-gradient(to right, #1d4ed8 0%, #f1f5f9 50%, #be1818 100%)'));
 assert(source.includes('data-pwmode="${key}"'));
 assert(!source.includes('data-pwmode="overlap"'));assert(!source.includes('View Both Matrices'));
 assert(source.includes('Matched quote gap: B − A'));
+assert(source.includes('Price difference: A − B (USD/bbl)'));
+assert(source.includes('Negative means ${esc(a)} quoted lower premiums; positive means higher premiums'));
+assert(!source.includes('Positive price advantage'));assert(!source.includes('Median Price Advantage'));
 assert(source.includes('RFQ.T:'));assert(source.includes('RFQ.A:'));assert(source.includes('source_lines.join'));
 const panel={innerHTML:'',replaceChildren(){this.innerHTML='';},appendChild(){}},ctx={window:{},document:{getElementById(){return panel;},createElement(){return {style:{},addEventListener(){}};}}};
 vm.runInNewContext(fs.readFileSync(path.join(root,'web/date_format.js'),'utf8'),ctx);
@@ -49,6 +67,12 @@ const session={date:'2030-10-10',requested_structures:[{structure_id:'put',perio
 ctx.window.RFQFlexibleQuotes.saved({cp_name:'ANZ',quotes:[{structure_id:'put',net_premium:'1.123456789',quoted_at:'2030-10-10T16:00:00+08:00'}]},session,{update(){}});
 assert(panel.innerHTML.includes('72 Put'));assert(!panel.innerHTML.includes('72/null'));
 assert(panel.innerHTML.includes('<th>Premium</th>'));assert(panel.innerHTML.includes('placeholder="N/A" disabled'));
+assert(panel.innerHTML.includes('value="1.12" data-exact-value="1.123456789"'));
+const input={dataset:{price:'net_premium',displayValue:'1.12',exactValue:'1.123456789'},value:'1.12',matches(){return true;}};
+panel.onfocusin({target:input});assert.equal(input.value,'1.123456789');
+panel.onfocusout({target:{...input,matches:selector=>selector==='[data-price]'}});
+// Actual saved markup retains the untouched source, rather than submitting 1.12.
+assert.equal(JSON.parse(JSON.stringify(session)).requested_structures[0].sell_put_strike,null);
 '''
         result = subprocess.run(['node', '-e', script, str(Path(__file__).resolve().parents[1])],
             capture_output=True, text=True, timeout=30)

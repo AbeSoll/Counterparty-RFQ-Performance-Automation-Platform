@@ -98,7 +98,7 @@ class OutrightPutTests(unittest.TestCase):
         data = flexible_history({'rfq': dict(session=session, approved_cps={'ANZ': response, 'JPM': peer})})
         pair = data['pairwise']['ANZ']['JPM']
         self.assertEqual(pair['matched_quote_count'], 1)
-        self.assertAlmostEqual(pair['mean_advantage'], .1)
+        self.assertAlmostEqual(pair['mean_advantage'], -.1)
         evidence = pair['evidence'][0]
         self.assertEqual(evidence['time_gap_seconds'], 300)
         self.assertEqual(evidence['structure_labels'], ['Jan31 · 72 Put'])
