@@ -68,7 +68,7 @@ assert(source.includes('Matched quote gap: B − A'));
 assert(source.includes('Price difference: A − B (USD/bbl)'));
 assert(source.includes('Negative = A cheaper; positive = A more expensive.'));
 assert(!source.includes('Positive price advantage'));assert(!source.includes('Median Price Advantage'));
-assert(source.includes('RFQ.T:'));assert(source.includes('RFQ.A:'));assert(source.includes('source_lines.join'));
+assert(source.includes('RFQ.T:'));assert(source.includes('RFQ.A:'));assert(!source.includes('Source &amp; time basis'));
 const quote={label:'Jan27 · 72/62',advantage:'-0.1',a:{premium:'1.123456789',date:'2026-08-06',rfq_t:'16:00:00',quoted_at:'2026-08-06T16:05:00+08:00',review_method:'<unsafe>'},
  b:{premium:'1.223456789',quoted_at:'2026-08-06T16:10:00+08:00'}};
 const row={session_id:'20260806-01',advantage:-.1,shared_count:1,structure_labels:[quote.label],matched_quotes:[quote],time_gap_seconds:300,max_abs_gap_seconds:300,timestamp_coverage:{matched:1,total:1}};
@@ -77,7 +77,7 @@ assert(details.includes('06082026-01'));assert(!details.includes('20260806-01'))
 assert(details.includes('1.12 USD/bbl'));assert(details.includes('1.22 USD/bbl'));
 assert(details.includes('RFQ.T: 06-08-2026 16:00:00 MYT'));assert(details.includes('RFQ.A: 06-08-2026 16:05:00 MYT'));
 assert(details.includes('colspan="5"'));assert(details.includes('pbi-evidence-detail-row'));
-assert(!details.includes('Not recorded'));assert(details.includes('&lt;unsafe>'));assert(!details.includes('<unsafe>'));
+assert(!details.includes('Not recorded'));assert(!details.includes('pbi-quote-source'));assert(!details.includes('<unsafe>'));
 assert(!details.includes('<th>Largest gap</th>'));assert(!details.includes('<th>Timed / shared</th>'));
 const noTimes=api.pairwiseEvidenceHtml({...pair,evidence:[{...row,time_gap_seconds:null,max_abs_gap_seconds:null,timestamp_coverage:{matched:0,total:1}}]},'A','B');
 assert(noTimes.includes('colspan="4"'));assert(!noTimes.includes('Matched quote gap: B − A'));

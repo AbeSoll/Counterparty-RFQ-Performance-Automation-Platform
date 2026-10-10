@@ -431,6 +431,24 @@ def comparison(payload, tenor, band):
     )
 
 
+def _historical_premium_comparable(observations):
+    """Raw historical prices require one explicit strike pair, not just ATM width.
+
+    This is display eligibility for a single selected tenor, not a claim that
+    asynchronous historical prices are simultaneously executable.
+    """
+    pairs = set()
+    for row in observations:
+        if row.get('source') != 'Quoted' or _positive_decimal(row.get('premium')) is None:
+            continue
+        upper, lower = _decimal(row.get('upper')), _decimal(row.get('lower'))
+        if (upper is None or lower is None or upper <= lower or row.get('comparison_basis') == 'assumed'
+                or row.get('comparison_reason') in {'structure_mismatch', 'missing_strikes', 'assumed_terms'}):
+            return False
+        pairs.add((upper, lower))
+    return len(pairs) == 1
+
+
 def history(sessions, tenor, band):
     observations = []
     applicable = 0
@@ -450,8 +468,10 @@ def history(sessions, tenor, band):
         times = sorted(r['seconds'] for r in group if r['seconds'] is not None)
         deltas = [_decimal(r['raw_delta']) for r in matched]
         deltas_best = [_decimal(r['raw_delta_best']) for r in group if r.get('raw_delta_best') is not None]
-        mean_delta = _float(sum(deltas)/Decimal(len(deltas))) if deltas else None
-        mean_delta_best = _float(sum(deltas_best)/Decimal(len(deltas_best))) if deltas_best else None
+        mean_delta_decimal = sum(deltas)/Decimal(len(deltas)) if deltas else None
+        mean_best_decimal = sum(deltas_best)/Decimal(len(deltas_best)) if deltas_best else None
+        mean_delta = _float(mean_delta_decimal)
+        mean_delta_best = _float(mean_best_decimal)
         mean_premium_decimal = sum(quoted_premiums, Decimal('0')) / Decimal(len(quoted_premiums)) if quoted_premiums else None
         mean_premium = _float(mean_premium_decimal) if mean_premium_decimal is not None else None
         best_wins = sum(1 for r in group if r.get('is_best'))
@@ -461,14 +481,15 @@ def history(sessions, tenor, band):
         rows.append(dict(cp=cp, isda_category=combined_category(r['isda_category'] for r in group),
             delta=mean_delta,
             delta_bbg=mean_delta,
-            raw_delta=str(mean_delta) if mean_delta is not None else None,
-            raw_delta_bbg=str(mean_delta) if mean_delta is not None else None,
+            raw_delta=str(mean_delta_decimal) if mean_delta_decimal is not None else None,
+            raw_delta_bbg=str(mean_delta_decimal) if mean_delta_decimal is not None else None,
             delta_best=mean_delta_best,
-            raw_delta_best=str(mean_delta_best) if mean_delta_best is not None else None,
+            raw_delta_best=str(mean_best_decimal) if mean_best_decimal is not None else None,
             mean_premium=mean_premium,
             raw_mean_premium=str(mean_premium_decimal) if mean_premium_decimal is not None else None,
             premium_samples=len(quoted_premiums),
             best_wins=best_wins,
+            best_samples=len(deltas_best),
             samples=len(matched), responses=sum(r['source']=='Quoted' for r in group),
             median_seconds=median(times) if times else None,
             p90_seconds=times[max(0, (9*len(times)+9)//10-1)] if times else None,
@@ -480,6 +501,9 @@ def history(sessions, tenor, band):
     all_observed_cps = sorted(set(r['cp'] for r in observations))
     pairwise_info = _compute_pairwise_matrix(observations, all_observed_cps)
     return dict(rows=rows, observations=observations, rfqs=applicable,
+        premium_comparable=_historical_premium_comparable(observations),
+        premium_unavailable_reason=('Quoted premium requires one explicit strike pair across the selected RFQs; ATM strikes may change.'
+                                    if not _historical_premium_comparable(observations) else ''),
         scope={'mode': 'historical', 'tenor': tenor, 'band': band},
         method=_method('historical', 'equal_per_observation', 'one selected tenor and one protection width'),
         method_note='Equal weight per RFQ across comparable panel quotes.',
@@ -520,6 +544,7 @@ def history_combined(sessions, tenor_scope, band):
         requested_observations += len(structures) * len(cp_names)
         for cp in sorted(cp_names):
             matched = []
+            best_deltas = []
             quoted_premiums = []
             response_seen = False
             seconds = None
@@ -527,6 +552,8 @@ def history_combined(sessions, tenor_scope, band):
                 row = next((item for item in result['rows'] if item['cp'] == cp), None)
                 if not row:
                     continue
+                if row.get('raw_delta_best') is not None:
+                    best_deltas.append(_decimal(row['raw_delta_best']))
                 if row['source'] == 'Quoted':
                     response_seen = True
                     seconds = row.get('seconds') if row.get('seconds') is not None else seconds
@@ -544,6 +571,7 @@ def history_combined(sessions, tenor_scope, band):
                     status_counts['no_response'] += 1
             deltas = [_decimal(row['raw_delta']) for row in matched]
             rfq_delta = sum(deltas, Decimal('0')) / Decimal(len(deltas)) if deltas else None
+            rfq_best = sum(best_deltas, Decimal('0')) / Decimal(len(best_deltas)) if best_deltas else None
             rfq_premium = sum(quoted_premiums, Decimal('0')) / Decimal(len(quoted_premiums)) if quoted_premiums else None
             records.append({
                 'session_id': sid,
@@ -552,6 +580,8 @@ def history_combined(sessions, tenor_scope, band):
                 'isda_category': session_category(session, cp),
                 'delta': _float(rfq_delta),
                 'raw_delta': str(rfq_delta) if rfq_delta is not None else None,
+                'delta_best': _float(rfq_best),
+                'raw_delta_best': str(rfq_best) if rfq_best is not None else None,
                 'premium': _float(rfq_premium),
                 'raw_premium': str(rfq_premium) if rfq_premium is not None else None,
                 'source': 'Quoted' if quoted_premiums else 'Unavailable',
@@ -572,19 +602,25 @@ def history_combined(sessions, tenor_scope, band):
     for cp in sorted(all_cps):
         group = [record for record in records if record['cp'] == cp]
         rfq_values = [_decimal(record['raw_delta']) for record in group if record['raw_delta'] is not None]
+        rfq_best_values = [_decimal(record['raw_delta_best']) for record in group if record['raw_delta_best'] is not None]
         rfq_premiums = [_decimal(record['raw_premium']) for record in group if record['raw_premium'] is not None]
         matched_observations = sum(record['matched_count'] for record in group)
         requested_for_cp = sum(record['requested_count'] for record in group)
         times = sorted(record['seconds'] for record in group if record['seconds'] is not None)
         dist_bbg = _distribution_stats(rfq_values)
+        dist_best = _distribution_stats(rfq_best_values)
         dist_prem = _distribution_stats(rfq_premiums)
         rows.append({
             'cp': cp,
             'isda_category': combined_category(r['isda_category'] for r in group),
             'delta': _float(sum(rfq_values, Decimal('0')) / Decimal(len(rfq_values))) if rfq_values else None,
+            'raw_delta': str(sum(rfq_values, Decimal('0')) / Decimal(len(rfq_values))) if rfq_values else None,
+            'delta_best': _float(sum(rfq_best_values, Decimal('0')) / Decimal(len(rfq_best_values))) if rfq_best_values else None,
+            'raw_delta_best': str(sum(rfq_best_values, Decimal('0')) / Decimal(len(rfq_best_values))) if rfq_best_values else None,
             'mean_premium': _float(sum(rfq_premiums, Decimal('0')) / Decimal(len(rfq_premiums))) if rfq_premiums else None,
             'raw_mean_premium': str(sum(rfq_premiums, Decimal('0')) / Decimal(len(rfq_premiums))) if rfq_premiums else None,
             'samples': len(rfq_values),
+            'best_samples': len(rfq_best_values),
             'premium_samples': len(rfq_premiums),
             'responses': sum(1 for record in group if record['response']),
             'rfqs_with_response': sum(1 for record in group if record['response']),
@@ -595,6 +631,7 @@ def history_combined(sessions, tenor_scope, band):
             'p90_seconds': times[max(0, (9 * len(times) + 9) // 10 - 1)] if times else None,
             'distribution': dist_bbg,
             'distribution_bbg': dist_bbg,
+            'distribution_best': dist_best,
             'distribution_premium': dist_prem,
         })
     rows.sort(key=lambda row: (row['delta'] is None, row['delta'] if row['delta'] is not None else 0, row['cp']))
@@ -606,6 +643,8 @@ def history_combined(sessions, tenor_scope, band):
         'rows': rows,
         'observations': records,
         'rfqs': len(rfq_ids),
+        'premium_comparable': False,
+        'premium_unavailable_reason': 'Select a single tenor and explicit strike pair before viewing raw historical premiums.',
         'scope': {'mode': 'historical_combined', 'tenor_scope': tenor_scope, 'band': band},
         'method': _method('historical_combined', 'equal_per_rfq_after_equal_per_structure', f'{tenor_scope} structures and one protection width'),
         'method_note': 'Each RFQ contributes one equal-weight average across its comparable structures; the period average then weights each RFQ equally. Monthly and quarterly scopes are separate.',

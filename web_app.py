@@ -979,12 +979,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     if start > end:
                         raise ValueError('Start date must precede end date')
                     sessions = session_manager.repository.list_range(start.isoformat(), end.isoformat())
+                    excluded_type_count = sum(p.get('session', {}).get('structure_schema_version') == 2 for p in sessions.values())
                     sessions = {sid: p for sid, p in sessions.items() if p.get('session', {}).get('structure_schema_version') != 2}
                     originals = list(sessions.values())
                     sessions = {sid: project_payload(p, excluded) for sid, p in sessions.items()}
-                    if tenor in {'monthly', 'quarterly'}:
-                        return respond_scoped(history_combined(sessions, tenor, band), originals)
-                    return respond_scoped(history(sessions, tenor, band), originals)
+                    result = history_combined(sessions, tenor, band) if tenor in {'monthly', 'quarterly'} else history(sessions, tenor, band)
+                    result['history_scope'] = dict(rfq_type='standard_atm', excluded_other_type_sessions=excluded_type_count)
+                    return respond_scoped(result, originals)
                 except ValueError as exc:
                     return self._json_response({'error': str(exc)}, status=400)
             return respond_scoped(comparison(payload, tenor, band))

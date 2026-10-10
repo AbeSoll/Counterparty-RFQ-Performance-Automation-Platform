@@ -110,7 +110,8 @@ class TestAnalysisScopeHTTP(unittest.TestCase):
         for flexible in (False, True):
             with self.subTest(flexible=flexible):
                 stored = self.load(flexible)
-                urls = ['/api/summary', '/api/dashboard?scope=daily&tenor=Jan27&band=-5',
+                daily_query = urlencode({'structure_id': stored['session']['requested_structures'][0]['structure_id']}) if flexible else 'tenor=Jan27&band=-5'
+                urls = ['/api/summary', '/api/dashboard?scope=daily&' + daily_query,
                         '/api/dashboard?scope=package']
                 if not flexible:
                     urls += ['/api/monthly-summary?month=2026-08',

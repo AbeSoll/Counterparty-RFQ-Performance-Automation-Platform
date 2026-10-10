@@ -324,6 +324,30 @@ class TestFlexibleCumulativeHTTP(unittest.TestCase):
         self.assertIn("summary", data)
         self.assertIn("structure_choices", data)
 
+    def test_dashboard_rejects_missing_daily_structure_without_mutation(self):
+        before = self.manager.load_session(self.session['session_id'])
+        for query in ['structure_id=missing', 'tenor=Feb31&band=80/70', 'band=80/7']:
+            status, data = self.request('GET', '/api/dashboard?scope=daily&' + query)
+            self.assertEqual(status, 400)
+            self.assertIn('requested structure', data['error'])
+        self.assertEqual(self.manager.load_session(self.session['session_id']), before)
+
+    def test_dashboard_mixed_schema_history_is_explicit_and_isolated(self):
+        standard, standard_cps = legacy_example()
+        standard.update(session_id='20260922-01', date='2026-09-22')
+        self.manager.save_session(standard, standard_cps)
+        path = '/api/dashboard?scope=history&from=2026-09-01&to=2026-09-30'
+        status, data = self.request('GET', path)
+        self.assertEqual(status, 200)
+        self.assertEqual(data['history_scope'], {'rfq_type': 'flexible', 'excluded_other_type_sessions': 1})
+        self.assertEqual({r['session_id'] for r in data['observations']}, {self.session['session_id']})
+        web_app.current_session = SessionConfig.from_dict(standard)
+        web_app.approved_cps = standard_cps
+        status, data = self.request('GET', path + '&tenor=Jan27&band=-10')
+        self.assertEqual(status, 200)
+        self.assertEqual(data['history_scope'], {'rfq_type': 'standard_atm', 'excluded_other_type_sessions': 1})
+        self.assertEqual({r['session_id'] for r in data['observations']}, {standard['session_id']})
+
     def test_get_monthly_summary_http_with_structure_key(self):
         status, data = self.request("GET", "/api/monthly-summary?scope=monthly&month=2026-09")
         self.assertEqual(status, 200)

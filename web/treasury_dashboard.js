@@ -30,6 +30,23 @@
     return `${r > 0 ? '+' : ''}${num(r, digits)}`;
   };
   const minutes = v => v == null ? '—' : `${num(v/60,1)} min`;
+  // A missing comparison is not zero. Use the same eligibility in all views.
+  function metricValue(row, metric, aggregate = false) {
+    if (!row) return null;
+    const value = metric === 'premium'
+      ? (aggregate ? row.raw_mean_premium ?? row.mean_premium : row.raw_premium ?? row.premium)
+      : metric === 'best' ? row.raw_delta_best ?? row.delta_best : row.raw_delta ?? row.delta;
+    return value == null || String(value).trim() === '' || !Number.isFinite(Number(value)) ? null : Number(value);
+  }
+  function metricSamples(row, metric) {
+    return metric === 'premium' ? row.premium_samples ?? 0
+      : metric === 'best' ? row.best_samples ?? row.distribution_best?.n ?? 0 : row.samples ?? 0;
+  }
+  function deltaClass(value, metric) {
+    return metric === 'best'
+      ? (value <= 0.0001 ? 'pbi-delta--best-win' : value <= 0.02 ? 'pbi-delta--tight' : 'pbi-delta--worse')
+      : value < 0 ? 'pbi-delta--better' : 'pbi-delta--worse';
+  }
   const formatValuationTime = v => {
     if (!v || v === 'Active') return 'Active';
     const formatted = RFQDates.dateTime(v, '—');
@@ -98,6 +115,8 @@
         metric: p.get('metric') || 'bbg',
         tenor: p.get('tenor') || p.get('tenor_scope'),
         band: p.get('band') || p.get('width') || p.get('bands'),
+        structureId: p.get('structure_id'),
+        structureKey: p.get('structure_key'),
         from: p.get('from'),
         to: p.get('to'),
         rfq: p.get('rfq') || p.get('session'),
@@ -118,6 +137,14 @@
       const band = el('tdBand')?.value;
       if (tenor) url.searchParams.set('tenor', tenor);
       if (band) url.searchParams.set('band', band);
+      const flexible = currentSession?.structure_schema_version === 2 || Array.isArray(currentSession?.delivery_periods);
+      if (flexible) {
+        url.searchParams.delete('tenor'); url.searchParams.delete('band');
+        url.searchParams.delete('structure_id'); url.searchParams.delete('structure_key');
+        url.searchParams.set(view === 'history' ? 'structure_key' : 'structure_id', el(view === 'history' ? 'tdExactScope' : 'tdDailyStructure')?.value || '');
+      } else {
+        url.searchParams.delete('structure_id'); url.searchParams.delete('structure_key');
+      }
       if (view === 'history') {
         const fromVal = el('tdFrom')?.value;
         const toVal = el('tdTo')?.value;
@@ -324,13 +351,18 @@
             <label for="tdExactScope" class="pbi-slicer-label">Structure scope</label>
             <select id="tdExactScope" class="pbi-select"><option value="">All structures · performance only</option></select>
           </div>
-          <div class="pbi-slicer-field">
+          <div class="pbi-slicer-field" id="tdDailyStructureField" hidden>
+            <label for="tdDailyStructure" class="pbi-slicer-label">Structure</label>
+            <select id="tdDailyStructure" class="pbi-select" aria-label="Exact product, tenor, strikes and quantity"></select>
+          </div>
+          <div class="pbi-slicer-field" id="tdMetricField">
             <label class="pbi-slicer-label">Analysis Metric</label>
             <div class="pbi-metric-slicer" id="tdMetricSlicer">
               <button type="button" class="pbi-metric-btn is-active" data-metric="bbg" id="tdMetricBbg" title="Compare against Bloomberg benchmark (negative = below benchmark; indicative)">Δ vs BBG</button>
-              <button type="button" class="pbi-metric-btn" data-metric="best" id="tdMetricBest" title="Compare against lowest BBG-strike-matched quote in session">Δ vs Best</button>
-              <button type="button" class="pbi-metric-btn" data-metric="premium" id="tdMetricPremium" title="Show direct quoted premiums even when strikes are not comparable">Quoted Premium</button>
+              <button type="button" class="pbi-metric-btn" data-metric="best" id="tdMetricBest" title="Compare against the lowest eligible peer quote in the same RFQ">Δ vs Best</button>
+              <button type="button" class="pbi-metric-btn" data-metric="premium" id="tdMetricPremium" aria-describedby="tdMetricHint" title="Show quoted premiums; historical prices require comparable explicit structures">Quoted Premium</button>
             </div>
+            <span id="tdMetricHint" class="pbi-metric-hint" hidden></span>
           </div>
           <div class="pbi-slicer-field td-period" hidden>
             <label for="tdFrom" class="pbi-slicer-label">From</label>
@@ -415,7 +447,7 @@
       }
     });
 
-    ['tdScope','tdTenor','tdBand','tdFrom','tdTo','tdExactScope'].forEach(id=>el(id).addEventListener('change',()=> {
+    ['tdScope','tdTenor','tdBand','tdFrom','tdTo','tdExactScope','tdDailyStructure'].forEach(id=>el(id).addEventListener('change',()=> {
       if (['tdFrom','tdTo'].includes(id)) el('tdExactScope').value = '';
       window.TreasuryDashboard.render();
     }));
@@ -441,6 +473,19 @@
     el('tdMetricBbg')?.classList.toggle('is-active', activeMetric === 'bbg');
     el('tdMetricBest')?.classList.toggle('is-active', activeMetric === 'best');
     el('tdMetricPremium')?.classList.toggle('is-active', activeMetric === 'premium');
+    ['bbg', 'best', 'premium'].forEach(metric => el('tdMetric' + ({bbg:'Bbg',best:'Best',premium:'Premium'}[metric]))?.setAttribute('aria-pressed', String(activeMetric === metric)));
+  }
+
+  function updateMetricAvailability(data, view) {
+    const pairwise = view === 'history' && activeHistorySubView === 'pairwise';
+    el('tdMetricField').hidden = pairwise;
+    const reason = view === 'history' && data.premium_comparable !== true
+      ? data.premium_unavailable_reason || 'Select a comparable explicit structure to view historical premiums.' : '';
+    el('tdMetricPremium').disabled = Boolean(reason);
+    el('tdMetricPremium').title = reason || 'Direct quoted premiums in USD/bbl; indicative historical prices.';
+    el('tdMetricHint').textContent = reason;
+    el('tdMetricHint').hidden = !reason;
+    updateMetricUI();
   }
 
   function selectOptions(id, values, preferVal) {
@@ -458,11 +503,28 @@
   function configureScopeControls(session, view, preferTenor, preferBand) {
     const isV2 = session.structure_schema_version === 2 || Array.isArray(session.delivery_periods);
     const exactHistory = isV2 && view === 'history';
-    el('tdTenor').parentElement.hidden = exactHistory;
-    el('tdBand').parentElement.hidden = exactHistory;
+    el('tdTenor').parentElement.hidden = isV2;
+    el('tdBand').parentElement.hidden = isV2;
     el('tdExactScopeField').hidden = !exactHistory;
-    el('tdMetricPremium').disabled = exactHistory && !el('tdExactScope').value;
-    if (el('tdMetricPremium').disabled && activeMetric === 'premium') activeMetric = 'bbg';
+    el('tdDailyStructureField').hidden = !isV2 || view === 'history';
+    el('tdMetricField').hidden = view === 'history' && activeHistorySubView === 'pairwise';
+    if (isV2) {
+      const node = el('tdDailyStructure');
+      const previous = node.value;
+      const periods = Object.fromEntries((session.delivery_periods || []).map(p => [p.period_id, p]));
+      node.innerHTML = RFQStructureSorting.sortExactStructuresForDisplay(session.requested_structures, session.delivery_periods).map(s => {
+        const p = periods[s.period_id] || {};
+        const quantities = p.monthly_quantities_bbl || [];
+        const quantity = quantities.length && quantities.every(q => String(q) === String(quantities[0]))
+          ? `${Number(quantities[0]).toLocaleString('en-US')} bbl/month` : 'Varied / unknown quantity';
+        const schedule = RFQStructureSorting.isStandardPeriod(p) ? '' : ` · ${(p.delivery_months || []).join(', ')}`;
+        const label = `${p.label || s.period_id} · ${RFQStructureSorting.strikeLabel(s)} · ${quantity}${schedule}`;
+        const sameLabel = (session.requested_structures || []).filter(other => other.period_id === s.period_id && RFQStructureSorting.strikeLabel(other) === RFQStructureSorting.strikeLabel(s)).length > 1;
+        const terms = `${s.quote_basis || 'basis unknown'} · ${s.settlement_convention || 'settlement unknown'}`;
+        return `<option value="${esc(s.structure_id)}" title="${esc(label + ' · ' + terms)}">${esc(label + (sameLabel ? ' · ' + terms : ''))}</option>`;
+      }).join('');
+      if ([...node.options].some(o => o.value === previous)) node.value = previous;
+    }
     updateMetricUI();
     const tenors = isV2
       ? RFQStructureSorting.sortPeriodsForDisplay(session.delivery_periods).map(p => p.label || p.period_id)
@@ -506,6 +568,14 @@
     return [method.mode, method.weighting, method.eligibility, method.scope].filter(Boolean).join(' · ') || data?.method_note || 'Not available';
   }
 
+  function scopeCaption(data) {
+    if (data?.structure_schema_version === 2) {
+      return lastView === 'history' ? el('tdExactScope').selectedOptions[0]?.textContent || 'All structures · performance only'
+        : el('tdDailyStructure').selectedOptions[0]?.textContent || data.method?.scope || 'Exact structure';
+    }
+    return `${data?.scope?.tenor || data?.scope?.tenor_scope || el('tdTenor').value} · ${el('tdBand').selectedOptions[0]?.textContent || data?.scope?.band || ''}`;
+  }
+
   function renderMethodDetails(data) {
     const body=el('tdMethodBody');
     if(!body) return;
@@ -518,16 +588,16 @@
 
     body.innerHTML=`
       <div class="pbi-audit-banner ${hasAuditRecords ? 'is-verified' : ''}">
-        <strong>${hasAuditRecords ? '✅ Audit Governance Verified' : 'ℹ️ Standard RFQ Governance State'}</strong>
-        <p>Recorded panel engagement: <strong>${quality.official_response_rate != null ? Math.round(quality.official_response_rate * 100) + '%' : 'Unavailable'}</strong> (${quality.panel_participating ?? quality.direct_quotes} participating / ${quality.panel_invited ?? 'unknown'} invited).</p>
+        <strong>${hasAuditRecords ? 'Recorded panel governance' : 'RFQ data quality'}</strong>
+        <p>Recorded panel engagement: <strong>${quality.official_response_rate != null ? Math.round(quality.official_response_rate * 100) + '%' : 'Unavailable'}</strong> (${quality.panel_participating ?? 'unknown'} participating / ${quality.panel_invited ?? 'unknown'} invited).</p>
       </div>
       <div class="pbi-audit-grid">
         <div class="pbi-audit-item"><span>Calculation Version</span><strong>${esc(data?.calculation_version || method.calculation_version || '2026.09.07.1')}</strong></div>
         <div class="pbi-audit-item"><span>Eligibility Rule</span><strong>${esc(eligibility)}</strong></div>
         <div class="pbi-audit-item"><span>Weighting Basis</span><strong>${esc(method.weighting || 'Equal per RFQ')}</strong></div>
-        <div class="pbi-audit-item"><span>Explicit Declines (Pass)</span><strong>${quality.explicit_declines ?? 0} CPs</strong></div>
-        <div class="pbi-audit-item"><span>Uninvited / Excluded</span><strong>${quality.uninvited_counterparties ?? 0} CPs</strong></div>
-        <div class="pbi-audit-item"><span>Direct Approved Quotes</span><strong>${quality.matched_direct_quotes ?? quality.direct_quotes ?? 0} CPs</strong></div>
+        <div class="pbi-audit-item"><span>Explicit Declines (Pass)</span><strong>${quality.explicit_declines == null ? 'Not recorded' : quality.explicit_declines + ' CPs'}</strong></div>
+        <div class="pbi-audit-item"><span>Uninvited / Excluded</span><strong>${quality.uninvited_counterparties == null ? 'Not recorded' : quality.uninvited_counterparties + ' CPs'}</strong></div>
+        <div class="pbi-audit-item"><span>BBG-matched observations</span><strong>${quality.matched_observations ?? quality.matched_direct_quotes ?? 'Not recorded'}</strong></div>
       </div>
       <p class="pbi-audit-note">${esc(data?.method_note || methodText(data))}</p>
     `;
@@ -637,16 +707,19 @@
   }
 
   function daily(data) {
+    destroy();
+    updateMetricAvailability(data, 'daily');
     const outright = data.product === 'BRENT_APO_PUT';
-    const matched=data.rows.filter(r=>r.comparable);
+    const matched=data.rows.filter(r=>metricValue(r, 'bbg') !== null);
     const direct=data.rows.filter(r=>r.source==='Quoted');
-    const quoted=direct.filter(r=>Number.isFinite(Number(r.premium)) && Number(r.premium)>0);
+    const quoted=direct.filter(r=>metricValue(r, 'premium') !== null && (data.structure_schema_version === 2 ? metricValue(r, 'premium') >= 0 : metricValue(r, 'premium') > 0));
     const isPremiumMetric = activeMetric === 'premium';
     const isBestMetric = activeMetric === 'best';
-    const bestEligible = data.rows.filter(r => r.delta_best != null);
-    const plotted = isPremiumMetric ? quoted : isBestMetric ? (bestEligible.length ? bestEligible : matched) : matched;
+    const bestEligible = data.rows.filter(r => metricValue(r, 'best') !== null);
+    const plotted = isPremiumMetric ? quoted : isBestMetric ? bestEligible : matched;
     const bestWinner = data.best_premium != null ? data.rows.find(r => r.is_best) : null;
-    const best = matched.length ? matched.reduce((winner,row)=>Number(row.premium)<Number(winner.premium)?row:winner) : bestWinner;
+    const eligible = isBestMetric ? bestEligible : matched;
+    const best = eligible.length ? eligible.reduce((winner,row)=>Number(row.premium)<Number(winner.premium)?row:winner) : null;
     const lowestQuoted = quoted.length ? quoted.reduce((winner,row)=>Number(row.premium)<Number(winner.premium)?row:winner) : null;
     const spread = plotted.length > 1 ? Math.max(...plotted.map(r=>Number(r.premium))) - Math.min(...plotted.map(r=>Number(r.premium))) : null;
     const q = data.quality || {};
@@ -673,19 +746,19 @@
     const kpi2Theme = 'cyan';
 
     el('tdResults').innerHTML=`
-      ${printHeaderHtml(window.TreasuryDashboard.session, data, `RFQ Comparison · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
+      ${printHeaderHtml(window.TreasuryDashboard.session, data, `RFQ Comparison · ${scopeCaption(data)}`)}
 
       <!-- Power BI Uniform KPI Scorecards Row -->
-      ${!isPremiumMetric && !matched.length ? `<div class="deployment-warning" role="status"><span><strong>${quoted.length} direct premium${quoted.length===1?' was':'s were'} imported</strong>, but none are eligible for ${isBestMetric?'best-quote':'Bloomberg'} comparison.</span>${quoted.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
+      ${!isPremiumMetric && !plotted.length ? `<div class="deployment-warning" role="status"><span><strong>${quoted.length} direct premium${quoted.length===1?' was':'s were'} imported</strong>, but none are eligible for ${isBestMetric?'best-quote (needs matching peer quotes)':'Bloomberg (benchmark missing or terms unmatched)'} comparison.</span>${quoted.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
       <div class="pbi-kpi-row">
         ${isPremiumMetric
           ? card('Lowest Direct Premium', lowestQuoted?`${num(lowestQuoted.premium)} USD/bbl`:'Unavailable', lowestQuoted?`${lowestQuoted.cp} · comparison not implied`:'No direct premium imported', 'blue')
-          : card('Best Execution Premium', best?`${num(best.premium)} USD/bbl`:'Unavailable', best?`${best.cp} · Best Quote`:'No comparable quotes', 'emerald')}
+          : card('Lowest Comparable Premium', best?`${num(best.premium)} USD/bbl`:'Unavailable', best?`${best.cp} · Indicative quote`:'No eligible quotes', 'emerald')}
         ${card(kpi2Title, kpi2Val, kpi2Sub, kpi2Theme)}
         ${card(q.official_response_rate != null ? 'Recorded Panel Engagement' : 'Direct Quote Coverage', responseRateText, q.official_response_rate != null ? 'Quotes and explicit declines / known invitations' : 'Direct quotes / displayed panel; invitations incomplete', 'indigo')}
         ${isPremiumMetric
           ? card('Direct Premium Coverage', `${quoted.length} / ${q.panel_invited ?? data.rows.length}`, 'Imported direct prices / displayed panel', 'amber')
-          : card('Quote Spread Dispersion', spread==null?'Unavailable':`${num(spread)} USD/bbl`, `${matched.length} panel quotes`, 'amber')}
+          : card('Quote Spread Dispersion', spread==null?'Unavailable':`${num(spread)} USD/bbl`, `${plotted.length} eligible panel quotes`, 'amber')}
       </div>
 
       <!-- Power BI 2-Column Cockpit Layout: Left Stacked Visuals, Right Execution Matrix Table -->
@@ -800,15 +873,11 @@
       ${signoffHtml()}
     `;
 
-    const barData = isPremiumMetric
-      ? plotted.map(r => Number(r.premium))
-      : isBestMetric
-      ? plotted.map(r => r.delta_best)
-      : matched.map(r => r.delta);
+    const barData = plotted.map(r => metricValue(r, activeMetric));
     const barColors = plotted.map(r => cpColor(r.cp));
 
     chart('tdPrices','bar',plotted.map(r=>r.cp),[{label:isPremiumMetric?'Quoted Premium (USD/bbl)':isBestMetric?'Spread to Best (USD/bbl)':'Δ vs BBG (USD/bbl)',data:barData,backgroundColor:barColors,borderColor:barColors,borderWidth:1,borderRadius:3}],barOptions(activeMetric));
-    const points=plotted.filter(r=>r.seconds!=null).map(r=>({x:r.seconds/60,y:isPremiumMetric?Number(r.premium):isBestMetric?(r.delta_best??0):r.delta,cp:r.cp}));
+    const points=plotted.filter(r=>r.seconds!=null).map(r=>({x:r.seconds/60,y:metricValue(r, activeMetric),cp:r.cp}));
     chart('tdLatency','scatter',[],[{label:`Response minutes / ${metricColHeader}`,data:points,backgroundColor:points.map(p=>cpColor(p.cp)),pointRadius:5,pointHoverRadius:7}],{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.cp}: ${num(c.raw.x,1)} min · ${isPremiumMetric?num(c.raw.y):isBestMetric?'+'+num(c.raw.y):signed(c.raw.y)} USD/bbl`}}},scales:{x:{title:{display:true,text:'Response duration (minutes)', font:{size:11, weight:'600'}},beginAtZero:true},y:{title:{display:true,text:`${metricColHeader} (USD/bbl)`, font:{size:11, weight:'600'}}}}});
     if(!plotted.length) el('tdPrices').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">${isPremiumMetric?'No direct premiums were imported.':isBestMetric?'No quotes available for spread to best.':'No comparable quotes available.'}</p>`);
     if(!points.length) el('tdLatency').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">No ${isPremiumMetric||isBestMetric?'direct':'comparable'} quotes with valid response times.</p>`);
@@ -1189,7 +1258,7 @@
           <details class="pbi-pairwise-help"><summary>How to read</summary><div>
             <p>${esc(metric.note)}</p>
             <p>Compare only matching structures within the same RFQ. Price difference = A − B; negative means A is cheaper. A is the left CP; B is the top CP.</p>
-            <p>— means no overlap; the diagonal compares a CP with itself and is not evaluated. Click a populated cell or focus it and press Enter for prices, sample depth, timing and sources.</p>
+            <p>— means no overlap; the diagonal compares a CP with itself and is not evaluated. Click a populated cell or focus it and press Enter for prices, sample depth and timing.</p>
             <p>Indicative quotes are not simultaneous executable prices. Values display rounded prices; calculations keep full precision. Price differences within ±0.001 USD/bbl use a neutral colour. Small samples are descriptive evidence only.</p>
           </div></details>
         </div>
@@ -1214,12 +1283,9 @@
     const columns = hasTiming ? 5 : 4;
     const count = pair.matched_quote_count ?? (pair.structure_wins + pair.structure_losses + pair.structure_ties);
     const quoteValue = (cp, value) => {
-      const basis = value?.timestamp_basis === 'recorded_response_arrival_MYT' ? 'Saved response arrival; individual message time was not recorded.'
-        : value?.timestamp_basis?.replaceAll('_', ' ');
-      const metadata = [value?.review_method?.replaceAll('_', ' '), value?.source_lines?.length ? 'Source lines: ' + value.source_lines.join(', ') : null, basis].filter(Boolean);
       return `<div class="pbi-quote-cp"><strong>${esc(cp)}</strong><span class="pbi-quote-price">${value?.premium != null ? num(value.premium) + ' USD/bbl' : 'Price unavailable'}</span>
         ${value?.quoted_at ? `<span>RFQ.A: ${esc(RFQDates.dateTime(value.quoted_at))}</span>` : '<span class="pbi-evidence-unavailable">Quote time unavailable</span>'}
-        ${metadata.length ? `<details class="pbi-quote-source"><summary>Source &amp; time basis</summary>${metadata.map(item => `<span>${esc(item)}</span>`).join('')}</details>` : ''}</div>`;
+        </div>`;
     };
     const rows = evidence.map(r => {
       const structures = r.structure_labels || r.structure_keys || [];
@@ -1247,27 +1313,18 @@
   }
 
   function historical(data) {
+    updateMetricAvailability(data, 'history');
     destroy();
     let isBestMetric = activeMetric === 'best';
     let isPremiumMetric = activeMetric === 'premium';
-    if (isPremiumMetric && !data.premium_comparable) {
-      activeMetric = (data.rows && data.rows.some(r => r.delta != null)) ? 'bbg' : 'best';
-      isPremiumMetric = false;
-      isBestMetric = activeMetric === 'best';
-      updateMetricUI();
-    } else if (!isPremiumMetric && !isBestMetric && data.rows && data.rows.length && data.rows.every(r => r.delta == null) && data.rows.some(r => r.delta_best != null)) {
-      activeMetric = 'best';
-      isBestMetric = true;
-      updateMetricUI();
-    }
-    const quotedObservations=data.observations.filter(r=>r.source==='Quoted' && Number.isFinite(Number(r.premium)) && Number(r.premium)>0);
-    const observations=isPremiumMetric
-      ? quotedObservations
-      : data.observations.filter(r=>r.comparable || r.delta!=null);
-    const matched=isPremiumMetric
-      ? data.rows.filter(r=>r.mean_premium!=null)
-      : isBestMetric ? data.rows.filter(r=>r.delta_best!=null) : data.rows.filter(r=>r.delta!=null);
-    const sampleCount = r => isPremiumMetric ? (r.premium_samples ?? 0) : (r.samples ?? 0);
+    const quotedObservations=data.observations.filter(r=>r.source==='Quoted');
+    const premiumAllowed = !isPremiumMetric || data.premium_comparable === true;
+    const observations = premiumAllowed ? data.observations.filter(r=>metricValue(r, activeMetric) !== null) : [];
+    const matched = premiumAllowed ? data.rows.filter(r=>metricValue(r, activeMetric, true) !== null) : [];
+    const sampleCount = r => metricSamples(r, activeMetric);
+    const pairwiseView = activeHistorySubView === 'pairwise';
+    const matchedComparisons = Object.entries(data.pairwise || {}).reduce((total, [a, peers]) =>
+      total + Object.entries(peers).reduce((n, [b, pair]) => n + (a < b ? Number(pair.matched_quote_count || 0) : 0), 0), 0);
     const urlParams = readUrlParams();
     let activeCps = new Set(urlParams.cps && urlParams.cps.length ? urlParams.cps : matched.slice(0,4).map(r=>r.cp));
 
@@ -1290,7 +1347,7 @@
     const trendSub = isPremiumMetric ? 'Imported direct prices · CP colours remain stable across views' : isBestMetric ? 'Dashed line is Lowest comparable quote (0.00) · Multi-line indicator filter on right' : 'Dashed line is BBG (0.00) · Multi-line indicator filter on right';
     const baselineLabel = isPremiumMetric ? null : isBestMetric ? 'Lowest comparable quote baseline (0.00)' : 'Bloomberg reference (0.00)';
 
-    const sortedRows = isPremiumMetric
+    const sortedRows = !premiumAllowed ? [] : isPremiumMetric
       ? [...data.rows].sort((a,b) => (a.mean_premium ?? 999999) - (b.mean_premium ?? 999999))
       : isBestMetric
       ? [...data.rows].sort((a,b) => (a.delta_best ?? 999) - (b.delta_best ?? 999))
@@ -1330,7 +1387,7 @@
                   <th>Counterparty</th>
                   <th>Class</th>
                   <th>${metricColHeader}</th>
-                  <th>Quoted RFQs</th>
+                  <th title="RFQs eligible for the selected price metric / RFQs in scope">Eligible RFQs</th>
                   <th>Median response (min)</th>
                   <th>P90 response (min)</th>
                 </tr>
@@ -1467,7 +1524,7 @@
                     : '<span class="pbi-pill pbi-delta--tight" title="Sample size n < 5; rendered as strip plot to prevent misleading quartile interpretation">Strip Plot (n&lt;5)</span>';
                   const medPill = isPremiumMetric
                     ? `<span class="pbi-pill pbi-premium-value">${num(dist.median)}</span>`
-                    : `<span class="pbi-pill ${dist.median < 0 ? 'pbi-delta--better' : 'pbi-delta--worse'}">${signed(dist.median)}</span>`;
+                    : `<span class="pbi-pill ${deltaClass(dist.median, activeMetric)}">${signed(dist.median)}</span>`;
                   return `<tr data-cp="${esc(r.cp)}">
                     <th scope="row" class="pbi-cp-cell">${cpLabel(r.cp)}</th>
                     <td>${isdaBadge(r.cp, false, r.isda_category)}</td>
@@ -1521,17 +1578,18 @@ ${metricCardHtml}
     `;
 
     el('tdResults').innerHTML=`
-      ${printHeaderHtml(window.TreasuryDashboard.session, data, `Historical Performance · ${esc(el('tdTenor').value)} · ${esc(el('tdBand').selectedOptions[0]?.textContent)}`)}
+      ${printHeaderHtml(window.TreasuryDashboard.session, data, `Historical Performance · ${scopeCaption(data)}`)}
 
       <div class="pbi-kpi-row">
-        ${card('RFQs in Scope', data.rfqs, 'Selected tenor and width', 'cyan')}
-        ${isPremiumMetric
+        ${card('RFQs in Scope', data.rfqs, data.structure_schema_version === 2 ? 'Selected Flexible structure scope' : 'Selected Standard / ATM tenor and width', 'cyan')}
+        ${pairwiseView ? card('Pairwise structure comparisons', matchedComparisons.toLocaleString('en-US'), 'Each CP pair counted once per shared structure per RFQ. Not quote or trade count.', 'blue') : isPremiumMetric
           ? card('Direct Premium Observations', observations.length, 'Imported direct prices', 'blue')
           : card('Compared Observations', observations.length, 'Valid panel quotes', 'blue')}
-        ${card(isPremiumMetric?'Quoted Counterparties':'Compared Counterparties', matched.length, 'At least 1 observation', 'indigo')}
+        ${card(isPremiumMetric?'Quoted Counterparties':'Compared Counterparties', pairwiseView ? activeCpsList.length : matched.length, pairwiseView ? 'CPs with approved prices; overlap may differ' : 'At least 1 eligible observation', 'indigo')}
         ${card('Historical averaging', 'Equal per RFQ', 'Each eligible RFQ counts once per CP', 'amber')}
       </div>
-      ${!observations.length ? `<div class="deployment-warning" role="status"><span>${!isPremiumMetric&&quotedObservations.length?`<strong>${quotedObservations.length} direct premiums are available</strong>, but none are eligible for this comparison.`:isPremiumMetric?'No direct premium observations are available in this date range and structure.':'No eligible price observations are available.'}</span>${!isPremiumMetric&&quotedObservations.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
+      ${!pairwiseView && !observations.length ? `<div class="deployment-warning" role="status"><span>${!isPremiumMetric&&quotedObservations.length?`<strong>${quotedObservations.length} quoted CP/RFQ records are available</strong>, but none are eligible for ${isBestMetric ? 'peer' : 'Bloomberg'} comparison.`:isPremiumMetric?esc(data.premium_unavailable_reason || 'No direct premium observations are available in this date range and structure.'):'No eligible price observations are available.'}</span>${!isPremiumMetric&&quotedObservations.length&&data.premium_comparable?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
+      <p class="pbi-method-note">${data.structure_schema_version === 2 ? 'Flexible' : 'Standard / ATM'} RFQs only.${data.history_scope?.excluded_other_type_sessions ? ` ${data.history_scope.excluded_other_type_sessions} RFQ(s) of the other type excluded.` : ''}${pairwiseView ? ' Direct CP price comparisons; independent of BBG / Best reference.' : ''}</p>
 
       ${data.rfqs < 5 ? '<p class="pbi-method-note">Limited history: fewer than five RFQs. Percentages describe these observations only.</p>' : ''}
 
@@ -1608,11 +1666,7 @@ ${metricCardHtml}
       return;
     }
 
-    const barData = isPremiumMetric
-      ? sortedMatched.map(r => r.mean_premium)
-      : isBestMetric
-      ? sortedMatched.map(r => r.delta_best)
-      : sortedMatched.map(r => r.delta);
+    const barData = sortedMatched.map(r => metricValue(r, activeMetric, true));
     const barColors = sortedMatched.map(r => cpColor(r.cp));
 
     chart('tdPrices','bar',sortedMatched.map(r=>`${r.cp} (n=${sampleCount(r)})`),[{label:metricColHeader,data:barData,backgroundColor:barColors,borderColor:barColors,borderWidth:1,borderRadius:3}],barOptions(activeMetric));
@@ -1713,11 +1767,7 @@ ${metricCardHtml}
           data: sessionIds.map(sid => {
             const row = observations.find(r => r.cp === cp && r.session_id === sid);
             if (!row) return null;
-            return isPremiumMetric
-              ? Number(row.raw_premium ?? row.premium)
-              : isBestMetric
-              ? (row.raw_delta_best != null ? Number(row.raw_delta_best) : Number(row.delta_best))
-              : Number(row.raw_delta ?? row.delta);
+            return metricValue(row, activeMetric);
           }),
           borderColor: col,
           backgroundColor: col,
@@ -1750,7 +1800,7 @@ ${metricCardHtml}
                 if (!items.length) return '';
                 const idx = items[0].dataIndex;
                 const m = sessionMeta[idx];
-                return m ? `${m.formatted} · RFQ ${m.sid}` : items[0].label;
+                return m ? `${m.formatted} · RFQ ${RFQDates.sessionId(m.sid)}` : items[0].label;
               },
               label: (context) => {
                 const val = context.parsed.y;
@@ -1857,11 +1907,17 @@ ${metricCardHtml}
 
       if(session.session_id!==this.sessionId) {
         el('tdExactScope').value = '';
+        el('tdDailyStructure').value = '';
         this.sessionId=session.session_id;
         const initialView = (!initialParamsApplied && urlParams.view && ['daily','history'].includes(urlParams.view)) ? urlParams.view : el('tdScope').value;
         if (!initialParamsApplied && urlParams.view && ['daily','history'].includes(urlParams.view)) el('tdScope').value = urlParams.view;
         const validTenor = (!initialParamsApplied && urlParams.tenor && (session.tenors || []).includes(urlParams.tenor)) ? urlParams.tenor : ((session.tenors || [])[0] || null);
         configureScopeControls(session, initialView, validTenor, !initialParamsApplied ? urlParams.band : null);
+        if (!initialParamsApplied && urlParams.structureId && [...el('tdDailyStructure').options].some(o => o.value === urlParams.structureId)) el('tdDailyStructure').value = urlParams.structureId;
+        if (!initialParamsApplied && urlParams.structureKey) {
+          el('tdExactScope').innerHTML = `<option value="${esc(urlParams.structureKey)}">Selected structure</option>`;
+          el('tdExactScope').value = urlParams.structureKey;
+        }
         el('tdFrom').value = (!initialParamsApplied && urlParams.from) ? urlParams.from : ((session.date || new Date().toISOString().slice(0,7)).slice(0,7)+'-01');
         el('tdTo').value = (!initialParamsApplied && urlParams.to) ? urlParams.to : (session.date || new Date().toISOString().slice(0,10));
         if (!initialParamsApplied && urlParams.metric && ['bbg', 'best', 'premium'].includes(urlParams.metric)) {
@@ -1885,12 +1941,17 @@ ${metricCardHtml}
       el('tdContext').textContent = contextText;
 
       const params=new URLSearchParams({scope:history?'history':'daily',tenor:el('tdTenor').value,band:el('tdBand').value,from:el('tdFrom').value,to:el('tdTo').value});
-      const exactHistory = history && session.structure_schema_version === 2;
+      const isFlexible = session.structure_schema_version === 2 || Array.isArray(session.delivery_periods);
+      const exactHistory = history && isFlexible;
       if (exactHistory) {
         params.delete('tenor'); params.delete('band');
         params.set('structure_key', el('tdExactScope').value);
         el('tdContext').textContent = `${formatDate(el('tdFrom').value)} to ${formatDate(el('tdTo').value)} · ${el('tdExactScope').selectedOptions[0]?.textContent || 'All structures · performance only'}`;
+      } else if (isFlexible) {
+        params.delete('tenor'); params.delete('band');
+        params.set('structure_id', el('tdDailyStructure').value);
       }
+      el('tdContext').textContent = `${isFlexible ? 'Flexible' : 'Standard / ATM'} · ${el('tdContext').textContent}`;
 
       try {
         const path = '/api/dashboard?'+params;

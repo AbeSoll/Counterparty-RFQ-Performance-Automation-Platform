@@ -589,11 +589,14 @@ def flexible_dashboard_metrics(
                 target_structure = s
                 target_period = period_map.get(s.period_id)
                 break
+        if target_structure is None:
+            raise ValueError('No requested structure matches structure_id; choose an available structure.')
 
     if not target_structure:
         tenor_q = _param("tenor").lower()
         band_q = _param("band").lower()
         if tenor_q or band_q:
+            matches = []
             for s in structures:
                 p = period_map.get(s.period_id)
                 p_label = p.label.lower() if p else ""
@@ -602,11 +605,14 @@ def flexible_dashboard_metrics(
                 width_pos = (decimal_text(s.width) or '').lower()
 
                 tenor_match = not tenor_q or (tenor_q in (p_label, s.period_id.lower()))
-                band_match = not band_q or (band_q in pair_str or band_q in (width_str, width_pos))
+                band_match = not band_q or (band_q.replace(' ', '') == pair_str.replace(' ', '') or band_q in (width_str, width_pos))
                 if tenor_match and band_match:
-                    target_structure = s
-                    target_period = p
-                    break
+                    matches.append((s, p))
+            if not matches:
+                raise ValueError('No requested structure matches this tenor and product / strikes.')
+            if len(matches) > 1:
+                raise ValueError('The requested structure is ambiguous; select its exact structure_id (including quantity and terms).')
+            target_structure, target_period = matches[0]
 
     if not target_structure and structures:
         target_structure = structures[0]
@@ -624,11 +630,12 @@ def flexible_dashboard_metrics(
         cand = candidate_map.get(cp_name)
         if cand:
             is_best = bool(cand.get("is_best"))
+            sole_quote = bool(cand.get("is_sole_quote"))
             arrival = cand.get("quoted_at")
             secs = response_seconds(session.get("rfq_t"), arrival, session.get("date")) if arrival else None
             rows.append({
                 "cp": cp_name,
-                "comparable": True,
+                "comparable": cand.get("delta_vs_bbg") is not None,
                 "source": "Quoted",
                 "premium": float(cand["effective_net"]),
                 "raw_premium": cand["effective_net"],
@@ -645,11 +652,12 @@ def flexible_dashboard_metrics(
                 "raw_delta": cand.get("delta_vs_bbg"),
                 "delta_bbg": cand.get("delta_vs_bbg_num"),
                 "raw_delta_bbg": cand.get("delta_vs_bbg"),
-                "delta_best": cand.get("delta_vs_best_num"),
-                "raw_delta_best": cand.get("delta_vs_best"),
+                "delta_best": None if sole_quote else cand.get("delta_vs_best_num"),
+                "raw_delta_best": None if sole_quote else cand.get("delta_vs_best"),
                 "is_best": is_best,
+                "is_sole_quote": sole_quote,
                 "isda_category": session_category(session, cp_name),
-                "status": f"Rank #{cand['rank']}" + (" (Best)" if is_best else ""),
+                "status": 'Sole quote; no peer comparison' if sole_quote else f"Rank #{cand['rank']}" + (" (Best)" if is_best else ""),
                 "comparison_reason": "direct_exact_strike",
                 "disposition": "quoted",
                 "arrival": arrival,
@@ -680,9 +688,9 @@ def flexible_dashboard_metrics(
                 "seconds": None,
             })
 
-    # Sort rows: comparable first by premium ascending, then unavailable alphabetically
+    # Quoted prices remain visible even without a Bloomberg benchmark.
     rows.sort(key=lambda r: (
-        not r["comparable"],
+        r["source"] != 'Quoted',
         float(r["premium"]) if r["premium"] is not None else float("inf"),
         r["cp"],
     ))
@@ -735,18 +743,18 @@ def flexible_dashboard_metrics(
         },
         "quality": {
             "rows": len(rows),
-            "matched_direct_quotes": comp.get("quoted_count", 0),
+            "matched_direct_quotes": sum(r['comparable'] for r in rows),
             "direct_quotes": comp.get("quoted_count", 0),
             "priced_direct_quotes": comp.get("quoted_count", 0),
             "calculated_quotes": sum(1 for item in comp.get("leaderboard", []) if item.get("net_basis") == "derived_from_legs"),
-            "unmatched_direct_quotes": 0,
+            "unmatched_direct_quotes": sum(r['source'] == 'Quoted' and not r['comparable'] for r in rows),
             "explicit_declines": 0,
             "uninvited_counterparties": 0,
             "no_approved_response": len(rows) - comp.get("quoted_count", 0),
             "panel_invited": len(rows),
             "panel_participating": comp.get("quoted_count", 0),
             "official_response_rate": round(comp.get("quoted_count", 0) / len(rows), 3) if len(rows) > 0 else 0.0,
-            "excluded_from_comparison": len(rows) - comp.get("quoted_count", 0),
+            "excluded_from_comparison": len(rows) - sum(r['comparable'] for r in rows),
         },
         "structures": [
             {

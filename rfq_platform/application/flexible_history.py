@@ -280,8 +280,11 @@ def flexible_history(sessions, *, structure_key='', excluded_cps=()):
     pairwise = _compute_pairwise_matrix(pair_records, [r['cp'] for r in rows], exact_labels, exact_details)
     observations = [{k: v for k, v in r.items() if k != 'insight_score'} for r in records]
     return dict(structure_schema_version=2, calculation_version=VERSION, rows=rows, observations=observations,
+        history_scope=dict(rfq_type='flexible', excluded_other_type_sessions=sum(p.get('session', {}).get('structure_schema_version') != 2 for p in sessions.values())),
         rfqs=len(session_rows), structure_choices=choices, selected_structure_key=structure_key,
         premium_comparable=any(c['key'] == structure_key and c['cross_session_comparable'] for c in choices), method_note=NOTE,
+        premium_unavailable_reason=('Select one structure with matching delivery schedules, quantities and confirmed terms across RFQs.'
+                                    if not any(c['key'] == structure_key and c['cross_session_comparable'] for c in choices) else ''),
         scope=dict(mode='flexible_history', structure_key=structure_key),
         method=dict(mode='flexible_history', weighting='equal_per_rfq_after_equal_per_structure',
                     eligibility='approved_exact_structure_quotes; pairwise common structures within RFQ', scope=structure_key or 'performance_only'),
