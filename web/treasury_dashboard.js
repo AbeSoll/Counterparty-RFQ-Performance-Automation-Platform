@@ -1144,10 +1144,10 @@
   }
 
   const pairMetrics = {
-    winrate: {title: 'Cheaper Win Rate', unit: '%', note: 'Session wins ÷ (wins + losses + ties) × 100. One outcome per shared RFQ; ties remain in the denominator.'},
-    count: {title: 'Matched Quote Count', unit: 'RFQ × structure observations', note: 'Common exact structures counted once per shared RFQ. Not messages, not both counterparties’ combined quote count.'},
-    median: {title: 'Median Price Difference', unit: 'USD/bbl', note: 'Median of RFQ mean differences (A − B). Negative means row A is cheaper. Each eligible RFQ contributes once.'},
-    mean: {title: 'Mean Price Difference', unit: 'USD/bbl', note: 'Average of RFQ mean differences (A − B). Negative means row A is cheaper. Equal weight per eligible RFQ, regardless of basket size.'}
+    winrate: {title: 'Cheaper Win Rate', unit: '%', hint: 'Higher % / blue = row CP cheaper more often.', note: 'Session wins ÷ (wins + losses + ties) × 100. One outcome per shared RFQ; ties remain in the denominator.'},
+    count: {title: 'Matched Quote Count', unit: 'RFQ × structure observations', hint: 'Darker blue = more matched quotes, not cheaper prices.', note: 'Common exact structures counted once per shared RFQ. Not messages, not both counterparties’ combined quote count.'},
+    median: {title: 'Median Price Difference', unit: 'USD/bbl', hint: 'Negative / blue = row CP cheaper. Positive / red = more expensive.', note: 'Median of RFQ mean differences (A − B). Each eligible RFQ contributes once.'},
+    mean: {title: 'Mean Price Difference', unit: 'USD/bbl', hint: 'Negative / blue = row CP cheaper. Positive / red = more expensive.', note: 'Average of RFQ mean differences (A − B). Equal weight per eligible RFQ, regardless of basket size.'}
   };
   function pairMetricValue(pair, mode) {
     if (!pair?.shared_sessions) return null;
@@ -1178,11 +1178,20 @@
     const early = cols.some(a => cols.some(b => a !== b && pairwise[a]?.[b]?.shared_sessions > 0 && pairwise[a][b].shared_sessions < 5));
     return `<div class="pbi-win-legend" aria-label="${esc(metric.title)} colour scale">
       <div class="pbi-win-legend-main"><div class="pbi-win-legend-title-wrap">
-        <strong>${esc(metric.title)} · ${esc(metric.unit)}</strong><span class="pbi-win-legend-sub">${esc(metric.note)}</span>
+        <strong>${esc(metric.title)} · ${esc(metric.unit)}</strong>
       </div><div class="pbi-win-scale-wrap"><div class="pbi-win-gradient ${mode === 'count' ? 'pbi-count-gradient' : mode === 'winrate' ? '' : 'pbi-price-difference-gradient'}" aria-hidden="true"></div>
         <div class="pbi-win-ticks">${ticks.map(t => `<span>${esc(t)}</span>`).join('')}</div></div></div>
-      <div class="pbi-win-legend-meta"><span>Row = A; column = B. Price difference = A − B: negative / blue means A cheaper; positive / red means A dearer. Exact common structures within the same RFQ only. Indicative quotes may arrive at different times; not simultaneous executable prices.</span>
-      <span>${early ? 'Early sample: some pairs have fewer than 5 shared RFQs. Descriptive evidence only. ' : ''}Activate a cell for sample depth, prices, timing and sources. — = no overlap; diagonal = not compared. Price display is rounded; calculations are not.</span></div>
+      <div class="pbi-pairwise-guide"><p>Read across: left CP (A) vs top CP (B). ${esc(metric.hint)}</p>
+        <div class="pbi-pairwise-notes"><span>Indicative prices · Quote times may differ · Select a cell for details</span>
+          ${early ? '<span class="pbi-badge pbi-pairwise-early" title="Some pairs have fewer than 5 shared RFQs. Descriptive evidence only.">Early sample (&lt;5 RFQs)</span>' : ''}
+          <details class="pbi-pairwise-help"><summary>How to read</summary><div>
+            <p>${esc(metric.note)}</p>
+            <p>Compare only matching structures within the same RFQ. Price difference = A − B; negative means A is cheaper. A is the left CP; B is the top CP.</p>
+            <p>— means no overlap; the diagonal compares a CP with itself and is not evaluated. Click a populated cell or focus it and press Enter for prices, sample depth, timing and sources.</p>
+            <p>Indicative quotes are not simultaneous executable prices. Values display rounded prices; calculations keep full precision. Price differences within ±0.001 USD/bbl use a neutral colour. Small samples are descriptive evidence only.</p>
+          </div></details>
+        </div>
+      </div>
     </div><div class="pbi-table-wrap pbi-pairwise-wrap" tabindex="0" role="region" aria-label="Scrollable pairwise matrix">
       <table class="pbi-pairwise-table"><thead><tr><th class="pbi-th-sticky" scope="col">Row (A) ↓ / Col (B) →</th>${cols.map(cp => `<th scope="col">${cpLabel(cp)}</th>`).join('')}</tr></thead><tbody>
       ${cols.map(a => `<tr><th class="pbi-th-sticky" scope="row">${cpLabel(a)}</th>${cols.map(b => {
@@ -1442,9 +1451,7 @@
     const activeCpsList = panelCps; // Server already applied the master counterparty scope.
 
     const metric = pairMetrics[activePairwiseMode] || pairMetrics.winrate;
-    const metricCardHtml = `<article class="pbi-card pbi-matrix-card"><div class="pbi-visual-header"><div>
-      <h3 class="pbi-visual-title">Head-to-Head · ${esc(metric.title)}</h3>
-      <span class="pbi-visual-sub">${esc(metric.note)}</span></div><span class="pbi-badge">Same RFQ · Exact structures</span></div>
+    const metricCardHtml = `<article class="pbi-card pbi-matrix-card" aria-label="${esc(metric.title)}">
       ${pairwiseTableHtml(data.pairwise, activeCpsList)}</article>`;
 
     const pairwiseViewHtml = `

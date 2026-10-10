@@ -6679,6 +6679,17 @@ button[disabled][title*="Viewer Mode"] {
   border-radius: 3px;
   font-size: 11px;
 }
+.pbi-pairwise-guide { padding-top: 8px; border-top: 1px solid var(--border-subtle); font-size: 12px; line-height: 1.5; }
+.pbi-pairwise-guide > p { margin: 0 0 4px; color: var(--text-primary); }
+.pbi-pairwise-notes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--text-secondary); font-size: 11.5px; }
+.pbi-pairwise-early { white-space: normal; }
+.pbi-pairwise-help { min-width: 0; }
+.pbi-pairwise-help summary { cursor: pointer; color: var(--text-primary); padding: 4px; border-radius: 4px; }
+.pbi-pairwise-help summary:hover { text-decoration: underline; }
+.pbi-pairwise-help summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pbi-pairwise-help[open] { flex-basis: 100%; }
+.pbi-pairwise-help > div { padding: 4px 8px; border-left: 2px solid var(--border-subtle); }
+.pbi-pairwise-help p { margin: 4px 0 8px; overflow-wrap: anywhere; }
 
 .pbi-pairwise-table td.pbi-win-heat {
   background: var(--win-bg) !important;

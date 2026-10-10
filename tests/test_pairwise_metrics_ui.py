@@ -27,12 +27,23 @@ for(const [mode,label,text] of [['winrate','Cheaper Win Rate','33.3%'],['count',
  assert(html.includes('Early sample'));assert(html.includes('not simultaneous executable prices'));
  assert(html.includes('pbi-cell--empty'));assert(!html.includes('>0%</span>'));
  assert(html.includes('Not compared: same counterparty'));
- assert(html.includes('Price difference = A − B: negative / blue means A cheaper; positive / red means A dearer'));
+ assert(html.includes('Read across: left CP (A) vs top CP (B).'));
+ assert(html.includes('<details class="pbi-pairwise-help"><summary>How to read</summary>'));
+ assert(!html.includes('<details class="pbi-pairwise-help" open'));
+ assert(!html.includes('pbi-win-legend-sub'));
+ const guide=html.slice(html.indexOf('pbi-pairwise-guide'),html.indexOf('<details class="pbi-pairwise-help"'));
+ assert(!guide.includes('Session wins ÷'));assert(!guide.includes('RFQ mean differences'));
  if(mode==='median' || mode==='mean') {
+   assert(guide.includes('Negative / blue = row CP cheaper. Positive / red = more expensive.'));
    assert(html.includes('pbi-price-difference-gradient'));
    assert(html.includes(' · A cheaper'));assert(html.includes(' · A dearer'));
+ } else if(mode==='winrate') {
+   assert(guide.includes('Higher % / blue = row CP cheaper more often.'));
+ } else {
+   assert(guide.includes('Darker blue = more matched quotes, not cheaper prices.'));
  }
 }
+assert(!source.includes('Head-to-Head · ${esc(metric.title)}'));
 assert.equal(api.pairMetricValue(null,'count'),null);
 assert.equal(api.pairMetricValue(pair,'count'),12);
 assert.equal(api.pairMetricColour(0,'count',12),api.pairMetricColour(0,'mean',1));
