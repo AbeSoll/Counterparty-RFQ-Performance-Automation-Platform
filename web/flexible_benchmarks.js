@@ -47,6 +47,7 @@ window.RFQFlexibleBenchmarks = (() => {
     return match && Number(match[1]) < 24 ? `${match[1].padStart(2, '0')}:${match[2]}:${match[3]}` : raw;
   };
   let root, options, contextKey, preview = null, version = 0, busy = false, run = null;
+  let pollTimer = null, pollInFlight = false;
   let periods = new Map(), saved = new Map();
 
   const statusCellHTML = (structureId, label, isSaved, source) => {
@@ -66,7 +67,7 @@ window.RFQFlexibleBenchmarks = (() => {
   };
 
   async function deleteBenchmark(structureId, label) {
-    if (options.readOnly || busy) return;
+    if (options.readOnly || busy || run?.active) return;
     const isSaved = saved.has(structureId);
     const row = root.querySelector(`.flex-review-table tbody tr[data-id="${structureId}"]`);
     const structLabel = label || structureId;
@@ -178,7 +179,9 @@ window.RFQFlexibleBenchmarks = (() => {
     if (countEl) countEl.textContent = `${count} ready / ${total} requested${total > 100 ? ' · capture limit: 100 structures' : ''}`;
 
     const saveBtn = root.querySelector('[data-save]');
-    if (saveBtn) saveBtn.disabled = options.readOnly || busy || !hasInput;
+    if (saveBtn) saveBtn.disabled = options.readOnly || busy || !!run?.active || !hasInput;
+    const restoreBtn = root.querySelector('[data-restore]');
+    if (restoreBtn) restoreBtn.disabled = options.readOnly || busy || !!run?.active;
 
     const runBtn = root.querySelector('[data-run]');
     if (runBtn) runBtn.disabled = options.readOnly || busy || !total || total > 100 || !!run?.active || !root.querySelector('[data-ready]')?.checked;
@@ -194,7 +197,7 @@ window.RFQFlexibleBenchmarks = (() => {
     if (reviewBtn) { reviewBtn.hidden = !preview; reviewBtn.disabled = busy; }
 
     root.querySelectorAll('.btn-icon-delete').forEach(btn => {
-      btn.disabled = options.readOnly || busy;
+      btn.disabled = options.readOnly || busy || !!run?.active;
     });
     RFQBloombergCapturePanel.mount(root.querySelector('.bbg-capture-panel'))?.refresh();
   }
@@ -288,6 +291,7 @@ window.RFQFlexibleBenchmarks = (() => {
   }
 
   async function save() {
+    if (options.readOnly || busy || run?.active) return;
     const ctx = {...options.context};
     const incomplete = rows().filter(r => {
       const values = rowValues(r);
@@ -346,7 +350,7 @@ window.RFQFlexibleBenchmarks = (() => {
   }
 
   async function start() {
-    if (!root.querySelector('[data-ready]')?.checked || run?.active) return;
+    if (options.readOnly || busy || !root.querySelector('[data-ready]')?.checked || run?.active) return;
     const ctx = {...options.context}, startVersion = version;
     busy = true; counts();
     try {
@@ -362,9 +366,16 @@ window.RFQFlexibleBenchmarks = (() => {
   }
 
   async function poll() {
+    if (!run || pollInFlight) return;
+    const captureRun = run;
+    pollInFlight = true;
     try {
       const {capture} = await request('/api/bbg-capture', undefined, true);
-      if (capture.run_id !== run.run_id) throw Error('Capture changed or server restarted. No values saved.');
+      if (run !== captureRun) return;
+      if (capture.run_id !== run.run_id) {
+        run.active = false;
+        throw Error('Capture changed or server restarted. No values saved.');
+      }
       run.active = ['countdown','running','stopping'].includes(capture.state);
       const progress = root.querySelector('[data-capture-progress]');
       if (progress) {
@@ -375,15 +386,25 @@ window.RFQFlexibleBenchmarks = (() => {
       message(`${capture.completed || 0}/${capture.total || 0} · ${capture.state} · ${capture.message || ''}`);
       counts();
       if (run.active) {
-        setTimeout(poll, 1000);
         return;
       }
       if (capture.state === 'completed') {
+        if (!same(run.ctx)) {
+          message('Capture finished for a previous RFQ. No values applied to this RFQ.');
+          return;
+        }
         const data = await request('/api/bbg-capture/preview', {...run.ctx, run_id:run.run_id}, true);
         applyPreview(data, run.ctx, run.startVersion);
       }
     } catch (e) {
-      message(e.message + ' If the bot is still moving, press Esc.');
+      message(e.message + (run?.active ? ' Retrying status. Stop capture or press Esc if needed.' : ' No values saved.'));
+    } finally {
+      pollInFlight = false;
+      counts();
+      if (run === captureRun && run.active) {
+        clearTimeout(pollTimer);
+        pollTimer = setTimeout(() => { pollTimer = null; poll(); }, 1000);
+      }
     }
   }
 
@@ -408,15 +429,15 @@ window.RFQFlexibleBenchmarks = (() => {
     const distinctPairs = [...new Set((structures || []).map(s => strikeLabel(s)))];
 
     root.innerHTML = `
-      <section class="flex-quote-review flex-benchmark-review bbg-panel-wrapper" aria-label="Exact-strike Bloomberg benchmarks">
+      <section class="flex-quote-review flex-benchmark-review bbg-panel-wrapper bbg-benchmark-page" aria-label="Exact-strike Bloomberg benchmarks">
         <!-- ═══ Title & Top Controls ═══ -->
-        <div class="card-header" style="padding-bottom:12px; margin-bottom:16px; border-bottom:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
+        <div class="card-header bbg-benchmark-header">
           <div>
             <div class="card-title" style="display:flex; align-items:center; gap:8px;">
               <span>📈 Bloomberg OVML Market Benchmark Entry</span>
             </div>
             <div class="card-subtitle">
-              Exact structures · Capture or enter values, review and save.
+              Capture or enter benchmark values, review and save.
             </div>
           </div>
           <div class="card-actions" style="display:flex; align-items:center; gap:12px;">
@@ -433,15 +454,15 @@ window.RFQFlexibleBenchmarks = (() => {
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="font-size:12px; font-weight:600; color:var(--text-primary);">Status:</span>
             <span data-status style="font-size:12px; color:var(--text-secondary);" role="status" aria-live="polite">
-              Enter or capture values. Valuation time is MYT; a next-morning clock uses the day after an evening RFQ blast.
+              Enter or capture values. Review prices and source valuation time (MYT) before saving.
             </span>
           </div>
           <span data-count class="font-mono text-muted" style="font-size:11.5px;" role="status"></span>
         </div>
 
         <!-- ═══ Table Toolbar & Filters ═══ -->
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:12px;">
-          <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+        <div class="bbg-benchmark-toolbar">
+          <div class="bbg-benchmark-filters">
             <label style="font-size:12px; color:var(--text-secondary); display:flex; align-items:center; gap:6px; margin:0;">
               Tenor:
               <select class="input-field" data-filter-tenor style="padding:4px 8px; font-size:12px;">
@@ -458,14 +479,14 @@ window.RFQFlexibleBenchmarks = (() => {
             </label>
             <span data-filter-count class="text-muted font-mono" style="font-size:11.5px;"></span>
           </div>
-          <div style="display:flex; align-items:center; gap:8px;">
-            <span style="font-size:11.5px; color:var(--text-muted);">Blank rows remain unsaved.</span>
+          <div class="bbg-benchmark-toolbar-actions">
+            <span>Blank rows remain unsaved.</span>
             <button class="btn btn-secondary btn-sm" type="button" data-restore>Restore saved values</button>
           </div>
         </div>
 
         <!-- ═══ Table ═══ -->
-        <div class="matrix-table-wrap flex-review-table" tabindex="0" aria-label="Exact benchmark values" style="margin-bottom:18px;">
+        <div class="matrix-table-wrap flex-review-table bbg-benchmark-table" tabindex="0" role="region" aria-label="Exact benchmark values">
           <table class="perf-summary-table" style="width:100%;">
             <thead>
               <tr>
@@ -657,7 +678,7 @@ window.RFQFlexibleBenchmarks = (() => {
 
     const restoreBtn = root.querySelector('[data-restore]');
     if (restoreBtn) {
-      restoreBtn.onclick = () => { contextKey = null; mount(root, options); };
+      restoreBtn.onclick = () => { if (!busy && !run?.active) { contextKey = null; mount(root, options); } };
     }
     const dlBtn = root.querySelector('[data-download]');
     if (dlBtn) dlBtn.onclick = download;
@@ -676,6 +697,7 @@ window.RFQFlexibleBenchmarks = (() => {
         try {
           await request('/api/bbg-capture/stop', {run_id:run?.run_id}, true);
           message('Stopping. No values saved.');
+          if (!pollTimer && !pollInFlight) poll();
         } catch(e) {
           message(e.message + ' Press Esc to stop on the desktop.');
         }

@@ -118,6 +118,14 @@ def normalize_tenor(raw: str) -> Optional[str]:
         abbr  = _MONTH_ABBR[m.group(2).lower()]
         return f"{abbr}{year}"
 
+    # Preserve the legacy H1/H2 canonical form for both half-year spellings.
+    m = re.fullmatch(r"([12])h\s*[-'\s]?\s*(\d{2}|\d{4})", s)
+    if m:
+        return f"H{m.group(1)}{m.group(2)[-2:]}"
+    m = re.fullmatch(r"cal\s*[-'\s]?\s*(\d{2}|\d{4})", s)
+    if m:
+        return f"Cal{m.group(1)[-2:]}"
+
     # 6. Half-year: H1-27, H227, h1'28 -----------------------------------------------
     m = re.match(r"h\s*([12])\s*[-'\s]?\s*(\d{2})\b", s)
     if m:

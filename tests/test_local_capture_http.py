@@ -58,3 +58,23 @@ class LocalCaptureHTTPTests(TestBloombergScreenAutomationHTTP):
         self.runner.result['revision_tokens']['expected_row_version'] += 1
         status, _ = self.capture('preview', {**self.context(), 'run_id': 'r1'})
         self.assertEqual(status, 409)
+
+    def test_actual_atm_adapter_result_stages_all_rows_without_saving(self):
+        import tempfile
+        from pathlib import Path
+        import bbg_ovml_bot as bot
+        from test_bbg_ovml_bot import FakeController, coordinates
+        before = self.manager.load_session(web_app.current_session.session_id)
+        status, data = self.capture('start', {**self.context(), 'desktop_confirmed': True})
+        self.assertEqual(status, 202, data)
+        controller = FakeController({(7, 7): '2.123456', (8, 8): '87.036', (9, 9): '17:30:00'})
+        with tempfile.TemporaryDirectory() as temporary:
+            self.runner.result = bot.execute_job(self.runner.job, job_path=Path(temporary)/'job.json',
+                coords=coordinates(), controller=controller, output_root=Path(temporary)/'out')
+            self.assertEqual(self.runner.result['status'], 'completed')
+            status, preview = self.capture('preview', {**self.context(), 'run_id': 'r1'})
+        self.assertEqual(status, 200, preview)
+        self.assertTrue(preview['complete'])
+        self.assertEqual(set(preview['benchmarks']), {'Jan27|-5', 'Feb27|-10'})
+        self.assertEqual(self.manager.load_session(web_app.current_session.session_id), before)
+        self.assertNotIn((11, 11), controller.clicked)

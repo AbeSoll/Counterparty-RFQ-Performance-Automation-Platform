@@ -122,7 +122,7 @@ COORD_LABELS = {**SETUP_COORD_LABELS, **CAPTURE_COORD_LABELS, **SAVE_COORD_LABEL
 
 _SHOULD_STOP = False
 _JOB_ID = re.compile(r"^bbg-screen-[0-9a-f]{32}$")
-_STRUCTURE_KEY = re.compile(r"^[A-Za-z0-9_.:|+\-]{1,100}$")
+_STRUCTURE_KEY = re.compile(r"^[A-Za-z0-9_.:|+\-'’]{1,100}$")
 _TOKEN = re.compile(r"^[A-Za-z0-9_-]{20,128}$")
 _DATE_VALUE = re.compile(r"^(?:\d{6}|\d{8}|\d{2}/\d{2}/(?:\d{2}|\d{4}))$")
 
@@ -399,12 +399,29 @@ def _finite_number(value: Any, name: str, *, positive: bool = False) -> Optional
 
 
 def tenor_to_screen_inputs(tenor: str) -> tuple[str, int, str]:
-    """Convert MMMYY or QnYY to start date, striplet count, and end date."""
-    compact = re.sub(r"[\s_-]", "", tenor).title()
+    """Convert standard delivery tenors to monthly strip inputs."""
+    compact = re.sub(r"[\s_'’\-]", "", tenor).title()
     month_names = {calendar.month_abbr[number].casefold(): number for number in range(1, 13)}
     month_match = re.fullmatch(r"([A-Za-z]{3})(\d{2}|\d{4})", compact)
     quarter_match = re.fullmatch(r"Q([1-4])(\d{2}|\d{4})", compact, re.IGNORECASE)
-    if month_match:
+    half_match = re.fullmatch(r"(?:H([12])|([12])H)(\d{2}|\d{4})", compact, re.IGNORECASE)
+    calendar_match = re.fullmatch(r"Cal(\d{2}|\d{4})", compact, re.IGNORECASE)
+    month_match = re.fullmatch(r"([A-Za-z]{3})(\d{2}|\d{4})", compact)
+    if quarter_match:
+        quarter, year_text = int(quarter_match.group(1)), quarter_match.group(2)
+        year = 2000 + int(year_text) if len(year_text) == 2 else int(year_text)
+        start_month, end_month = 1 + ((quarter - 1) * 3), quarter * 3
+        period_count = 3
+    elif half_match:
+        half, year_text = int(half_match.group(1) or half_match.group(2)), half_match.group(3)
+        year = 2000 + int(year_text) if len(year_text) == 2 else int(year_text)
+        start_month, end_month = (1, 6) if half == 1 else (7, 12)
+        period_count = 6
+    elif calendar_match:
+        year_text = calendar_match.group(1)
+        year = 2000 + int(year_text) if len(year_text) == 2 else int(year_text)
+        start_month, end_month, period_count = 1, 12, 12
+    elif month_match:
         month = month_names.get(month_match.group(1).casefold())
         year_text = month_match.group(2)
         if month is None:
@@ -412,14 +429,9 @@ def tenor_to_screen_inputs(tenor: str) -> tuple[str, int, str]:
         year = 2000 + int(year_text) if len(year_text) == 2 else int(year_text)
         start_month, end_month = month, month
         period_count = 1
-    elif quarter_match:
-        quarter, year_text = int(quarter_match.group(1)), quarter_match.group(2)
-        year = 2000 + int(year_text) if len(year_text) == 2 else int(year_text)
-        start_month, end_month = 1 + ((quarter - 1) * 3), quarter * 3
-        period_count = 3
     else:
         raise JobValidationError(
-            f"Unsupported tenor '{tenor}'. Screen jobs require MMMYY or QnYY, for example Jan27 or Q127."
+            f"Unsupported tenor '{tenor}'. Use a month, quarter, half-year or Cal, for example Jan27, Q127, H127 or Cal27."
         )
     if not 2000 <= year <= 2099:
         raise JobValidationError(f"Unsupported tenor year in '{tenor}'")
@@ -468,6 +480,21 @@ def tenor_sort_key(tenor: object) -> tuple:
         yr = int(quarter.group(2))
         yr = 2000 + yr if yr < 100 else yr
         return (0, yr, 1, int(quarter.group(1)), value.lower())
+
+    half = re.match(r"^(?:([12])H|H([12]))(?:[\s'’\-]*(\d{2}|\d{4}))?$", value, re.IGNORECASE)
+    if half:
+        h_num = int(half.group(1) or half.group(2))
+        raw_yr = half.group(3)
+        yr = int(raw_yr) if raw_yr else 0
+        yr = 2000 + yr if (yr and yr < 100) else yr
+        return (0, yr, 2, h_num, value.lower())
+
+    cal = re.match(r"^(?:Cal|FY)(?:[\s'’\-]*(\d{2}|\d{4}))?$", value, re.IGNORECASE)
+    if cal:
+        raw_yr = cal.group(1)
+        yr = int(raw_yr) if raw_yr else 0
+        yr = 2000 + yr if (yr and yr < 100) else yr
+        return (0, yr, 3, 0, value.lower())
 
     return (1, 999999, 0, 0, value.lower())
 
@@ -732,7 +759,16 @@ def _atomic_write_json(path: Path, payload: Mapping[str, Any]) -> None:
             json.dumps(payload, indent=2, ensure_ascii=False, allow_nan=False) + "\n",
             encoding="utf-8",
         )
-        os.replace(temporary, path)
+        # Windows scanners can briefly hold the previous result between rows.
+        # Keep atomic replacement and propagate persistent access failures.
+        for attempt in range(5):
+            try:
+                os.replace(temporary, path)
+                break
+            except PermissionError:
+                if os.name != 'nt' or attempt == 4:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
     finally:
         try:
             temporary.unlink()

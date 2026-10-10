@@ -17,6 +17,20 @@
   const sameContext = (left, right) => Boolean(left && right && left.session_id &&
     ['session_id', 'expected_revision_id', 'expected_row_version'].every(key => left[key] === right[key]));
   const valueText = value => (value == null || value === 'undefined') ? '' : String(value);
+  const priceDisplay = value => {
+    const text = valueText(value).trim();
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text))
+      ? Number(text).toFixed(2) : text;
+  };
+  const priceInputValue = input => input?.value === input?.dataset.displayValue
+    ? input.dataset.exactValue : input?.value ?? '';
+  const setPriceInput = (input, value) => {
+    const text = valueText(value);
+    input.dataset.exactValue = text;
+    input.dataset.displayValue = priceDisplay(text);
+    input.value = input.dataset.displayValue;
+    input.title = text ? `Full precision: ${text}. Focus to edit.` : '';
+  };
   const number = value => {
     const text = valueText(value).replace(/%/g, '').trim();
     if (!text) return null;
@@ -118,5 +132,5 @@
     return benchmarks;
   }
 
-  return Object.freeze({ requiredNumericFields, optionalNumericFields, numericFields, fields, clone, context, sameContext, valueText, validTimestamp, editedRow, isIdentifierPreview, canApply, applyPreview, serialize });
+  return Object.freeze({ requiredNumericFields, optionalNumericFields, numericFields, fields, clone, context, sameContext, valueText, priceDisplay, priceInputValue, setPriceInput, validTimestamp, editedRow, isIdentifierPreview, canApply, applyPreview, serialize });
 });

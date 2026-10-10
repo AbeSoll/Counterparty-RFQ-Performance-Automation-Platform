@@ -842,6 +842,31 @@ async function init() {
   });
 
   // Presets (Tenor & Band)
+  const atmPresets = $('#atmTenorPresets');
+  if (atmPresets) {
+    const year = $('#atmPresetYear');
+    year.value = Number(String(state.session.date || new Date().getFullYear()).slice(0, 4)) + 1;
+    let group;
+    ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Q1','Q2','Q3','Q4','1H','2H','Cal'].forEach(token => {
+      if (token === 'Jan' || token === 'Q1') {
+        group = document.createElement('div'); group.className = 'preset-group';
+        const label = document.createElement('span'); label.className = 'preset-label';
+        label.textContent = token === 'Jan' ? 'Months:' : 'Presets:';
+        group.append(label); atmPresets.append(group);
+      }
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'btn-preset'; button.textContent = token;
+      button.addEventListener('click', () => {
+        try {
+          const period = window.RFQTenorPresets.exactPeriod(token, year.value);
+          const atmToken = token === '1H' ? 'H1' : token === '2H' ? 'H2' : token;
+          newTenorInput.value = atmToken + period.label.slice(-2);
+          handleAddTenor();
+        } catch (error) { showToast(error.message, 'error'); }
+      });
+      group.append(button);
+    });
+  }
   $$('.btn-preset').forEach(btn => {
     btn.addEventListener('click', () => {
       if (btn.dataset.preset) applyTenorPreset(btn.dataset.preset);
@@ -1042,6 +1067,7 @@ async function init() {
   $('#applyBbgPreviewBtn')?.addEventListener('click', handleApplyBbgPreview);
   $('#dismissBbgPreviewBtn')?.addEventListener('click', () => { bbgPreview = null; renderBbgPreview(); });
   $('#discardBbgDraftBtn')?.addEventListener('click', () => {
+    if (bbgSaveInFlight || localBbgStarting || localBbgPolling) return;
     bbgDraft = null;
     bbgPreview = null;
     bbgRequestSerial++;
@@ -2253,6 +2279,7 @@ function openSessionModal() {
   if (resetSessionBtn) resetSessionBtn.style.display = creating ? 'none' : '';
   if (deleteSessionBtn) deleteSessionBtn.style.display = creating ? 'none' : '';
   sessionDate.value = state.session.date || new Date().toISOString().slice(0, 10);
+  if ($('#atmPresetYear')) $('#atmPresetYear').value = Number(sessionDate.value.slice(0, 4)) + 1;
   sessionDate.disabled = !creating;
   sessionDate.title = creating ? '' : 'RFQ date is immutable after creation; create a new RFQ for another date.';
   sessionCommodity.value = state.session.commodity || 'Brent (CO1)';
@@ -3087,7 +3114,8 @@ function captureBbgDraft() {
       const input = tr.querySelector(`[data-field="${field}"]`);
       values[field] = field === 'timestamp' && input?.dataset.userEdited !== 'true'
         ? (bbgDraft.rows[tr.dataset.key]?.timestamp ?? '')
-        : (input?.value ?? bbgDraft.rows[tr.dataset.key]?.[field] ?? '');
+        : (field === 'premium' && input ? BloombergReview.priceInputValue(input)
+          : input?.value ?? bbgDraft.rows[tr.dataset.key]?.[field] ?? '');
     });
     bbgDraft.rows[tr.dataset.key] = BloombergReview.editedRow(bbgDraft.baseline[tr.dataset.key], values);
     const item = bbgDraft.rows[tr.dataset.key];
@@ -3105,6 +3133,17 @@ function captureBbgDraft() {
   }
   const status = $('#bbgDraftStatus');
   if (status) status.textContent = 'Unsaved benchmark draft. Review all values, then save.';
+  updateBbgReadyCount();
+}
+
+function updateBbgReadyCount() {
+  const rows = [...bbgTableBody.querySelectorAll('tr')];
+  const ready = rows.filter(tr => {
+    const row = bbgDraft?.rows[tr.dataset.key] || {};
+    return BloombergReview.valueText(row.premium).trim() && BloombergReview.validTimestamp(row.timestamp);
+  }).length;
+  const count = $('#bbgReadyCount');
+  if (count) count.textContent = `${ready} ready / ${rows.length} requested`;
 }
 
 function bbgRowStatus(item, isSaved = false) {
@@ -3189,6 +3228,11 @@ function renderBbgTable() {
       input.disabled = bbgSaveInFlight;
       input.addEventListener('input', () => {
         input.dataset.userEdited = 'true';
+        if (input.dataset.field === 'premium') {
+          delete input.dataset.exactValue;
+          delete input.dataset.displayValue;
+          input.title = '';
+        }
         if (['atm_strike', 'lower_strike', 'swap_ref'].includes(input.dataset.field)) {
           // These helpers are only for deliberate manual input, never API response application.
           syncLinkedBbgFields(t, input.dataset.field, input.value, b, input);
@@ -3196,6 +3240,10 @@ function renderBbgTable() {
         captureBbgDraft();
       });
     });
+    const premiumInput = tr.querySelector('[data-field="premium"]');
+    BloombergReview.setPriceInput(premiumInput, saved.premium);
+    premiumInput.addEventListener('focus', () => { premiumInput.value = BloombergReview.priceInputValue(premiumInput); });
+    premiumInput.addEventListener('blur', () => { BloombergReview.setPriceInput(premiumInput, BloombergReview.priceInputValue(premiumInput)); });
     const tsInput = tr.querySelector('[data-field="timestamp"]');
     tsInput.addEventListener('blur', () => {
       if (tsInput.dataset.userEdited !== 'true') return;
@@ -3222,13 +3270,15 @@ function renderBbgTable() {
     });
     bbgTableBody.appendChild(tr);
   }
+  window.RFQAtmTableFilters?.mount(bbgTableBody);
   bbgBadge.textContent = `${filledCount}/${pairs.length}`;
   bbgBadge.style.color = filledCount === pairs.length ? 'var(--green)' : 'var(--text-muted)';
   const status = $('#bbgDraftStatus');
   if (status) status.textContent = draft.preview_id
     ? 'Reviewed values applied to draft. Save Benchmark will create a revision.'
-    : 'Review benchmark values before saving. Valuation time is entered explicitly.';
-  if (saveBbgBtn) saveBbgBtn.disabled = bbgSaveInFlight;
+    : 'Enter or capture values. Review prices and source valuation time (MYT) before saving.';
+  updateBbgReadyCount();
+  if (saveBbgBtn) saveBbgBtn.disabled = bbgSaveInFlight || localBbgStarting || Boolean(localBbgPolling);
   renderBbgPreview();
 }
 
@@ -3237,7 +3287,7 @@ async function handleSaveBbgBenchmarks() {
     showToast('This RFQ is in multi-structure planning mode. Bloomberg benchmark saving for exact-strike structures is pending Phase 4.', 'warning');
     return;
   }
-  if (bbgSaveInFlight) return;
+  if (bbgSaveInFlight || localBbgStarting || localBbgPolling) return;
   if (!bbgDraft || !BloombergReview.sameContext(bbgDraft.context, bbgCurrentContext())) {
     showToast('The RFQ changed. Reload the benchmark table before saving.', 'error');
     return;
@@ -3402,6 +3452,11 @@ async function handleDownloadBbgAutomationJob() {
 
 function setBbgMethodBusy(key, value) {
   window.RFQBloombergCapturePanel?.mount($('#bbgCapturePanel'))?.setBusy(key, value);
+  if (key === 'capture') {
+    if (saveBbgBtn) saveBbgBtn.disabled = value || bbgSaveInFlight;
+    const restore = $('#discardBbgDraftBtn');
+    if (restore) restore.disabled = value || bbgSaveInFlight;
+  }
 }
 
 async function handleImportBbgAutomationResult(event) {
@@ -3470,6 +3525,7 @@ async function handleImportBbgAutomationResult(event) {
 let localBbgRun = null;
 let localBbgPolling = null;
 let localBbgStarting = false;
+let localBbgPollInFlight = false;
 
 function initLocalBloombergCapture() {
   const consent = $('#bbgDesktopConfirmed');
@@ -3502,7 +3558,11 @@ function initLocalBloombergCapture() {
     try {
       const stopped = await localCaptureRequest('/stop', { run_id: localBbgRun.run_id });
       paintLocalCapture(stopped);
-      if (!['countdown', 'running', 'stopping'].includes(stopped.state)) setBbgMethodBusy('capture', false);
+      if (!['countdown', 'running', 'stopping'].includes(stopped.state)) {
+        clearTimeout(localBbgPolling);
+        localBbgPolling = null;
+        setBbgMethodBusy('capture', false);
+      } else if (!localBbgPolling && !localBbgPollInFlight) pollLocalCapture();
     }
     catch (error) { $('#bbgLocalCaptureStatus').textContent = error.message + ' Press Esc on the Bloomberg desktop to stop.'; }
   });
@@ -3534,23 +3594,30 @@ function paintLocalCapture(run) {
 }
 
 async function pollLocalCapture() {
+  if (!localBbgRun || localBbgPollInFlight) return;
+  localBbgPollInFlight = true;
   localBbgPolling = true;
+  let active = true;
   try {
     const data = await localCaptureRequest('');
     const run = data.capture;
-    if (run.run_id !== localBbgRun?.run_id) throw new Error('Capture changed or the server restarted. Existing benchmarks are unchanged.');
-    paintLocalCapture(run);
-    if (['countdown', 'running', 'stopping'].includes(run.state)) {
-      localBbgPolling = setTimeout(pollLocalCapture, 1000);
-      return;
+    if (run.run_id !== localBbgRun?.run_id) {
+      active = false;
+      throw new Error('Capture changed or the server restarted. Existing benchmarks are unchanged.');
     }
+    paintLocalCapture(run);
+    active = ['countdown', 'running', 'stopping'].includes(run.state);
+    if (active) return;
     localBbgPolling = null;
     if (run.state === 'completed') await reviewLocalCapture();
     setBbgMethodBusy('capture', false);
   } catch (error) {
-    localBbgPolling = null;
-    $('#bbgLocalCaptureStatus').textContent = error.message + ' If the bot is still moving, press Esc.';
-    $('#stopBbgCaptureBtn').disabled = false;
+    $('#bbgLocalCaptureStatus').textContent = error.message + (active ? ' Retrying status. Stop capture or press Esc if needed.' : ' No values saved.');
+    $('#stopBbgCaptureBtn').disabled = !active;
+  } finally {
+    localBbgPollInFlight = false;
+    localBbgPolling = active ? setTimeout(pollLocalCapture, 1000) : null;
+    if (!active) setBbgMethodBusy('capture', false);
   }
 }
 
@@ -4064,6 +4131,7 @@ function renderParseResults(data) {
     `;
     quoteTableBody.appendChild(row);
   });
+  window.RFQAtmTableFilters?.mount(quoteTableBody);
 
   // Attach Edit Listeners
   quoteTableBody.querySelectorAll('.editable').forEach(input => {

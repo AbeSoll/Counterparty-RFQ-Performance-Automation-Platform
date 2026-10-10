@@ -122,6 +122,19 @@ class JobValidationTests(unittest.TestCase):
         self.assertEqual(bot.tenor_to_screen_inputs("Jan27"), ("010127", 1, "013127"))
         self.assertEqual(bot.tenor_to_screen_inputs("Q127"), ("010127", 3, "033127"))
 
+    def test_half_year_and_calendar_aliases_use_complete_monthly_strips(self):
+        cases = {
+            "H127": ("010127", 6, "063027"),
+            "1H'27": ("010127", 6, "063027"),
+            "H22028": ("070128", 6, "123128"),
+            "2H-28": ("070128", 6, "123128"),
+            "CAL'27": ("010127", 12, "123127"),
+        }
+        for tenor, expected in cases.items():
+            with self.subTest(tenor=tenor):
+                self.assertEqual(bot.tenor_to_screen_inputs(tenor), expected)
+                self.assertEqual(bot.validate_job(job_payload(tenor=tenor))["structures"][0]["strip_period_count"], expected[1])
+
     def test_unknown_tenor_and_inconsistent_width_are_rejected(self):
         with self.assertRaisesRegex(bot.JobValidationError, "Unsupported tenor"):
             bot.validate_job(job_payload(tenor="Summer27"))
@@ -232,6 +245,19 @@ class JobValidationTests(unittest.TestCase):
 
 
 class JobExecutionTests(unittest.TestCase):
+    def test_half_year_and_cal_capture_set_count_before_deriving_atm(self):
+        for tenor, date_start, count in [("H127", "010127", "6"), ("H227", "070127", "6"), ("Cal27", "010127", "12")]:
+            with self.subTest(tenor=tenor), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                controller = FakeController({(7, 7): "2.123456", (8, 8): "87.036", (9, 9): "17:30:00"})
+                result = bot.execute_job(job_payload(tenor=tenor), job_path=root / "job.json",
+                                         coords=coordinates(), controller=controller, output_root=root / "out")
+                self.assertEqual(result["status"], "completed", result)
+                self.assertEqual(controller.actions[:2], [("type", (1, 1), date_start), ("type", (5, 5), count)])
+                self.assertEqual(result["rows"][0]["upper_strike"], 87.036)
+                self.assertAlmostEqual(result["rows"][0]["lower_strike"], 77.036)
+                self.assertNotIn((11, 11), controller.clicked)
+
     def test_live_run_preflights_coordinates_before_installing_hotkey(self):
         payload = job_payload()
         coords = coordinates()
@@ -557,6 +583,38 @@ class JobExecutionTests(unittest.TestCase):
         self.assertEqual(row["status"], "error")
         self.assertEqual(controller.screenshots, [])
         self.assertIsNone(row["premium"])
+
+
+class AtomicResultWriteTests(unittest.TestCase):
+    def test_transient_windows_lock_retries_atomic_replace(self):
+        real_replace = os.replace
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "result.json"
+            path.write_text('{"status":"running"}', encoding="utf-8")
+            attempts = []
+            def replace(source, target):
+                attempts.append(target)
+                if len(attempts) < 3:
+                    raise PermissionError("Transient scanner lock")
+                real_replace(source, target)
+            with patch.object(bot.os, 'name', 'nt'), patch.object(bot.os, 'replace', side_effect=replace), patch.object(bot.time, 'sleep') as sleep:
+                bot._atomic_write_json(path, {"status": "completed"})
+                self.assertEqual(sleep.call_count, 2)
+            self.assertEqual(len(attempts), 3)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["status"], "completed")
+            self.assertFalse(list(path.parent.glob("*.tmp")))
+
+    def test_persistent_lock_preserves_previous_result_and_reports_failure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary) / "result.json"
+            previous = '{"status":"running"}'
+            path.write_text(previous, encoding="utf-8")
+            with patch.object(bot.os, 'name', 'nt'), patch.object(bot.os, 'replace', side_effect=PermissionError("Persistent lock")) as replace, patch.object(bot.time, 'sleep'):
+                with self.assertRaisesRegex(PermissionError, "Persistent lock"):
+                    bot._atomic_write_json(path, {"status": "completed"})
+                self.assertEqual(replace.call_count, 5)
+            self.assertEqual(path.read_text(encoding="utf-8"), previous)
+            self.assertFalse(list(path.parent.glob("*.tmp")))
 
 
 class ClipboardFreshnessTests(unittest.TestCase):

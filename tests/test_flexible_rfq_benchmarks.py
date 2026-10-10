@@ -194,6 +194,30 @@ class TestExactBenchmarkHTTP(unittest.TestCase):
         self.assertTrue(len(raw) > 1000)
         conn.close()
 
+    def test_local_cursor_start_capture_preview_for_all_exact_structures(self):
+        from test_local_capture_http import FakeRunner
+        runner = FakeRunner()
+        def capture(action, body):
+            return self.request('/api/bbg-capture/' + action, json.dumps(body),
+                {'Content-Type': 'application/json', 'X-RFQ-Capture': '1'})
+        before = self.stored()
+        with patch.object(web_app, 'get_local_capture_runner', return_value=runner):
+            status, started = capture('start', dict(self.context(), desktop_confirmed=True))
+            self.assertEqual(status, 202, started)
+            self.assertEqual(len(runner.job['structures']), 16)
+            self.assertFalse(runner.job['save_deal'])
+            runner.result = captured_result(runner.job, self.temp.name)
+            self.assertEqual(runner.result['status'], 'completed')
+            status, preview = capture('preview', dict(self.context(), run_id='r1'))
+            self.assertEqual(status, 200, preview)
+            self.assertTrue(preview['complete'])
+            self.assertEqual(preview['structure_schema_version'], 2)
+            self.assertEqual(len(preview['benchmarks']), 16)
+            self.assertEqual(before, self.stored())
+            runner.result['status'] = 'partial'
+            self.assertEqual(capture('preview', dict(self.context(), run_id='r1'))[0], 422)
+            self.assertEqual(before, self.stored())
+
     def test_manual_partial_merge_no_inferred_legs_and_invalid_atomic(self):
         rows=[]
         for s in self.session['requested_structures'][:2]:

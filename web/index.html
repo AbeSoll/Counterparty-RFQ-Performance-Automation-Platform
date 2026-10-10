@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=20261010disclosure1">
+    <link rel="stylesheet" href="styles.css?v=20261010bbg2">
 </head>
 
 <body class="rfq-app">
@@ -242,13 +242,8 @@
             </div>
 
             <!-- Quick Presets -->
-            <div class="preset-group">
-              <span class="preset-label">Presets:</span>
-              <button class="btn-preset" data-preset="q1">Q1</button>
-              <button class="btn-preset" data-preset="q2">Q2</button>
-              <button class="btn-preset" data-preset="q3">Q3</button>
-              <button class="btn-preset" data-preset="q4">Q4</button>
-            </div>
+            <label>Year for presets <input id="atmPresetYear" class="input-field" type="number" min="2000" max="2099" step="1"></label>
+            <div id="atmTenorPresets" aria-label="Month, quarter, half-year and calendar-year presets"></div>
 
             <!-- Active Tenor Tags -->
             <div class="tenor-tags-container" id="tenorTags">
@@ -644,10 +639,11 @@
     <div class="tab-pane" id="bbgTab">
       <div id="planningBbgBanner" class="planning-mode-banner" style="display:none;"></div>
       <div id="planningBbgTableContainer" style="display:none; margin-bottom:18px;"></div>
-      <div class="tab-card">
-        <div class="card-header">
+      <div class="tab-card bbg-benchmark-page">
+        <div class="card-header bbg-benchmark-header">
           <div>
             <div class="card-title">📈 Bloomberg OVML Market Benchmark Entry</div>
+            <div class="card-subtitle">Capture or enter benchmark values, review and save.</div>
           </div>
           <div class="card-actions" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
               <button id="saveBbgBtn" class="btn btn-primary btn-sm">💾 Save Benchmark</button>
@@ -658,13 +654,6 @@
 
         <!-- BOP / OVML capture and review panel -->
         <div id="bbgCapturePanel" class="bbg-capture-panel">
-          <div class="bbg-panel-header">
-            <div class="bbg-panel-header__title">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5m0 14h16"></path><rect x="7" y="11" width="3" height="5" rx="1"></rect><rect x="12" y="8" width="3" height="8" rx="1"></rect><rect x="17" y="6" width="3" height="10" rx="1"></rect></svg>
-              <span>Get Bloomberg benchmarks</span>
-            </div>
-            <p class="bbg-panel-header__hint">Choose one method. Review the prices in the table below, then Save Benchmark.</p>
-          </div>
 
           <fieldset class="bbg-method-picker" aria-describedby="bbgMethodStatus">
             <legend>Price source</legend>
@@ -795,12 +784,19 @@
             </div>
           </section>
 
-          <div style="display:flex; justify-content:space-between; gap:10px; align-items:center; margin-bottom:10px;">
-            <span id="bbgDraftStatus" role="status" style="font-size:12px; color:var(--text-muted);"></span>
-            <button id="discardBbgDraftBtn" class="btn btn-xs btn-secondary" type="button">Restore saved values</button>
+          <div class="bbg-review-status">
+            <div><strong>Status:</strong> <span id="bbgDraftStatus" role="status" aria-live="polite"></span></div>
+            <span id="bbgReadyCount" class="font-mono text-muted" role="status"></span>
+          </div>
+          <div id="bbgTableToolbar" class="bbg-benchmark-toolbar">
+            <div data-bbg-filters></div>
+            <div class="bbg-benchmark-toolbar-actions">
+              <span>Blank rows remain unsaved.</span>
+              <button id="discardBbgDraftBtn" class="btn btn-sm btn-secondary" type="button">Restore saved values</button>
+            </div>
           </div>
 
-        <div class="table-container">
+        <div class="table-container flex-review-table bbg-benchmark-table" tabindex="0" role="region" aria-label="ATM benchmark values">
           <table class="bbg-input-table">
             <thead>
               <tr>
@@ -822,6 +818,7 @@
           </table>
         </div>
 
+        <p class="flex-review-footnote">Prices display 2 decimals; full precision is saved. Focus a price to view or edit all digits. Saving does not execute a trade.</p>
         <div class="card-footer-tip">
           💡 <strong>Tip:</strong> Upper ATM, Lower Strike and Swap Ref are linked by tenor. Enter any one to
             calculate the others during manual entry; clearing any one clears the linked values for both bands.
@@ -1274,7 +1271,7 @@
     <script src="bbg_capture_panel.js?v=20261004method1"></script>
     <script src="bop_benchmarks.js?v=20261006dates1"></script>
     <script src="analysis_scope.js?v=20260925ui3"></script>
-    <script src="bloomberg.js?v=20261004api1"></script>
+    <script src="bloomberg.js?v=20261010bbg2"></script>
     <script src="band_colors.js?v=1"></script>
     <script src="structure_sorting.js?v=20261006manual2"></script>
     <script src="session_dropdown.js?v=2"></script>
@@ -1285,9 +1282,10 @@
 <script src="analytics.js?v=20261001precision1"></script>
     <script src="treasury_dashboard.js?v=20261010disclosure1"></script>
 <script src="flexible_quotes.js?v=20261006dates1"></script>
-  <script src="flexible_benchmarks.js?v=20261004method1"></script>
+  <script src="flexible_benchmarks.js?v=20261010bbg2"></script>
 <script src="flexible_comparison.js?v=20261001precision1"></script>
-  <script src="app.js?v=20261010evidence1"></script>
+  <script src="atm_table_filters.js?v=20261010bbg2"></script>
+  <script src="app.js?v=20261010bbg2"></script>
   <script src="counterparties.js?v=20261006dates1"></script>
 </body>
 

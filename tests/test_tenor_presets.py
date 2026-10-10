@@ -32,10 +32,9 @@ class TenorPresetTests(unittest.TestCase):
             html,
         )
 
-        self.assertEqual(
-            controls,
-            [("q1", "Q1"), ("q2", "Q2"), ("q3", "Q3"), ("q4", "Q4")],
-        )
+        self.assertEqual(controls, [])
+        self.assertIn('id="atmPresetYear"', html)
+        self.assertIn('id="atmTenorPresets"', html)
         self.assertLess(html.index("tenor_presets.js"), html.index("app.js"))
 
         app = (WEB / "app.js").read_text(encoding="utf-8")
@@ -70,6 +69,14 @@ assertEqual(RFQTenorPresets.quarterTenors('q2', '2027-10-15'), ['Apr28', 'May28'
 assertEqual(RFQTenorPresets.quarterTenors('q3', '2031-01-01'), ['Jul32', 'Aug32', 'Sep32', 'Q332'], 'future Q3');
 assertEqual(RFQTenorPresets.quarterTenors('q4', '2031-12-31'), ['Oct32', 'Nov32', 'Dec32', 'Q432'], 'future Q4');
 assertEqual(RFQTenorPresets.preservePairsForTenors(pairs, q1), [pairs[0], pairs[1], pairs[2]], 'preserve existing pairs only');
+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'].forEach(function(month, index) {
+  assertEqual(RFQTenorPresets.exactPeriod(month, 2027).delivery_months,
+    ['2027-' + ('0' + (index + 1)).slice(-2)], month);
+});
+['Q1','Q2','Q3','Q4','1H','2H','Cal'].forEach(function(token) {
+  var period = RFQTenorPresets.exactPeriod(token, 2028);
+  assertEqual(period.delivery_months.length, token === 'Cal' ? 12 : token.indexOf('H') >= 0 ? 6 : 3, token);
+});
 """
 
         preset_path = WEB / "tenor_presets.js"
