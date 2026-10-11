@@ -1077,6 +1077,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._handle_bbg_api_prices()
 
         if path == "/api/bbg-bop-extract":
+            # Consume the POST body before closing the retired route. On Windows,
+            # unread input can reset the socket before the client receives 410.
+            self._read_body()
             return self._json_response({"error": "Desktop API and pasted BOP extraction have been retired. Use manual benchmark entry or screen automation.", "code": "desktop_api_retired"}, 410)
 
         if path == "/api/bbg-screen-job":

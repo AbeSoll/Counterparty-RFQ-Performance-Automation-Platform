@@ -143,7 +143,8 @@ const handler = app.slice(app.indexOf('async function handleSaveBbgBenchmarks()'
   const context=b.context({session_id:'rfq-a',expected_revision_id:'r1',expected_row_version:1});
   const row={atm_strike:75,lower_strike:70,premium:0,swap_ref:74.9,timestamp:'16:40:00'};
   let finish, sent;
-  const sandbox={BloombergReview:b,bbgSaveInFlight:false,bbgDraft:{context,preview_id:'p1',rows:{'Jan27|-5':row}},
+  const sandbox={BloombergReview:b,bbgSaveInFlight:false,localBbgStarting:false,localBbgPolling:null,
+    bbgDraft:{context,preview_id:'p1',rows:{'Jan27|-5':row}},
     current:{...context},revisionTokens:{...context},state:{session:{bbg_benchmarks:{untouched:true}}},
     bbgCurrentContext:()=>sandbox.current,captureBbgDraft:()=>{},showToast:()=>{},
     saveBbgBtn:{disabled:false},bbgTableBody:{querySelectorAll:()=>[]},setBbgMethodBusy:()=>{},

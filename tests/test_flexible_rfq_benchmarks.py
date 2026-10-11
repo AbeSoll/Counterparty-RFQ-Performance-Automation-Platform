@@ -68,6 +68,15 @@ class TestExactBenchmarkContracts(unittest.TestCase):
         ids = [s['structure_id'] for s in self.session['requested_structures']][::3]
         self.assertEqual([s['key'] for s in job_for(self.session, ids)['structures']], ids)
 
+    def test_whole_period_payoff_is_not_substituted_with_monthly_strip_capture(self):
+        structure = self.session['requested_structures'][0]
+        structure.update(quote_basis='WHOLE_PERIOD_APO', settlement_convention='SINGLE_PERIOD')
+        with self.assertRaisesRegex(ValueError, 'not one whole-period option'):
+            job_for(self.session, [structure['structure_id']])
+        structure.update(quote_basis='MONTHLY_STRIP', settlement_convention='INDEPENDENT_MONTHLY')
+        job = job_for(self.session, [structure['structure_id']])
+        self.assertEqual(job['structures'][0]['strip_period_count'], 3)
+
     def test_exact_capture_uses_fixed_strikes_no_atm_or_end_date_or_screenshots(self):
         job = job_for(self.session, [self.session['requested_structures'][0]['structure_id']])
         c = desktop.FakeController(values={(7,7):'0.000', (8,8):'88.123', (9,9):'2030-09-24T16:30:00+08:00'})

@@ -58,6 +58,8 @@ def _job_rows(session, selected):
         if s.product == OUTRIGHT_PUT:
             raise ValueError('Outright put screen capture is not calibrated. Enter a reviewed manual benchmark; no spread mapping is substituted.')
         p = period_map[s.period_id]
+        if len(p.delivery_months) > 1 and (s.quote_basis == 'WHOLE_PERIOD_APO' or s.settlement_convention == 'SINGLE_PERIOD'):
+            raise ValueError(f'{p.label}: cursor capture is calibrated for monthly striplets, not one whole-period option. Use a reviewed benchmark for the matching whole-period contract.')
         rows.append(dict(key=s.structure_id, structure_id=s.structure_id, terms=s.to_dict(),
             period=p.to_dict(), economic_key=s.economic_key(p), tenor=p.label, band='',
             upper_strike=decimal_text(s.buy_put_strike), lower_strike=decimal_text(s.sell_put_strike),

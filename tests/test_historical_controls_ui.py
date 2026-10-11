@@ -1,0 +1,300 @@
+"""Node-based regression proof for historical controls and price evidence markup."""
+from pathlib import Path
+import shutil
+import subprocess
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+HARNESS = r'''
+const assert = require('node:assert/strict'), fs = require('node:fs'), vm = require('node:vm');
+const path = require('node:path'), root = process.argv[1];
+const source = fs.readFileSync(path.join(root, 'web/treasury_dashboard.js'), 'utf8');
+function dashboard(search = '') {
+  const nodes = new Map(), requests = [], chartCalls = [], boxCalls = [];
+  class Element {
+    constructor(id) {
+      this.id = id; this.value = ''; this.textContent = ''; this.title = '';
+      this.hidden = false; this.disabled = false; this.options = []; this.attrs = {};
+      this.handlers = {}; this.style = {}; this.dataset = {}; this.html = '';
+      const classes = new Set();
+      this.classList = {toggle(c, on) {on ? classes.add(c) : classes.delete(c);},
+        contains: c => classes.has(c), add: c => classes.add(c), remove: c => classes.delete(c)};
+      this.parentElement = {hidden: false, clientWidth: 800, textContent: '', insertAdjacentHTML() {}};
+    }
+    set innerHTML(html) {
+      this.html = html;
+      if (html.includes('<option')) {
+        this.options = [...html.matchAll(/<option value="([^"]*)"[^>]*>(.*?)<\/option>/gs)]
+          .map(m => ({value: m[1], textContent: m[2]}));
+        this.value = this.options[0]?.value || '';
+      }
+      for (const m of html.matchAll(/<select[^>]*id="([^"]+)"[^>]*>(.*?)<\/select>/gs)) {
+        node(m[1]).innerHTML = m[2];
+      }
+    }
+    get innerHTML() {return this.html;}
+    get selectedOptions() {return this.options.filter(o => o.value === this.value);}
+    setAttribute(key, value) {this.attrs[key] = String(value);}
+    getAttribute(key) {return this.attrs[key] ?? null;}
+    removeAttribute(key) {delete this.attrs[key];}
+    addEventListener(type, fn) {(this.handlers[type] ||= []).push(fn);}
+    fire(type) {for (const fn of this.handlers[type] || []) fn({target: this});}
+    querySelector() {return null;}
+    querySelectorAll() {return [];}
+    replaceChildren() {this.html = '';}
+    focus() {}
+  }
+  function node(id) {if (!nodes.has(id)) nodes.set(id, new Element(id)); return nodes.get(id);}
+  const document = {getElementById: node, querySelectorAll: () => [],
+    documentElement: {getAttribute: () => 'light'}};
+  const location = {search, href: 'http://localhost/analytics' + search};
+  const window = {location, history: {replaceState(_state, _unused, url) {
+    const parsed = new URL(url, location.href); location.href = parsed.href; location.search = parsed.search;
+  }}};
+  class Chart {
+    constructor(canvas, config) {this.canvas = canvas; this.data = config.data; this.config = config;
+      chartCalls.push({id: canvas.id, ...config});}
+    destroy() {}
+  }
+  window.Chart = Chart;
+  const context = {window, document, Chart, URL, URLSearchParams, console,
+    RFQDates: require(path.join(root, 'web/date_format.js')),
+    RFQStructureSorting: require(path.join(root, 'web/structure_sorting.js')),
+    getComputedStyle: () => ({getPropertyValue: () => '#0284c7'}),
+    ResizeObserver: class {observe() {} disconnect() {}},
+    fetch: async url => {
+      requests.push({url, metric: window.test.metric(), premiumHidden: node('tdMetricPremium').hidden,
+        badge: node('tdContext').textContent, title: node('tdContextChip').title});
+      return {ok: true, json: async () => context.response};
+    }};
+  const expose = `window.test = {historical, pairwiseEvidenceHtml,
+    metric: () => activeMetric, setMetric: value => activeMetric = value,
+    setSubview: value => activeHistorySubView = value};
+    renderBoxPlotCanvas = (...args) => window.boxCalls.push(args);`;
+  window.boxCalls = boxCalls;
+  vm.runInNewContext(source.slice(0, source.lastIndexOf('})();')) + expose + '})();', context);
+  return {window, node, context, requests, chartCalls, boxCalls};
+}
+function session(flexible = false) {
+  const base = {session_id: '20261011-01', date: '2026-10-11', rfq_t: '16:00:00',
+    tenors: ['Jan27'], bands: ['-5']};
+  return flexible ? {...base, structure_schema_version: 2,
+    delivery_periods: [{period_id: 'jan', label: 'Jan27', delivery_months: ['2027-01'], monthly_quantities_bbl: ['100000']}],
+    requested_structures: [{structure_id: 'spread', period_id: 'jan', product: 'BRENT_APO_PUT_SPREAD',
+      buy_put_strike: '72', sell_put_strike: '62'}]} : base;
+}
+function result(flexible = false) {
+  const row = {cp: 'ANZ', isda_category: 'ISDA', source: 'Quoted', premium: 1.2,
+    delta: -.1, raw_delta: '-0.123456789', delta_best: 0, raw_delta_best: '0',
+    samples: 1, best_samples: 1, premium_samples: 1, seconds: 300, median_seconds: 300, p90_seconds: 300};
+  const dist = {n: 1, min: -.1, q1: -.1, median: -.1, q3: -.1, max: -.1, iqr: 0,
+    outliers: [], points: [-.1], is_box_eligible: false};
+  return {rfqs: 1, rows: [{...row, distribution_bbg: dist, distribution_best: {...dist, points: [0], median: 0}}],
+    observations: [{...row, session_id: '20261011-01', date: '2026-10-11'}],
+    premium_comparable: false, premium_unavailable_reason: 'Blocked historical premium reason',
+    structure_schema_version: flexible ? 2 : 1, pairwise: {}, active_pairwise_cps: ['ANZ'],
+    history_scope: {excluded_other_type_sessions: 2}, structure_choices: [{key: 'exact', label: 'Jan27 · 72/62 · 100,000 bbl/month'}],
+    selected_structure_key: 'exact', scope: {tenor: 'Jan27', band: '-5'},
+    benchmark: {premium: null, atm_strike: null, lower_strike: null, timestamp: null}};
+}
+'''
+
+
+@unittest.skipUnless(shutil.which('node'), 'Node.js is required for frontend unit tests')
+class HistoricalControlsUiTests(unittest.TestCase):
+    def run_node(self, script):
+        completed = subprocess.run(
+            [shutil.which('node'), '-e', HARNESS + '\n(async () => {\n' + script
+             + '\n})().catch(error => {console.error(error); process.exitCode = 1;});', str(ROOT)],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    def test_atm_and_flexible_history_reset_premium_before_fetch_and_render(self):
+        self.run_node(r'''
+for (const flexible of [false, true]) {
+  const ui = dashboard('?view=history&metric=premium&from=2026-10-01&to=2026-10-11');
+  ui.context.response = result(flexible);
+  await ui.window.TreasuryDashboard.render(session(flexible));
+  assert.equal(ui.requests[0].metric, 'bbg');
+  assert.equal(ui.requests[0].premiumHidden, true);
+  assert.equal(ui.window.test.metric(), 'bbg');
+  assert.equal(ui.node('tdMetricPremium').hidden, true);
+  assert.equal(ui.node('tdMetricPremium').disabled, true);
+  assert.equal(ui.node('tdMetricHint').hidden, true);
+  assert.equal(ui.node('tdMetricHint').textContent, '');
+  assert.equal(ui.node('tdMetricBbg').getAttribute('aria-pressed'), 'true');
+  assert.equal(new URL(ui.window.location.href).searchParams.get('metric'), 'bbg');
+  assert.match(ui.node('tdResults').innerHTML, /Mean Δ vs BBG/);
+  const params = new URL(ui.requests[0].url, 'http://localhost').searchParams;
+  assert.equal(params.get('scope'), 'history');
+  assert.equal(params.has('structure_key'), flexible);
+  assert.equal(params.has('tenor'), !flexible);
+  ui.window.test.setMetric('premium');
+  ui.window.test.historical(ui.context.response); // direct/cached renderer also defends stale selection
+  assert.equal(ui.window.test.metric(), 'bbg');
+  ui.node('tdMetricPremium').fire('click');
+  assert.equal(ui.window.test.metric(), 'bbg');
+}
+''')
+
+    def test_history_badge_keeps_accessible_date_and_exact_structure_context(self):
+        self.run_node(r'''
+for (const flexible of [false, true]) {
+  const ui = dashboard('?view=history&from=2026-10-01&to=2026-10-11');
+  ui.context.response = result(flexible);
+  await ui.window.TreasuryDashboard.render(session(flexible));
+  const chip = ui.node('tdContextChip'), label = flexible ? 'Flexible' : 'ATM';
+  assert.equal(ui.node('tdContext').textContent, label);
+  assert.equal(ui.requests[0].badge, label);
+  assert.match(chip.title, /01-10-2026 to 11-10-2026/);
+  assert.match(chip.title, flexible ? /Jan27 · 72\/62 · 100,000 bbl\/month/ : /Jan27 · USD5\/bbl wide/);
+  assert.match(chip.title, /2 RFQ\(s\) of the other type excluded/);
+  assert.equal(chip.getAttribute('aria-label'), chip.title);
+  assert.equal(chip.getAttribute('tabindex'), '0');
+}
+''')
+
+    def test_supported_history_metrics_keep_raw_values_samples_and_sample_details(self):
+        self.run_node(r'''
+for (const flexible of [false, true]) {
+  const ui = dashboard('?view=history&metric=best');
+  ui.context.response = result(flexible);
+  await ui.window.TreasuryDashboard.render(session(flexible));
+  assert.equal(ui.window.test.metric(), 'best');
+  let bars = ui.chartCalls.filter(c => c.id === 'tdPrices').at(-1);
+  assert.equal(bars.data.datasets[0].data[0], 0);
+  assert.equal(bars.data.labels[0], 'ANZ (n=1)');
+  assert.match(ui.node('tdResults').innerHTML, /Mean Δ vs Best/);
+  ui.node('tdMetricBbg').fire('click');
+  bars = ui.chartCalls.filter(c => c.id === 'tdPrices').at(-1);
+  assert.equal(bars.data.datasets[0].data[0], -.123456789);
+  assert.equal(ui.node('tdMetricBbg').getAttribute('aria-pressed'), 'true');
+  assert.match(ui.node('tdResults').innerHTML, /Early sample \(&lt;5 RFQs\)/);
+  ui.window.test.setSubview('distribution'); ui.window.test.historical(ui.context.response);
+  const html = ui.node('tdResults').innerHTML;
+  assert.match(html, /Strip Plot \(n&lt;5\)/);
+  assert.match(html, /prevent misleading quartile interpretation/);
+  assert.equal(ui.boxCalls.at(-1)[2], false); assert.equal(ui.boxCalls.at(-1)[3], false);
+  if (flexible) assert.match(html, /coverage may differ/);
+}
+''')
+
+    def test_history_removes_duplicate_paragraphs_and_premium_shortcut_but_keeps_coverage_failure(self):
+        self.run_node(r'''
+for (const flexible of [false, true]) {
+  const ui = dashboard('?view=history');
+  ui.context.response = result(flexible);
+  ui.context.response.rows[0].delta = null; ui.context.response.rows[0].raw_delta = null;
+  ui.context.response.observations[0].delta = null; ui.context.response.observations[0].raw_delta = null;
+  ui.context.response.premium_comparable = true;
+  await ui.window.TreasuryDashboard.render(session(flexible));
+  let html = ui.node('tdResults').innerHTML;
+  assert.match(html, /quoted CP\/RFQ records are available/);
+  assert.match(html, /none are eligible for Bloomberg comparison/);
+  assert.match(html, /deployment-warning/);
+  assert(!html.includes('RFQs only.')); assert(!html.includes('Limited history: fewer than five'));
+  assert(!html.includes('data-switch-metric="premium"')); assert(!html.includes('Blocked historical premium reason'));
+  ui.node('tdMetricBest').fire('click');
+  assert.match(ui.node('tdResults').innerHTML, /Mean Δ vs Best/);
+}
+''')
+
+    def test_daily_controls_badge_and_premium_survive_history_round_trip(self):
+        self.run_node(r'''
+for (const flexible of [false, true]) {
+  const ui = dashboard('?view=daily&metric=premium');
+  ui.context.response = result(flexible);
+  await ui.window.TreasuryDashboard.render(session(flexible));
+  const expected = `${flexible ? 'Flexible' : 'Standard / ATM'} · RFQ 11102026-01 · 11-10-2026 (16:00:00 MYT)`;
+  assert.match(ui.node('tdStatus').textContent, /^Updated /);
+  assert.equal(ui.node('tdContext').textContent, expected);
+  assert.equal(ui.window.test.metric(), 'premium');
+  assert.equal(ui.node('tdMetricPremium').hidden, false);
+  assert.equal(ui.node('tdMetricPremium').disabled, false);
+  assert.match(ui.node('analyticsTab').innerHTML, /<option value="daily">Selected RFQ<\/option>/);
+  assert.match(ui.node('tdResults').innerHTML, /Selected RFQ ·/);
+  assert.match(ui.node('tdResults').innerHTML, /Direct Quoted Premiums by Counterparty/);
+  ui.node('tdScope').value = 'history'; await ui.window.TreasuryDashboard.render();
+  assert.equal(ui.requests.at(-1).metric, 'bbg');
+  ui.node('tdScope').value = 'daily'; await ui.window.TreasuryDashboard.render();
+  assert.equal(ui.node('tdContext').textContent, expected);
+  assert.equal(ui.node('tdContextChip').title, 'Active RFQ details');
+  assert.equal(ui.node('tdContextChip').getAttribute('tabindex'), null);
+  assert.equal(ui.node('tdContextChip').getAttribute('aria-label'), null);
+  assert.equal(ui.node('tdMetricPremium').hidden, false);
+  ui.node('tdMetricPremium').fire('click'); assert.equal(ui.window.test.metric(), 'premium');
+  ui.node('tdMetricBbg').fire('click'); assert.equal(ui.window.test.metric(), 'bbg');
+  ui.node('tdMetricBest').fire('click'); assert.equal(ui.window.test.metric(), 'best');
+  ui.context.response.rows[0].delta = null; ui.context.response.rows[0].raw_delta = null;
+  ui.node('tdMetricBbg').fire('click');
+  assert.match(ui.node('tdResults').innerHTML, /data-switch-metric="premium"/);
+}
+''')
+
+    def test_pairwise_price_hooks_use_unrounded_differences_and_exact_structure_prices(self):
+        self.run_node(r'''
+const ui = dashboard();
+const quote = (label, advantage, a, b) => ({label, advantage,
+  a: {premium: a, quoted_at: '2026-10-11T16:05:00+08:00'},
+  b: {premium: b, quoted_at: '2026-10-11T16:10:00+08:00'}});
+const quotes = [quote('Jan27 · 72/62', '-0.0011', '1.0000', '1.0011'),
+  quote('Feb27 · 72/62', '0.0011', '1.0011', '1.0000'),
+  quote('Mar27 · 72/62', '0', '1.0', '1.0'), quote('Q127 · 72/62', null, '1.0', null)];
+const row = {session_id: '20261011-01', advantage: '0.0011', shared_count: 4,
+  structure_labels: quotes.map(q => q.label), matched_quotes: quotes,
+  time_gap_seconds: 300, max_abs_gap_seconds: 300, timestamp_coverage: {matched: 4, total: 4}};
+const pair = {price_difference_convention: 'A_MINUS_B', shared_sessions: 1,
+  matched_quote_count: 4, wins: 1, losses: 0, ties: 0,
+  median_advantage: '-0.0011', mean_advantage: '0.0011', evidence: [row]};
+const render = pair => ui.window.test.pairwiseEvidenceHtml(pair, 'ANZ', 'BNP');
+const html = render(pair);
+assert.match(html, /Median price difference<\/span><strong class="pbi-price-difference" data-tone="cheaper"/);
+assert.match(html, /Mean price difference<\/span><strong class="pbi-price-difference" data-tone="dearer"/);
+assert.match(html, /data-label="Price difference: A − B"><span class="pbi-price-difference" data-tone="dearer"/);
+const cards = [...html.matchAll(/<article class="pbi-quote-observation">(.*?)<\/article>/gs)].map(m => m[1]);
+assert.equal(cards.length, 4);
+for (const card of cards) assert.match(card, /<strong class="pbi-quote-structure">/);
+assert.match(cards[0], /pbi-price-difference" data-tone="cheaper"/);
+assert.match(cards[1], /pbi-price-difference" data-tone="dearer"/);
+assert.match(cards[2], /pbi-price-difference" data-tone="tie"/);
+assert.match(cards[3], /pbi-price-difference" data-tone="unavailable"/);
+const prices = card => [...card.matchAll(/<span class="pbi-quote-price"([^>]*)>/g)].map(m => m[1]);
+assert.match(prices(cards[0])[0], /data-tone="cheaper"/); assert.match(prices(cards[0])[1], /data-tone="dearer"/);
+assert.match(prices(cards[1])[0], /data-tone="dearer"/); assert.match(prices(cards[1])[1], /data-tone="cheaper"/);
+assert(prices(cards[2]).every(attrs => attrs.includes('data-tone="tie"')));
+assert(prices(cards[3]).every(attrs => !attrs.includes('data-tone=')));
+assert.match(cards[0], /ANZ is cheaper than BNP/); assert.match(cards[1], /ANZ is more expensive than BNP/);
+assert.match(cards[0], /ANZ has a lower premium than BNP/);
+for (const match of html.matchAll(/<\w+ class="pbi-price-difference"[^>]+>/g)) {
+  assert.match(match[0], /title="[^\"]*ANZ[^\"]*BNP[^\"]*USD\/bbl/);
+  assert.match(match[0], /aria-label=/);
+}
+assert.match(html, /Early sample: fewer than 5 shared RFQs/);
+assert.match(html, /not independent samples/);
+assert.match(html, /<td data-label="Matched quote gap: B − A">\+5m 00s<\/td>/);
+assert.match(html, /<span>RFQ.A: 11-10-2026 16:05:00 MYT<\/span>/);
+// 1.002 - 1.001 in binary floats is above 0.001; the exact backend tie wins.
+const boundary = quote('Apr27 · 72/62', '0.001', '1.002', '1.001');
+const boundaryHtml = render({...pair, evidence: [{...row, matched_quotes: [boundary]}]});
+const boundaryCard = [...boundaryHtml.matchAll(/<article class="pbi-quote-observation">(.*?)<\/article>/gs)][0][1];
+assert(prices(boundaryCard).every(attrs => attrs.includes('data-tone="tie"')));
+const missingDifference = render({...pair, evidence: [{...row,
+  matched_quotes: [quote('May27 · 72/62', null, '1.0', '1.2')]}]});
+const missingCard = [...missingDifference.matchAll(/<article class="pbi-quote-observation">(.*?)<\/article>/gs)][0][1];
+assert(prices(missingCard).every(attrs => !attrs.includes('data-tone=')));
+for (const [value, tone] of [[-.001, 'tie'], [.001, 'tie'], [-.0009, 'tie'], [.0009, 'tie'],
+  [-.0011, 'cheaper'], [.0011, 'dearer'], [null, 'unavailable'], ['', 'unavailable']]) {
+  const output = render({...pair, median_advantage: value});
+  assert.match(output,
+    new RegExp('Median price difference</span><strong class="pbi-price-difference" data-tone="' + tone + '"'));
+  if (tone === 'unavailable') assert.match(output, /data-tone="unavailable"[^>]*>— USD\/bbl<\/strong>/);
+}
+const escaped = ui.window.test.pairwiseEvidenceHtml(pair, 'ANZ"<', 'BNP&');
+assert(!escaped.includes('ANZ"<')); assert(escaped.includes('ANZ&quot;&lt;'));
+''')
+
+
+if __name__ == '__main__':
+    unittest.main()

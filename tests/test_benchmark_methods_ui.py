@@ -176,7 +176,7 @@ const helper=app.slice(app.indexOf('function setBbgMethodBusy('),app.indexOf('as
   const p=panel(), c=methods.mount(p); let finish, sandbox;
   const context={session_id:'rfq',expected_revision_id:'r1',expected_row_version:1};
   const rows={s1:{premium:'1.234567890123456789',timestamp:'16:30:00'}};
-  sandbox={bbgSaveInFlight:false,bbgDraft:{context,rows},bbgPreview:null,revisionTokens:null,
+      sandbox={bbgSaveInFlight:false,localBbgStarting:false,localBbgPolling:null,bbgDraft:{context,rows},bbgPreview:null,revisionTokens:null,
    BloombergReview:{sameContext:()=>true,serialize:r=>r},
    state:{session:{structure_schema_version:1}},captureBbgDraft(){},bbgCurrentContext:()=>context,
    saveBbgBtn:{disabled:false},bbgTableBody:{querySelectorAll:()=>[]},showToast(){},

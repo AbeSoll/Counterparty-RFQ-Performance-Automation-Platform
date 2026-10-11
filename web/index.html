@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=20261010bbg2">
+    <link rel="stylesheet" href="styles.css?v=20261011settlement1">
 </head>
 
 <body class="rfq-app">
@@ -396,16 +396,25 @@
             </div>
           </div>
 
-          <details class="composer-custom">
-            <summary>Settlement basis for new structures</summary>
-            <label class="label" for="flexSettlementBasis">Confirm the requested payoff before monthly aggregation</label>
-            <select id="flexSettlementBasis" class="input-field">
+          <div class="composer-settlement">
+            <label class="label" for="flexSettlementBasis">Settlement basis</label>
+            <select id="flexSettlementBasis" class="input-field" aria-describedby="flexSettlementHint flexSettlementScope">
               <option value="">Unspecified / preserve existing terms</option>
-              <option value="monthly_strip">Monthly strip — each month settles independently</option>
-              <option value="whole_period">Whole-period option — one settlement over the period</option>
+              <option value="monthly_strip">Monthly strip</option>
+              <option value="whole_period">Whole-period option</option>
             </select>
-            <p class="text-muted">Applies only to newly added structures. Existing quotes and settlement terms stay unchanged.</p>
-          </details>
+            <p id="flexSettlementHint" class="composer-settlement-hint" role="status" aria-live="polite">New structures have unconfirmed settlement terms.</p>
+            <p id="flexSettlementScope" class="composer-settlement-scope text-muted">Applies to new structures only. Existing terms stay unchanged.</p>
+            <details class="composer-custom composer-settlement-details">
+              <summary>What's the difference?</summary>
+              <div class="composer-settlement-help">
+                <p><strong>Unspecified:</strong> use when terms are not confirmed. Existing structures keep their saved terms; new structures remain unspecified.</p>
+                <p><strong>Monthly strip:</strong> each month is a separate option and settles on its own monthly average. Example: Q1 has three monthly settlements.</p>
+                <p><strong>Whole-period option:</strong> one option settles on the average over the entire delivery period. Example: Q1 has one settlement, not three monthly options.</p>
+                <p class="text-muted">These payoffs are different. Do not average monthly premiums to price a whole-period option.</p>
+              </div>
+            </details>
+          </div>
 
           <!-- 3. Requested Structures Matrix & Sparsity Review -->
           <div class="form-group">
@@ -1280,12 +1289,12 @@
     <script src="date_format.js?v=20261010evidence1"></script>
     <script src="vendor/chart.umd.min.js"></script>
 <script src="analytics.js?v=20261001precision1"></script>
-    <script src="treasury_dashboard.js?v=20261010disclosure1"></script>
+    <script src="treasury_dashboard.js?v=20261011ui1"></script>
 <script src="flexible_quotes.js?v=20261006dates1"></script>
   <script src="flexible_benchmarks.js?v=20261010bbg2"></script>
 <script src="flexible_comparison.js?v=20261001precision1"></script>
   <script src="atm_table_filters.js?v=20261010bbg2"></script>
-  <script src="app.js?v=20261010bbg2"></script>
+  <script src="app.js?v=20261011settlement1"></script>
   <script src="counterparties.js?v=20261006dates1"></script>
 </body>
 

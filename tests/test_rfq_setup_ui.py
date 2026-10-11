@@ -137,7 +137,7 @@ assert(!html.includes('id="newFlexPeriodMonths"'));
         html = (WEB / 'index.html').read_text(encoding='utf-8')
         app = (WEB / 'app.js').read_text(encoding='utf-8')
         css = (WEB / 'styles.css').read_text(encoding='utf-8')
-        self.assertIn('<details class="composer-custom">', html)
+        self.assertIn('<details class="composer-custom composer-settlement-details">', html)
         self.assertIn('for="newFlexBuyStrike"', html)
         self.assertIn('for="newFlexSellStrike"', html)
         self.assertIn('aria-label="Remove ${escHtml(p.label)}"', app)
@@ -147,6 +147,61 @@ assert(!html.includes('id="newFlexPeriodMonths"'));
         self.assertIn('dialog.cp-dialog {\n  margin: auto;', css)
         self.assertIn('max-height: none; overflow-x: auto;', css)
         self.assertEqual(html.count('<details class="comparison-disclosure"'), 2)
+
+    def test_settlement_help_is_compact_and_full_payoff_details_are_collapsed(self):
+        import re
+        html = (WEB / 'index.html').read_text(encoding='utf-8')
+        section = html.split('<div class="composer-settlement">', 1)[1].split('<!-- 3. Requested Structures', 1)[0]
+        collapsed, details = section.split('<details ', 1)
+        self.assertEqual(collapsed.count('<label '), 1)
+        self.assertIn('>Settlement basis</label>', collapsed)
+        self.assertNotIn('How does the option settle?', section)
+        self.assertIn('aria-describedby="flexSettlementHint flexSettlementScope"', collapsed)
+        self.assertIn('role="status" aria-live="polite"', collapsed)
+        self.assertIn('Applies to new structures only. Existing terms stay unchanged.', collapsed)
+        self.assertEqual(re.findall(r'<option value="([^"]*)"', collapsed), ['', 'monthly_strip', 'whole_period'])
+        self.assertNotIn(' open', details.split('>', 1)[0])
+        self.assertIn("<summary>What's the difference?</summary>", details)
+        self.assertIn('Q1 has three monthly settlements', details)
+        self.assertIn('Q1 has one settlement', details)
+        self.assertIn('Do not average monthly premiums to price a whole-period option.', details)
+        self.assertIn('styles.css?v=20261011settlement1', html)
+        self.assertIn('app.js?v=20261011settlement1', html)
+
+    def test_settlement_summary_tracks_selection_and_render_without_changing_terms(self):
+        script = r'''
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const app=fs.readFileSync(process.argv[1],'utf8');
+const source=app.slice(app.indexOf('function updateFlexSettlementHelp('),app.indexOf('function renderFlexPeriodTags('));
+let handler, previews=0, renders=0;
+const selection={value:'',addEventListener(type,fn){assert.equal(type,'change');handler=fn;}};
+const hint={textContent:''};
+const terms={quote_basis:'CUSTOM_KEEP',settlement_convention:'KEEP',structure_id:'existing'};
+const context={$:id=>id==='#flexSettlementBasis'?selection:id==='#flexSettlementHint'?hint:null,
+ state:{session:{requested_structures:[terms]}},scheduleFlexPreview:()=>previews++,
+ renderFlexPeriodTags:()=>renders++,renderFlexStrikeTags:()=>renders++,renderFlexMatrix:()=>renders++};
+vm.runInNewContext(source,context);
+const start=app.indexOf("$('#flexSettlementBasis')?.addEventListener('change'");
+vm.runInNewContext(app.slice(start,app.indexOf('\n  });',start)+7),context);
+assert.equal(previews,0);
+for(const [value,text] of [['','New structures have unconfirmed settlement terms.'],
+ ['monthly_strip','Each month settles separately. Q1 = 3 monthly settlements.'],
+ ['whole_period','One option settles over the entire period. Q1 = 1 settlement.']]) {
+ selection.value=value;const before=previews;handler();
+ assert.equal(hint.textContent,text);assert.equal(previews,before+1);assert.equal(selection.value,value);
+ // Initial/new and saved RFQ loaders both render the composer without firing change.
+ hint.textContent='stale';context.renderFlexibleComposer();
+ assert.equal(hint.textContent,text);assert.equal(previews,before+1);
+}
+assert.equal(renders,9);
+assert.deepEqual(context.state.session.requested_structures,[terms]);
+assert.equal(terms.quote_basis,'CUSTOM_KEEP');assert.equal(terms.settlement_convention,'KEEP');
+selection.value='unknown';context.updateFlexSettlementHelp();
+assert.equal(hint.textContent,'New structures have unconfirmed settlement terms.');
+context.$=()=>null;context.updateFlexSettlementHelp();
+'''
+        result = subprocess.run(['node', '-e', script, str(WEB / 'app.js')], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
     def test_benchmark_short_labels_keep_custom_schedule_and_valuation(self):
         script = r'''

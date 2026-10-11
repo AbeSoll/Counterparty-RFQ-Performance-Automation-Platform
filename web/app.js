@@ -978,7 +978,10 @@ async function init() {
     if (addFlexStrikeBtn) addFlexStrikeBtn.textContent = outright ? '+ Add Buy Put' : '+ Add Strike Pair';
     updateWidthBadge();
   });
-  $('#flexSettlementBasis')?.addEventListener('change', scheduleFlexPreview);
+  $('#flexSettlementBasis')?.addEventListener('change', () => {
+    updateFlexSettlementHelp();
+    scheduleFlexPreview();
+  });
 
   flexChangeReason?.addEventListener('input', (e) => {
     flexComposerState.changeReason = e.target.value;
@@ -2021,7 +2024,19 @@ async function triggerFlexPreview() {
   }
 }
 
+function updateFlexSettlementHelp() {
+  const hint = $('#flexSettlementHint');
+  if (!hint) return;
+  const summaries = {
+    '': 'New structures have unconfirmed settlement terms.',
+    monthly_strip: 'Each month settles separately. Q1 = 3 monthly settlements.',
+    whole_period: 'One option settles over the entire period. Q1 = 1 settlement.',
+  };
+  hint.textContent = summaries[$('#flexSettlementBasis')?.value] || summaries[''];
+}
+
 function renderFlexibleComposer() {
+  updateFlexSettlementHelp();
   renderFlexPeriodTags();
   renderFlexStrikeTags();
   renderFlexMatrix();

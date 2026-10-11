@@ -335,7 +335,7 @@
           <div class="pbi-slicer-field">
             <label for="tdScope" class="pbi-slicer-label">View Mode</label>
             <select id="tdScope" class="pbi-select">
-              <option value="daily">RFQ Comparison</option>
+              <option value="daily">Selected RFQ</option>
               <option value="history">Historical CP Performance</option>
             </select>
           </div>
@@ -437,7 +437,7 @@
     });
 
     el('tdMetricPremium')?.addEventListener('click', () => {
-      if (activeMetric === 'premium') return;
+      if (el('tdScope').value === 'history' || activeMetric === 'premium') return;
       activeMetric = 'premium';
       updateMetricUI();
       if (lastData) {
@@ -479,12 +479,13 @@
   function updateMetricAvailability(data, view) {
     const pairwise = view === 'history' && activeHistorySubView === 'pairwise';
     el('tdMetricField').hidden = pairwise;
-    const reason = view === 'history' && data.premium_comparable !== true
-      ? data.premium_unavailable_reason || 'Select a comparable explicit structure to view historical premiums.' : '';
-    el('tdMetricPremium').disabled = Boolean(reason);
-    el('tdMetricPremium').title = reason || 'Direct quoted premiums in USD/bbl; indicative historical prices.';
-    el('tdMetricHint').textContent = reason;
-    el('tdMetricHint').hidden = !reason;
+    const history = view === 'history';
+    if (history && activeMetric === 'premium') activeMetric = 'bbg';
+    el('tdMetricPremium').hidden = history;
+    el('tdMetricPremium').disabled = history;
+    el('tdMetricPremium').title = 'Direct quoted premiums in USD/bbl; indicative historical prices.';
+    el('tdMetricHint').textContent = '';
+    el('tdMetricHint').hidden = true;
     updateMetricUI();
   }
 
@@ -507,7 +508,7 @@
     el('tdBand').parentElement.hidden = isV2;
     el('tdExactScopeField').hidden = !exactHistory;
     el('tdDailyStructureField').hidden = !isV2 || view === 'history';
-    el('tdMetricField').hidden = view === 'history' && activeHistorySubView === 'pairwise';
+    updateMetricAvailability(null, view);
     if (isV2) {
       const node = el('tdDailyStructure');
       const previous = node.value;
@@ -574,6 +575,28 @@
         : el('tdDailyStructure').selectedOptions[0]?.textContent || data.method?.scope || 'Exact structure';
     }
     return `${data?.scope?.tenor || data?.scope?.tenor_scope || el('tdTenor').value} · ${el('tdBand').selectedOptions[0]?.textContent || data?.scope?.band || ''}`;
+  }
+
+  function updateContextBadge(session, view, data = null) {
+    const flexible = session.structure_schema_version === 2 || Array.isArray(session.delivery_periods);
+    const chip = el('tdContextChip');
+    if (view === 'history') {
+      const label = flexible ? 'Flexible' : 'ATM';
+      const scope = flexible
+        ? el('tdExactScope').selectedOptions[0]?.textContent || 'All structures · performance only'
+        : `${el('tdTenor').value} · ${el('tdBand').selectedOptions[0]?.textContent || el('tdBand').value}`;
+      const excluded = data?.history_scope?.excluded_other_type_sessions;
+      const context = `${label} · ${formatDate(el('tdFrom').value)} to ${formatDate(el('tdTo').value)} · ${scope}${excluded ? ` · ${excluded} RFQ(s) of the other type excluded` : ''}`;
+      el('tdContext').textContent = label;
+      chip.title = context;
+      chip.setAttribute('aria-label', context);
+      chip.setAttribute('tabindex', '0');
+    } else {
+      el('tdContext').textContent = `${flexible ? 'Flexible' : 'Standard / ATM'} · RFQ ${RFQDates.sessionId(session.session_id, 'Active')} · ${formatDate(session.date)} (${RFQDates.time(session.rfq_t, '—')} MYT)`;
+      chip.title = 'Active RFQ details';
+      chip.removeAttribute('aria-label');
+      chip.removeAttribute('tabindex');
+    }
   }
 
   function renderMethodDetails(data) {
@@ -746,7 +769,7 @@
     const kpi2Theme = 'cyan';
 
     el('tdResults').innerHTML=`
-      ${printHeaderHtml(window.TreasuryDashboard.session, data, `RFQ Comparison · ${scopeCaption(data)}`)}
+      ${printHeaderHtml(window.TreasuryDashboard.session, data, `Selected RFQ · ${scopeCaption(data)}`)}
 
       <!-- Power BI Uniform KPI Scorecards Row -->
       ${!isPremiumMetric && !plotted.length ? `<div class="deployment-warning" role="status"><span><strong>${quoted.length} direct premium${quoted.length===1?' was':'s were'} imported</strong>, but none are eligible for ${isBestMetric?'best-quote (needs matching peer quotes)':'Bloomberg (benchmark missing or terms unmatched)'} comparison.</span>${quoted.length?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
@@ -1282,8 +1305,20 @@
     const hasTiming = evidence.some(r => r.time_gap_seconds != null);
     const columns = hasTiming ? 5 : 4;
     const count = pair.matched_quote_count ?? (pair.structure_wins + pair.structure_losses + pair.structure_ties);
-    const quoteValue = (cp, value) => {
-      return `<div class="pbi-quote-cp"><strong>${esc(cp)}</strong><span class="pbi-quote-price">${value?.premium != null ? num(value.premium) + ' USD/bbl' : 'Price unavailable'}</span>
+    const finitePrice = value => value != null && String(value).trim() !== '' && Number.isFinite(Number(value));
+    const differenceText = value => finitePrice(value) ? signed(value) : '—';
+    const differenceAttributes = value => {
+      const tone = !finitePrice(value) ? 'unavailable' : Number(value) < -0.001 ? 'cheaper' : Number(value) > 0.001 ? 'dearer' : 'tie';
+      const state = tone === 'cheaper' ? `${a} is cheaper than ${b}` : tone === 'dearer' ? `${a} is more expensive than ${b}`
+        : tone === 'tie' ? `${a} and ${b} are within 0.001 USD/bbl` : `Price difference between ${a} and ${b} is unavailable`;
+      const label = `${a} − ${b}: ${finitePrice(value) ? signed(value) : 'Unavailable'} USD/bbl; ${state}`;
+      return `class="pbi-price-difference" data-tone="${tone}" title="${esc(label)}" aria-label="${esc(label)}"`;
+    };
+    const quoteValue = (cp, value, tone, peer) => {
+      const state = tone === 'cheaper' ? `${cp} has a lower premium than ${peer}` : tone === 'dearer' ? `${cp} has a higher premium than ${peer}`
+        : tone === 'tie' ? `${cp} and ${peer} are within 0.001 USD/bbl` : 'Comparison unavailable';
+      const label = `${cp}: ${finitePrice(value?.premium) ? num(value.premium) + ' USD/bbl' : 'Price unavailable in USD/bbl'}; ${state}`;
+      return `<div class="pbi-quote-cp"><strong>${esc(cp)}</strong><span class="pbi-quote-price"${tone ? ` data-tone="${tone}"` : ''} title="${esc(label)}" aria-label="${esc(label)}">${finitePrice(value?.premium) ? num(value.premium) + ' USD/bbl' : 'Price unavailable'}</span>
         ${value?.quoted_at ? `<span>RFQ.A: ${esc(RFQDates.dateTime(value.quoted_at))}</span>` : '<span class="pbi-evidence-unavailable">Quote time unavailable</span>'}
         </div>`;
     };
@@ -1299,13 +1334,21 @@
       const timing = r.time_gap_seconds != null ? `<p class="pbi-evidence-note">Timed structures: ${r.timestamp_coverage?.matched ?? '—'} / ${r.shared_count ?? r.timestamp_coverage?.total ?? '—'} · Largest arrival gap: ${formatGapMinSec(r.max_abs_gap_seconds)}. Positive gap means ${esc(b)} replied later.</p>` : '<p class="pbi-evidence-note">No matched arrival gap: both counterparties’ quote times are required.</p>';
       const details = hasPrices ? `<details class="pbi-quote-observations"><summary>View prices &amp; quote times · ${esc(RFQDates.sessionId(r.session_id))}</summary>
         ${blast ? `<p class="pbi-evidence-note">RFQ.T: ${esc(blast)}</p>` : ''}${timing}
-        <div class="pbi-quote-grid">${quotes.map(q => `<article class="pbi-quote-observation"><header><strong>${esc(q.label)}</strong><span title="A minus B; negative means A cheaper">A − B: ${signed(q.advantage)} USD/bbl</span></header><div class="pbi-quote-cps">${quoteValue(a, q.a)}${quoteValue(b, q.b)}</div></article>`).join('')}</div></details>`
+        <div class="pbi-quote-grid">${quotes.map(q => {
+          // Use the backend's exact Decimal difference. Subtracting JavaScript
+          // floats again can turn a 0.001 boundary tie into a coloured win/loss.
+          const comparable = finitePrice(q.a?.premium) && finitePrice(q.b?.premium) && finitePrice(q.advantage);
+          const difference = comparable ? Number(q.advantage) : null;
+          const aTone = !comparable ? null : difference < -0.001 ? 'cheaper' : difference > 0.001 ? 'dearer' : 'tie';
+          const bTone = aTone === 'cheaper' ? 'dearer' : aTone === 'dearer' ? 'cheaper' : aTone;
+          return `<article class="pbi-quote-observation"><header><strong class="pbi-quote-structure">${esc(q.label)}</strong><span ${differenceAttributes(q.advantage)}>A − B: ${differenceText(q.advantage)} USD/bbl</span></header><div class="pbi-quote-cps">${quoteValue(a, q.a, aTone, b)}${quoteValue(b, q.b, bTone, a)}</div></article>`;
+        }).join('')}</div></details>`
         : '<p class="pbi-evidence-note">Underlying prices were not supplied by this server. Refresh after restarting the updated backend.</p>';
-      return `<tr><td data-label="RFQ session">${esc(RFQDates.sessionId(r.session_id))}</td><td data-label="Common structures"><div class="pbi-evidence-structures">${structureRows || '—'}</div></td><td data-label="Matched quotes">${r.shared_count ?? '—'}</td><td data-label="Price difference: A − B">${signed(r.advantage)}</td>${hasTiming ? `<td data-label="Matched quote gap: B − A">${formatGapMinSec(r.time_gap_seconds, true)}</td>` : ''}</tr>
+      return `<tr><td data-label="RFQ session">${esc(RFQDates.sessionId(r.session_id))}</td><td data-label="Common structures"><div class="pbi-evidence-structures">${structureRows || '—'}</div></td><td data-label="Matched quotes">${r.shared_count ?? '—'}</td><td data-label="Price difference: A − B"><span ${differenceAttributes(r.advantage)}>${differenceText(r.advantage)}</span></td>${hasTiming ? `<td data-label="Matched quote gap: B − A">${formatGapMinSec(r.time_gap_seconds, true)}</td>` : ''}</tr>
         <tr class="pbi-evidence-detail-row"><td colspan="${columns}">${details}</td></tr>`;
     }).join('');
     return `${heading}<div class="pbi-evidence-summary"><div><span>Session results</span><strong>${pair.wins} won · ${pair.losses} lost · ${pair.ties} tied</strong></div>
-      <div><span>Matched quote count</span><strong>${count} RFQ × structures</strong></div><div><span>Median price difference</span><strong>${signed(pair.median_advantage)} USD/bbl</strong></div><div><span>Mean price difference</span><strong>${signed(pair.mean_advantage)} USD/bbl</strong></div></div>
+      <div><span>Matched quote count</span><strong>${count} RFQ × structures</strong></div><div><span>Median price difference</span><strong ${differenceAttributes(pair.median_advantage)}>${differenceText(pair.median_advantage)} USD/bbl</strong></div><div><span>Mean price difference</span><strong ${differenceAttributes(pair.mean_advantage)}>${differenceText(pair.mean_advantage)} USD/bbl</strong></div></div>
       <p class="pbi-evidence-note">A = ${esc(a)}; B = ${esc(b)}. Negative = A cheaper; positive = A more expensive. Indicative quotes; times may differ.${pair.shared_sessions < 5 ? ' Early sample: fewer than 5 shared RFQs.' : ''}</p>
       <details class="pbi-evidence-counts"><summary>Structure results</summary>${pair.structure_wins ?? '—'} won · ${pair.structure_losses ?? '—'} lost · ${pair.structure_ties ?? '—'} tied. RFQ × structure observations, not independent samples.</details>
       ${!hasTiming && evidence.length ? '<p class="pbi-evidence-note">Matched quote times are unavailable. Arrival-gap columns are omitted.</p>' : ''}
@@ -1365,7 +1408,7 @@
           <div class="pbi-visual-header">
             <div>
               <h3 class="pbi-visual-title">${metricTitle}</h3>
-              <span class="pbi-visual-sub">${metricSub}</span>
+              <span class="pbi-visual-sub">${metricSub}${data.rfqs < 5 ? ' · Early sample (&lt;5 RFQs); descriptive observations only' : ''}</span>
             </div>
           </div>
           <div class="pbi-chart-container" style="height: 390px;">
@@ -1588,10 +1631,7 @@ ${metricCardHtml}
         ${card(isPremiumMetric?'Quoted Counterparties':'Compared Counterparties', pairwiseView ? activeCpsList.length : matched.length, pairwiseView ? 'CPs with approved prices; overlap may differ' : 'At least 1 eligible observation', 'indigo')}
         ${card('Historical averaging', 'Equal per RFQ', 'Each eligible RFQ counts once per CP', 'amber')}
       </div>
-      ${!pairwiseView && !observations.length ? `<div class="deployment-warning" role="status"><span>${!isPremiumMetric&&quotedObservations.length?`<strong>${quotedObservations.length} quoted CP/RFQ records are available</strong>, but none are eligible for ${isBestMetric ? 'peer' : 'Bloomberg'} comparison.`:isPremiumMetric?esc(data.premium_unavailable_reason || 'No direct premium observations are available in this date range and structure.'):'No eligible price observations are available.'}</span>${!isPremiumMetric&&quotedObservations.length&&data.premium_comparable?'<button type="button" class="btn btn-xs" data-switch-metric="premium">View quoted premiums</button>':''}</div>` : ''}
-      <p class="pbi-method-note">${data.structure_schema_version === 2 ? 'Flexible' : 'Standard / ATM'} RFQs only.${data.history_scope?.excluded_other_type_sessions ? ` ${data.history_scope.excluded_other_type_sessions} RFQ(s) of the other type excluded.` : ''}${pairwiseView ? ' Direct CP price comparisons; independent of BBG / Best reference.' : ''}</p>
-
-      ${data.rfqs < 5 ? '<p class="pbi-method-note">Limited history: fewer than five RFQs. Percentages describe these observations only.</p>' : ''}
+      ${!pairwiseView && !observations.length ? `<div class="deployment-warning" role="status"><span>${quotedObservations.length ? `<strong>${quotedObservations.length} quoted CP/RFQ records are available</strong>, but none are eligible for ${isBestMetric ? 'peer' : 'Bloomberg'} comparison.` : 'No eligible price observations are available.'}</span></div>` : ''}
 
       <!-- Sub-view Navigation Bar -->
       <div class="pbi-subview-bar" role="group" aria-label="Historical Views">
@@ -1610,8 +1650,6 @@ ${metricCardHtml}
 
       ${signoffHtml()}
     `;
-    el('tdResults').querySelector('[data-switch-metric="premium"]')?.addEventListener('click',()=>el('tdMetricPremium')?.click());
-
     el('tdResults').querySelectorAll('[data-subview], [data-pwmode]').forEach(btn => {
       btn.setAttribute('aria-pressed', String(btn.classList.contains('is-active')));
     });
@@ -1934,11 +1972,7 @@ ${metricCardHtml}
       const token=++sequence; lastView=history?'history':'daily'; lastData=null; destroy(); el('tdResults').replaceChildren();
       el('tdStatus').textContent='Loading…';
 
-      const contextText = history
-        ? `${formatDate(el('tdFrom').value)} to ${formatDate(el('tdTo').value)} · ${el('tdTenor').value}`
-        : `RFQ ${RFQDates.sessionId(session.session_id, 'Active')} · ${formatDate(session.date)} (${RFQDates.time(session.rfq_t, '—')} MYT)`;
-
-      el('tdContext').textContent = contextText;
+      updateContextBadge(session, view);
 
       const params=new URLSearchParams({scope:history?'history':'daily',tenor:el('tdTenor').value,band:el('tdBand').value,from:el('tdFrom').value,to:el('tdTo').value});
       const isFlexible = session.structure_schema_version === 2 || Array.isArray(session.delivery_periods);
@@ -1946,12 +1980,10 @@ ${metricCardHtml}
       if (exactHistory) {
         params.delete('tenor'); params.delete('band');
         params.set('structure_key', el('tdExactScope').value);
-        el('tdContext').textContent = `${formatDate(el('tdFrom').value)} to ${formatDate(el('tdTo').value)} · ${el('tdExactScope').selectedOptions[0]?.textContent || 'All structures · performance only'}`;
       } else if (isFlexible) {
         params.delete('tenor'); params.delete('band');
         params.set('structure_id', el('tdDailyStructure').value);
       }
-      el('tdContext').textContent = `${isFlexible ? 'Flexible' : 'Standard / ATM'} · ${el('tdContext').textContent}`;
 
       try {
         const path = '/api/dashboard?'+params;
@@ -1970,6 +2002,7 @@ ${metricCardHtml}
             (data.structure_choices || []).map(c => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join('');
           el('tdExactScope').value = data.selected_structure_key || '';
         }
+        updateContextBadge(session, view, data);
         if(history) {
           historical(data);
         } else {
