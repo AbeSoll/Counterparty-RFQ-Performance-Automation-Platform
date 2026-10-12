@@ -1302,7 +1302,19 @@
     const heading = `<div class="pbi-evidence-heading"><div><h3>${esc(a)} vs ${esc(b)}</h3><span>Quote evidence · ${pair.shared_sessions} shared RFQ${pair.shared_sessions === 1 ? '' : 's'}</span></div></div>`;
     if (pair.price_difference_convention !== 'A_MINUS_B') return heading + '<p class="deployment-warning" role="alert">Backend update required. Restart the application and refresh this page before viewing price evidence.</p>';
     const evidence = [...(pair.evidence || [])].sort((x, y) => String(x.session_id).localeCompare(String(y.session_id)));
-    const hasTiming = evidence.some(r => r.time_gap_seconds != null);
+    const finiteTime = value => value != null && String(value).trim() !== '' && Number.isFinite(Number(value));
+    const timingReady = pair.quote_time_difference_convention === 'A_MINUS_B';
+    const hasTiming = evidence.some(r => finiteTime(r.quote_time_difference_seconds) || finiteTime(r.time_gap_seconds));
+    const quoteTimingText = value => {
+      // Do not interpret an older server's B - A timing field as A - B.
+      if (!timingReady || !finiteTime(value)) return '—';
+      const seconds = Number(value);
+      // Opposite per-structure gaps can cancel; zero does not imply that
+      // every quote arrived simultaneously.
+      if (seconds === 0) return 'No average timing difference';
+      const duration = Math.abs(seconds) < 1 ? 'less than 1s' : formatGapMinSec(Math.abs(seconds));
+      return `${a} quoted ${duration} ${seconds > 0 ? 'later' : 'earlier'} on average`;
+    };
     const columns = hasTiming ? 5 : 4;
     const count = pair.matched_quote_count ?? (pair.structure_wins + pair.structure_losses + pair.structure_ties);
     const finitePrice = value => value != null && String(value).trim() !== '' && Number.isFinite(Number(value));
@@ -1331,7 +1343,7 @@
       const hasPrices = quotes.some(q => q.a?.premium != null || q.b?.premium != null);
       const terms = quotes.flatMap(q => [q.a, q.b]).find(value => value?.rfq_t);
       const blast = terms ? (String(terms.rfq_t).includes('T') ? RFQDates.dateTime(terms.rfq_t) : (terms.date ? RFQDates.date(terms.date) + ' ' : '') + terms.rfq_t + ' MYT') : null;
-      const timing = r.time_gap_seconds != null ? `<p class="pbi-evidence-note">Timed structures: ${r.timestamp_coverage?.matched ?? '—'} / ${r.shared_count ?? r.timestamp_coverage?.total ?? '—'} · Largest arrival gap: ${formatGapMinSec(r.max_abs_gap_seconds)}. Positive gap means ${esc(b)} replied later.</p>` : '<p class="pbi-evidence-note">No matched arrival gap: both counterparties’ quote times are required.</p>';
+      const timing = timingReady && finiteTime(r.quote_time_difference_seconds) ? `<p class="pbi-evidence-note">Timed structures: ${r.timestamp_coverage?.matched ?? '—'} / ${r.shared_count ?? r.timestamp_coverage?.total ?? '—'} · Largest arrival gap: ${formatGapMinSec(r.max_abs_gap_seconds)}. Timing is an average over matched structures; individual quote orders may differ.</p>` : '<p class="pbi-evidence-note">No matched arrival gap: both counterparties’ quote times and the updated timing formula are required.</p>';
       const details = hasPrices ? `<details class="pbi-quote-observations"><summary>View prices &amp; quote times · ${esc(RFQDates.sessionId(r.session_id))}</summary>
         ${blast ? `<p class="pbi-evidence-note">RFQ.T: ${esc(blast)}</p>` : ''}${timing}
         <div class="pbi-quote-grid">${quotes.map(q => {
@@ -1344,15 +1356,16 @@
           return `<article class="pbi-quote-observation"><header><strong class="pbi-quote-structure">${esc(q.label)}</strong><span ${differenceAttributes(q.advantage)}>A − B: ${differenceText(q.advantage)} USD/bbl</span></header><div class="pbi-quote-cps">${quoteValue(a, q.a, aTone, b)}${quoteValue(b, q.b, bTone, a)}</div></article>`;
         }).join('')}</div></details>`
         : '<p class="pbi-evidence-note">Underlying prices were not supplied by this server. Refresh after restarting the updated backend.</p>';
-      return `<tr><td data-label="RFQ session">${esc(RFQDates.sessionId(r.session_id))}</td><td data-label="Common structures"><div class="pbi-evidence-structures">${structureRows || '—'}</div></td><td data-label="Matched quotes">${r.shared_count ?? '—'}</td><td data-label="Price difference: A − B"><span ${differenceAttributes(r.advantage)}>${differenceText(r.advantage)}</span></td>${hasTiming ? `<td data-label="Matched quote gap: B − A">${formatGapMinSec(r.time_gap_seconds, true)}</td>` : ''}</tr>
+      return `<tr><td data-label="RFQ session">${esc(RFQDates.sessionId(r.session_id))}</td><td data-label="Common structures"><div class="pbi-evidence-structures">${structureRows || '—'}</div></td><td data-label="Matched quotes">${r.shared_count ?? '—'}</td><td data-label="Price difference: A − B"><span ${differenceAttributes(r.advantage)}>${differenceText(r.advantage)}</span></td>${hasTiming ? `<td data-label="Quote timing">${esc(quoteTimingText(r.quote_time_difference_seconds))}</td>` : ''}</tr>
         <tr class="pbi-evidence-detail-row"><td colspan="${columns}">${details}</td></tr>`;
     }).join('');
     return `${heading}<div class="pbi-evidence-summary"><div><span>Session results</span><strong>${pair.wins} won · ${pair.losses} lost · ${pair.ties} tied</strong></div>
       <div><span>Matched quote count</span><strong>${count} RFQ × structures</strong></div><div><span>Median price difference</span><strong ${differenceAttributes(pair.median_advantage)}>${differenceText(pair.median_advantage)} USD/bbl</strong></div><div><span>Mean price difference</span><strong ${differenceAttributes(pair.mean_advantage)}>${differenceText(pair.mean_advantage)} USD/bbl</strong></div></div>
       <p class="pbi-evidence-note">A = ${esc(a)}; B = ${esc(b)}. Negative = A cheaper; positive = A more expensive. Indicative quotes; times may differ.${pair.shared_sessions < 5 ? ' Early sample: fewer than 5 shared RFQs.' : ''}</p>
       <details class="pbi-evidence-counts"><summary>Structure results</summary>${pair.structure_wins ?? '—'} won · ${pair.structure_losses ?? '—'} lost · ${pair.structure_ties ?? '—'} tied. RFQ × structure observations, not independent samples.</details>
-      ${!hasTiming && evidence.length ? '<p class="pbi-evidence-note">Matched quote times are unavailable. Arrival-gap columns are omitted.</p>' : ''}
-      ${evidence.length ? `<div class="pbi-table-wrap pbi-evidence-wrap"><table class="pbi-table pbi-evidence-table${hasTiming ? ' pbi-evidence-table--timed' : ''}"><thead><tr><th>RFQ session (DDMMYYYY-NN)</th><th>Common structures</th><th>Matched quotes</th><th title="Mean premium difference over common exact structures. Negative means A is cheaper.">Price difference: A − B (USD/bbl)</th>${hasTiming ? '<th title="Mean gap over common structures with both timestamps. Positive = B later than A.">Matched quote gap: B − A</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="pbi-evidence-note">Session details unavailable from this server. Restart the updated application.</p>'}`;
+      ${hasTiming && !timingReady ? '<p class="deployment-warning" role="alert">Quote timing unavailable. Restart the updated application and refresh this page; the server must confirm A − B. Recorded prices and quote times remain available.</p>' : ''}
+      ${!hasTiming && evidence.length ? '<p class="pbi-evidence-note">Matched quote times are unavailable. Quote timing column is omitted.</p>' : ''}
+      ${evidence.length ? `<div class="pbi-table-wrap pbi-evidence-wrap"><table class="pbi-table pbi-evidence-table${hasTiming ? ' pbi-evidence-table--timed' : ''}"><thead><tr><th>RFQ session (DDMMYYYY-NN)</th><th>Common structures</th><th>Matched quotes</th><th title="Mean premium difference over common exact structures. Negative means A is cheaper.">Price difference: A − B (USD/bbl)</th>${hasTiming ? '<th title="Mean quote time difference relative to B, over matched structures with both timestamps. A − B; positive means A later, negative means A earlier. Individual quote orders may differ.">Quote timing</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="pbi-evidence-note">Session details unavailable from this server. Restart the updated application.</p>'}`;
   }
 
   function historical(data) {

@@ -133,7 +133,10 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
 
     Only observations in the same RFQ session with comparable quotes are compared.
     Price differences use row A minus column B: negative means A is cheaper.
+    Quote time differences also use A minus B: negative means A quoted earlier.
     Historical ``*_advantage`` payload keys retain their names for compatibility.
+    Legacy ``time_gap_seconds`` stays B minus A for older browser releases;
+    current readers use ``quote_time_difference_seconds`` and its convention.
     """
     session_cp_deltas = {}
     session_cp_latencies = {}
@@ -181,6 +184,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                     'median_advantage': None,
                     'mean_advantage': None,
                     'price_difference_convention': 'A_MINUS_B',
+                    'quote_time_difference_convention': 'A_MINUS_B',
                     'matched_quote_count': 0,
                 }
                 continue
@@ -222,9 +226,9 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
 
                     t1 = session_cp_latencies[sid].get(cp1, {})
                     t2 = session_cp_latencies[sid].get(cp2, {})
-                    gaps = [t2[k] - t1[k] for k in common
+                    gaps = [t1[k] - t2[k] for k in common
                             if t1.get(k) is not None and t2.get(k) is not None]
-                    time_gap = round(sum(gaps) / len(gaps), 1) if gaps else None
+                    time_difference = round(sum(gaps) / len(gaps), 1) if gaps else None
 
                     labels = {k: (structure_labels or {}).get(k) or
                               session_quote_details[sid].get(cp1, {}).get(k, {}).get('label') or k
@@ -242,7 +246,10 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                             b=session_quote_details[sid].get(cp2, {}).get(k),
                             advantage=str(structure_advantages[k])) for k in common],
                         'shared_count': len(common),
-                        'time_gap_seconds': time_gap,
+                        'quote_time_difference_seconds': time_difference,
+                        # Preserve the old B - A field during mixed-version
+                        # rollout. Never relabel its existing sign as A - B.
+                        'time_gap_seconds': -time_difference if time_difference is not None else None,
                         'max_abs_gap_seconds': max(map(abs, gaps)) if gaps else None,
                         'timestamp_coverage': {'matched': len(gaps), 'total': len(common)},
                     })
@@ -274,6 +281,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                 'median_advantage': med_adv,
                 'mean_advantage': mean_adv,
                 'price_difference_convention': 'A_MINUS_B',
+                'quote_time_difference_convention': 'A_MINUS_B',
                 'raw_median_advantage': str(med_decimal) if advantages else None,
                 'raw_mean_advantage': str(mean_decimal) if advantages else None,
                 'matched_quote_count': struct_wins + struct_losses + struct_ties,

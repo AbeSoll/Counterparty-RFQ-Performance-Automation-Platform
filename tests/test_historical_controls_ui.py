@@ -244,8 +244,10 @@ const quotes = [quote('Jan27 · 72/62', '-0.0011', '1.0000', '1.0011'),
   quote('Mar27 · 72/62', '0', '1.0', '1.0'), quote('Q127 · 72/62', null, '1.0', null)];
 const row = {session_id: '20261011-01', advantage: '0.0011', shared_count: 4,
   structure_labels: quotes.map(q => q.label), matched_quotes: quotes,
-  time_gap_seconds: 300, max_abs_gap_seconds: 300, timestamp_coverage: {matched: 4, total: 4}};
+  time_gap_seconds: 300, quote_time_difference_seconds: -300,
+  max_abs_gap_seconds: 300, timestamp_coverage: {matched: 4, total: 4}};
 const pair = {price_difference_convention: 'A_MINUS_B', shared_sessions: 1,
+  quote_time_difference_convention: 'A_MINUS_B',
   matched_quote_count: 4, wins: 1, losses: 0, ties: 0,
   median_advantage: '-0.0011', mean_advantage: '0.0011', evidence: [row]};
 const render = pair => ui.window.test.pairwiseEvidenceHtml(pair, 'ANZ', 'BNP');
@@ -273,7 +275,7 @@ for (const match of html.matchAll(/<\w+ class="pbi-price-difference"[^>]+>/g)) {
 }
 assert.match(html, /Early sample: fewer than 5 shared RFQs/);
 assert.match(html, /not independent samples/);
-assert.match(html, /<td data-label="Matched quote gap: B − A">\+5m 00s<\/td>/);
+assert.match(html, /<td data-label="Quote timing">ANZ quoted 5m 00s earlier on average<\/td>/);
 assert.match(html, /<span>RFQ.A: 11-10-2026 16:05:00 MYT<\/span>/);
 // 1.002 - 1.001 in binary floats is above 0.001; the exact backend tie wins.
 const boundary = quote('Apr27 · 72/62', '0.001', '1.002', '1.001');
@@ -293,6 +295,64 @@ for (const [value, tone] of [[-.001, 'tie'], [.001, 'tie'], [-.0009, 'tie'], [.0
 }
 const escaped = ui.window.test.pairwiseEvidenceHtml(pair, 'ANZ"<', 'BNP&');
 assert(!escaped.includes('ANZ"<')); assert(escaped.includes('ANZ&quot;&lt;'));
+''')
+
+    def test_pairwise_quote_timing_is_plain_language_and_version_safe(self):
+        self.run_node(r'''
+const ui = dashboard();
+const row = {session_id: '20261001-01', advantage: .03, shared_count: 3,
+  structure_labels: ["Q1'27 · 72/62"], quote_time_difference_seconds: 3009,
+  time_gap_seconds: -3009, max_abs_gap_seconds: 3009,
+  timestamp_coverage: {matched: 1, total: 3}, matched_quotes: [{label: "Q1'27 · 72/62",
+    advantage: '.03', a: {premium: '1.5', quoted_at: '2026-10-01T17:00:09+08:00'},
+    b: {premium: '1.47', quoted_at: '2026-10-01T16:10:00+08:00'}}]};
+const pair = {price_difference_convention: 'A_MINUS_B', quote_time_difference_convention: 'A_MINUS_B',
+  shared_sessions: 1, matched_quote_count: 3, wins: 0, losses: 1, ties: 0,
+  median_advantage: .03, mean_advantage: .03, evidence: [row]};
+const render = (value, changes = {}) => ui.window.test.pairwiseEvidenceHtml(
+  {...pair, ...changes, evidence: [{...row, quote_time_difference_seconds: value}]}, 'BNP', 'SCBB/S');
+for (const [value, text] of [[3009, 'BNP quoted 50m 09s later on average'],
+  [-3009, 'BNP quoted 50m 09s earlier on average'], [0, 'No average timing difference'],
+  ['3009', 'BNP quoted 50m 09s later on average'], [.2, 'BNP quoted less than 1s later on average'],
+  [-.2, 'BNP quoted less than 1s earlier on average']]) {
+  const html = render(value);
+  assert(html.includes(`<td data-label="Quote timing">${text}</td>`));
+  assert(!html.includes('Matched quote gap: B − A'));
+  assert(!html.includes('Positive gap means'));
+  assert.match(html, /A − B; positive means A later, negative means A earlier/);
+  assert.match(html, /Timed structures: 1 \/ 3/);
+  assert.match(html, /Largest arrival gap: 50m 09s/);
+  assert.match(html, /individual quote orders may differ/);
+  assert.match(html, /SCBB\/S/);
+  assert.match(html, /RFQ.A: 01-10-2026 17:00:09 MYT/);
+}
+const reverse = ui.window.test.pairwiseEvidenceHtml({...pair,
+  evidence: [{...row, quote_time_difference_seconds: -3009}]}, 'SCBB/S', 'BNP');
+assert(reverse.includes('SCBB/S quoted 50m 09s earlier on average'));
+for (const convention of [undefined, 'B_MINUS_A']) {
+  const html = render(3009, {quote_time_difference_convention: convention});
+  assert.match(html, /role="alert">Quote timing unavailable/);
+  assert(!html.includes('BNP quoted 50m'));
+  assert.match(html, /1.50 USD\/bbl/); // Price evidence remains available.
+  assert.match(html, /RFQ.A: 01-10-2026 17:00:09 MYT/);
+}
+const legacy = ui.window.test.pairwiseEvidenceHtml({...pair,
+  quote_time_difference_convention: undefined,
+  evidence: [{...row, quote_time_difference_seconds: undefined}]}, 'BNP', 'SCBB/S');
+assert.match(legacy, /Quote timing unavailable/); assert(!legacy.includes('quoted 50m'));
+for (const value of [null, undefined, '', 'bad', Infinity, NaN]) {
+  const html = ui.window.test.pairwiseEvidenceHtml({...pair,
+    evidence: [{...row, quote_time_difference_seconds: value, time_gap_seconds: null}]}, 'BNP', 'SCBB/S');
+  assert(!html.includes('data-label="Quote timing"'));
+  assert.match(html, /colspan="4"/); assert.match(html, /Quote timing column is omitted/);
+  assert(!html.includes('No average timing difference'));
+}
+const missingRow = ui.window.test.pairwiseEvidenceHtml({...pair,
+  evidence: [row, {...row, session_id: '20261002-01', quote_time_difference_seconds: null, time_gap_seconds: null}]}, 'BNP', 'SCBB/S');
+assert(missingRow.includes('<td data-label="Quote timing">—</td>'));
+const escaped = ui.window.test.pairwiseEvidenceHtml(pair, 'BNP"<', 'SCBB/S&');
+assert(escaped.includes('BNP&quot;&lt; quoted 50m 09s later on average')); assert(!escaped.includes('BNP"<'));
+assert(fs.readFileSync(path.join(root, 'web/index.html'), 'utf8').includes('treasury_dashboard.js?v=20261012timing1'));
 ''')
 
 

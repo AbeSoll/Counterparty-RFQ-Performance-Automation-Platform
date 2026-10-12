@@ -25,6 +25,8 @@ class TestPairwiseAnalytics(unittest.TestCase):
         self.assertEqual(quote['a']['review_method'], 'parsed_chat')
         self.assertEqual(evidence['structure_labels'], ['Jan27 · 80/75'])
         self.assertEqual(evidence['time_gap_seconds'], 120)
+        self.assertEqual(pair['quote_time_difference_convention'], 'A_MINUS_B')
+        self.assertEqual(evidence['quote_time_difference_seconds'], -120)
         self.assertEqual(evidence['timestamp_coverage'], {'matched': 1, 'total': 1})
         self.assertEqual(pair['wins'], 1)
         self.assertEqual(Decimal(evidence['raw_advantage']), Decimal('-0.1'))
@@ -44,11 +46,13 @@ class TestPairwiseAnalytics(unittest.TestCase):
         evidence = history_combined({'rfq': payload}, 'monthly', '-5')['pairwise']['ANZ']['MERC']['evidence'][0]
         self.assertEqual(evidence['shared_count'], 1)
         self.assertEqual(evidence['time_gap_seconds'], 300)
+        self.assertEqual(evidence['quote_time_difference_seconds'], -300)
         self.assertEqual(evidence['matched_quotes'][0]['a']['timestamp_basis'], 'recorded_quote_time_MYT')
         payload['approved_cps']['MERC']['quotes'][0].pop('quoted_at')
         payload['approved_cps']['MERC'].pop('rfq_a')
         missing = history_combined({'rfq': payload}, 'monthly', '-5')['pairwise']['ANZ']['MERC']['evidence'][0]
         self.assertIsNone(missing['time_gap_seconds'])
+        self.assertIsNone(missing['quote_time_difference_seconds'])
         self.assertEqual(missing['timestamp_coverage'], {'matched': 0, 'total': 1})
         self.assertIsNone(missing['matched_quotes'][0]['b']['quoted_at'])
         self.assertEqual(missing['matched_quotes'][0]['b']['premium'], 2.5)
@@ -170,6 +174,41 @@ class TestPairwiseAnalytics(unittest.TestCase):
         self.assertEqual(evidence['timestamp_coverage'], {'matched': 1, 'total': 2})
         self.assertEqual(matrix['B']['A']['evidence'][0]['time_gap_seconds'], -600)
 
+    def test_quote_time_difference_uses_a_minus_b_and_preserves_legacy_readers(self):
+        from copy import deepcopy
+        cases = [
+            ({'q1': 3609}, {'q1': 600, 'extra': 9999}, 3009, 3009, 1),
+            ({'q1': 600}, {'q1': 3609}, -3009, 3009, 1),
+            ({'q1': 600, 'h2': 1200}, {'q1': 1200, 'h2': 600}, 0, 600, 2),
+            ({'q1': 600, 'h2': 1800}, {'q1': 900, 'h2': 1200}, 150, 600, 2),
+            ({'q1': 600.2}, {'q1': 600}, 0.2, 0.2, 1),
+            ({'q1': 600}, {'h2': 600}, None, None, 0),
+        ]
+        for times_a, times_b, expected, maximum, timed in cases:
+            with self.subTest(times_a=times_a, times_b=times_b):
+                original = deepcopy((times_a, times_b))
+                matrix = self._timed_pair(times_a, times_b)
+                pair, reverse = matrix['A']['B'], matrix['B']['A']
+                self.assertEqual(pair['quote_time_difference_convention'], 'A_MINUS_B')
+                self.assertEqual(reverse['quote_time_difference_convention'], 'A_MINUS_B')
+                self.assertEqual(matrix['A']['A']['quote_time_difference_convention'], 'A_MINUS_B')
+                evidence = pair['evidence'][0]
+                self.assertEqual(evidence['quote_time_difference_seconds'], expected)
+                opposite = -expected if expected is not None else None
+                self.assertEqual(reverse['evidence'][0]['quote_time_difference_seconds'], opposite)
+                # Old browser releases still consume B - A. Do not silently
+                # change the meaning of their existing payload field.
+                self.assertEqual(evidence['time_gap_seconds'], opposite)
+                self.assertEqual(reverse['evidence'][0]['time_gap_seconds'], expected)
+                if maximum is None:
+                    self.assertIsNone(evidence['max_abs_gap_seconds'])
+                else:
+                    self.assertAlmostEqual(evidence['max_abs_gap_seconds'], maximum)
+                self.assertEqual(evidence['timestamp_coverage'], {'matched': timed, 'total': 2})
+                self.assertEqual((times_a, times_b), original)
+                self.assertEqual((pair['wins'], pair['losses'], pair['ties']), (1, 0, 0))
+                self.assertEqual(pair['matched_quote_count'], 2)
+
     def test_opposite_gaps_preserve_maximum_and_missing_is_unknown(self):
         evidence = self._timed_pair({'q1': 600, 'h2': 1200}, {'q1': 1200, 'h2': 600})['A']['B']['evidence'][0]
         self.assertEqual(evidence['time_gap_seconds'], 0)
@@ -204,6 +243,7 @@ class TestPairwiseAnalytics(unittest.TestCase):
         def evidence():
             return flexible_history({'rfq': dict(session=session, approved_cps=approved)})['pairwise']['CITI']['JPM']['evidence'][0]
         self.assertEqual(evidence()['time_gap_seconds'], 600)
+        self.assertEqual(evidence()['quote_time_difference_seconds'], -600)
         approved['CITI']['quotes'].append(quote(2, '16:10:00'))
         labels = evidence()['structure_labels']
         self.assertEqual(set(labels), {'Custom27 · 72/62 (2027-01)', 'Custom27 · 72/62 (2027-02)'})
@@ -214,6 +254,7 @@ class TestPairwiseAnalytics(unittest.TestCase):
         for q in approved['CITI']['quotes']:
             q.pop('quoted_at')
         self.assertIsNone(evidence()['time_gap_seconds'])
+        self.assertIsNone(evidence()['quote_time_difference_seconds'])
         self.assertEqual(evidence()['timestamp_coverage'], {'matched': 0, 'total': 2})
 
     def test_quantile_calculation(self):

@@ -101,6 +101,8 @@ class OutrightPutTests(unittest.TestCase):
         self.assertAlmostEqual(pair['mean_advantage'], -.1)
         evidence = pair['evidence'][0]
         self.assertEqual(evidence['time_gap_seconds'], 300)
+        self.assertEqual(pair['quote_time_difference_convention'], 'A_MINUS_B')
+        self.assertEqual(evidence['quote_time_difference_seconds'], -300)
         self.assertEqual(evidence['structure_labels'], ['Jan31 · 72 Put'])
         self.assertEqual(evidence['matched_quotes'][0]['a']['premium'], '1.234567890123456789')
         peer['quotes'] = [dict(response['quotes'][0], structure_id='spread')]
