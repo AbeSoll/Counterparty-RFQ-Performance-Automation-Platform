@@ -25,8 +25,10 @@ wheels/
 *.egg
 .pytest_cache/
 
-# Virtual Environments
+# Virtual Environments & secrets
 .env
+.env.*
+.env.example
 .venv
 venv/
 ENV/
