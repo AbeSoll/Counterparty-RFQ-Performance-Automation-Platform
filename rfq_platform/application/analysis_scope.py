@@ -42,3 +42,22 @@ def scope_metadata(payloads, excluded=()):
             'visible_cps': sorted(names.difference(excluded)),
             'filtered': bool(names.intersection(excluded)),
             'basis': 'visible_counterparties', 'records_changed': False}
+
+
+def historical_session_selection(sessions, query, *, flexible):
+    """Select RFQs within a business-date range, without mixing contracts."""
+    from rfq_platform.domain.time import session_activity_dates
+    eligible = {sid: p for sid, p in sessions.items()
+                if (p['session'].get('structure_schema_version') == 2) == flexible}
+    available = [dict(session_id=sid, date=p['session']['date'],
+        exercise_sequence=p['session'].get('exercise_sequence', 1), rfq_t=p['session'].get('rfq_t', ''),
+        **session_activity_dates(p['session'], p.get('approved_cps', {}))) for sid, p in eligible.items()]
+    raw = query.get('session_ids', [''])
+    if isinstance(raw, list):
+        if len(raw) != 1:
+            raise ValueError('Supply one session_ids parameter')
+        raw = raw[0]
+    selected = str(raw or '').split(',') if raw else []
+    if len(selected) > 500 or len(selected) != len(set(selected)) or set(selected) - eligible.keys():
+        raise ValueError('Selected RFQs are outside the session-date range or RFQ mode')
+    return ({sid: eligible[sid] for sid in selected} if selected else eligible), available, len(sessions) - len(eligible)

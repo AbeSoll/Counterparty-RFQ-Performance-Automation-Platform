@@ -16,6 +16,7 @@ from rfq_platform.domain.structures import (
     validate_request,
     requested_structure, OUTRIGHT_PUT, PRODUCT,
 )
+from rfq_platform.domain.time import normalize_request_time
 
 
 class StructureWorkflowPending(ValueError):
@@ -125,9 +126,7 @@ def normalize_configuration(body: dict, session_id: str, sequence: int) -> dict:
     day = body.get("date")
     if not isinstance(day, str) or date.fromisoformat(day).isoformat() != day:
         raise ValueError("RFQ date must use YYYY-MM-DD")
-    clock = body.get("rfq_t", "")
-    if not isinstance(clock, str) or (clock and (len(clock) != 8 or time.fromisoformat(clock).isoformat() != clock)):
-        raise ValueError("RFQ blast time must use HH:MM:SS or remain blank")
+    clock = normalize_request_time(body.get("rfq_t", ""), day)
     if body.get("commodity", "Brent (CO1)") != "Brent (CO1)":
         raise ValueError("This composer supports Brent APO put spreads only")
 

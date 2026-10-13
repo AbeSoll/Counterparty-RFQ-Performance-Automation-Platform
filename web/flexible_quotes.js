@@ -49,10 +49,14 @@ window.RFQFlexibleQuotes = (() => {
   function quoteLatencySeconds(session, raw) {
     if (!session?.date || !session?.rfq_t || !raw) return null;
     let text = formatQuoteClock(raw);
-    const blast = Date.parse(`${session.date}T${session.rfq_t}+08:00`);
+    const blast = /^\d{4}-\d{2}-\d{2}[T ]/.test(session.rfq_t)
+      ? Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/.test(session.rfq_t) ? session.rfq_t : session.rfq_t + '+08:00')
+      : Date.parse(`${session.date}T${session.rfq_t}+08:00`);
     if (/^\d{2}:\d{2}:\d{2}$/.test(text)) {
-      const nextDay = session.rfq_t >= '18:00:00' && text <= '08:00:00';
-      const day = new Date(Date.parse(session.date + 'T00:00:00Z') + (nextDay ? 86400000 : 0)).toISOString().slice(0, 10);
+      const blastClock = /^\d{4}-\d{2}-\d{2}[T ]/.test(session.rfq_t) ? session.rfq_t.slice(11, 19) : session.rfq_t;
+      const actualDate = /^\d{4}-\d{2}-\d{2}[T ]/.test(session.rfq_t) ? RFQDates.isoDate(session.rfq_t) : session.date;
+      const nextDay = blastClock >= '18:00:00' && text <= '08:00:00';
+      const day = new Date(Date.parse(actualDate + 'T00:00:00Z') + (nextDay ? 86400000 : 0)).toISOString().slice(0, 10);
       text = `${day}T${text}+08:00`;
     } else if (!/(Z|[+-]\d{2}:\d{2})$/.test(text)) text += '+08:00';
     const seconds = (Date.parse(text) - blast) / 1000;
@@ -60,7 +64,8 @@ window.RFQFlexibleQuotes = (() => {
     return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
   }
   function averageQuoteLatency(record, session) {
-    const times = (record.quotes || record.candidates || []).map(q => quoteLatencySeconds(session, q.quoted_at)).filter(v => v !== null);
+    const times = (record.quotes || record.candidates || []).filter(q => q.quote_type !== 'Order')
+      .map(q => quoteLatencySeconds(q.requested_at ? {...session, rfq_t: q.requested_at} : session, q.quoted_at)).filter(v => v !== null);
     if (!times.length) return '—';
     const seconds = Math.round(times.reduce((sum, v) => sum + v, 0) / times.length);
     const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds % 3600 / 60), rest = seconds % 60;
@@ -69,7 +74,7 @@ window.RFQFlexibleQuotes = (() => {
   function metrics(data, session, saved = false, options = {}) {
     const count = Number(data.coverage?.direct_count ?? (saved ? data.quotes.length : new Set(data.candidates.filter(c => c.mapping_status === 'matched' && !c.conflict).map(c => c.structure_id)).size));
     const total = session.requested_structures.length;
-    const status = saved ? 'Approved' : 'Review Required';
+    const status = saved && data.quotes?.some(q => q.review_status === 'needs_review') ? 'Review pending' : saved ? 'Approved' : 'Review Required';
     const cells = [['Counterparty', data.cp_name], ['Direct Coverage', `${count}/${total}`],
       ['Review Status', status], ['Turnaround Latency', session.date && session.rfq_t ? averageQuoteLatency(data, session) : options.latency || '—']];
     return `<div class="stats-row flex-quote-metrics">${cells.map(([label, value]) => {
@@ -579,13 +584,13 @@ window.RFQFlexibleQuotes = (() => {
                 : escape(val == null ? '—' : priceDisplay(f, val))}${index === 0 ? '<div data-arithmetic class="flex-quote-edit-error"></div><div data-calculated></div>' : ''}</td>`;
             }).join('')}
             <td class="font-mono" title="${escape(q.quoted_at ? RFQDates.dateTime(q.quoted_at) : 'No quote time recorded')} · ${escape(q.timestamp_basis || 'Unknown time basis')}">${options.update ? `<input class="editable font-mono flex-quote-time" type="text" data-quoted-at aria-label="Quote time MYT for ${escape(q.structure_id)}" value="${escape(displayedQuoteClock(q.quoted_at))}" placeholder="HH:MM:SS">` : escape(q.quoted_at ? displayedQuoteClock(q.quoted_at) + ' MYT' : 'Not recorded')}<small class="flex-quote-time-note">${escape(/^\d{4}-\d{2}-\d{2}[T ]/.test(q.quoted_at || '') ? RFQDates.date(q.quoted_at.slice(0, 10)) : 'Date inferred / not recorded')} · ${escape(!q.quoted_at ? 'Time not recorded' : q.timestamp_basis === 'user_provided_arrival_MYT' ? 'Arrival supplied by user' : q.timestamp_basis === 'user_entered_quote_time_MYT' ? 'Time supplied by user' : q.timestamp_basis ? 'Source time' : 'Basis not recorded')}</small></td>
-            <td style="font-size:12px; color:var(--text-secondary);">${escape(q.review_status)}</td>
+            <td style="font-size:12px; color:var(--text-secondary);">${escape(q.quote_type === 'Order' ? 'Order · not a CP quote' : q.review_status)}</td>
           </tr>`;
         }).join('')}</tbody></table></div>
       </div>
       <div class="approval-status is-ready" style="margin-bottom:16px;">
-        <div class="approval-status__title">Approved &amp; Verified</div>
-        <ul class="approval-status__reasons"><li>This counterparty's quotes have been reviewed and approved for the active RFQ.</li></ul>
+        <div class="approval-status__title">${record.quotes.some(q => q.review_status === 'needs_review') ? 'Review pending' : 'Approved &amp; Verified'}</div>
+        <ul class="approval-status__reasons"><li>${record.quotes.some(q => q.quote_type === 'Order') ? 'Order instructions are saved for review and excluded from CP price comparisons.' : "This counterparty's quotes have been reviewed and approved for the active RFQ."}</li></ul>
       </div>
       <details class="flex-review-source"><summary>Saved source evidence</summary>${(record.source_messages || [{raw_text: record.raw_text}]).map(m => `<p>${m.entry_mode === 'manual' ? 'Manual entry' : 'Parsed message'}</p><pre>${escape(m.raw_text)}${m.review_note ? '\nReview note: ' + escape(m.review_note) : ''}</pre>`).join('')}</details>
       <p class="flex-review-error" data-edit-error role="alert"></p>`;

@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.06.2';
+const FRONTEND_VERSION = '2026.10.14.2';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -66,6 +66,7 @@ const state = {
   cumulativeMatrixDimension: 'bbg', // 'bbg' | 'best' | 'resp' | 'wins' | 'rfqs'
   matrixRowMode: 'date',
   cumulativeSelectionKey: '',
+  cumulativeReconcileSource: '',
   monthlySelectedSessionIds: new Set(),
   monthlyAvailableSessions: [],
   lastSummaryData: null,
@@ -133,6 +134,7 @@ const closeSessionModal = $('#closeSessionModal');
 const sessionDate = $('#sessionDate');
 const sessionCommodity = $('#sessionCommodity');
 const sessionRfqT = $('#sessionRfqT');
+const sessionRfqTDate = $('#sessionRfqTDate');
 const tenorTagsContainer = $('#tenorTags');
 const newTenorInput = $('#newTenorInput');
 const addTenorBtn = $('#addTenorBtn');
@@ -197,6 +199,7 @@ const planningAnalyticsBanner = $('#planningAnalyticsBanner');
 const cpSelect = $('#cpSelect');
 const updateRfqABadge = $('#updateRfqABadge');
 const rfqAInput = $('#rfqAInput');
+const rfqADateInput = $('#rfqADateInput');
 const pasteArea = $('#pasteArea');
 const parseBtn = $('#parseBtn');
 const manualQuotesBtn = $('#manualQuotesBtn');
@@ -264,7 +267,8 @@ function syncSessionPickerToActive() {
       state.session.display_sequence = active.display_sequence;
     }
     if (sessionPickerValue) {
-      sessionPickerValue.textContent = `${rfqDropdownLabel(active)}${active.approved_count > 0 ? ` (${active.approved_count} CPs)` : ' (Empty)'}`;
+      sessionPickerValue.textContent = rfqDropdownLabel(active);
+      if (sessionPickerTrigger) sessionPickerTrigger.title = rfqSessionDetails(active);
     }
     if (active.date && active.date.length >= 7) {
       const parts = active.date.split('-');
@@ -290,7 +294,8 @@ function selectSessionFromPicker(sessionId) {
   }
   const active = sessionPickerData.find(s => s.session_id === sessionId);
   if (sessionPickerValue && active) {
-    sessionPickerValue.textContent = `${rfqDropdownLabel(active)}${active.approved_count > 0 ? ` (${active.approved_count} CPs)` : ' (Empty)'}`;
+    sessionPickerValue.textContent = rfqDropdownLabel(active);
+    if (sessionPickerTrigger) sessionPickerTrigger.title = rfqSessionDetails(active);
   }
   closeSessionPicker();
 }
@@ -452,8 +457,8 @@ function openTrancheDrawer(dateStr, sessions) {
 
   sessionCalTrancheDrawer.innerHTML = `
     <div class="session-picker__tranche-head">
-      <span>📅 ${formattedDate} · ${sessions.length} RFQ Sessions (Tranches)</span>
-      <span style="font-size:10px; color:var(--text-muted);">Select tranche to load</span>
+      <span>${formattedDate} · ${sessions.length} RFQs</span>
+      <span style="font-size:10px; color:var(--text-muted);">Select RFQ</span>
     </div>
     <div class="session-picker__tranche-list"></div>
   `;
@@ -464,11 +469,12 @@ function openTrancheDrawer(dateStr, sessions) {
     item.type = 'button';
     item.className = `session-picker__tranche-item${s.session_id === activeSessionId ? ' is-selected' : ''}`;
     const dotType = s.approved_count >= 13 ? 'cal-dot--green' : s.approved_count > 0 ? 'cal-dot--amber' : 'cal-dot--slate';
-    const badge = s.approved_count > 0 ? `${s.approved_count} CPs Approved` : 'Empty / Draft';
+    const badge = s.approved_count > 0 ? `${s.approved_count} CPs` : 'Empty';
+    item.title = rfqSessionDetails(s);
     item.innerHTML = `
       <span class="session-picker__tranche-label">
         <span class="cal-dot ${dotType}"></span>
-        ${escHtml(rfqDropdownLabel(s))}
+        ${escHtml(rfqDropdownLabel(s).split(' · ').slice(-1)[0])}
       </span>
       <span class="session-picker__tranche-meta">${badge}</span>
     `;
@@ -559,6 +565,7 @@ function renderSessionTree(filter = '') {
         option.setAttribute('role', 'option');
         const isSelected = s.session_id === activeSessionId;
         option.setAttribute('aria-selected', isSelected ? 'true' : 'false');
+        option.title = rfqSessionDetails(s);
 
         const dotType = s.approved_count >= 13 ? 'cal-dot--green' : s.approved_count > 0 ? 'cal-dot--amber' : 'cal-dot--slate';
         const badge = s.approved_count > 0 ? `${s.approved_count} CPs` : 'Empty';
@@ -887,7 +894,11 @@ async function init() {
   });
 
   sessionRfqT.addEventListener('blur', () => {
-    sessionRfqT.value = formatTimeString(sessionRfqT.value);
+    normalizeTimestampInputs(sessionRfqT, sessionRfqTDate);
+    if (flexComposerState.mode === 'flexible') scheduleFlexPreview();
+  });
+  sessionRfqTDate?.addEventListener('change', () => {
+    if (flexComposerState.mode === 'flexible') scheduleFlexPreview();
   });
 
   saveSessionConfigBtn.addEventListener('click', handleSaveSessionConfig);
@@ -990,18 +1001,21 @@ async function init() {
     flexComposerState.impactConfirmed = e.target.checked;
   });
 
-  // Default RFQ.A to current time
+  // Default RFQ.A to the current MYT date and time.
   if (rfqAInput) {
-    rfqAInput.value = formatTimeString(new Date().toTimeString().slice(0, 8));
+    setTimestampInputs(rfqAInput, rfqADateInput, new Date().toISOString());
     rfqAInput.dataset.userEdited = 'false';
     rfqAInput.addEventListener('input', () => {
       rfqAInput.dataset.userEdited = 'true';
     });
     rfqAInput.addEventListener('blur', () => {
-      rfqAInput.value = formatTimeString(rfqAInput.value);
+      normalizeTimestampInputs(rfqAInput, rfqADateInput);
       rfqAInput.dataset.userEdited = 'true';
     });
   }
+  rfqADateInput?.addEventListener('input', () => {
+    rfqAInput.dataset.userEdited = 'true';
+  });
 
   // 4. Parser Tab Listeners
   const checkReady = () => {
@@ -1019,11 +1033,12 @@ async function init() {
   cpSelect.addEventListener('change', invalidateExactDraft);
   pasteArea.addEventListener('input', invalidateExactDraft);
   rfqAInput.addEventListener('input', invalidateExactDraft);
+  rfqADateInput?.addEventListener('input', invalidateExactDraft);
 
   updateRfqABadge?.addEventListener('click', () => {
     const cp = cpSelect.value;
     if (cp && rfqAInput) {
-      handleUpdateCPTime(cp, rfqAInput.value);
+      handleUpdateCPTime(cp, timestampInputValue(rfqAInput, rfqADateInput));
     }
   });
   pasteArea.addEventListener('input', () => {
@@ -1032,7 +1047,8 @@ async function init() {
     if (rfqAInput) {
       const detected = extractTimestampFromText(pasteArea.value);
       if (detected) {
-        rfqAInput.value = detected;
+        if (rfqAInput.dataset.userEdited === 'true') rfqAInput.value = detected;
+        else setArrivalInputs(detected);
       }
     }
   });
@@ -1225,15 +1241,13 @@ async function checkBackendVersion() {
         '[RFQ deployment] Frontend/backend version mismatch.',
         { frontendVersion: FRONTEND_VERSION, backendVersion }
       );
-      showDeploymentWarning(
-        `Deployment mismatch: frontend ${FRONTEND_VERSION}, backend ${backendVersion}. Restart the backend, then refresh this browser.`
-      );
+      if (deploymentWarning) deploymentWarning.title = `Frontend ${FRONTEND_VERSION}; backend ${backendVersion}`;
+      showDeploymentWarning('Restart the RFQ app, then refresh this page.');
     }
   } catch (error) {
     console.warn('[RFQ deployment] Backend version check failed.', error);
-    showDeploymentWarning(
-      `Backend version could not be verified. Restart the backend, then refresh this browser. (${error.message})`
-    );
+    if (deploymentWarning) deploymentWarning.title = error.message;
+    showDeploymentWarning('Cannot verify the RFQ server. Restart the app and refresh.');
   }
 }
 
@@ -1314,8 +1328,8 @@ function syncCpSelectState() {
 
   const updateRfqABadge = $('#updateRfqABadge');
   if (cp && approvedItem) {
-    if (rfqAInput && approvedItem.rfq_a) {
-      rfqAInput.value = formatTimeString(approvedItem.rfq_a);
+    if (rfqAInput && (approvedItem.rfq_a || approvedItem.first_quoted_at)) {
+      setArrivalInputs(approvedItem.rfq_a || approvedItem.first_quoted_at, approvedItem);
     }
     if (updateRfqABadge) {
       updateRfqABadge.style.display = state.session?.structure_schema_version === 2 ? 'none' : 'inline';
@@ -1526,7 +1540,6 @@ async function handleSwitchSession() {
     state.approvedCPs = {};
     if (data.approved_cps) {
       data.approved_cps.forEach(cp => {
-        if (cp.rfq_a) cp.rfq_a = formatTimeString(cp.rfq_a);
         state.approvedCPs[cp.cp_name.toUpperCase()] = cp;
       });
     }
@@ -1543,8 +1556,10 @@ async function handleSwitchSession() {
 async function handleNewSessionClick() {
   state.isCreatingSession = true;
   openSessionModal();
-  sessionDate.value = new Date().toISOString().slice(0, 10);
-  sessionRfqT.value = '00:00:00';
+  const today = RFQDates.isoDate(new Date().toISOString());
+  sessionDate.value = today;
+  setTimestampInputs(sessionRfqT, sessionRfqTDate, '00:00:00', today);
+  setTimestampInputs(rfqAInput, rfqADateInput, new Date().toISOString());
   showToast('Choose a date and click Save to create its next RFQ', 'info');
 }
 
@@ -1588,7 +1603,6 @@ async function loadSessionData() {
     if (data.approved_cps) {
       state.approvedCPs = {};
       data.approved_cps.forEach(cp => {
-        if (cp.rfq_a) cp.rfq_a = formatTimeString(cp.rfq_a);
         state.approvedCPs[cp.cp_name.toUpperCase()] = cp;
       });
       renderApprovedSidebar();
@@ -1950,7 +1964,7 @@ async function triggerFlexPreview() {
     structure_schema_version: 2,
     date: sessionDate.value,
     commodity: sessionCommodity.value || 'Brent (CO1)',
-    rfq_t: sessionRfqT.value || '',
+    rfq_t: timestampInputValue(sessionRfqT, sessionRfqTDate),
     delivery_periods: periods,
     requested_structures: structures,
     creating: Boolean(state.isCreatingSession),
@@ -2293,12 +2307,12 @@ function openSessionModal() {
   const creating = Boolean(state.isCreatingSession);
   if (resetSessionBtn) resetSessionBtn.style.display = creating ? 'none' : '';
   if (deleteSessionBtn) deleteSessionBtn.style.display = creating ? 'none' : '';
-  sessionDate.value = state.session.date || new Date().toISOString().slice(0, 10);
+  sessionDate.value = state.session.date || RFQDates.isoDate(new Date().toISOString());
   if ($('#atmPresetYear')) $('#atmPresetYear').value = Number(sessionDate.value.slice(0, 4)) + 1;
   sessionDate.disabled = !creating;
-  sessionDate.title = creating ? '' : 'RFQ date is immutable after creation; create a new RFQ for another date.';
+  sessionDate.title = creating ? '' : 'Session Date is immutable after creation; create a new RFQ for another shift.';
   sessionCommodity.value = state.session.commodity || 'Brent (CO1)';
-  sessionRfqT.value = RFQDates.time(state.session.rfq_t, '');
+  setTimestampInputs(sessionRfqT, sessionRfqTDate, state.session.rfq_t, sessionDate.value);
 
   const isV2 = state.session?.structure_schema_version === 2;
   if (creating) {
@@ -2823,7 +2837,7 @@ async function handleSaveSessionConfig() {
       structure_schema_version: 2,
       date: sessionDate.value,
       commodity: sessionCommodity.value || 'Brent (CO1)',
-      rfq_t: sessionRfqT.value || '',
+      rfq_t: timestampInputValue(sessionRfqT, sessionRfqTDate),
       delivery_periods: flexComposerState.periods,
       requested_structures: structures,
       preview_hash: flexComposerState.preview?.preview_hash,
@@ -2873,7 +2887,7 @@ async function handleSaveSessionConfig() {
   const payload = {
     date: sessionDate.value,
     commodity: sessionCommodity.value,
-    rfq_t: sessionRfqT.value,
+    rfq_t: timestampInputValue(sessionRfqT, sessionRfqTDate),
     tenors: state.session.tenors,
     bands: state.session.bands,
     tenor_band_pairs: getSessionPairs(),
@@ -3054,6 +3068,50 @@ function formatTimeString(val) {
   }
 
   return s;
+}
+
+function setTimestampInputs(clockInput, dateInput, value, fallbackDay = '') {
+  if (!clockInput) return;
+  const raw = String(value || '').trim();
+  const day = RFQDates.isoDate(raw);
+  clockInput.value = day ? RFQDates.time(raw, '') : (raw ? formatTimeString(raw) : '');
+  if (dateInput) dateInput.value = day || fallbackDay;
+  // Keep the original ISO instant, including its precision, until either input changes.
+  clockInput.dataset.timestamp = day ? raw : '';
+  clockInput.dataset.timestampClock = clockInput.value;
+  clockInput.dataset.timestampDay = dateInput?.value || '';
+}
+
+function normalizeTimestampInputs(clockInput, dateInput) {
+  const raw = String(clockInput?.value || '').trim();
+  if (RFQDates.isoDate(raw)) setTimestampInputs(clockInput, dateInput, raw);
+  else if (raw && !/^\d{4}-\d{2}-\d{2}[T ]/.test(raw)) clockInput.value = formatTimeString(raw);
+}
+
+function timestampInputValue(clockInput, dateInput) {
+  const raw = String(clockInput?.value || '').trim();
+  if (!raw) return '';
+  if (/^\d{4}-\d{2}-\d{2}[T ]/.test(raw)) {
+    if (!RFQDates.responseInstant(raw, '', '')) return '';
+    setTimestampInputs(clockInput, dateInput, raw);
+  }
+  const clock = formatTimeString(clockInput.value);
+  const day = dateInput?.value || '';
+  if (clockInput.dataset.timestamp && clock === clockInput.dataset.timestampClock && day === clockInput.dataset.timestampDay) {
+    return clockInput.dataset.timestamp;
+  }
+  return day ? RFQDates.timestamp(clock, day) : /^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(clock) ? clock : '';
+}
+
+function arrivalActualDate(value, record = null) {
+  const day = RFQDates.isoDate(value) || RFQDates.isoDate(record?.first_quoted_at);
+  if (day) return day;
+  const instant = RFQDates.responseInstant(value, state.session?.date, state.session?.rfq_t);
+  return instant ? RFQDates.isoDate(instant.toISOString()) : (state.session?.date || '');
+}
+
+function setArrivalInputs(value, record = null) {
+  setTimestampInputs(rfqAInput, rfqADateInput, value, arrivalActualDate(value, record));
 }
 
 function extractTimestampFromText(text) {
@@ -3659,19 +3717,13 @@ async function reviewLocalCapture() {
 function calcLatency(rfqTStr, rfqAStr) {
   if (!rfqTStr || !rfqAStr) return '—';
   try {
-    const parseSec = (tStr) => {
-      let clean = String(tStr).trim();
-      if (clean.includes('T')) clean = clean.split('T')[1].slice(0, 8);
-      const parts = clean.split(':').map(Number);
-      if (parts.length >= 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-      if (parts.length === 2) return parts[0] * 3600 + parts[1] * 60;
-      return 0;
-    };
-
-    const secT = parseSec(rfqTStr);
-    const secA = parseSec(rfqAStr);
-    let diff = secA - secT;
-    if (diff < 0) diff += 86400; // handle midnight rollover
+    const day = state.session?.date;
+    const sent = RFQDates.responseInstant(rfqTStr, day, '');
+    const arrival = RFQDates.responseInstant(rfqAStr, day, rfqTStr);
+    if (!sent || !arrival) return '—';
+    const seconds = (arrival.getTime() - sent.getTime()) / 1000;
+    if (!Number.isFinite(seconds) || seconds < 0) return '—';
+    const diff = Math.floor(seconds);
 
     const mins = Math.floor(diff / 60);
     const secs = diff % 60;
@@ -3697,8 +3749,7 @@ async function handleParse() {
   const rawText = pasteArea.value.trim();
   if (!cpName || !rawText) return;
 
-  const rawRfqA = rfqAInput?.value ? formatTimeString(rfqAInput.value) : formatTimeString(new Date().toTimeString().slice(0, 8));
-  if (rfqAInput) rfqAInput.value = rawRfqA;
+  const rawRfqA = timestampInputValue(rfqAInput, rfqADateInput);
 
   parseBtn.classList.add('loading');
   parseBtn.disabled = true;
@@ -3763,6 +3814,7 @@ async function handleExactParse(manual = false) {
   const serial = ++exactParseRequest;
   const session = state.session;
   const cp = cpSelect.value;
+  const rfqA = timestampInputValue(rfqAInput, rfqADateInput);
   const binding = {...revisionTokens};
   parseBtn.disabled = true;
   parseBtn.classList.add('loading');
@@ -3770,7 +3822,7 @@ async function handleExactParse(manual = false) {
   try {
     const res = await rfqFetch('/api/parse', {method: 'POST', headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({...binding, cp_name: cp, entry_mode: manual ? 'manual' : 'parsed', raw_text: manual ? '' : pasteArea.value,
-        rfq_a: formatTimeString(rfqAInput.value)})});
+        rfq_a: rfqA})});
     const data = await res.json();
     if (serial !== exactParseRequest || state.session.session_id !== session.session_id || cpSelect.value !== cp) return;
     if (!res.ok || data.error) throw new Error(data.error || 'Could not parse this response');
@@ -3780,7 +3832,7 @@ async function handleExactParse(manual = false) {
       latency: calcLatency(session.rfq_t, data.rfq_a), approve: async payload => {
       if (state.session.session_id !== session.session_id || cpSelect.value !== cp) throw new Error('RFQ or counterparty changed. Start the review again.');
       const response = await rfqFetch('/api/approve', {method: 'POST', headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({...data.revision_tokens, ...payload})});
+        body: JSON.stringify({...data.revision_tokens, ...payload, rfq_a: rfqA})});
       const saved = await response.json();
       if (!response.ok || saved.error) throw new Error(saved.error || 'Approval failed');
       if (state.session.session_id !== session.session_id) return;
@@ -4056,7 +4108,7 @@ function renderParseResults(data) {
   }
 
   // Turnaround Latency Card
-  const arrivalTime = data.rfq_a || (rfqAInput?.value) || '16:54:31';
+  const arrivalTime = data.rfq_a || timestampInputValue(rfqAInput, rfqADateInput);
   const latencyStr = calcLatency(state.session.rfq_t, arrivalTime);
   statTurnaround.textContent = latencyStr;
   statTurnaround.className = 'stat-card__value green';
@@ -4237,7 +4289,7 @@ async function handleApprove() {
     quotes.push(reviewedQuote);
   });
 
-  const rawRfqA = rfqAInput?.value ? formatTimeString(rfqAInput.value) : (state.currentParseResult.rfq_a || '16:54:31');
+  const rawRfqA = timestampInputValue(rfqAInput, rfqADateInput);
 
   const payload = {
     cp_name: state.currentParseResult.cp_name,
@@ -4314,7 +4366,7 @@ function handleClearParser() {
   cpSelect.value = '';
   pasteArea.value = '';
   if (rfqAInput) {
-    rfqAInput.value = formatTimeString(new Date().toTimeString().slice(0, 8));
+    setArrivalInputs(RFQDates.time(new Date().toISOString()));
     rfqAInput.dataset.userEdited = 'false';
   }
   parseBtn.disabled = true;
@@ -4351,7 +4403,9 @@ function renderApprovedSidebar() {
     const item = state.approvedCPs[cp];
     const div = document.createElement('div');
     div.className = 'history-item';
-    const currentTime = item.rfq_a ? formatTimeString(item.rfq_a) : (item.first_quoted_at?.slice(11, 19) || '00:00:00');
+    const storedArrival = item.rfq_a || item.first_quoted_at || '';
+    const currentTime = storedArrival ? formatTimeString(RFQDates.time(storedArrival, '')) : '';
+    const actualDay = arrivalActualDate(storedArrival, item);
 
     div.innerHTML = `
       <button type="button" class="history-item__left history-item__open" title="Approved · click to review quotes">
@@ -4360,7 +4414,7 @@ function renderApprovedSidebar() {
           ${item.quotes ? item.quotes.length : 0} quotes
         </span>
       </button>
-      <div class="history-item__time-wrap" title="Directly edit arrival timestamp (HH:MM:SS)">
+      <div class="history-item__time-wrap" title="${escHtml(actualDay ? RFQDates.date(actualDay) + ' MYT' : 'Arrival date unavailable')}">
         <input type="text" class="history-item__time-input font-mono" value="${escHtml(currentTime)}" placeholder="HH:MM:SS" data-cp="${escHtml(cp)}" aria-label="Arrival timestamp for ${escHtml(cp)}">
       </div>
       <button class="history-item__remove" title="Remove ${escHtml(cp)} from RFQ" aria-label="Remove ${escHtml(cp)} from RFQ" data-cp="${escHtml(cp)}">✕</button>
@@ -4406,7 +4460,17 @@ function renderApprovedSidebar() {
 
 async function handleUpdateCPTime(cpName, rawTime, inputEl) {
   if (!cpName) return false;
-  const formattedTime = formatTimeString(rawTime);
+  const record = state.approvedCPs[cpName.toUpperCase()];
+  const raw = String(rawTime || '').trim();
+  const explicitDate = /^\d{4}-\d{2}-\d{2}[T ]/.test(raw);
+  // A sidebar clock edit keeps the saved arrival day; only an ISO input replaces it.
+  const formattedTime = explicitDate
+    ? (RFQDates.responseInstant(raw, '', '') ? raw : '')
+    : RFQDates.timestamp(raw ? formatTimeString(raw) : '', arrivalActualDate(record?.rfq_a || record?.first_quoted_at, record));
+  if (!formattedTime) {
+    showToast('Enter a valid arrival date and time.', 'error');
+    return false;
+  }
   try {
     const res = await rfqFetch('/api/update-cp-time', {
       method: 'POST',
@@ -4420,26 +4484,31 @@ async function handleUpdateCPTime(cpName, rawTime, inputEl) {
     if (!res.ok || data.error) {
       showToast(data.error || 'Failed to update time', 'error');
       if (inputEl && state.approvedCPs[cpName.toUpperCase()]) {
-        inputEl.value = state.approvedCPs[cpName.toUpperCase()].rfq_a || '';
+        inputEl.value = RFQDates.time(state.approvedCPs[cpName.toUpperCase()].rfq_a, '');
       }
       return false;
     }
 
     // Update local state
     const key = cpName.toUpperCase();
+    const savedTime = RFQDates.isoDate(data.rfq_a) ? data.rfq_a
+      : RFQDates.timestamp(data.rfq_a, RFQDates.isoDate(formattedTime)) || formattedTime;
     if (state.approvedCPs[key]) {
-      state.approvedCPs[key].rfq_a = data.rfq_a;
+      state.approvedCPs[key].rfq_a = savedTime;
     }
-    if (inputEl) inputEl.value = data.rfq_a;
+    if (inputEl) {
+      inputEl.value = RFQDates.time(savedTime, '');
+      inputEl.parentElement.title = RFQDates.date(RFQDates.isoDate(savedTime)) + ' MYT';
+    }
 
     // If active in parser panel, update top input as well
     if (cpSelect && cpSelect.value.toUpperCase() === key && rfqAInput) {
-      rfqAInput.value = data.rfq_a;
+      setArrivalInputs(savedTime);
     }
     if (state.currentParseResult && state.currentParseResult.cp_name.toUpperCase() === key) {
-      state.currentParseResult.rfq_a = data.rfq_a;
+      state.currentParseResult.rfq_a = savedTime;
       if (statTurnaround) {
-        statTurnaround.textContent = calcLatency(state.session.rfq_t, data.rfq_a);
+        statTurnaround.textContent = calcLatency(state.session.rfq_t, savedTime);
       }
     }
     if (state.session?.structure_schema_version === 2 && cpSelect?.value.toUpperCase() === key) {
@@ -4510,8 +4579,8 @@ function handleLoadApprovedCP(cpName) {
 
   cpSelect.value = cpName;
   syncCpSelectState();
-  if (rfqAInput && item.rfq_a) {
-    rfqAInput.value = formatTimeString(item.rfq_a);
+  if (rfqAInput && (item.rfq_a || item.first_quoted_at)) {
+    setArrivalInputs(item.rfq_a || item.first_quoted_at, item);
     rfqAInput.dataset.userEdited = 'true';
   }
 
@@ -4944,7 +5013,7 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
   }
   const methodNote = $('#summaryMethodNote');
   if (methodNote) methodNote.textContent = isFlexible
-    ? 'Session averages use each available structure delta once per CP, as in Excel. Coverage can differ between CPs; this is not a package price.'
+    ? 'Session averages use each available structure delta once per CP. Coverage can differ between CPs; this is not a package price.'
     : 'Indicative RFQ pricing. Executive Analytics separately checks matching strikes and direct quotes.';
   $('#summaryTab').classList.toggle('summary-flexible', isFlexible);
   const monthlyButton = $('#btnViewMonthlyCumulative');
@@ -5256,8 +5325,54 @@ function cumulativeRequestState() {
     monthStr,
     dateFrom,
     dateTo,
+    reconcileSource: state.session?.structure_schema_version === 2 ? state.cumulativeReconcileSource || '' : '',
     key: `${state.session?.structure_schema_version === 2 ? 'flexible' : 'standard'}|${scope}|${monthStr}|${scope === 'custom' ? dateFrom : ''}|${scope === 'custom' ? dateTo : ''}`,
   };
+}
+
+function syncCumulativeBasisVisibility() {
+  const flexible = state.session?.structure_schema_version === 2;
+  const excel = flexible && Boolean(state.cumulativeReconcileSource);
+  const basisControl = $('#cumulativeBasisControl');
+  if (basisControl) basisControl.hidden = !flexible;
+  const performance = $('#monthlyRfqPerformanceContainer');
+  if (performance) performance.hidden = excel;
+  const recorded = $('#monthlyExcelSummaryContainer');
+  if (recorded) recorded.hidden = !excel;
+  const structures = $('#flexCumulativeStructureFilter');
+  if (excel && structures) structures.style.display = 'none';
+  const picker = $('#flexCumulativeStructurePicker');
+  if (picker) picker.disabled = excel;
+}
+
+function renderCumulativeBasisOptions(data) {
+  const picker = $('#cumulativeBasis');
+  if (!picker) return;
+  const selected = state.cumulativeReconcileSource || '';
+  const focused = document.activeElement === picker;
+  const previous = Array.from(picker.options).find(option => option.value === selected);
+  if (Array.isArray(data.manual_datasets)) {
+    picker.innerHTML = '<option value="">RFQ performance</option>';
+    data.manual_datasets.forEach(dataset => {
+      const option = document.createElement('option');
+      option.value = dataset.source_sha256;
+      option.textContent = `Excel records · ${dataset.sheet || 'Workbook'}`;
+      option.title = dataset.source_file || '';
+      picker.appendChild(option);
+    });
+  }
+  // Keep an unavailable source explicit so a failed scope never becomes performance.
+  if (selected && !Array.from(picker.options).some(option => option.value === selected)) {
+    const option = document.createElement('option');
+    option.value = selected;
+    option.textContent = previous?.textContent || `Excel records · ${data.sheet || 'Unavailable source'}`;
+    option.title = previous?.title || data.source_file || selected;
+    picker.appendChild(option);
+  }
+  picker.value = selected;
+  picker.title = picker.selectedOptions[0]?.title || '';
+  if (focused) picker.focus({preventScroll: true});
+  syncCumulativeBasisVisibility();
 }
 
 function initViewModeSwitcher() {
@@ -5265,6 +5380,14 @@ function initViewModeSwitcher() {
   const btnMonthly = $('#btnViewMonthlyCumulative');
   const singleContainer = $('#singleDateViewContainer');
   const monthlyContainer = $('#monthlyCumulativeViewContainer');
+  syncCumulativeBasisVisibility();
+
+  $('#cumulativeBasis')?.addEventListener('change', (event) => {
+    state.cumulativeReconcileSource = event.target.value || '';
+    event.target.title = event.target.selectedOptions[0]?.title || '';
+    syncCumulativeBasisVisibility();
+    loadMonthlyCumulativeSummary();
+  });
 
   if (btnSingle && btnMonthly) {
     btnSingle.onclick = () => {
@@ -5335,6 +5458,18 @@ async function loadMonthlyCumulativeSummary() {
   container?.classList.remove('analysis-error');
   syncCumulativeScopeControls();
   const request = cumulativeRequestState();
+  syncCumulativeBasisVisibility();
+  state.lastMonthlyData = null;
+  // Keep prior basis values out of view until this request succeeds.
+  const performance = $('#monthlyRfqPerformanceContainer');
+  const recorded = $('#monthlyExcelSummaryContainer');
+  if (performance) performance.hidden = true;
+  if (recorded) recorded.hidden = true;
+  const basisStatus = $('#monthlyBasisStatus');
+  if (basisStatus) {
+    basisStatus.hidden = true;
+    basisStatus.textContent = '';
+  }
 
   const params = new URLSearchParams({ scope: request.scope, month: request.monthStr });
   if (request.scope === 'custom') {
@@ -5346,7 +5481,9 @@ async function loadMonthlyCumulativeSummary() {
   params.set('analysis_mode', flexible ? 'flexible' : 'standard');
   const flexStructPicker = $('#flexCumulativeStructurePicker');
   if (flexStructPicker && state.cumulativeSelectionKey !== request.key) flexStructPicker.value = '';
-  if (flexible && flexStructPicker && flexStructPicker.value) {
+  if (request.reconcileSource) {
+    params.set('reconcile_source', request.reconcileSource);
+  } else if (flexible && flexStructPicker && flexStructPicker.value) {
     params.set('structure_key', flexStructPicker.value);
   }
   if (state.cumulativeSelectionKey === request.key && state.monthlySelectedSessionIds.size > 0) {
@@ -5360,6 +5497,9 @@ async function loadMonthlyCumulativeSummary() {
     if (!res.ok || data.error) {
       throw new Error(data.error || `Monthly summary failed (${res.status})`);
     }
+    if (request.reconcileSource && data.mode !== 'manual_reconciliation') {
+      throw new Error('Excel records summary is unavailable for this selection.');
+    }
     state.monthlyAvailableSessions = data.available_sessions || data.sessions || [];
     if (state.cumulativeSelectionKey !== request.key) {
       state.cumulativeSelectionKey = request.key;
@@ -5371,7 +5511,16 @@ async function loadMonthlyCumulativeSummary() {
     renderMonthlyCumulativeDashboard(data);
   } catch (e) {
     if (!isCurrent()) return;
-    container?.classList.add('analysis-error');
+    if (request.reconcileSource) {
+      if (basisStatus) {
+        basisStatus.textContent = 'Excel records could not be loaded: ' + e.message;
+        basisStatus.hidden = false;
+      }
+      const recorded = $('#monthlyExcelSummaryContainer');
+      if (recorded) recorded.hidden = true;
+    } else {
+      container?.classList.add('analysis-error');
+    }
     showToast('Failed to load monthly summary: ' + e.message, 'error');
   } finally {
     if (isCurrent()) container?.classList.remove('analysis-pending');
@@ -5381,10 +5530,18 @@ async function loadMonthlyCumulativeSummary() {
 function renderMonthlySessionFilters(data) {
   const container = $('#monthlySessionFilters');
   if (!container) return;
+  const focusedId = container.contains(document.activeElement) ? document.activeElement.dataset?.sessionId : '';
+  const scrollTop = container.scrollTop;
   const rawSessions = data.available_sessions || data.sessions || [];
   const sessions = (typeof window !== 'undefined' && window.RFQSessionDropdown && window.RFQSessionDropdown.withDisplaySequences)
     ? window.RFQSessionDropdown.withDisplaySequences(rawSessions)
     : rawSessions;
+  const summary = $('#monthlySessionSelectionLabel');
+  const updateSummary = () => {
+    const selected = sessions.filter(s => state.monthlySelectedSessionIds.has(s.session_id)).length;
+    if (summary) summary.textContent = selected === sessions.length ? `All ${selected} RFQs` : `${selected} of ${sessions.length} RFQs`;
+  };
+  updateSummary();
   if (sessions.length === 0) {
     container.innerHTML = '<span class="text-muted" style="font-size:12px;">No saved RFQ dates in this analysis range.</span>';
     return;
@@ -5393,9 +5550,11 @@ function renderMonthlySessionFilters(data) {
   container.innerHTML = '';
   sessions.forEach(session => {
     const label = document.createElement('label');
-    label.style.cssText = 'display:flex;align-items:center;gap:6px;padding:7px 10px;border:1px solid var(--border-subtle);border-radius:999px;font-size:12px;cursor:pointer;background:var(--surface-sunken);';
+    label.className = 'rfq-selection__option';
+    label.title = rfqSessionDetails(session);
     const input = document.createElement('input');
     input.type = 'checkbox';
+    input.dataset.sessionId = session.session_id;
     input.checked = state.monthlySelectedSessionIds.has(session.session_id);
     input.addEventListener('change', () => {
       if (input.checked) {
@@ -5407,13 +5566,16 @@ function renderMonthlySessionFilters(data) {
       } else {
         state.monthlySelectedSessionIds.delete(session.session_id);
       }
+      updateSummary();
       loadMonthlyCumulativeSummary();
     });
     const text = document.createElement('span');
-    text.textContent = `${rfqDateLabel(session)} · ${session.approved_count || 0} CPs`;
+    text.textContent = rfqDropdownLabel(session);
     label.append(input, text);
     container.appendChild(label);
+    if (focusedId === session.session_id) input.focus({preventScroll: true});
   });
+  container.scrollTop = scrollTop;
 }
 
 function getSortedMonthlyRankings(rankings) {
@@ -5909,6 +6071,11 @@ function renderMonthlyCumulativeDashboard(data) {
   syncCumulativeScopeControls();
   syncAllSortGroupButtons();
   renderMonthlySessionFilters(data);
+  renderCumulativeBasisOptions(data);
+  if (data.mode === 'manual_reconciliation') {
+    renderMonthlyExcelSummary(data);
+    return;
+  }
   renderFlexCumulativeStructurePicker(data);
 
   const statusEl = $('#monthlyRankingStatus');
@@ -5965,6 +6132,50 @@ function renderMonthlyCumulativeDashboard(data) {
   renderDimensionMatrixTable(data);
 }
 
+function renderMonthlyExcelSummary(data) {
+  const head = $('#monthlyExcelSummaryHead');
+  const body = $('#monthlyExcelSummaryBody');
+  if (!head || !body) return;
+  const source = $('#monthlyExcelSummarySource');
+  if (source) {
+    source.textContent = `${data.sheet || 'Workbook'} · ${data.rfqs || 0} RFQs · Equal weight per recorded quote`;
+    source.title = data.source_file || '';
+  }
+  const count = $('#monthlyExcelRecordCount');
+  if (count) count.textContent = `${data.record_count || 0} records`;
+  const note = $('#monthlyExcelSummaryNote');
+  if (note) note.textContent = data.order_basis_records
+    ? `Recorded quotes · Includes ${data.order_basis_records} Order records pending review`
+    : 'Recorded quotes';
+  const rows = data.rows || [];
+  head.innerHTML = `<tr><th scope="col">Metric</th>${rows.map(row =>
+    `<th scope="col" class="text-center"><div class="cp-header-name">${escHtml(row.cp)}</div></th>`
+  ).join('')}</tr>`;
+  if (!rows.length) {
+    body.innerHTML = '<tr><td class="text-muted">No recorded quotes in this selection.</td></tr>';
+    return;
+  }
+  const price = value => {
+    const rounded = roundHalfUp(value, 2);
+    return rounded === null ? '—' : rounded.toFixed(2);
+  };
+  const responseTime = value => value === null || value === undefined || value === ''
+    ? '—' : formatMinutesAsTime(Number(value) / 60);
+  const metrics = [
+    ['Mean vs BBG (USD/bbl)', 'mean_vs_bbg', price],
+    ['Mean vs Best (USD/bbl)', 'mean_vs_best', price],
+    ['Mean response (HH:MM:SS)', 'mean_response_seconds', responseTime],
+    ['Quote count', 'quote_count', value => value ?? '—'],
+    ['Rank vs Best', 'rank_vs_best', value => value ?? '—'],
+    ['Best quote count', 'best_quote_count', value => value ?? '—'],
+  ];
+  body.innerHTML = metrics.map(([label, field, format]) =>
+    `<tr><th scope="row">${label}</th>${rows.map(row =>
+      `<td class="font-mono text-center">${escHtml(String(format(row[field])))}</td>`
+    ).join('')}</tr>`
+  ).join('');
+}
+
 function renderFlexCumulativeStructurePicker(data) {
   const container = $('#flexCumulativeStructureFilter');
   if (!container) return;
@@ -5989,7 +6200,8 @@ function renderFlexCumulativeStructurePicker(data) {
     container.appendChild(picker);
   }
   const currentValue = picker.value || data.selected_structure_key || '';
-  picker.innerHTML = '<option value="">All structures (cross-structure performance delta)</option>';
+  picker.innerHTML = '<option value="">All structures</option>';
+  picker.title = 'Performance differences are averaged within each RFQ; not a package price.';
   const groups = new Map();
   choices.forEach(c => {
     const tenor = c.period_label;
@@ -6131,7 +6343,22 @@ function rfqDateLabel(rfq) {
 }
 
 function rfqDropdownLabel(rfq) {
-  return rfqDateLabel(rfq);
+  return rfqDateLabel(rfq).replace(/ RFQ(\d+)$/, ' · RFQ $1');
+}
+
+function rfqSessionDetails(rfq) {
+  const label = rfqDateLabel(rfq);
+  if (!rfq || typeof RFQDates === 'undefined') return label;
+  const sentDay = RFQDates.isoDate(rfq.rfq_t);
+  const activityTo = /^\d{4}-\d{2}-\d{2}$/.test(rfq.activity_date_to || '') ? rfq.activity_date_to : '';
+  const overnight = Boolean(rfq.date && (sentDay > rfq.date || activityTo > rfq.date));
+  if (!sentDay && !overnight) return label;
+  const clock = RFQDates.time(rfq.rfq_t, '');
+  const nightShift = overnight || (sentDay && clock && (clock < '05:00:00' || clock >= '18:00:00'));
+  const sent = sentDay ? RFQDates.dateTime(rfq.rfq_t, '') : (clock ? `${RFQDates.date(rfq.date)} ${clock} MYT` : '');
+  const details = [label, ...(nightShift ? ['NS'] : []), ...(sent ? ['Sent ' + sent] : [])];
+  if (activityTo && activityTo > (sentDay || rfq.date)) details.push('Activity to ' + RFQDates.date(activityTo) + ' MYT');
+  return details.join('\n');
 }
 
 function classificationMeta(value) {

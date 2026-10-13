@@ -16,6 +16,7 @@ from rfq_platform.domain.rules import CANONICAL_CPS, canonical_cp_name
 from database import SQLiteSessionRepository
 from rfq_platform.domain.counterparties import session_directory
 from rfq_platform.application.structure_composer import require_legacy_scope
+from rfq_platform.domain.time import session_activity_dates
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -218,6 +219,7 @@ class SessionManager:
         excluded_cps: Iterable[str] = (),
         structure_key: str = "",
         analysis_mode: Optional[str] = None,
+        reconcile_source: str = "",
     ) -> Dict[str, Any]:
         scope = str(scope or "monthly").strip().lower()
         if scope not in {"monthly", "ytd", "custom"}:
@@ -268,6 +270,8 @@ class SessionManager:
                 "exercise_sequence": payload.get("session", {}).get("exercise_sequence") or 1,
                 "approved_count": len(payload.get("approved_cps", {}) or {}),
                 "is_flexible": payload.get("session", {}).get("structure_schema_version") == 2,
+                "rfq_t": payload.get("session", {}).get("rfq_t", ""),
+                **session_activity_dates(payload.get("session", {}), payload.get("approved_cps", {})),
             }
             for sid, payload in sorted(
                 all_in_range.items(),
@@ -308,17 +312,26 @@ class SessionManager:
 
         if mode == 'flexible':
             from rfq_platform.application.flexible_history import calculate_flexible_cumulative
+            from rfq_platform.application.manual_reconciliation import manual_datasets, reconcile_records
             struct_key = str(structure_key or '').strip()
-            result = calculate_flexible_cumulative(
-                active_scope,
-                structure_key=struct_key,
-                excluded_cps=excluded_cps,
-                scope=scope,
-                month=anchor_month,
-                period_label=period_label,
-                date_from=range_from,
-                date_to=range_to,
-            )
+            if reconcile_source:
+                if struct_key:
+                    raise ValueError('Excel basis uses recorded workbook structures; clear the structure filter')
+                result = reconcile_records(active_scope, reconcile_source, excluded_cps=excluded_cps)
+                result.update(scope=scope, month=anchor_month, period_label=period_label,
+                              date_from=range_from, date_to=range_to, selected_session_ids=list(active_scope))
+            else:
+                result = calculate_flexible_cumulative(
+                    active_scope,
+                    structure_key=struct_key,
+                    excluded_cps=excluded_cps,
+                    scope=scope,
+                    month=anchor_month,
+                    period_label=period_label,
+                    date_from=range_from,
+                    date_to=range_to,
+                )
+                result['manual_datasets'] = manual_datasets(active_scope)
             result["available_sessions"] = full_available_sessions
             insight_ids = result['selected_session_ids']
             selection = {sid: p.get('active_revision_id') for sid, p in sessions.items() if sid in insight_ids}
@@ -333,10 +346,13 @@ class SessionManager:
                         'excluded_cps': sorted(excluded_cps),
                         'structure_key': struct_key,
                         'analysis_mode': 'flexible',
+                        'reconcile_source': reconcile_source,
                     },
                     result
                 )
             return result
+        if reconcile_source:
+            raise ValueError('Excel basis requires Flexible RFQ analysis')
         if structure_key:
             raise ValueError('structure_key requires flexible analysis_mode')
         require_legacy_scope(active_scope)

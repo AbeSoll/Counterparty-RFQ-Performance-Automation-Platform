@@ -14,6 +14,7 @@ from rfq_platform.application.analysis_scope import project_payload, scope_metad
 from rfq_platform.application.flexible_comparison import compare_structure
 from rfq_platform.domain.counterparties import combined_category, session_category, session_cps
 from rfq_platform.domain.structures import QuoteValues, decimal_text, fingerprint, preset_months, validate_request
+from rfq_platform.domain.time import quote_request_time
 
 VERSION = '2026.09.26.flex-history1'
 NOTE = ('Multi-structure deltas are calculated within each RFQ, then averaged equally per RFQ. '
@@ -25,7 +26,7 @@ def _eligible(row):
     try:
         values = QuoteValues.from_dict(row)
         return (row.get('review_status') == 'approved' and row.get('terms_confirmed') is True
-                and not row.get('is_synthetic') and values.effective_net is not None
+                and row.get('quote_type') != 'Order' and not row.get('is_synthetic') and values.effective_net is not None
                 and values.arithmetic_status != 'invalid_leg_order_or_values')
     except (ValueError, TypeError):
         return False
@@ -122,7 +123,7 @@ def _records(sessions, structure_key='', excluded_cps=()):
             bbg = [Decimal(r['delta_vs_bbg']) for r in details if r['delta_vs_bbg'] is not None]
             best = [Decimal(r['delta_vs_best']) for r in details if not r['is_sole_quote']]
             premiums = [Decimal(r['effective_net']) for r in details]
-            latencies = [response_seconds(session.get('rfq_t'), r.get('quoted_at'), session.get('date'))
+            latencies = [response_seconds(quote_request_time(r, session), r.get('quoted_at'), session.get('date'))
                          for r in details if r.get('quoted_at')]
             latencies = [value for value in latencies if value is not None]
             seconds = (round(sum(latencies) / len(latencies)) if latencies else
@@ -144,13 +145,13 @@ def _records(sessions, structure_key='', excluded_cps=()):
                 pairwise_prices={r['exact_key']: r['effective_net'] for r in details},
                 structure_quote_details={r['exact_key']: dict(
                     premium=r['effective_net'], quoted_at=quote_times.get(r['structure_id']),
-                    rfq_t=session.get('rfq_t'), date=session.get('date'),
+                    rfq_t=quote_request_time(quote_rows[r['structure_id']], session), date=session.get('date'),
                     timestamp_basis=quote_rows[r['structure_id']].get('timestamp_basis'),
                     source_lines=quote_rows[r['structure_id']].get('source_evidence', {}).get('source_lines', []),
                     source_message_id=quote_rows[r['structure_id']].get('source_message_id'),
                     review_method=quote_rows[r['structure_id']].get('review_method')) for r in details},
                 structure_seconds={r['exact_key']: response_seconds(
-                    session.get('rfq_t'), quote_times[r['structure_id']], session.get('date'))
+                    quote_request_time(quote_rows[r['structure_id']], session), quote_times[r['structure_id']], session.get('date'))
                     for r in details if quote_times.get(r['structure_id'])})
             records.append(record)
             cp_metrics[cp] = dict(

@@ -58,7 +58,7 @@ def _normalise_quote(row, structure_ids, *, benchmark=False):
     if type(row.get("terms_confirmed", False)) is not bool:
         raise ValueError("terms_confirmed must be a boolean, not an inferred parser score")
     result["terms_confirmed"] = row.get("terms_confirmed", False)
-    for field in ("quoted_at", "received_at", "valuation_at", "reviewed_at"):
+    for field in ("requested_at", "quoted_at", "received_at", "valuation_at", "reviewed_at"):
         _timestamp(row.get(field), field)
     if status == "approved":
         if not result["terms_confirmed"] or not isinstance(row.get("reviewed_by"), str) or not row['reviewed_by'].strip() or not row.get("reviewed_at"):

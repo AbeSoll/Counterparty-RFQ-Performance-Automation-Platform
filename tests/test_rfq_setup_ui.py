@@ -165,8 +165,8 @@ assert(!html.includes('id="newFlexPeriodMonths"'));
         self.assertIn('Q1 has three monthly settlements', details)
         self.assertIn('Q1 has one settlement', details)
         self.assertIn('Do not average monthly premiums to price a whole-period option.', details)
-        self.assertIn('styles.css?v=20261011settlement1', html)
-        self.assertIn('app.js?v=20261011settlement1', html)
+        self.assertIn('styles.css?v=20261014compact1', html)
+        self.assertIn('app.js?v=20261014compact1', html)
 
     def test_settlement_summary_tracks_selection_and_render_without_changing_terms(self):
         script = r'''

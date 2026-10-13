@@ -95,7 +95,7 @@ function result(flexible = false) {
     premium_comparable: false, premium_unavailable_reason: 'Blocked historical premium reason',
     structure_schema_version: flexible ? 2 : 1, pairwise: {}, active_pairwise_cps: ['ANZ'],
     history_scope: {excluded_other_type_sessions: 2}, structure_choices: [{key: 'exact', label: 'Jan27 · 72/62 · 100,000 bbl/month'}],
-    selected_structure_key: 'exact', scope: {tenor: 'Jan27', band: '-5'},
+    selected_structure_key: 'exact', scope: {tenor: 'Jan27', band: '-5'}, manual_datasets: [],
     benchmark: {premium: null, atm_strike: null, lower_strike: null, timestamp: null}};
 }
 '''
@@ -110,6 +110,80 @@ class HistoricalControlsUiTests(unittest.TestCase):
             capture_output=True, text=True, timeout=30,
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+
+    def test_reconciliation_is_explicit_escaped_and_keeps_orders_pending(self):
+        self.run_node(r'''
+const ui = dashboard('?view=history&from=2026-10-01&to=2026-10-11');
+const sha = 'c'.repeat(64), flexible = session(true);
+ui.context.response = {...result(true), manual_datasets: [{source_sha256: sha, source_file: 'SYNTHETIC<&>.xlsx', records: 1}]};
+await ui.window.TreasuryDashboard.render(flexible);
+assert.equal(ui.node('tdReconcileSource').value, '');
+assert.equal(ui.node('tdReconcileSourceField').hidden, false);
+assert.match(ui.node('tdReconcileSource').innerHTML, /SYNTHETIC&lt;&amp;&gt;\.xlsx/);
+assert(!new URL(ui.requests.at(-1).url, 'http://localhost').searchParams.has('reconcile_source'));
+ui.node('tdReconcileSource').value = sha;
+ui.context.response = {mode: 'manual_reconciliation', structure_schema_version: 2, source_sha256: sha,
+  source_file: 'SYNTHETIC<&>.xlsx', sheet: 'SYNTHETIC', record_count: 1, rfqs: 1, order_basis_records: 1,
+  rows: [{cp:'ANZ',quote_count:1,best_quote_count:1,mean_vs_bbg:null,mean_vs_best:'0',mean_response_seconds:'336'}],
+  records: [{session_id:flexible.session_id,date:flexible.date,cp:'ANZ',tenor:'Jan27',strikes:'40/30',quantity:'12000',
+    product:'BRENT_APO_PUT_SPREAD',premium_initial:'7.123456789',premium_final:'7.123456789',swap_ref:null,
+    quote_type:'Order',review_status:'needs_review',requested_at:'2026-10-11T23:56:52+08:00',quoted_at:'2026-10-12T00:02:28+08:00',
+    response_seconds:336,delta_vs_bbg:null,delta_vs_best:'0',workbook_row:17}]};
+await ui.window.TreasuryDashboard.render(flexible);
+let request = new URL(ui.requests.at(-1).url, 'http://localhost').searchParams;
+assert.equal(request.get('reconcile_source'),sha);
+assert(!request.has('structure_key'));
+const html = ui.node('tdResults').innerHTML;
+assert.match(html,/Quote-weighted means/);
+assert.match(html,/Mean response/);
+assert.match(html,/needs_review/);
+assert.match(html,/Unverified Order-basis record/);
+assert.match(html,/7\.12/);
+assert.match(html,/Size \(bbl\/month\)/);
+assert.match(html,/Put spread/);
+assert(!html.includes('BRENT_APO_PUT_SPREAD'));
+assert(!html.includes('Head-to-Head Pairwise Matrix'));
+assert.equal(ui.node('tdExactScopeField').hidden,true);
+ui.node('tdMetricBest').fire('click');
+assert.match(ui.node('tdResults').innerHTML,/td-reconcile-metric/);
+assert.equal(ui.window.test.metric(),'best');
+ui.context.response = result(false);
+await ui.window.TreasuryDashboard.render(session(false));
+assert.equal(ui.node('tdReconcileSource').value,'');
+assert.equal(ui.node('tdReconcileSourceField').hidden,true);
+assert(!new URL(ui.requests.at(-1).url, 'http://localhost').searchParams.has('reconcile_source'));
+''')
+
+    def test_reconciliation_unavailable_source_is_visible_and_dates_reset_basis(self):
+        self.run_node(r'''
+const ui = dashboard('?view=history&from=2026-10-01&to=2026-10-11'), sha = 'c'.repeat(64);
+ui.context.response = {...result(true),manual_datasets:[{source_sha256:sha,source_file:'SYNTHETIC.xlsx',records:1}]};
+await ui.window.TreasuryDashboard.render(session(true));
+ui.node('tdReconcileSource').value=sha;
+ui.context.response={error:'SYNTHETIC unavailable <source>'};
+await ui.window.TreasuryDashboard.render(session(true));
+assert.match(ui.node('tdResults').innerHTML,/role="alert"/);
+assert.match(ui.node('tdResults').innerHTML,/&lt;source&gt;/);
+assert.match(ui.node('tdReconcileSourceHint').textContent,/unavailable/);
+ui.context.response=result(true);
+ui.node('tdFrom').fire('change');
+assert.equal(ui.node('tdReconcileSource').value,'');
+await ui.window.TreasuryDashboard.render(session(true));
+assert.equal(ui.node('tdReconcileSourceHint').textContent,'');
+assert.equal(ui.node('tdReconcileSourceField').hidden,true);
+assert.match(ui.node('analyticsTab').innerHTML,/<details id="tdMoreFilters"/);
+''')
+
+    def test_missing_backend_catalogue_shows_restart_warning_not_fake_empty_data(self):
+        self.run_node(r'''
+const ui=dashboard('?view=history&from=2026-10-01&to=2026-10-11');
+ui.context.response=result(true); delete ui.context.response.manual_datasets;
+await ui.window.TreasuryDashboard.render(session(true));
+assert.equal(ui.node('tdAnalyticsWarning').hidden,false);
+assert.match(ui.node('tdAnalyticsWarning').textContent,/Restart the RFQ server/);
+assert.equal(ui.node('tdReconcileSourceField').hidden,true);
+assert.match(ui.node('tdResults').innerHTML,/Mean Δ vs BBG/);
+''')
 
     def test_atm_and_flexible_history_reset_premium_before_fetch_and_render(self):
         self.run_node(r'''
@@ -352,7 +426,7 @@ const missingRow = ui.window.test.pairwiseEvidenceHtml({...pair,
 assert(missingRow.includes('<td data-label="Quote timing">—</td>'));
 const escaped = ui.window.test.pairwiseEvidenceHtml(pair, 'BNP"<', 'SCBB/S&');
 assert(escaped.includes('BNP&quot;&lt; quoted 50m 09s later on average')); assert(!escaped.includes('BNP"<'));
-assert(fs.readFileSync(path.join(root, 'web/index.html'), 'utf8').includes('treasury_dashboard.js?v=20261012timing1'));
+assert(fs.readFileSync(path.join(root, 'web/index.html'), 'utf8').includes('treasury_dashboard.js?v=20261014excelbasis1'));
 ''')
 
 

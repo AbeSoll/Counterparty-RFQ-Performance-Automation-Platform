@@ -1,6 +1,8 @@
 /* Presentation only: financial aggregates are supplied by /api/dashboard. */
 (function () {
   let charts = [], sequence = 0, mounted = false, lastData = null, lastView = 'daily', activeMetric = 'bbg', activeHighlightedCp = null, initialParamsApplied = false, activeHistorySubView = 'rankings', activePairwiseMode = 'winrate';
+  const RECONCILIATION_WARNING = 'Matches recorded workbook population; includes unverified Order-basis records for reconciliation only. RFQ performance/approvals unchanged.';
+  const RECONCILIATION_DEFAULT = '<option value="" title="RFQ performance · equal per RFQ">RFQ performance</option>';
   const esc = v => String(v ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const roundHalfUp = (v, digits=2) => {
     if (v == null || !Number.isFinite(Number(v))) return null;
@@ -141,7 +143,9 @@
       if (flexible) {
         url.searchParams.delete('tenor'); url.searchParams.delete('band');
         url.searchParams.delete('structure_id'); url.searchParams.delete('structure_key');
-        url.searchParams.set(view === 'history' ? 'structure_key' : 'structure_id', el(view === 'history' ? 'tdExactScope' : 'tdDailyStructure')?.value || '');
+        if (!(view === 'history' && el('tdReconcileSource')?.value)) {
+          url.searchParams.set(view === 'history' ? 'structure_key' : 'structure_id', el(view === 'history' ? 'tdExactScope' : 'tdDailyStructure')?.value || '');
+        }
       } else {
         url.searchParams.delete('structure_id'); url.searchParams.delete('structure_key');
       }
@@ -333,30 +337,30 @@
       <div class="pbi-slicer-bar">
         <div class="pbi-slicer-left">
           <div class="pbi-slicer-field">
-            <label for="tdScope" class="pbi-slicer-label">View Mode</label>
+            <label for="tdScope" class="pbi-slicer-label">View</label>
             <select id="tdScope" class="pbi-select">
               <option value="daily">Selected RFQ</option>
-              <option value="history">Historical CP Performance</option>
+              <option value="history">History</option>
             </select>
           </div>
           <div class="pbi-slicer-field">
-            <label for="tdTenor" class="pbi-slicer-label" id="tdTenorLabel">Tenor Scope</label>
+            <label for="tdTenor" class="pbi-slicer-label" id="tdTenorLabel">Tenor</label>
             <select id="tdTenor" class="pbi-select"></select>
           </div>
           <div class="pbi-slicer-field">
-            <label for="tdBand" class="pbi-slicer-label" id="tdBandLabel">ATM Spread Width</label>
+            <label for="tdBand" class="pbi-slicer-label" id="tdBandLabel">Width</label>
             <select id="tdBand" class="pbi-select"></select>
           </div>
           <div class="pbi-slicer-field" id="tdExactScopeField" hidden>
-            <label for="tdExactScope" class="pbi-slicer-label">Structure scope</label>
-            <select id="tdExactScope" class="pbi-select"><option value="">All structures · performance only</option></select>
+            <label for="tdExactScope" class="pbi-slicer-label">Structure</label>
+            <select id="tdExactScope" class="pbi-select"><option value="">All structures</option></select>
           </div>
           <div class="pbi-slicer-field" id="tdDailyStructureField" hidden>
             <label for="tdDailyStructure" class="pbi-slicer-label">Structure</label>
             <select id="tdDailyStructure" class="pbi-select" aria-label="Exact product, tenor, strikes and quantity"></select>
           </div>
           <div class="pbi-slicer-field" id="tdMetricField">
-            <label class="pbi-slicer-label">Analysis Metric</label>
+            <label class="pbi-slicer-label">Metric</label>
             <div class="pbi-metric-slicer" id="tdMetricSlicer">
               <button type="button" class="pbi-metric-btn is-active" data-metric="bbg" id="tdMetricBbg" title="Compare against Bloomberg benchmark (negative = below benchmark; indicative)">Δ vs BBG</button>
               <button type="button" class="pbi-metric-btn" data-metric="best" id="tdMetricBest" title="Compare against the lowest eligible peer quote in the same RFQ">Δ vs Best</button>
@@ -372,6 +376,22 @@
             <label for="tdTo" class="pbi-slicer-label">To</label>
             <input type="date" id="tdTo" class="pbi-input">
           </div>
+          <details id="tdMoreFilters" class="pbi-more-filters" hidden>
+            <summary>Filters</summary>
+            <div class="pbi-more-filters-body">
+              <div class="pbi-slicer-field td-reconcile-source" id="tdReconcileSourceField" hidden>
+                <label for="tdReconcileSource" class="pbi-slicer-label">Analysis basis</label>
+                <select id="tdReconcileSource" class="pbi-select" aria-describedby="tdReconcileSourceHint">${RECONCILIATION_DEFAULT}</select>
+                <span id="tdReconcileSourceHint" class="pbi-metric-hint" role="status" aria-live="polite" hidden></span>
+              </div>
+              <div class="pbi-slicer-field td-period" hidden>
+                <label for="tdHistorySession" class="pbi-slicer-label">RFQ round</label>
+                <select id="tdHistorySession" class="pbi-select" title="Session-date grouping; early-morning activity keeps its actual date" aria-label="Historical RFQ round">
+                  <option value="">All RFQs</option>
+                </select>
+              </div>
+            </div>
+          </details>
         </div>
 
         <div class="pbi-slicer-right">
@@ -380,6 +400,7 @@
             <span id="tdContext" class="pbi-chip-text">RFQ Active</span>
           </div>
           <span id="tdStatus" class="pbi-status-subtle" role="status" aria-live="polite"></span>
+          <span id="tdAnalyticsWarning" class="pbi-status-subtle" role="status" aria-live="polite" hidden></span>
           <button class="btn btn-xs pbi-action-btn pbi-refresh-btn" id="tdRefresh" type="button" title="Refresh Dashboard">
             🔄
           </button>
@@ -419,7 +440,8 @@
       activeMetric = 'bbg';
       updateMetricUI();
       if (lastData) {
-        if (lastView === 'history') historical(lastData);
+        if (lastData.mode === 'manual_reconciliation') reconciliation(lastData);
+        else if (lastView === 'history') historical(lastData);
         else daily(lastData);
         renderMethodDetails(lastData);
       }
@@ -430,7 +452,8 @@
       activeMetric = 'best';
       updateMetricUI();
       if (lastData) {
-        if (lastView === 'history') historical(lastData);
+        if (lastData.mode === 'manual_reconciliation') reconciliation(lastData);
+        else if (lastView === 'history') historical(lastData);
         else daily(lastData);
         renderMethodDetails(lastData);
       }
@@ -441,13 +464,20 @@
       activeMetric = 'premium';
       updateMetricUI();
       if (lastData) {
-        if (lastView === 'history') historical(lastData);
+        if (lastData.mode === 'manual_reconciliation') reconciliation(lastData);
+        else if (lastView === 'history') historical(lastData);
         else daily(lastData);
         renderMethodDetails(lastData);
       }
     });
 
-    ['tdScope','tdTenor','tdBand','tdFrom','tdTo','tdExactScope','tdDailyStructure'].forEach(id=>el(id).addEventListener('change',()=> {
+    ['tdScope','tdTenor','tdBand','tdFrom','tdTo','tdExactScope','tdDailyStructure','tdHistorySession','tdReconcileSource'].forEach(id=>el(id).addEventListener('change',()=> {
+      if (['tdScope','tdFrom','tdTo'].includes(id)) el('tdHistorySession').value = '';
+      if (['tdScope','tdFrom','tdTo'].includes(id)) resetReconcileSource();
+      if (id === 'tdReconcileSource') {
+        el('tdExactScope').value = '';
+        el('tdHistorySession').value = '';
+      }
       if (['tdFrom','tdTo'].includes(id)) el('tdExactScope').value = '';
       window.TreasuryDashboard.render();
     }));
@@ -477,7 +507,8 @@
   }
 
   function updateMetricAvailability(data, view) {
-    const pairwise = view === 'history' && activeHistorySubView === 'pairwise';
+    const reconciling = data?.mode === 'manual_reconciliation' || (view === 'history' && !!el('tdReconcileSource')?.value);
+    const pairwise = view === 'history' && activeHistorySubView === 'pairwise' && !reconciling;
     el('tdMetricField').hidden = pairwise;
     const history = view === 'history';
     if (history && activeMetric === 'premium') activeMetric = 'bbg';
@@ -487,6 +518,30 @@
     el('tdMetricHint').textContent = '';
     el('tdMetricHint').hidden = true;
     updateMetricUI();
+  }
+
+  function resetReconcileSource() {
+    el('tdReconcileSource').innerHTML = RECONCILIATION_DEFAULT;
+    el('tdReconcileSource').value = '';
+    el('tdReconcileSourceField').hidden = true;
+    el('tdReconcileSourceHint').textContent = '';
+    el('tdReconcileSourceHint').hidden = true;
+  }
+
+  function populateReconcileSources(data) {
+    // The normal-history catalogue owns choices; a valid empty result keeps its source.
+    if (data.mode === 'manual_reconciliation') return;
+    const node = el('tdReconcileSource'), selected = node.value;
+    const sources = Array.isArray(data.manual_datasets) ? data.manual_datasets : [];
+    node.innerHTML = RECONCILIATION_DEFAULT + sources.map(source =>
+      `<option value="${esc(source.source_sha256)}" title="${esc(source.source_file)} · ${esc(source.sheet || 'Workbook')} · ${esc(source.records)} records · Excel reconciliation">Excel records · ${esc(source.sheet || 'Workbook')}</option>`).join('');
+    node.value = sources.some(source => source.source_sha256 === selected) ? selected : '';
+    el('tdReconcileSourceField').hidden = !sources.length && !node.value;
+    el('tdReconcileSourceHint').textContent = '';
+    el('tdReconcileSourceHint').hidden = true;
+    const missingCatalogue = !Object.prototype.hasOwnProperty.call(data, 'manual_datasets');
+    el('tdAnalyticsWarning').textContent = missingCatalogue ? 'Restart the RFQ server to update analytics.' : '';
+    el('tdAnalyticsWarning').hidden = !missingCatalogue;
   }
 
   function selectOptions(id, values, preferVal) {
@@ -504,9 +559,14 @@
   function configureScopeControls(session, view, preferTenor, preferBand) {
     const isV2 = session.structure_schema_version === 2 || Array.isArray(session.delivery_periods);
     const exactHistory = isV2 && view === 'history';
+    if (!exactHistory) resetReconcileSource();
     el('tdTenor').parentElement.hidden = isV2;
     el('tdBand').parentElement.hidden = isV2;
-    el('tdExactScopeField').hidden = !exactHistory;
+    el('tdExactScopeField').hidden = !exactHistory || !!el('tdReconcileSource').value;
+    el('tdReconcileSourceField').hidden = !exactHistory || (!el('tdReconcileSource').value && el('tdReconcileSource').options.length <= 1);
+    el('tdMoreFilters').hidden = view !== 'history';
+    el('tdAnalyticsWarning').textContent = '';
+    el('tdAnalyticsWarning').hidden = true;
     el('tdDailyStructureField').hidden = !isV2 || view === 'history';
     updateMetricAvailability(null, view);
     if (isV2) {
@@ -533,8 +593,8 @@
     const bands = isV2
       ? Array.from(new Set((session.requested_structures || []).map(s => RFQStructureSorting.strikeLabel(s))))
       : (session.bands || ['-5','-10']);
-    el('tdTenorLabel').textContent = view === 'history' ? 'Historical Scope' : 'Tenor Scope';
-    el('tdBandLabel').textContent = isV2 ? 'Product / strikes' : 'Spread Width';
+    el('tdTenorLabel').textContent = 'Tenor';
+    el('tdBandLabel').textContent = isV2 ? 'Product / strikes' : 'Width';
     selectOptions('tdTenor', tenors, preferTenor);
     selectOptions('tdBand', bands, preferBand);
   }
@@ -570,8 +630,9 @@
   }
 
   function scopeCaption(data) {
+    if (data?.mode === 'manual_reconciliation') return 'All source structures · quote-weighted reconciliation';
     if (data?.structure_schema_version === 2) {
-      return lastView === 'history' ? el('tdExactScope').selectedOptions[0]?.textContent || 'All structures · performance only'
+      return lastView === 'history' ? el('tdExactScope').selectedOptions[0]?.textContent || 'All structures'
         : el('tdDailyStructure').selectedOptions[0]?.textContent || data.method?.scope || 'Exact structure';
     }
     return `${data?.scope?.tenor || data?.scope?.tenor_scope || el('tdTenor').value} · ${el('tdBand').selectedOptions[0]?.textContent || data?.scope?.band || ''}`;
@@ -582,12 +643,14 @@
     const chip = el('tdContextChip');
     if (view === 'history') {
       const label = flexible ? 'Flexible' : 'ATM';
-      const scope = flexible
-        ? el('tdExactScope').selectedOptions[0]?.textContent || 'All structures · performance only'
+      const reconciling = data?.mode === 'manual_reconciliation' || !!el('tdReconcileSource')?.value;
+      const scope = reconciling ? 'Excel reconciliation · all source structures'
+        : flexible
+        ? el('tdExactScope').selectedOptions[0]?.textContent || 'All structures'
         : `${el('tdTenor').value} · ${el('tdBand').selectedOptions[0]?.textContent || el('tdBand').value}`;
       const excluded = data?.history_scope?.excluded_other_type_sessions;
       const context = `${label} · ${formatDate(el('tdFrom').value)} to ${formatDate(el('tdTo').value)} · ${scope}${excluded ? ` · ${excluded} RFQ(s) of the other type excluded` : ''}`;
-      el('tdContext').textContent = label;
+      el('tdContext').textContent = reconciling ? 'Flexible · Excel reconciliation' : label;
       chip.title = context;
       chip.setAttribute('aria-label', context);
       chip.setAttribute('tabindex', '0');
@@ -602,6 +665,18 @@
   function renderMethodDetails(data) {
     const body=el('tdMethodBody');
     if(!body) return;
+    if (data?.mode === 'manual_reconciliation') {
+      body.innerHTML = `<div class="td-reconcile-warning"><strong>Excel reconciliation only</strong><p>${esc(RECONCILIATION_WARNING)}</p></div>
+        <div class="pbi-audit-grid td-reconcile-audit">
+          <div class="pbi-audit-item"><span>Analysis basis</span><strong>Equal per quote · quote-weighted means</strong></div>
+          <div class="pbi-audit-item"><span>Workbook / sheet</span><strong>${esc(data.source_file)} · ${esc(data.sheet)}</strong></div>
+          <div class="pbi-audit-item"><span>Source SHA-256</span><strong>${esc(data.source_sha256)}</strong></div>
+          <div class="pbi-audit-item"><span>Records / RFQs</span><strong>${esc(data.record_count)} / ${esc(data.rfqs)}</strong></div>
+          <div class="pbi-audit-item"><span>Order-basis records</span><strong>${esc(data.order_basis_records)} · unverified</strong></div>
+          <div class="pbi-audit-item"><span>Scope</span><strong>${esc(scopeCaption(data))}</strong></div>
+        </div><p class="pbi-audit-note">CP means and counts are supplied by the reconciliation response for the selected dates, RFQ round and CP filter. Missing prices remain unavailable; price rounding is for display only. RFQ.T and RFQ.A show the actual timestamps, including calendar dates. Recorded quote types and review statuses are shown without alteration.</p>`;
+      return;
+    }
     const method=data?.method && typeof data.method === 'object' ? data.method : {};
     const quality=data?.quality || {};
     const eligibility = activeMetric === 'premium'
@@ -629,23 +704,43 @@
   function csvCell(value) { const text=String(value ?? '').replace(/\r?\n/g,' '); return `"${text.replace(/"/g,'""')}"`; }
   function exportVisibleCsv() {
     const table=document.querySelector('#tdResults table');
-    if(!table || !lastData) return;
+    if(!lastData || (!table && lastData.mode !== 'manual_reconciliation')) return;
+    const reconciling = lastData.mode === 'manual_reconciliation';
     const method=lastData.method && typeof lastData.method === 'object' ? lastData.method : {};
     const meta=[
       ['Dashboard','Treasury analytics'],
       ['Exported at',new Date().toISOString()],
-      ['Mode',lastView],
+      ['Mode',reconciling ? lastData.mode : lastView],
       ['Scope',lastData.scope ? JSON.stringify(lastData.scope) : ''],
       ['Counterparty analysis scope',JSON.stringify(lastData.analysis_scope || {})],
       ['Method',lastData.method_note || methodText(lastData)],
       ['Calculation version',lastData.calculation_version || method.calculation_version || ''],
       []
     ];
+    if (reconciling) meta.splice(meta.length - 1, 0,
+      ['Analysis basis','Equal per quote · quote-weighted reconciliation'],
+      ['Weighting',method.weighting || 'equal_per_record'],
+      ['Warning',RECONCILIATION_WARNING],
+      ['Source file',lastData.source_file], ['Sheet',lastData.sheet], ['Source SHA-256',lastData.source_sha256],
+      ['From',el('tdFrom').value], ['To',el('tdTo').value],
+      ['Selected RFQs',(lastData.selected_session_ids || []).join('; ')],
+      ['Record count',lastData.record_count], ['Order-basis records',lastData.order_basis_records]);
     const lines=meta.map(row=>row.map(csvCell).join(','));
-    table.querySelectorAll('tr').forEach(row=>lines.push(Array.from(row.cells).map(cell=>csvCell(cell.innerText)).join(',')));
+    if (reconciling) {
+      const append = row => lines.push(row.map(csvCell).join(','));
+      const summaryFields = ['cp','rank_vs_best','quote_count','best_quote_count','mean_vs_bbg','mean_vs_best','mean_response_seconds'];
+      const recordFields = ['session_id','date','clip','dealer','cp','tenor','strikes','quantity','product','premium_initial','premium_final','swap_ref','quote_type','review_status','requested_at','quoted_at','bbg_premium','bbg_swap','valuation_at','mandate_premium','delta_vs_bbg','delta_vs_best','delta_vs_mandate','elasticity','response_seconds','workbook_row'];
+      append(['CP summary · prices in USD/bbl; duration in seconds']);
+      append(summaryFields);
+      (lastData.rows || []).forEach(row => append(summaryFields.map(field => row[field])));
+      append([]); append(['Workbook records · full precision; recorded types and statuses']); append(recordFields);
+      (lastData.records || []).forEach(row => append(recordFields.map(field => row[field])));
+    } else {
+      table.querySelectorAll('tr').forEach(row=>lines.push(Array.from(row.cells).map(cell=>csvCell(cell.innerText)).join(',')));
+    }
     const blob=new Blob([lines.join('\r\n')+'\r\n'],{type:'text/csv;charset=utf-8'});
     const url=URL.createObjectURL(blob), anchor=document.createElement('a');
-    anchor.href=url; anchor.download=`treasury-analytics-${lastView}-${new Date().toISOString().slice(0,10)}.csv`;
+    anchor.href=url; anchor.download=`treasury-analytics-${reconciling ? 'excel-reconciliation' : lastView}-${new Date().toISOString().slice(0,10)}.csv`;
     document.body.appendChild(anchor); anchor.click(); anchor.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
 
@@ -1331,6 +1426,7 @@
         : tone === 'tie' ? `${cp} and ${peer} are within 0.001 USD/bbl` : 'Comparison unavailable';
       const label = `${cp}: ${finitePrice(value?.premium) ? num(value.premium) + ' USD/bbl' : 'Price unavailable in USD/bbl'}; ${state}`;
       return `<div class="pbi-quote-cp"><strong>${esc(cp)}</strong><span class="pbi-quote-price"${tone ? ` data-tone="${tone}"` : ''} title="${esc(label)}" aria-label="${esc(label)}">${finitePrice(value?.premium) ? num(value.premium) + ' USD/bbl' : 'Price unavailable'}</span>
+        ${value?.rfq_t ? `<span>RFQ.T: ${esc(RFQDates.dateTime(value.rfq_t))}</span>` : ''}
         ${value?.quoted_at ? `<span>RFQ.A: ${esc(RFQDates.dateTime(value.quoted_at))}</span>` : '<span class="pbi-evidence-unavailable">Quote time unavailable</span>'}
         </div>`;
     };
@@ -1366,6 +1462,70 @@
       ${hasTiming && !timingReady ? '<p class="deployment-warning" role="alert">Quote timing unavailable. Restart the updated application and refresh this page; the server must confirm A − B. Recorded prices and quote times remain available.</p>' : ''}
       ${!hasTiming && evidence.length ? '<p class="pbi-evidence-note">Matched quote times are unavailable. Quote timing column is omitted.</p>' : ''}
       ${evidence.length ? `<div class="pbi-table-wrap pbi-evidence-wrap"><table class="pbi-table pbi-evidence-table${hasTiming ? ' pbi-evidence-table--timed' : ''}"><thead><tr><th>RFQ session (DDMMYYYY-NN)</th><th>Common structures</th><th>Matched quotes</th><th title="Mean premium difference over common exact structures. Negative means A is cheaper.">Price difference: A − B (USD/bbl)</th>${hasTiming ? '<th title="Mean quote time difference relative to B, over matched structures with both timestamps. A − B; positive means A later, negative means A earlier. Individual quote orders may differ.">Quote timing</th>' : ''}</tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="pbi-evidence-note">Session details unavailable from this server. Restart the updated application.</p>'}`;
+  }
+
+  function reconciliation(data) {
+    updateMetricAvailability(data, 'history');
+    destroy();
+    const rows = Array.isArray(data.rows) ? data.rows : [];
+    const records = Array.isArray(data.records) ? data.records : [];
+    const price = value => esc(num(value, 2));
+    const delta = value => esc(signed(value, 2));
+    const stamp = value => esc(RFQDates.dateTime(value, '—'));
+    const metricClass = metric => activeMetric === metric ? ' class="td-reconcile-metric"' : '';
+    const evidence = record => `<details class="td-reconcile-disclosure"><summary>Benchmark &amp; provenance</summary>
+      <dl class="td-reconcile-evidence">
+        <div><dt>BBG premium (USD/bbl)</dt><dd>${price(record.bbg_premium)}</dd></div>
+        <div><dt>BBG swap (USD/bbl)</dt><dd>${price(record.bbg_swap)}</dd></div>
+        <div><dt>Valuation at</dt><dd>${stamp(record.valuation_at)}</dd></div>
+        <div><dt>Mandate premium (USD/bbl)</dt><dd>${price(record.mandate_premium)}</dd></div>
+        <div><dt>Δ vs mandate (USD/bbl)</dt><dd>${delta(record.delta_vs_mandate)}</dd></div>
+        <div><dt>Elasticity (recorded)</dt><dd>${price(record.elasticity)}</dd></div>
+        <div><dt>Clip / dealer</dt><dd>${esc(record.clip)} / ${esc(record.dealer)}</dd></div>
+        <div><dt>Workbook row</dt><dd>${esc(record.workbook_row)}</dd></div>
+      </dl></details>`;
+    el('tdResults').innerHTML = `<div class="td-reconcile-view">
+      <div class="td-reconcile-warning" role="note"><strong>Excel reconciliation only</strong><p>${esc(RECONCILIATION_WARNING)}</p></div>
+      <article class="pbi-card pbi-matrix-card">
+        <div class="pbi-visual-header td-reconcile-header"><div><h3 class="pbi-visual-title">Workbook reconciliation · CP summary</h3>
+          <span class="pbi-visual-sub">Quote-weighted means · prices in USD/bbl · mean response in seconds / minutes</span></div>
+          <div class="pbi-visual-actions"><button id="tdReconcileExport" class="btn btn-xs pbi-action-btn" type="button">Export CSV</button>
+            <button id="tdReconcileMethod" class="btn btn-xs pbi-action-btn" type="button">Method &amp; source</button></div></div>
+        <p class="pbi-method-note td-reconcile-source-note">${esc(data.source_file)} · ${esc(data.sheet)} · ${esc(data.record_count)} records · ${esc(data.rfqs)} RFQs · ${esc(data.order_basis_records)} unverified Order-basis records</p>
+        <div class="pbi-table-wrap td-reconcile-table-wrap" role="region" tabindex="0" aria-label="Reconciliation CP summary; scroll for all columns">
+          <table class="pbi-table td-reconcile-summary"><thead><tr><th scope="col">CP</th><th scope="col" title="Excel RANK: lowest mean difference versus best ranks first; ties share rank">Rank vs Best</th><th scope="col">Quote count</th><th scope="col">Best count</th>
+            <th scope="col"${metricClass('bbg')}>Mean Δ vs BBG</th><th scope="col"${metricClass('best')}>Mean Δ vs Best</th><th scope="col">Mean response</th></tr></thead>
+            <tbody>${rows.map(row => `<tr data-cp="${esc(row.cp)}"><th scope="row" class="pbi-cp-cell">${cpLabel(row.cp)}</th>
+              <td>${esc(row.rank_vs_best)}</td><td>${esc(row.quote_count)}</td><td>${esc(row.best_quote_count)}</td><td${metricClass('bbg')}>${delta(row.mean_vs_bbg)}</td>
+              <td${metricClass('best')}>${delta(row.mean_vs_best)}</td><td>${esc(formatGapMinSec(row.mean_response_seconds))}</td></tr>`).join('')}</tbody></table>
+          ${rows.length ? '' : '<p class="td-reconcile-state">No CP summary for this source and the selected dates, RFQ round and CP filter.</p>'}</div>
+      </article>
+      <article class="pbi-card pbi-matrix-card"><div class="pbi-visual-header"><div><h3 class="pbi-visual-title">Recorded workbook quotes</h3>
+        <span class="pbi-visual-sub">All source structures · prices in USD/bbl · session date kept separately from actual RFQ.T / RFQ.A dates</span></div></div>
+        <div class="pbi-table-wrap td-reconcile-table-wrap" role="region" tabindex="0" aria-label="Recorded workbook quotes; scroll for all columns">
+          <table class="pbi-table td-reconcile-records"><thead><tr><th scope="col">RFQ / session date</th><th scope="col">Tenor / strikes / product</th><th scope="col">Size (bbl/month)</th>
+            <th scope="col">CP</th><th scope="col">Type / review status</th><th scope="col">Initial</th><th scope="col">Final</th>
+            <th scope="col"${metricClass('bbg')}>Δ vs BBG</th><th scope="col"${metricClass('best')}>Δ vs Best</th><th scope="col">Swap ref</th>
+            <th scope="col">RFQ.T · actual date</th><th scope="col">RFQ.A · actual date</th><th scope="col">Response</th><th scope="col">Details</th></tr></thead>
+          <tbody>${records.map(record => {
+            const order = String(record.quote_type || '').trim().toLowerCase() === 'order';
+            const strikes = Array.isArray(record.strikes) ? record.strikes.join(' / ') : record.strikes;
+            const product = record.product === 'BRENT_APO_PUT' ? 'Buy put' : record.product === 'BRENT_APO_PUT_SPREAD' ? 'Put spread' : record.product;
+            return `<tr data-cp="${esc(record.cp)}"><th scope="row" class="td-reconcile-text">${esc(RFQDates.sessionId(record.session_id))}<span class="td-reconcile-secondary">${esc(formatDate(record.date))}</span></th>
+              <td class="td-reconcile-text">${esc(record.tenor)}<span class="td-reconcile-secondary">${esc(strikes)} · ${esc(product)}</span></td><td>${esc(record.quantity)}</td>
+              <td class="pbi-cp-cell">${cpLabel(record.cp)}</td><td class="td-reconcile-text"><span>${esc(record.quote_type)}</span>
+                <span class="td-reconcile-status${order ? ' td-reconcile-status--unverified' : ''}">${esc(record.review_status || 'Not recorded')}</span>
+                ${order ? '<span class="td-reconcile-secondary">Unverified Order-basis record</span>' : ''}</td>
+              <td>${price(record.premium_initial)}</td><td>${price(record.premium_final)}</td><td${metricClass('bbg')}>${delta(record.delta_vs_bbg)}</td>
+              <td${metricClass('best')}>${delta(record.delta_vs_best)}</td><td>${price(record.swap_ref)}</td>
+              <td class="td-reconcile-timestamp">${stamp(record.requested_at)}</td><td class="td-reconcile-timestamp">${stamp(record.quoted_at)}</td>
+              <td>${esc(formatGapMinSec(record.response_seconds))}</td><td class="td-reconcile-text">${evidence(record)}</td></tr>`;
+          }).join('')}</tbody></table>
+          ${records.length ? '' : '<p class="td-reconcile-state">No workbook records match the selected dates, RFQ round and CP filter.</p>'}</div>
+      </article></div>`;
+    el('tdReconcileExport').addEventListener('click', exportVisibleCsv);
+    el('tdReconcileMethod').addEventListener('click', () => { el('tdMethodModal').style.display = 'flex'; });
+    bindTableEvents();
   }
 
   function historical(data) {
@@ -1957,6 +2117,8 @@ ${metricCardHtml}
       const urlParams = readUrlParams();
 
       if(session.session_id!==this.sessionId) {
+        resetReconcileSource();
+        el('tdHistorySession').value = '';
         el('tdExactScope').value = '';
         el('tdDailyStructure').value = '';
         this.sessionId=session.session_id;
@@ -1985,14 +2147,24 @@ ${metricCardHtml}
       const token=++sequence; lastView=history?'history':'daily'; lastData=null; destroy(); el('tdResults').replaceChildren();
       el('tdStatus').textContent='Loading…';
 
+      const reconcileSource = history ? el('tdReconcileSource').value : '';
+      if (!el('tdReconcileSourceField').hidden) {
+        el('tdReconcileSourceHint').textContent = reconcileSource ? 'Loading reconciliation…' : 'Loading workbook sources…';
+        el('tdReconcileSourceHint').hidden = false;
+      }
+      if (reconcileSource) el('tdResults').innerHTML = '<p class="td-reconcile-state" role="status">Loading Excel reconciliation…</p>';
+      el('tdMethodBody').replaceChildren();
+
       updateContextBadge(session, view);
 
       const params=new URLSearchParams({scope:history?'history':'daily',tenor:el('tdTenor').value,band:el('tdBand').value,from:el('tdFrom').value,to:el('tdTo').value});
+      if(history && el('tdHistorySession').value) params.set('session_ids', el('tdHistorySession').value);
       const isFlexible = session.structure_schema_version === 2 || Array.isArray(session.delivery_periods);
       const exactHistory = history && isFlexible;
       if (exactHistory) {
         params.delete('tenor'); params.delete('band');
-        params.set('structure_key', el('tdExactScope').value);
+        if (reconcileSource) params.set('reconcile_source', reconcileSource);
+        else params.set('structure_key', el('tdExactScope').value);
       } else if (isFlexible) {
         params.delete('tenor'); params.delete('band');
         params.set('structure_id', el('tdDailyStructure').value);
@@ -2005,18 +2177,39 @@ ${metricCardHtml}
         if(scopeVersion !== window.RFQAnalysisScope?.revision()) return;
         if(token!==sequence) return;
         if(!res.ok || data.error) throw Error(data.error || 'Analytics request failed');
+        if (reconcileSource && (data.mode !== 'manual_reconciliation' || data.source_sha256 !== reconcileSource)) {
+          throw Error('Selected workbook source is unavailable for this scope. Refresh or select RFQ performance.');
+        }
+        if (data.mode === 'manual_reconciliation' && !reconcileSource) throw Error('Unexpected reconciliation response. Select a workbook source to reconcile.');
         window.RFQAnalysisScope?.learn(data.analysis_scope, 'analytics');
         // Make the current response authoritative before either renderer uses
         // helpers such as getCpClassification(). This also prevents first-load
         // category labels and tooltips from falling back to Unclassified.
         lastData=data;
-        if (exactHistory) {
-          el('tdExactScope').innerHTML = '<option value="">All structures · performance only</option>' +
+        if (history) {
+          const selected = el('tdHistorySession').value;
+          el('tdHistorySession').innerHTML = '<option value="">All RFQs</option>' +
+            (data.available_sessions || []).map(s => {
+              const label = typeof rfqDropdownLabel === 'function' ? rfqDropdownLabel(s) : RFQDates.sessionId(s.session_id);
+              const details = typeof rfqSessionDetails === 'function' ? rfqSessionDetails(s)
+                : `${RFQDates.sessionId(s.session_id)} · Session date ${RFQDates.date(s.date)} · RFQ.T ${RFQDates.dateTime(s.rfq_t)}${s.activity_date_to ? ' · Activity to ' + RFQDates.date(s.activity_date_to) : ''}`;
+              return `<option value="${esc(s.session_id)}" title="${esc(details)}">${esc(label)}</option>`;
+            }).join('');
+          el('tdHistorySession').value = selected;
+          el('tdFrom').title = el('tdTo').title = 'Session / night-shift date, not the actual quote calendar date';
+        }
+        if (exactHistory) populateReconcileSources(data);
+        if (exactHistory && data.mode !== 'manual_reconciliation') {
+          el('tdExactScope').innerHTML = '<option value="">All structures</option>' +
             (data.structure_choices || []).map(c => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join('');
           el('tdExactScope').value = data.selected_structure_key || '';
         }
         updateContextBadge(session, view, data);
-        if(history) {
+        if (data.mode === 'manual_reconciliation') {
+          el('tdReconcileSourceHint').textContent = 'All source structures · quote-weighted reconciliation';
+          el('tdReconcileSourceHint').hidden = false;
+          reconciliation(data);
+        } else if(history) {
           historical(data);
         } else {
           daily(data);
@@ -2025,7 +2218,15 @@ ${metricCardHtml}
         el('tdStatus').textContent=`Updated ${new Date().toLocaleTimeString()} · USD/bbl`;
         syncUrlParams(view, session);
       } catch(error) {
-        if(token===sequence) el('tdStatus').textContent=`Error: ${error.message}`;
+        if(token===sequence) {
+          lastData = null;
+          el('tdStatus').textContent=`Error: ${error.message}`;
+          if (!el('tdReconcileSourceField').hidden) {
+            el('tdReconcileSourceHint').textContent = 'Source unavailable or request failed. Refresh to retry, or select RFQ performance.';
+            el('tdReconcileSourceHint').hidden = false;
+          }
+          el('tdResults').innerHTML = `<p class="td-reconcile-state td-reconcile-state--error" role="alert">${esc(error.message)}</p>`;
+        }
       }
     },
     highlightCp,

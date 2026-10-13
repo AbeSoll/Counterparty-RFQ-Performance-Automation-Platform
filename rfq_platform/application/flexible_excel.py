@@ -49,7 +49,7 @@ from rfq_platform.domain.rules import (
     CP_ALIASES as DOMAIN_CP_ALIASES,
     canonical_cp_name,
 )
-from rfq_platform.domain.time import MYT, infer_response_datetime
+from rfq_platform.domain.time import MYT, infer_response_datetime, request_datetime, quote_request_time
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -162,7 +162,8 @@ def populate_flexible_sheet(
     num_structures = len(structures)
     block_rows = max(15, len(active_cps))
     last_row = 17 + num_structures * block_rows - 1
-    blast_datetime = datetime.combine(rfq_dt.date(), rfq_t_time)
+    blast_datetime = request_datetime(dt_str, session_data.get('rfq_t'))
+    blast_datetime = blast_datetime.replace(tzinfo=None) if blast_datetime else datetime.combine(rfq_dt.date(), rfq_t_time)
 
     # Extend the existing block layout rather than writing unformatted cells
     # beyond the template's original structure capacity. Never copy source data.
@@ -268,7 +269,9 @@ def populate_flexible_sheet(
             swap_ref_val = None
             arrival_time_val = None
 
-            if q:
+            row_request = request_datetime(dt_str, quote_request_time(q or {}, session_data))
+            row_blast = row_request.replace(tzinfo=None) if row_request else blast_datetime
+            if q and q.get('review_status') in (None, 'approved') and q.get('quote_type') != 'Order':
                 raw_net = q.get("net_premium") or q.get("calculated_net") or q.get("effective_net")
                 if raw_net is not None:
                     try:
@@ -282,14 +285,14 @@ def populate_flexible_sheet(
                         pass
                 arrival_time_val = _arrival_datetime(
                     q.get("quoted_at") or cp_entry.get("first_quoted_at"),
-                    rfq_dt.date().isoformat(), rfq_t_time,
+                    row_blast.date().isoformat(), row_blast.time(),
                 )
 
             ws.cell(r, 14).value = net_prem_val
             ws.cell(r, 15).value = swap_ref_val
-            ws.cell(r, 16).value = "Indic"
-            ws.cell(r, 17).value = blast_datetime
-            ws.cell(r, 17).number_format = 'h:mm:ss'
+            ws.cell(r, 16).value = q.get('quote_type', 'Indic') if q else 'Indic'
+            ws.cell(r, 17).value = row_blast
+            ws.cell(r, 17).number_format = 'dd/mm/yyyy hh:mm:ss' if row_blast.date() != rfq_dt.date() else 'h:mm:ss'
             ws.cell(r, 18).value = arrival_time_val
             ws.cell(r, 18).number_format = (
                 'dd/mm/yyyy hh:mm:ss' if arrival_time_val and arrival_time_val.date() != rfq_dt.date()

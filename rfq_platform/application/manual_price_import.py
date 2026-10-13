@@ -1,0 +1,302 @@
+"""Reviewed manual TSV records -> exact-structure RFQs, without calendar-date loss.
+
+The input date is a confirmed session/shift date. Clock-only entries before the
+explicit import cutoff belong to its following calendar day. Explicit dates are
+never moved. Orders are retained for review, never promoted to CP quotations.
+"""
+from collections import defaultdict
+from copy import deepcopy
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+import re
+
+from rfq_platform.domain.rules import canonical_cp_name
+from rfq_platform.domain.structures import (
+    OUTRIGHT_PUT, PRODUCT, decimal_text, decimal_value, fingerprint,
+    preset_months, requested_structure,
+)
+from rfq_platform.domain.structure_snapshot import flexible_payload
+from rfq_platform.domain.time import MYT, normalize_valuation_timestamp
+
+VERSION = 'manual-price-tsv-v1'
+FIELDS = ('clip', 'dealer', 'session_date', 'mandate_strike', 'tenor',
+          'volume_per_month', 'mandate_premium', 'strikes', 'bbg_premium',
+          'bbg_swap', 'bbg_time', 'cp', 'premium_initial', 'premium_final',
+          'swap_ref', 'quote_type', 'rfq_t', 'rfq_a')
+
+
+def _number(value, field, *, optional=False):
+    text = str(value).strip()
+    if optional and text.upper() in ('', 'NA', 'N/A', 'NONE', 'NON', '-'):
+        return None
+    number = decimal_value(text, field)
+    if number < 0:
+        raise ValueError(f'{field} cannot be negative')
+    return decimal_text(number)
+
+
+def _dated(raw, business_day, cutoff):
+    text = str(raw).strip()
+    if re.fullmatch(r'\d{2}:\d{2}(?::\d{2})?', text):
+        clock = time.fromisoformat(text)
+        actual_day = business_day + timedelta(days=int(clock < cutoff))
+        return datetime.combine(actual_day, clock, MYT).isoformat(), 'shift_date_clock_cutoff_MYT'
+    return normalize_valuation_timestamp(text, 'MYT'), 'explicit_source_datetime_MYT'
+
+
+def parse_manual_records(text, *, year, early_morning_cutoff='05:00:00'):
+    """Strict 18-column parsing; inherit the worksheet's merged request context."""
+    cutoff = time.fromisoformat(early_morning_cutoff)
+    if cutoff > time(8):
+        raise ValueError('Early-morning cutoff must not exceed 08:00 MYT')
+    if type(year) is not int or not 2000 <= year <= 2099:
+        raise ValueError('Supply the explicit record year')
+    records, context = [], None
+    for line_number, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith(('Clip\t', 'Mandate\t')):
+            continue
+        columns = line.split('\t')
+        if len(columns) != len(FIELDS):
+            # The top, merged category header is not a record.
+            if not records and 'Mandate' in line and 'BBG' in line:
+                continue
+            raise ValueError(f'Line {line_number}: expected exactly 18 tab-separated fields')
+        if columns[0].strip():
+            context = columns[:11]
+        elif context is None or any(v.strip() for v in columns[:11]):
+            raise ValueError(f'Line {line_number}: invalid inherited request context')
+        row = dict(zip(FIELDS, [*context, *columns[11:]]))
+        try:
+            raw_day = row['session_date'].strip()
+            business_day = (date.fromisoformat(raw_day) if re.fullmatch(r'\d{4}-\d{2}-\d{2}', raw_day)
+                            else datetime.strptime(raw_day + f'-{year}', '%d-%b-%Y').date())
+            if business_day.year != year:
+                raise ValueError('Session date conflicts with the supplied year')
+            cp = canonical_cp_name(row['cp'])
+            if not cp:
+                raise ValueError('Counterparty is required')
+            qty_text = row['volume_per_month'].strip()
+            qty_match = re.fullmatch(r'(\d+(?:\.\d+)?)([kK]?)', qty_text)
+            if not qty_match:
+                raise ValueError('Volume/Mo must be an explicit positive monthly quantity')
+            quantity = Decimal(qty_match[1]) * (1000 if qty_match[2] else 1)
+            if quantity <= 0:
+                raise ValueError('Volume/Mo must be positive')
+            strikes = row['strikes'].strip().split('/')
+            if len(strikes) not in (1, 2):
+                raise ValueError('Expected bought strike or explicit buy/sell strikes')
+            buy = decimal_text(decimal_value(strikes[0], 'bought strike', positive=True))
+            sell = decimal_text(decimal_value(strikes[1], 'sold strike', positive=True)) if len(strikes) == 2 else None
+            if sell is not None and Decimal(buy) <= Decimal(sell):
+                raise ValueError('Bought strike must be above sold strike')
+            months = list(preset_months(row['tenor']))
+            sent, sent_basis = _dated(row['rfq_t'], business_day, cutoff)
+            arrived, arrival_basis = _dated(row['rfq_a'], business_day, cutoff)
+            # A late request may cross midnight after the configured cutoff's
+            # following-day band, but a small negative clock delta is not a day.
+            if datetime.fromisoformat(arrived) < datetime.fromisoformat(sent):
+                raise ValueError('RFQ.A precedes RFQ.T; confirm the actual dates')
+            kind = row['quote_type'].strip()
+            if kind not in ('Indic', 'Live', 'Order'):
+                raise ValueError('Quote type must be Indic, Live or Order')
+            benchmark = _number(row['bbg_premium'], 'BBG premium', optional=True)
+            valuation, valuation_basis = ((None, None) if benchmark is None else
+                _dated(row['bbg_time'], business_day, cutoff))
+            records.append(dict(
+                source_line=line_number, original_record=row, business_date=business_day.isoformat(),
+                clip=row['clip'].strip(), cp=cp, dealer=row['dealer'].strip(),
+                months=months, quantity=decimal_text(quantity), buy=buy, sell=sell,
+                product=OUTRIGHT_PUT if sell is None else PRODUCT,
+                requested_at=sent, quoted_at=arrived, request_time_basis=sent_basis,
+                timestamp_basis=arrival_basis, quote_type=kind,
+                premium_initial=_number(row['premium_initial'], 'initial premium'),
+                premium_final=_number(row['premium_final'], 'final premium'),
+                swap_ref=_number(row['swap_ref'], 'CP swap reference', optional=True),
+                mandate_premium=_number(row['mandate_premium'], 'mandate premium', optional=True),
+                bbg_premium=benchmark, bbg_swap=_number(row['bbg_swap'], 'BBG swap reference', optional=True),
+                valuation_at=valuation, valuation_time_basis=valuation_basis))
+        except (ValueError, TypeError) as exc:
+            raise ValueError(f'Line {line_number}: {exc}') from None
+    if not records:
+        raise ValueError('No manual price records found')
+    return records
+
+
+def group_records(records):
+    """Join worksheet clips only through an explicitly shared CP request instant."""
+    clips, anchors = defaultdict(list), {}
+    for row in records:
+        clips[(row['business_date'], row['clip'])].append(row)
+    parent = {key: key for key in clips}
+
+    def root(key):
+        while parent[key] != key:
+            parent[key] = parent[parent[key]]
+            key = parent[key]
+        return key
+
+    for key, rows in clips.items():
+        for r in rows:
+            anchor = (r['business_date'], r['cp'], r['requested_at'])
+            if anchor in anchors:
+                parent[root(key)] = root(anchors[anchor])
+            else:
+                anchors[anchor] = key
+    groups = defaultdict(list)
+    for key, rows in clips.items():
+        groups[root(key)].extend(rows)
+    result = []
+    for rows in groups.values():
+        rows.sort(key=lambda r: r['source_line'])
+        identities = [(r['cp'], record_identity(r)) for r in rows]
+        if len(identities) != len(set(identities)):
+            raise ValueError('A request round contains duplicate CP/structures; review before importing')
+        result.append(rows)
+    return sorted(result, key=lambda rs: (rs[0]['business_date'], min(r['requested_at'] for r in rs), rs[0]['source_line']))
+
+
+def record_identity(row):
+    return (row['product'], tuple(row['months']), row['buy'], row['sell'],
+            tuple([row['quantity']] * len(row['months'])))
+
+
+def structure_identity(structure, periods):
+    s = requested_structure(structure)
+    p = periods[s.period_id]
+    quantities = p.get('monthly_quantities_bbl')
+    return (s.product, tuple(p['delivery_months']), decimal_text(s.buy_put_strike),
+            decimal_text(s.sell_put_strike), None if quantities is None else
+            tuple(decimal_text(Decimal(q)) for q in quantities))
+
+
+def plan_import(records, existing, *, source_sha256, source_name='datas.txt', reviewed_at, sequence_floor=None):
+    """Return validated new snapshots/revisions. Never guess a conflicting target."""
+    groups = group_records(records)
+    next_sequence = defaultdict(lambda: 1)
+    next_sequence.update(sequence_floor or {})
+    for payload in existing.values():
+        s = payload['session']
+        next_sequence[s['date']] = max(next_sequence[s['date']], int(s['exercise_sequence']) + 1)
+    plans, targets = [], set()
+    for rows in groups:
+        group_sha = fingerprint(rows, VERSION)
+        same = [p for p in existing.values() if p['session'].get('manual_price_import', {}).get('group_sha256') == group_sha]
+        if len(same) > 1:
+            raise ValueError('Duplicate prior manual-import groups require review')
+        if same:
+            plans.append(dict(action='no_change', session_id=same[0]['session']['session_id'], records=len(rows)))
+            continue
+        candidates = []
+        for sid, p in existing.items():
+            s = p['session']
+            if s.get('manual_import_separation', {}).get('source_sha256') == source_sha256:
+                continue
+            if s['date'] != rows[0]['business_date'] or s.get('structure_schema_version') != 2:
+                continue
+            periods = {v['period_id']: v for v in s['delivery_periods']}
+            mapping = {structure_identity(v, periods): v['structure_id'] for v in s['requested_structures']}
+            matches = 0
+            for r in rows:
+                old = next((q for q in p.get('approved_cps', {}).get(r['cp'], {}).get('quotes', [])
+                            if q['structure_id'] == mapping.get(record_identity(r))), None)
+                matches += bool(old and old.get('quoted_at') == r['quoted_at'])
+            if matches:
+                candidates.append((matches, sid, p))
+        candidates.sort(key=lambda c: c[0], reverse=True)
+        if candidates and (len(candidates) > 1 and candidates[0][0] == candidates[1][0]):
+            raise ValueError('Multiple saved RFQs match this request round; choose the target explicitly')
+        previous = candidates[0][2] if candidates else None
+        if previous:
+            s = deepcopy(previous['session'])
+            cp_records = deepcopy(previous['approved_cps'])
+            periods = {v['period_id']: v for v in s['delivery_periods']}
+            mapping = {structure_identity(v, periods): v['structure_id'] for v in s['requested_structures']}
+            if any(record_identity(r) not in mapping for r in rows):
+                raise ValueError('Matched RFQ has different structures; explicit target/configuration review required')
+            action = 'revision'
+        else:
+            sequence = next_sequence[rows[0]['business_date']]
+            next_sequence[rows[0]['business_date']] += 1
+            sid = rows[0]['business_date'].replace('-', '') + f'-{sequence:02d}'
+            s = dict(session_id=sid, date=rows[0]['business_date'], exercise_sequence=sequence,
+                commodity='Brent (CO1)', structure_schema_version=2, workflow_status='pricing',
+                rfq_t=min(r['requested_at'] for r in rows), delivery_periods=[], requested_structures=[], benchmarks=[])
+            mapping, cp_records, periods_by_identity = {}, {}, {}
+            for r in rows:
+                key = record_identity(r)
+                if key in mapping:
+                    continue
+                pk = (tuple(r['months']), r['quantity'])
+                pid = periods_by_identity.get(pk)
+                if not pid:
+                    pid = 'p_' + fingerprint(pk, VERSION)[:24]
+                    periods_by_identity[pk] = pid
+                    s['delivery_periods'].append(dict(period_id=pid, label=r['original_record']['tenor'].replace('-', "'"),
+                        delivery_months=r['months'], monthly_quantities_bbl=[r['quantity']] * len(r['months'])))
+                struct_id = 's_' + fingerprint(key, VERSION)[:24]
+                s['requested_structures'].append(dict(structure_id=struct_id, period_id=pid,
+                    buy_put_strike=r['buy'], sell_put_strike=r['sell'], product=r['product'],
+                    quote_unit='USD/bbl', strike_mode='EXPLICIT_STRIKES', quote_basis=None, settlement_convention=None))
+                mapping[key] = struct_id
+            action = 'create'
+        if s['session_id'] in targets:
+            raise ValueError('Distinct source request rounds matched one saved RFQ; explicit review required')
+        targets.add(s['session_id'])
+        price_conflicts = 0
+        benchmarks = {b['structure_id']: b for b in s.get('benchmarks', [])}
+        for r in rows:
+            struct_id = mapping[record_identity(r)]
+            response = cp_records.setdefault(r['cp'], dict(cp_name=r['cp'], quotes=[], source_messages=[]))
+            old = next((q for q in response['quotes'] if q['structure_id'] == struct_id), None)
+            if old and Decimal(str(old.get('net_premium'))) != Decimal(r['premium_final']):
+                price_conflicts += 1
+            q = dict(structure_id=struct_id, net_premium=r['premium_final'], swap_ref=r['swap_ref'],
+                premium_initial=r['premium_initial'], premium_final=r['premium_final'],
+                requested_at=r['requested_at'], quoted_at=r['quoted_at'], received_at=r['quoted_at'],
+                request_time_basis=r['request_time_basis'], timestamp_basis=r['timestamp_basis'],
+                quote_type=r['quote_type'], review_status='needs_review' if r['quote_type'] == 'Order' else 'approved',
+                terms_confirmed=r['quote_type'] != 'Order', reviewed_by='user_authorized_manual_record_import',
+                reviewed_at=reviewed_at, review_method='manual_record_import', is_synthetic=False,
+                source_message_id='manual_' + fingerprint([group_sha, r['cp']], VERSION),
+                source_evidence=dict(source_file=source_name, source_sha256=source_sha256,
+                    source_lines=[r['source_line']], original_record=r['original_record'],
+                    chat_verified=False, settlement_basis='not_supplied'),
+                import_notes=['Order-basis record requires review before RFQ performance comparison.'] if r['quote_type'] == 'Order' else [])
+            if old:
+                q['edit_history'] = deepcopy(old.get('edit_history', [])) + [deepcopy(old)]
+            response['quotes'] = [v for v in response['quotes'] if v['structure_id'] != struct_id] + [q]
+            if r['bbg_premium'] is not None:
+                b = dict(structure_id=struct_id, net_premium=r['bbg_premium'], swap_ref=r['bbg_swap'],
+                    valuation_at=r['valuation_at'], source='MANUAL_BBG_RECORD', review_status='approved',
+                    terms_confirmed=True, reviewed_by='user_authorized_manual_record_import', reviewed_at=reviewed_at,
+                    source_evidence=deepcopy(q['source_evidence']))
+                if struct_id in benchmarks and Decimal(str(benchmarks[struct_id].get('net_premium'))) != Decimal(r['bbg_premium']):
+                    price_conflicts += 1
+                benchmarks[struct_id] = b
+        for cp in {r['cp'] for r in rows}:
+            response = cp_records[cp]
+            times = [q['quoted_at'] for q in response['quotes'] if q.get('quoted_at')]
+            response.update(rfq_a=min(times), received_at=min(times), first_quoted_at=min(times),
+                review_status='approved' if any(q.get('review_status') == 'approved' for q in response['quotes']) else 'needs_review')
+            requested_count = len(s['requested_structures'])
+            direct_count = sum(q.get('review_status') == 'approved' and q.get('quote_type') != 'Order' for q in response['quotes'])
+            response['coverage'] = dict(direct_count=direct_count, expected_count=requested_count,
+                missing_count=requested_count - direct_count)
+            cp_rows = [r for r in rows if r['cp'] == cp]
+            message = dict(source_message_id='manual_' + fingerprint([group_sha, cp], VERSION),
+                raw_text='\t'.join(FIELDS) + '\n' + '\n'.join('\t'.join(r['original_record'][f] for f in FIELDS) for r in cp_rows),
+                source_file=source_name, source_sha256=source_sha256, parser_version=VERSION, reviewed_at=reviewed_at)
+            response.setdefault('source_messages', []).append(message)
+            response['raw_text'] = message['raw_text']
+        s.update(benchmarks=list(benchmarks.values()), manual_price_import=dict(
+            source_file=source_name, source_sha256=source_sha256, group_sha256=group_sha,
+            source_lines=[r['source_line'] for r in rows], dealer_codes=sorted({r['dealer'] for r in rows}),
+            date_policy='source_session_date; clock-only before 05:00 is following calendar day; explicit dates preserved',
+            records=len(rows), actual_date_from=min(r['requested_at'][:10] for r in rows),
+            actual_date_to=max(r['quoted_at'][:10] for r in rows)))
+        validated = flexible_payload(s, cp_records, (previous or {}).get('insight_ratings', {}))
+        plans.append(dict(action=action, session_id=s['session_id'], records=len(rows),
+            previous=previous, payload=validated, price_conflicts=price_conflicts))
+    return plans
+
+

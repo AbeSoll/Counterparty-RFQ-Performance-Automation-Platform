@@ -17,6 +17,7 @@ from rfq_platform.domain.structure_snapshot import (
 )
 from rfq_platform.infrastructure.schema import SCHEMA_VERSION, read_schema_version, require_supported_schema
 from rfq_platform.infrastructure.structure_storage import migrate as migrate_structures, insert_evidence
+from rfq_platform.domain.time import session_activity_dates
 
 mutation_expected = ContextVar('rfq_mutation_expected', default=None)
 
@@ -309,7 +310,9 @@ class RevisionRepositoryMixin:
 
     def list(self):
         values = list(self.list_range('0000','9999').values())
-        return [{**p['session'],'saved_at':p['saved_at'],'approved_count':len(p['approved_cps']),'tenor_count':len(p['session'].get('tenors',[])), 'active_revision_id':p['active_revision_id'],'row_version':p['row_version']} for p in reversed(values)]
+        return [{**p['session'], **session_activity_dates(p['session'], p['approved_cps']),
+                 'saved_at':p['saved_at'],'approved_count':len(p['approved_cps']),'tenor_count':len(p['session'].get('tenors',[])),
+                 'active_revision_id':p['active_revision_id'],'row_version':p['row_version']} for p in reversed(values)]
 
     def delete(self, session_id, *, expected=None):
         with self._connection() as db:

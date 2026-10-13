@@ -163,6 +163,41 @@ class TestFlexibleAnalyticsHTTP(unittest.TestCase):
         self.assertGreater(len(result["rows"]), 0, "Historical table rows must not be empty")
         self.assertGreater(len(result["structure_choices"]), 0, "Structure choices must be populated")
 
+    def _save_reconciliation_fixture(self):
+        from tests.test_manual_reconciliation import fixture, ready
+        from tests.test_manual_price_import import synthetic_row
+        records, existing = fixture(synthetic_row(kind='Order', price='5'), synthetic_row(cp='CITI', price='6'))
+        payload = next(iter(ready(records, existing).values()))
+        web_app.current_session = web_app.SessionConfig.from_dict(payload['session'])
+        web_app.approved_cps = payload['approved_cps']
+        self.manager.save_session(payload['session'], payload['approved_cps'])
+
+    def test_http_reconciliation_is_explicit_and_preserves_pending_order(self):
+        from tests.test_manual_reconciliation import DATASET
+        self._save_reconciliation_fixture()
+        path = '/api/dashboard?scope=history&from=2030-10-01&to=2030-10-01'
+        status, normal = self.request('GET', path)
+        self.assertEqual(status, 200)
+        self.assertNotEqual(normal.get('mode'), 'manual_reconciliation')
+        self.assertEqual(len(normal['manual_datasets']), 1)
+        status, actual = self.request('GET', path + '&reconcile_source=' + DATASET)
+        self.assertEqual(status, 200)
+        self.assertEqual(actual['mode'], 'manual_reconciliation')
+        self.assertEqual(actual['record_count'], 2)
+        self.assertEqual(actual['order_basis_records'], 1)
+        self.assertEqual(actual['method']['weighting'], 'equal_per_record')
+        saved = self.manager.load_session(web_app.current_session.session_id)
+        self.assertEqual(saved['approved_cps']['ANZ']['quotes'][0]['review_status'], 'needs_review')
+
+    def test_http_reconciliation_rejects_daily_unknown_and_duplicate_dataset(self):
+        from tests.test_manual_reconciliation import DATASET
+        self._save_reconciliation_fixture()
+        for path in ('/api/dashboard?scope=daily&reconcile_source=' + DATASET,
+            '/api/dashboard?scope=history&from=2030-10-01&to=2030-10-01&reconcile_source=' + 'a'*64,
+            '/api/dashboard?scope=history&from=2030-10-01&to=2030-10-01&reconcile_source=' + DATASET + '&reconcile_source=' + DATASET):
+            with self.subTest(path=path):
+                self.assertEqual(self.request('GET', path)[0], 400)
+
 
 if __name__ == "__main__":
     unittest.main()

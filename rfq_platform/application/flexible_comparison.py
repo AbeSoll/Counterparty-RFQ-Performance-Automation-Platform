@@ -30,6 +30,7 @@ from analytics_engine import (
     session_cps,
 )
 from rfq_platform.domain.counterparties import session_category
+from rfq_platform.domain.time import quote_request_time
 from rfq_platform.domain.structures import (
     DeliveryPeriod,
     PutSpreadStructure,
@@ -116,7 +117,7 @@ def compare_structure(
     for cp_name, cp_entry in approved_quotes_by_cp.items():
         quotes = cp_entry.get("quotes", [])
         q = next((item for item in quotes if item.get("structure_id") == sid), None)
-        if not q:
+        if not q or q.get('review_status') not in (None, 'approved') or q.get('quote_type') == 'Order':
             continue
 
         try:
@@ -149,6 +150,7 @@ def compare_structure(
             "lower_leg_barrels": decimal_text(lower_bbl),
             "default_monthly_quantity_bbl": decimal_text(default_monthly_qty),
             "quoted_at": q.get("quoted_at") or cp_entry.get("first_quoted_at"),
+            "requested_at": q.get("requested_at"),
             "arithmetic_status": values.arithmetic_status,
             "response_coverage": cp_entry.get("response_coverage", "complete"),
             "source_lines": q.get("source_lines", []),
@@ -192,6 +194,7 @@ def compare_structure(
             "delta_vs_best_num": float(delta_best) if delta_best is not None else None,
             "delta_vs_bbg_num": float(delta_bbg) if delta_bbg is not None else None,
             "quoted_at": c["quoted_at"],
+            "requested_at": c["requested_at"],
             "is_best": (rank == 1 and candidate_count > 1),
             "is_sole_quote": (candidate_count == 1),
             "arithmetic_status": c["arithmetic_status"],
@@ -333,10 +336,9 @@ def calculate_flexible_summary(
                 if row.get("is_best"):
                     win_count += 1
 
-        quote_times = [next((r.get('quoted_at') for r in comp.get('leaderboard', [])
-                             if r.get('cp_name') == cp_name), None) for comp in structure_results]
-        latencies = [response_seconds(session.get('rfq_t'), timestamp, session.get('date'))
-                     for timestamp in quote_times if timestamp]
+        quote_rows = [r for comp in structure_results for r in comp.get('leaderboard', []) if r.get('cp_name') == cp_name]
+        latencies = [response_seconds(quote_request_time(row, session), row.get('quoted_at'), session.get('date'))
+                     for row in quote_rows if row.get('quoted_at')]
         latencies = [seconds for seconds in latencies if seconds is not None]
         latency = round(sum(latencies) / len(latencies)) if latencies else response_seconds(
             session.get('rfq_t'), cp_entry.get('first_quoted_at') or cp_entry.get('rfq_a'), session.get('date'))
@@ -429,6 +431,13 @@ def flexible_dashboard_metrics(
     query = query or {}
     raw_scope = query.get("scope", "daily")
     scope = raw_scope[0] if isinstance(raw_scope, list) and raw_scope else str(raw_scope or "daily")
+    reconciliation = query.get('reconcile_source', [''])
+    if isinstance(reconciliation, list):
+        if len(reconciliation) != 1:
+            raise ValueError('Supply one workbook reconciliation dataset')
+        reconciliation = reconciliation[0]
+    if reconciliation and scope != 'history':
+        raise ValueError('Workbook reconciliation requires historical Flexible scope')
 
     # Normalize approved_cps
     approved_map: Dict[str, Dict[str, Any]] = {}
@@ -450,7 +459,10 @@ def flexible_dashboard_metrics(
             sid = session.get("session_id", "current")
             sessions_dict = {sid: {"session": session, "approved_cps": approved_map}}
         excluded = excluded_from_query(query) if query else ()
-        result = flexible_history(sessions_dict, structure_key=structure_key, excluded_cps=excluded)
+        from rfq_platform.application.manual_reconciliation import manual_datasets, reconcile_records
+        result = (reconcile_records(sessions_dict, reconciliation, excluded_cps=excluded) if reconciliation else
+                  flexible_history(sessions_dict, structure_key=structure_key, excluded_cps=excluded))
+        result['manual_datasets'] = manual_datasets(sessions_dict)
         result["status"] = session.get("workflow_status", "ready")
         return result
 
@@ -632,7 +644,7 @@ def flexible_dashboard_metrics(
             is_best = bool(cand.get("is_best"))
             sole_quote = bool(cand.get("is_sole_quote"))
             arrival = cand.get("quoted_at")
-            secs = response_seconds(session.get("rfq_t"), arrival, session.get("date")) if arrival else None
+            secs = response_seconds(quote_request_time(cand, session), arrival, session.get("date")) if arrival else None
             rows.append({
                 "cp": cp_name,
                 "comparable": cand.get("delta_vs_bbg") is not None,

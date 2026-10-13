@@ -93,7 +93,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.10.06.2"
+DEPLOYMENT_VERSION = "2026.10.14.2"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -374,12 +374,15 @@ def parse_rfq_arrival_time(value: object, session_date: str, blast_time: object 
         raise ValueError("Active RFQ date must use YYYY-MM-DD") from exc
 
     text = str(value or "").strip()
+    if re.match(r'^\d{4}-\d{2}-\d{2}[T ]|^\d{2}/\d{2}/\d{4} ', text):
+        from rfq_platform.domain.time import normalize_valuation_timestamp
+        return datetime.fromisoformat(normalize_valuation_timestamp(text, 'MYT')).replace(tzinfo=None)
     if re.match(r"^\d{1,2}:\d{2}$", text):
         text = f"{text}:00"
     try:
         arrival_time = datetime.strptime(text, "%H:%M:%S").time()
     except ValueError as exc:
-        raise ValueError("rfq_a is required and must use HH:MM:SS") from exc
+        raise ValueError("rfq_a is required: enter HH:MM:SS or a full date/time") from exc
     from rfq_platform.domain.time import infer_response_datetime
     return infer_response_datetime(exercise_date.isoformat(), blast_time, arrival_time.isoformat()).replace(tzinfo=None)
 
@@ -918,7 +921,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._handle_get_summary()
 
         if path == "/api/dashboard":
-            from rfq_platform.application.analysis_scope import excluded_from_query, project_payload, scope_metadata
+            from rfq_platform.application.analysis_scope import excluded_from_query, project_payload, scope_metadata, historical_session_selection
             query = parse_qs(urlparse(self.path).query)
             excluded = excluded_from_query(query)
             original = session_manager.load_session(current_session.session_id) or {
@@ -955,13 +958,20 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                         if start > end:
                             raise ValueError('Start date must precede end date')
                         sessions_range = session_manager.repository.list_range(start.isoformat(), end.isoformat())
+                        sessions_range, available, excluded_other = historical_session_selection(sessions_range, query, flexible=True)
                     except ValueError as exc:
                         return self._json_response({'error': str(exc)}, status=400)
                 try:
                     result = flexible_dashboard_metrics(sess, cps, query, sessions_dict=sessions_range)
+                    if scope_val == 'history':
+                        result['available_sessions'] = available
+                        result['selected_session_ids'] = list(sessions_range)
+                        result.setdefault('history_scope', {})['excluded_other_type_sessions'] = excluded_other
                 except ValueError as exc:
                     return self._json_response({'error': str(exc)}, status=400)
                 return self._json_response(result) if scope_val == 'history' else respond_scoped(result)
+            if query.get('reconcile_source', [''])[0]:
+                return self._json_response({'error': 'Workbook reconciliation requires historical Flexible scope'}, status=400)
             from dashboard_metrics import comparison, history, history_combined, package_summary
             query = parse_qs(urlparse(self.path).query)
             tenor = query.get('tenor', [''])[0]
@@ -979,12 +989,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     if start > end:
                         raise ValueError('Start date must precede end date')
                     sessions = session_manager.repository.list_range(start.isoformat(), end.isoformat())
-                    excluded_type_count = sum(p.get('session', {}).get('structure_schema_version') == 2 for p in sessions.values())
-                    sessions = {sid: p for sid, p in sessions.items() if p.get('session', {}).get('structure_schema_version') != 2}
+                    sessions, available, excluded_type_count = historical_session_selection(sessions, query, flexible=False)
                     originals = list(sessions.values())
                     sessions = {sid: project_payload(p, excluded) for sid, p in sessions.items()}
                     result = history_combined(sessions, tenor, band) if tenor in {'monthly', 'quarterly'} else history(sessions, tenor, band)
                     result['history_scope'] = dict(rfq_type='standard_atm', excluded_other_type_sessions=excluded_type_count)
+                    result['available_sessions'] = available
+                    result['selected_session_ids'] = list(sessions)
                     return respond_scoped(result, originals)
                 except ValueError as exc:
                     return self._json_response({'error': str(exc)}, status=400)
@@ -1332,11 +1343,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return self._json_response(
                 {"error": "tenors and bands must be non-empty arrays"}, status=400
             )
-        if rfq_t:
-            try:
-                datetime.strptime(str(rfq_t), "%H:%M:%S")
-            except ValueError:
-                return self._json_response({"error": "rfq_t must use HH:MM:SS"}, status=400)
+        from rfq_platform.domain.time import normalize_request_time
+        try:
+            rfq_t = normalize_request_time(rfq_t, date_str)
+        except ValueError as exc:
+            return self._json_response({"error": str(exc)}, status=400)
 
         exercise_sequence = session_manager.next_exercise_sequence(date_str)
         sess_id = session_manager.build_session_id(date_str, exercise_sequence)
@@ -1469,7 +1480,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if "commodity" in body:
             current_session.commodity = str(body["commodity"])
         if "rfq_t" in body:
-            current_session.rfq_t = str(body["rfq_t"])
+            from rfq_platform.domain.time import normalize_request_time
+            try:
+                current_session.rfq_t = normalize_request_time(body["rfq_t"], current_session.date)
+            except ValueError as exc:
+                return self._json_response({"error": str(exc)}, status=400)
         if "tenors" in body and isinstance(body["tenors"], list):
             # Clean and normalize tenors
             clean_tenors = []
@@ -2367,6 +2382,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
             structure_key = query.get("structure_key", [""])[0]
             raw_analysis_mode = query.get('analysis_mode', [None])[0]
+            sources = query.get('reconcile_source', [''])
+            if len(sources) != 1:
+                raise ValueError('Select exactly one recorded workbook dataset')
             metrics = session_manager.get_cumulative_metrics(
                 scope=scope,
                 month_str=month_str,
@@ -2377,6 +2395,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 excluded_cps=excluded_from_query(query),
                 structure_key=structure_key,
                 analysis_mode=raw_analysis_mode,
+                reconcile_source=sources[0],
             )
             return self._json_response(metrics)
         except ValueError as exc:

@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=20261011settlement1">
+    <link rel="stylesheet" href="styles.css?v=20261014excelbasis1">
 </head>
 
 <body class="rfq-app">
@@ -196,15 +196,20 @@
       <div class="modal-body">
         <div class="grid-2col">
           <div class="form-group">
-            <label class="label" for="sessionDate">RFQ Date</label>
+            <label class="label" for="sessionDate">Session Date (history grouping)</label>
             <input type="date" id="sessionDate" class="input-field">
           </div>
           <div class="form-group">
             <label class="label" for="sessionRfqT">RFQ Blast Time (RFQ.T)</label>
-            <input type="text" id="sessionRfqT" class="input-field" value="16:40:21"
-              placeholder="HH:MM:SS (e.g. 16:40:21)">
+            <div style="display:flex; flex-wrap:wrap; gap:8px;">
+              <input type="date" id="sessionRfqTDate" class="input-field" aria-label="RFQ.T actual date (MYT)"
+                style="flex:1 1 140px; min-width:0;">
+              <input type="text" id="sessionRfqT" class="input-field" value="16:40:21"
+                placeholder="HH:MM:SS (e.g. 16:40:21)" style="flex:1 1 100px; min-width:0;">
+            </div>
           </div>
         </div>
+        <p class="text-muted" style="font-size:12px;">Session Date groups a shift; RFQ.T/RFQ.A keep actual dates.</p>
 
         <div class="form-group">
           <label class="label" for="sessionCommodity">Commodity / Underlying</label>
@@ -511,8 +516,12 @@
                     style="display:none; font-size:11px; font-weight:600; color:var(--accent); cursor:pointer;"
                     title="Click to update approved arrival time">⚡ Save Time</span>
                 </div>
-                <input type="text" id="rfqAInput" class="input-field font-mono" placeholder="HH:MM:SS (e.g. 00:00:00)"
-                  style="height: 42px; font-size:13px;" />
+                <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                  <input type="date" id="rfqADateInput" class="input-field" aria-label="RFQ.A actual date (MYT)"
+                    style="height:42px; font-size:13px; flex:1 1 140px; min-width:0;" />
+                  <input type="text" id="rfqAInput" class="input-field font-mono" placeholder="HH:MM:SS (e.g. 00:00:00)"
+                    style="height:42px; font-size:13px; flex:1 1 100px; min-width:0;" />
+                </div>
               </div>
             </div>
           </div>
@@ -1015,19 +1024,24 @@
           <div class="table-container" style="margin-bottom:16px;">
             <div class="table-header" style="align-items:flex-start; gap:14px; flex-wrap:wrap;">
               <div>
-                <div class="table-header__title">Cumulative Analysis Scope</div>
+                <div class="table-header__title">Period</div>
                 <div id="monthlyScopeHelp" style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">
                   Select one or more RFQ dates within the selected month.
                 </div>
               </div>
               <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-left:auto;">
+                <label id="cumulativeBasisControl" class="analysis-sort-control" hidden>Basis
+                  <select id="cumulativeBasis" aria-label="Cumulative summary basis">
+                    <option value="">RFQ performance</option>
+                  </select>
+                </label>
                 <label style="font-size:12px; color:var(--text-secondary);">
                   Scope
                   <select id="cumulativeScope"
                     style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
                     <option value="monthly">Monthly</option>
-                    <option value="ytd">Year to Date (YTD)</option>
-                    <option value="custom">Custom Date Range</option>
+                    <option value="ytd">Year to date</option>
+                    <option value="custom">Date range</option>
                   </select>
                 </label>
                 <label id="cumulativeMonthControl" style="font-size:12px; color:var(--text-secondary);">
@@ -1045,16 +1059,36 @@
                       style="margin-left:4px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
                   </label>
                 </div>
-                <button id="monthlySelectAllBtn" class="btn btn-sm btn-secondary" type="button">Select all</button>
               </div>
             </div>
-            <div id="monthlySessionFilters" style="display:flex; gap:8px; flex-wrap:wrap; padding:12px 14px;">
-              <span class="text-muted" style="font-size:12px;">Loading RFQ dates…</span>
-            </div>
+            <details id="monthlySessionSelection" class="rfq-selection">
+              <summary><span id="monthlySessionSelectionLabel">RFQs</span><span class="rfq-selection__hint">Choose RFQs</span></summary>
+              <div class="rfq-selection__actions"><button id="monthlySelectAllBtn" class="btn btn-xs btn-secondary" type="button">Select all</button></div>
+              <div id="monthlySessionFilters" class="rfq-selection__list"><span class="text-muted">Loading RFQs…</span></div>
+            </details>
             <div id="flexCumulativeStructureFilter" style="display:none; padding:10px 14px; border-top:1px solid var(--border-subtle); align-items:center; gap:8px; flex-wrap:wrap; background:var(--surface-sunken);">
             </div>
           </div>
 
+          <div id="monthlyBasisStatus" class="ranking-status" role="status" aria-live="polite" hidden></div>
+          <div id="monthlyExcelSummaryContainer" class="table-container" hidden>
+            <div class="table-header table-header--responsive">
+              <div>
+                <div class="table-header__title">Excel records summary</div>
+                <div id="monthlyExcelSummarySource" class="table-header__sub"></div>
+                <div id="monthlyExcelSummaryNote" class="table-header__sub">Recorded quotes</div>
+              </div>
+              <div id="monthlyExcelRecordCount" class="table-header__tag"></div>
+            </div>
+            <div class="matrix-table-wrap">
+              <table id="monthlyExcelSummaryTable" class="perf-summary-table">
+                <thead id="monthlyExcelSummaryHead"></thead>
+                <tbody id="monthlyExcelSummaryBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="monthlyRfqPerformanceContainer">
           <!-- Monthly KPI Summary Cards -->
           <div class="stats-row" id="monthlyStatsRow"
             style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:18px;">
@@ -1199,6 +1233,7 @@
             </div>
           </div>
 
+          </div><!-- monthlyRfqPerformanceContainer -->
         </div>
 
       </div>
@@ -1286,15 +1321,15 @@
     <script src="session_dropdown.js?v=2"></script>
     <script src="ranking.js?v=4"></script>
     <script src="tenor_presets.js?v=20260924p3"></script>
-    <script src="date_format.js?v=20261010evidence1"></script>
+    <script src="date_format.js?v=20261014overnight1"></script>
     <script src="vendor/chart.umd.min.js"></script>
 <script src="analytics.js?v=20261001precision1"></script>
-    <script src="treasury_dashboard.js?v=20261012timing1"></script>
-<script src="flexible_quotes.js?v=20261006dates1"></script>
+    <script src="treasury_dashboard.js?v=20261014excelbasis1"></script>
+<script src="flexible_quotes.js?v=20261014overnight1"></script>
   <script src="flexible_benchmarks.js?v=20261010bbg2"></script>
 <script src="flexible_comparison.js?v=20261001precision1"></script>
   <script src="atm_table_filters.js?v=20261010bbg2"></script>
-  <script src="app.js?v=20261011settlement1"></script>
+  <script src="app.js?v=20261014excelbasis1"></script>
   <script src="counterparties.js?v=20261006dates1"></script>
 </body>
 

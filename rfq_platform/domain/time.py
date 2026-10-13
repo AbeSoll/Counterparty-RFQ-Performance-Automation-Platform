@@ -44,11 +44,66 @@ def infer_response_datetime(session_date, blast_time, response_clock):
     """Date an MYT clock-only response; never turn small clock skew into a day."""
     base = _source_date(session_date)
     blast_text = str(blast_time or '').strip()
-    blast = time.fromisoformat(blast_text) if blast_text else None
+    requested = request_datetime(session_date, blast_text) if blast_text else None
+    if requested is not None:
+        base = requested.date()
+    blast = requested.time() if requested is not None else None
     response = time.fromisoformat(str(response_clock or '').strip())
     if blast is not None and blast >= time(18) and response <= time(8):
         base += timedelta(days=1)
     return datetime.combine(base, response, MYT)
+
+
+def request_datetime(session_date, raw):
+    """Actual request instant; session_date is only a legacy clock's date basis."""
+    text = str(raw or '').strip()
+    if not text:
+        return None
+    if re.fullmatch(r'\d{2}:\d{2}:\d{2}', text):
+        return datetime.combine(_source_date(session_date), time.fromisoformat(text), MYT)
+    return datetime.fromisoformat(normalize_valuation_timestamp(text, 'MYT'))
+
+
+def normalize_request_time(raw, session_date):
+    """Keep legacy clocks compatible; accept explicit local/offset ISO datetimes."""
+    if not isinstance(raw, str):
+        raise ValueError('RFQ.T must be HH:MM:SS or a full ISO date/time in MYT')
+    text = raw.strip()
+    if not text:
+        return ''
+    try:
+        stamp = request_datetime(session_date, text)
+    except (ValueError, TypeError):
+        raise ValueError('RFQ.T must be HH:MM:SS or a full ISO date/time in MYT') from None
+    return stamp.time().isoformat() if re.fullmatch(r'\d{2}:\d{2}:\d{2}', text) else stamp.isoformat()
+
+
+def quote_request_time(quote, session):
+    """A CP-specific request/refresh takes precedence over the basket blast."""
+    return quote.get('requested_at') or session.get('rfq_t')
+
+
+def session_activity_dates(session, responses):
+    """Known activity dates for selector labels; never reassign the session date."""
+    days = set()
+    try:
+        sent = request_datetime(session.get('date'), session.get('rfq_t'))
+        if sent:
+            days.add(sent.date().isoformat())
+    except (ValueError, TypeError):
+        pass
+    for response in responses.values():
+        values = [response.get('received_at'), response.get('rfq_a')]
+        values.extend(q.get(field) for q in response.get('quotes', []) for field in ('requested_at', 'quoted_at'))
+        for raw in values:
+            text = str(raw or '')
+            if not re.match(r'^\d{4}-\d{2}-\d{2}[T ]', text):
+                continue
+            try:
+                days.add(datetime.fromisoformat(normalize_valuation_timestamp(text, 'MYT')).date().isoformat())
+            except (ValueError, TypeError):
+                pass
+    return dict(activity_date_from=min(days), activity_date_to=max(days)) if days else {}
 
 
 def normalize_valuation_timestamp(raw, source_timezone, valuation_date=None, *, clock_format=None):
