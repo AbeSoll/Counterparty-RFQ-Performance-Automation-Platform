@@ -113,6 +113,25 @@ class SeparationTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'missing'):
             plan_separation({self.sid:restored},self.baseline,source_session_id=self.sid,dataset_id=DATASET,next_sequence=3)
 
+    def test_later_response_or_quote_time_corrections_are_not_overwritten(self):
+        for field in ('rfq_a','received_at','first_quoted_at','quoted_at','requested_at'):
+            current=deepcopy(self.current)
+            response=current['approved_cps']['ANZ']
+            if field in ('quoted_at','requested_at'):
+                response['quotes'][0][field]='2030-10-03T04:00:00+08:00'
+                if field=='quoted_at':
+                    response.update(rfq_a='2030-10-03T04:00:00+08:00',received_at='2030-10-03T04:00:00+08:00',first_quoted_at='2030-10-03T04:00:00+08:00')
+            else:response[field]='2030-10-03T04:00:00+08:00'
+            with self.subTest(field=field),self.assertRaisesRegex(ValueError,'timestamp changed'):
+                plan_separation({self.sid:current},self.baseline,source_session_id=self.sid,dataset_id=DATASET,next_sequence=2)
+
+    def test_separated_panel_does_not_use_a_new_directory_classification(self):
+        with patch('rfq_platform.infrastructure.manual_price_import.directory',side_effect=AssertionError('Directory must not replace frozen panel')):
+            result=self.separate(True)
+        dest=self.repo.load(result['destination_session_id'])
+        for cp,profile in dest['session']['counterparty_snapshot'].items():
+            self.assertEqual(profile,self.current['session']['counterparty_snapshot'][cp])
+
 
 if __name__=='__main__':
     unittest.main()

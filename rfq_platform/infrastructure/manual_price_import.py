@@ -83,7 +83,8 @@ def apply_manual_plans(plans, database, backup_dir, *, reason, backup_label='man
             if p['previous']:
                 s['counterparty_snapshot'] = frozen_directory(db, p['previous']['session'])
             else:
-                panel = directory(db, s['date'], active_only=True)
+                panel = (frozen_directory(db, s) if p.get('preserve_frozen_panel')
+                         else directory(db, s['date'], active_only=True))
                 cps = set(payload['approved_cps'])
                 if cps - set(panel):
                     raise ValueError('A source counterparty is absent from the approved directory')

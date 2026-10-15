@@ -56,6 +56,13 @@ def plan_separation(existing, baseline, *, source_session_id, dataset_id, next_s
     for cp, quotes in moved.items():
         old = baseline['approved_cps'].get(cp)
         current = source['approved_cps'][cp]
+        expected_time = min(q['quoted_at'] for q in current['quotes'] if q.get('quoted_at'))
+        if any(current.get(field) != expected_time for field in ('rfq_a', 'received_at', 'first_quoted_at')):
+            raise ValueError('Response timestamp changed after import; review required')
+        for quote in quotes:
+            recorded = quote['source_evidence']['manual_workbook']
+            if any(quote.get(field) != recorded.get(field) for field in ('requested_at', 'quoted_at')):
+                raise ValueError('Recorded quote timestamp changed after reconciliation; review required')
         if not old:
             raise ValueError('Affected original response is missing from the baseline')
         ids = {q['structure_id'] for q in quotes}
@@ -99,5 +106,5 @@ def plan_separation(existing, baseline, *, source_session_id, dataset_id, next_s
         baseline_revision_id=baseline['active_revision_id'], quotes_sha256=fingerprint(moved, 'manual-separation-v1'))
     return [dict(action='revision', session_id=source_session_id, previous=source, records=count,
                  payload=flexible_payload(restored_session, restored, source.get('insight_ratings', {}))),
-            dict(action='create', session_id=destination_id, previous=None, records=count,
+            dict(action='create', session_id=destination_id, previous=None, records=count, preserve_frozen_panel=True,
                  payload=flexible_payload(dest, responses, {}))]

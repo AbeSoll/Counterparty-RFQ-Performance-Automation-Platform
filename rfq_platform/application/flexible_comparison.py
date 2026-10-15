@@ -27,6 +27,7 @@ from analytics_engine import (
     _insight_score,
     format_seconds,
     response_seconds,
+    exact_response_seconds,
     session_cps,
 )
 from rfq_platform.domain.counterparties import session_category
@@ -337,10 +338,10 @@ def calculate_flexible_summary(
                     win_count += 1
 
         quote_rows = [r for comp in structure_results for r in comp.get('leaderboard', []) if r.get('cp_name') == cp_name]
-        latencies = [response_seconds(quote_request_time(row, session), row.get('quoted_at'), session.get('date'))
+        latencies = [exact_response_seconds(quote_request_time(row, session), row.get('quoted_at'), session.get('date'))
                      for row in quote_rows if row.get('quoted_at')]
         latencies = [seconds for seconds in latencies if seconds is not None]
-        latency = round(sum(latencies) / len(latencies)) if latencies else response_seconds(
+        latency = _average(latencies) if latencies else exact_response_seconds(
             session.get('rfq_t'), cp_entry.get('first_quoted_at') or cp_entry.get('rfq_a'), session.get('date'))
         avg_bbg = _average(deltas_bbg)
         avg_best = _average(deltas_best)
@@ -366,7 +367,7 @@ def calculate_flexible_summary(
             "best_quote_count": win_count,
             "win_rate_pct": round((win_count / eligible_count) * 100, 1) if eligible_count else 0.0,
             "rfq_a": cp_entry.get("first_quoted_at") or cp_entry.get("rfq_a"),
-            "responsiveness_sec": latency,
+            "responsiveness_sec": float(latency) if latency is not None else None,
             "responsiveness_str": format_seconds(latency),
             "is_slow": latency is not None and latency > SLOW_RESPONSE_SECONDS,
             "insight_score": float(insight) if insight is not None else None,

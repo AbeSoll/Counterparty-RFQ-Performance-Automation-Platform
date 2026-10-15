@@ -204,12 +204,12 @@ class TestFlexibleCumulativeParity(unittest.TestCase):
         self.assertEqual(data['structure_schema_version'], 2)
         self.assertEqual(data['session_count'], 0)
 
-    def test_equal_rfq_weighting_not_quote_count_and_official_five_pillars(self):
+    def test_pooled_quote_weighting_preserves_official_five_pillars(self):
         first, cps1 = flexible_example(net_only=True)
         second, cps2 = copy.deepcopy(first), copy.deepcopy(cps1)
         first.update(session_id='first', rfq_t='16:00:00')
         second.update(session_id='second', rfq_t='16:00:00')
-        # One observation with delta 1 vs sixteen with delta 3: mean must be 2, not 49/17.
+        # One observation with delta 1 plus sixteen with delta 3: pool all 17.
         first['requested_structures'] = first['requested_structures'][:1]
         cps1['ANZ']['quotes'] = cps1['ANZ']['quotes'][:1]
         for session, cps, delta in [(first, cps1, 1), (second, cps2, 3)]:
@@ -222,8 +222,10 @@ class TestFlexibleCumulativeParity(unittest.TestCase):
                     'second': dict(session=second, approved_cps=cps2, insight_ratings={'ANZ': {'score': 2}})}
         result = calculate_flexible_cumulative(sessions)
         row = next(r for r in result['rankings'] if r['cp_name'] == 'ANZ')
-        self.assertEqual(row['raw_avg_delta_bbg'], 2)
-        self.assertEqual(result['summary']['avg_market_delta_bbg'], 2)
+        self.assertAlmostEqual(row['raw_avg_delta_bbg'], 49/17)
+        self.assertAlmostEqual(result['summary']['avg_market_delta_bbg'], 49/17)
+        self.assertEqual(row['bbg_quote_count'], 17)
+        self.assertEqual(result['summary']['market_delta_observation_count'], 17)
         self.assertEqual(row['insight_score'], 3)
         self.assertIsNone(row['avg_delta_best'])  # Sole CP is not competitive evidence.
         self.assertEqual(result['configured_weights'], {'bbg': .2, 'best': .2, 'best_quotes': .2, 'responsiveness': .3, 'insight': .1})
@@ -331,6 +333,31 @@ class TestFlexibleCumulativeHTTP(unittest.TestCase):
             self.assertEqual(status, 400)
             self.assertIn('requested structure', data['error'])
         self.assertEqual(self.manager.load_session(self.session['session_id']), before)
+
+    def test_explicit_excel_basis_http_preserves_selected_rfqs_and_defaults(self):
+        from tests.test_manual_price_import import synthetic_row
+        from tests.test_manual_reconciliation import DATASET, fixture, ready
+        records, initial = fixture(synthetic_row(), synthetic_row(cp='CITI',kind='Order',price='8'))
+        payload = next(iter(ready(records,initial).values()))
+        self.manager.repository.save(payload['session'],payload['approved_cps'])
+        sid=payload['session']['session_id']
+        path='/api/monthly-summary?scope=monthly&month=2030-10&analysis_mode=flexible&session_ids='+sid
+        status, normal=self.request('GET',path)
+        self.assertEqual(status,200)
+        self.assertIn('rankings',normal)
+        status, result=self.request('GET',path+'&reconcile_source='+DATASET)
+        self.assertEqual(status,200)
+        self.assertEqual(result['mode'],'manual_reconciliation')
+        self.assertEqual(result['selected_session_ids'],[sid])
+        self.assertEqual(result['record_count'],2)
+        self.assertEqual(result['order_basis_records'],1)
+        self.assertNotIn('rankings',result)
+        for query in ('&reconcile_source='+DATASET+'&structure_key=invalid',
+                      '&reconcile_source='+DATASET+'&reconcile_source='+DATASET):
+            status, result=self.request('GET',path+query)
+            self.assertEqual(status,400)
+        status, after=self.request('GET',path)
+        self.assertEqual(after['rankings'],normal['rankings'])
 
     def test_dashboard_mixed_schema_history_is_explicit_and_isolated(self):
         standard, standard_cps = legacy_example()

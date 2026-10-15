@@ -8559,7 +8559,7 @@ dialog.cp-dialog::backdrop {
   .pbi-evidence-wrap { max-height: none; overflow-y: visible; }
 }
 
-/* Recorded Excel populations remain distinct from RFQ performance. */
+/* Compact session selection and historical filters. */
 .session-picker__trigger { min-width: 0; max-width: 100%; }
 #sessionPickerValue { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-picker__tranche-label { min-width: 0; white-space: nowrap; }
@@ -8574,6 +8574,7 @@ dialog.cp-dialog::backdrop {
 .rfq-selection__option { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 4px; background: var(--surface-sunken); font-size: 12px; cursor: pointer; min-width: 0; }
 .rfq-selection__option:hover { background: var(--bg-hover); }
 .rfq-selection > summary:focus-visible, .rfq-selection__option:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+
 .pbi-more-filters { position: relative; align-self: center; }
 .pbi-more-filters > summary { padding: 6px 10px; border: 1px solid var(--border-subtle); border-radius: 4px; cursor: pointer; color: var(--text-primary); font-size: 12px; white-space: nowrap; }
 .pbi-more-filters > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -8587,54 +8588,4 @@ dialog.cp-dialog::backdrop {
   .pbi-more-filters { width: 100%; }
   .pbi-more-filters-body { position: static; min-width: 0; max-width: 100%; margin-top: 8px; }
   .rfq-selection__list { grid-template-columns: 1fr; }
-}
-.td-reconcile-source { flex-wrap: wrap; }
-#tdReconcileSource { min-width: 230px; max-width: min(420px, 100%); }
-#tdReconcileSourceHint { flex-basis: 100%; white-space: normal; }
-.td-reconcile-view, .td-reconcile-view > article { min-width: 0; max-width: 100%; }
-.td-reconcile-warning {
-  margin-bottom: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--amber);
-  border-left-width: 3px;
-  border-radius: var(--radius-sm, 6px);
-  background: var(--amber-bg);
-  color: var(--text-primary);
-  font-size: 12px;
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.td-reconcile-warning p { margin: 4px 0 0; }
-.td-reconcile-header, .td-reconcile-header .pbi-visual-actions { flex-wrap: wrap; }
-.td-reconcile-source-note { margin: 8px 0 12px; overflow-wrap: anywhere; }
-.td-reconcile-table-wrap { max-width: 100%; }
-.td-reconcile-table-wrap:focus-visible,
-.td-reconcile-disclosure > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.td-reconcile-summary { min-width: 660px; }
-.td-reconcile-records { min-width: 1650px; }
-.td-reconcile-records tbody td, .td-reconcile-records tbody th { vertical-align: top; }
-.td-reconcile-records .td-reconcile-text { text-align: left; white-space: normal; min-width: 120px; max-width: 260px; overflow-wrap: anywhere; }
-.td-reconcile-records .td-reconcile-timestamp { text-align: left; min-width: 150px; white-space: normal; }
-.td-reconcile-secondary { display: block; margin-top: 3px; color: var(--text-secondary); font-size: 11px; font-weight: 400; }
-.td-reconcile-status { display: block; width: fit-content; margin-top: 4px; padding: 2px 6px; border: 1px solid var(--border-strong); border-radius: 3px; background: var(--bg-elevated); color: var(--text-primary); font-size: 11px; }
-.td-reconcile-status--unverified { border-color: var(--amber); background: var(--amber-bg); }
-.pbi-table .td-reconcile-metric { background: var(--accent-soft); box-shadow: inset 0 -2px var(--accent); color: var(--text-primary); }
-.td-reconcile-disclosure { min-width: 180px; max-width: 320px; }
-.td-reconcile-disclosure > summary { cursor: pointer; padding: 4px 0; color: var(--text-primary); }
-.td-reconcile-evidence { display: grid; gap: 8px; margin: 8px 0; padding: 10px; border: 1px solid var(--border-subtle); border-radius: 4px; background: var(--bg-card); }
-.td-reconcile-evidence dt { color: var(--text-secondary); font-size: 11px; }
-.td-reconcile-evidence dd { margin: 2px 0 0; color: var(--text-primary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.td-reconcile-audit .pbi-audit-item { min-width: 0; overflow-wrap: anywhere; }
-.td-reconcile-state { padding: 16px; color: var(--text-secondary); font-size: 13px; line-height: 1.5; }
-.td-reconcile-state--error { color: var(--red); overflow-wrap: anywhere; }
-@media (max-width: 700px) {
-  #tdReconcileSource { min-width: 0; width: 100%; }
-  .td-reconcile-source { width: 100%; }
-  .td-reconcile-header .pbi-visual-actions { width: 100%; }
-  .td-reconcile-audit { grid-template-columns: 1fr; }
-  .td-reconcile-view .pbi-matrix-card { padding: 10px; }
-}
-@media print {
-  .td-reconcile-view .pbi-visual-actions { display: none; }
-  .td-reconcile-table-wrap { max-height: none; }
 }

@@ -39,7 +39,10 @@ function dashboard(search = '') {
     getAttribute(key) {return this.attrs[key] ?? null;}
     removeAttribute(key) {delete this.attrs[key];}
     addEventListener(type, fn) {(this.handlers[type] ||= []).push(fn);}
-    fire(type) {for (const fn of this.handlers[type] || []) fn({target: this});}
+    fire(type) {
+      for (const fn of this.handlers[type] || []) fn({target: this});
+      return new Promise(resolve => setImmediate(resolve));
+    }
     querySelector() {return null;}
     querySelectorAll() {return [];}
     replaceChildren() {this.html = '';}
@@ -68,13 +71,13 @@ function dashboard(search = '') {
         badge: node('tdContext').textContent, title: node('tdContextChip').title});
       return {ok: true, json: async () => context.response};
     }};
-  const expose = `window.test = {historical, pairwiseEvidenceHtml,
+  const expose = `window.test = {historical, pairwiseEvidenceHtml, exportVisibleCsv,
     metric: () => activeMetric, setMetric: value => activeMetric = value,
     setSubview: value => activeHistorySubView = value};
     renderBoxPlotCanvas = (...args) => window.boxCalls.push(args);`;
   window.boxCalls = boxCalls;
   vm.runInNewContext(source.slice(0, source.lastIndexOf('})();')) + expose + '})();', context);
-  return {window, node, context, requests, chartCalls, boxCalls};
+  return {window, node, nodes, context, requests, chartCalls, boxCalls};
 }
 function session(flexible = false) {
   const base = {session_id: '20261011-01', date: '2026-10-11', rfq_t: '16:00:00',
@@ -107,82 +110,202 @@ class HistoricalControlsUiTests(unittest.TestCase):
         completed = subprocess.run(
             [shutil.which('node'), '-e', HARNESS + '\n(async () => {\n' + script
              + '\n})().catch(error => {console.error(error); process.exitCode = 1;});', str(ROOT)],
-            capture_output=True, text=True, timeout=30,
+            capture_output=True, text=True, encoding='utf-8', timeout=30,
         )
         self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
 
-    def test_reconciliation_is_explicit_escaped_and_keeps_orders_pending(self):
+    def test_historical_price_table_formats_original_aggregate_once(self):
+        self.run_node(r'''
+const ui=dashboard(),data=result(true);
+data.rows[0].delta=.005;data.rows[0].raw_delta='0.00496';
+ui.window.test.historical(data);
+const html=ui.node('tdResults').innerHTML;
+assert(html.includes('>0.00</span>'));
+assert(!html.includes('>+0.01</span>'));
+assert.equal(data.rows[0].delta,.005); // Never mutate the server result.
+const chart=ui.chartCalls.find(c=>c.id==='tdPrices');
+assert.equal(chart.data.datasets[0].data[0],.00496);
+''')
+
+    def test_reference_metadata_never_adds_controls_or_requests(self):
+        self.run_node(r'''
+assert.doesNotMatch(source, /tdReconcile|reconcile_source|manual_reconciliation|Excel|workbook/i);
+for (const flexible of [false, true]) {
+  for (const view of ['history', 'daily']) {
+    const ui = dashboard(`?view=${view}&from=2026-10-01&to=2026-10-11&reconcile_source=${'c'.repeat(64)}`);
+    const reference = {source_sha256: 'c'.repeat(64), source_file: 'AUDIT_ONLY<&>.xlsx',
+      sheet: 'Audit reference', records: 1};
+    ui.context.response = {...result(flexible), manual_datasets: [reference]};
+    await ui.window.TreasuryDashboard.render(session(flexible));
+    assert.equal(ui.requests.length, 1);
+    const params = new URL(ui.requests[0].url, 'http://localhost').searchParams;
+    assert.equal(params.get('scope'), view);
+    assert(!params.has('reconcile_source'));
+    assert.equal(params.has(view === 'history' ? 'structure_key' : 'structure_id'), flexible);
+    assert.equal(ui.node('tdExactScopeField').hidden, !flexible || view !== 'history');
+    assert(![...ui.nodes.keys()].some(id => /Reconcile|AnalyticsWarning/.test(id)));
+    for (const id of ['analyticsTab', 'tdResults', 'tdMethodBody', 'tdContext']) {
+      const text = ui.node(id).innerHTML + ui.node(id).textContent;
+      assert.doesNotMatch(text, /Analysis basis|Excel|workbook|Audit reference|AUDIT_ONLY|reconcil/i);
+    }
+    if (view === 'history') {
+      assert.match(ui.node('analyticsTab').innerHTML, /<details id="tdMoreFilters"/);
+      assert.match(ui.node('analyticsTab').innerHTML, /Historical RFQ round/);
+      assert.match(ui.node('tdResults').innerHTML, /Historical Counterparty Performance Breakdown/);
+      assert.match(ui.node('tdResults').innerHTML, /Equal per RFQ/);
+    }
+  }
+}
+''')
+
+    def test_history_filters_metrics_and_pairwise_ignore_reference_metadata(self):
+        self.run_node(r'''
+for (const flexible of [false, true]) {
+  const ui = dashboard('?view=history&from=2026-10-01&to=2026-10-11');
+  ui.context.response = {...result(flexible), manual_datasets: [{source_file: 'AUDIT_ONLY.xlsx'}],
+    available_sessions: [session(flexible)], active_pairwise_cps: ['ANZ', 'BNP'],
+    pairwise: {ANZ: {BNP: {shared_sessions: 1, wins: 1, losses: 0, ties: 0, win_rate_pct: 100,
+      price_difference_convention: 'A_MINUS_B', matched_quote_count: 1, median_advantage: '-0.1'}}}};
+  await ui.window.TreasuryDashboard.render(session(flexible));
+  assert.match(ui.node('tdHistorySession').innerHTML, /20261011-01/);
+  ui.node('tdHistorySession').value = '20261011-01';
+  await ui.node('tdHistorySession').fire('change');
+  assert.equal(ui.requests.length, 2);
+  let params = new URL(ui.requests.at(-1).url, 'http://localhost').searchParams;
+  assert.equal(params.get('session_ids'), '20261011-01');
+  assert.equal(params.has('structure_key'), flexible);
+  if (flexible) assert.equal(params.get('structure_key'), 'exact');
+  else {assert.equal(params.get('tenor'), 'Jan27'); assert.equal(params.get('band'), '-5');}
+  const requestsBeforeMetric = ui.requests.length;
+  await ui.node('tdMetricBest').fire('click');
+  assert.equal(ui.requests.length, requestsBeforeMetric);
+  assert.equal(ui.window.test.metric(), 'best');
+  assert.match(ui.node('tdResults').innerHTML, /Mean Δ vs Best/);
+  ui.window.test.setSubview('pairwise');
+  await ui.window.TreasuryDashboard.render();
+  assert.equal(ui.node('tdMetricField').hidden, true);
+  assert.match(ui.node('tdResults').innerHTML, /Quote Evidence Inspector/);
+  assert.match(ui.node('tdResults').innerHTML, /data-pair-a="ANZ"/);
+  assert.equal(ui.node('tdHistorySession').value, '20261011-01');
+  ui.node('tdFrom').value = '2026-10-02';
+  await ui.node('tdFrom').fire('change');
+  params = new URL(ui.requests.at(-1).url, 'http://localhost').searchParams;
+  assert.equal(params.get('from'), '2026-10-02');
+  assert.equal(params.get('to'), '2026-10-11');
+  assert(!params.has('session_ids'));
+  if (flexible) assert.equal(params.get('structure_key'), '');
+  assert.equal(ui.node('tdHistorySession').value, '');
+  assert(ui.requests.every(request => !new URL(request.url, 'http://localhost').searchParams.has('reconcile_source')));
+}
+''')
+
+    def test_history_with_missing_or_empty_reference_metadata_renders_normally(self):
+        self.run_node(r'''
+for (const flexible of [false, true]) {
+  for (const metadata of [undefined, [], null]) {
+    const ui = dashboard('?view=history&from=2026-10-01&to=2026-10-11');
+    ui.context.response = result(flexible);
+    if (metadata === undefined) delete ui.context.response.manual_datasets;
+    else ui.context.response.manual_datasets = metadata;
+    await ui.window.TreasuryDashboard.render(session(flexible));
+    assert.match(ui.node('tdStatus').textContent, /^Updated /);
+    assert.match(ui.node('tdResults').innerHTML, /Mean Δ vs BBG/);
+    assert.match(ui.node('tdMethodBody').innerHTML, /Equal per RFQ/);
+    assert(!ui.nodes.has('tdAnalyticsWarning'));
+    assert.doesNotMatch(ui.node('analyticsTab').innerHTML, /Restart the RFQ server/);
+    assert.equal(ui.requests.length, 1);
+  }
+}
+''')
+
+    def test_empty_history_and_request_failures_recover_without_reference_controls(self):
+        self.run_node(r'''
+for (const flexible of [false, true]) {
+  const ui = dashboard('?view=history&from=2026-10-01&to=2026-10-11');
+  const empty = {...result(flexible), rfqs: 0, rows: [], observations: [], active_pairwise_cps: [],
+    available_sessions: [], structure_choices: [], selected_structure_key: '',
+    manual_datasets: [{source_file: 'AUDIT_ONLY.xlsx'}]};
+  ui.context.response = empty;
+  await ui.window.TreasuryDashboard.render(session(flexible));
+  assert.match(ui.node('tdStatus').textContent, /^Updated /);
+  assert.match(ui.node('tdResults').innerHTML, /No eligible price observations are available/);
+  assert.equal(ui.node('tdHistorySession').innerHTML, '<option value="">All RFQs</option>');
+  if (flexible) assert.equal(ui.node('tdExactScope').innerHTML, '<option value="">All structures</option>');
+  for (const failure of ['api', 'http', 'network']) {
+    if (failure === 'api') ui.context.response = {error: 'History unavailable <scope>'};
+    const fetch = ui.context.fetch;
+    if (failure === 'http') ui.context.fetch = async () => ({ok: false, json: async () => ({})});
+    if (failure === 'network') ui.context.fetch = async () => {throw Error('Network unavailable <scope>');};
+    await ui.window.TreasuryDashboard.render();
+    assert.match(ui.node('tdStatus').textContent, /^Error: /);
+    const html = ui.node('tdResults').innerHTML;
+    assert.match(html, /role="alert"/);
+    assert.match(html, failure === 'http' ? /Analytics request failed/ : /unavailable &lt;scope&gt;/);
+    assert(!html.includes('<scope>'));
+    assert.equal(ui.node('tdMethodBody').innerHTML, '');
+    assert(![...ui.nodes.keys()].some(id => /Reconcile|AnalyticsWarning/.test(id)));
+    ui.context.fetch = fetch;
+    ui.context.response = result(flexible);
+    await ui.window.TreasuryDashboard.render();
+    assert.match(ui.node('tdStatus').textContent, /^Updated /);
+    assert.match(ui.node('tdResults').innerHTML, /Mean Δ vs BBG/);
+  }
+  assert(ui.requests.every(request => !new URL(request.url, 'http://localhost').searchParams.has('reconcile_source')));
+}
+''')
+
+    def test_history_loading_clears_old_results_and_keeps_normal_controls(self):
         self.run_node(r'''
 const ui = dashboard('?view=history&from=2026-10-01&to=2026-10-11');
-const sha = 'c'.repeat(64), flexible = session(true);
-ui.context.response = {...result(true), manual_datasets: [{source_sha256: sha, source_file: 'SYNTHETIC<&>.xlsx', records: 1}]};
-await ui.window.TreasuryDashboard.render(flexible);
-assert.equal(ui.node('tdReconcileSource').value, '');
-assert.equal(ui.node('tdReconcileSourceField').hidden, false);
-assert.match(ui.node('tdReconcileSource').innerHTML, /SYNTHETIC&lt;&amp;&gt;\.xlsx/);
-assert(!new URL(ui.requests.at(-1).url, 'http://localhost').searchParams.has('reconcile_source'));
-ui.node('tdReconcileSource').value = sha;
-ui.context.response = {mode: 'manual_reconciliation', structure_schema_version: 2, source_sha256: sha,
-  source_file: 'SYNTHETIC<&>.xlsx', sheet: 'SYNTHETIC', record_count: 1, rfqs: 1, order_basis_records: 1,
-  rows: [{cp:'ANZ',quote_count:1,best_quote_count:1,mean_vs_bbg:null,mean_vs_best:'0',mean_response_seconds:'336'}],
-  records: [{session_id:flexible.session_id,date:flexible.date,cp:'ANZ',tenor:'Jan27',strikes:'40/30',quantity:'12000',
-    product:'BRENT_APO_PUT_SPREAD',premium_initial:'7.123456789',premium_final:'7.123456789',swap_ref:null,
-    quote_type:'Order',review_status:'needs_review',requested_at:'2026-10-11T23:56:52+08:00',quoted_at:'2026-10-12T00:02:28+08:00',
-    response_seconds:336,delta_vs_bbg:null,delta_vs_best:'0',workbook_row:17}]};
-await ui.window.TreasuryDashboard.render(flexible);
-let request = new URL(ui.requests.at(-1).url, 'http://localhost').searchParams;
-assert.equal(request.get('reconcile_source'),sha);
-assert(!request.has('structure_key'));
-const html = ui.node('tdResults').innerHTML;
-assert.match(html,/Quote-weighted means/);
-assert.match(html,/Mean response/);
-assert.match(html,/needs_review/);
-assert.match(html,/Unverified Order-basis record/);
-assert.match(html,/7\.12/);
-assert.match(html,/Size \(bbl\/month\)/);
-assert.match(html,/Put spread/);
-assert(!html.includes('BRENT_APO_PUT_SPREAD'));
-assert(!html.includes('Head-to-Head Pairwise Matrix'));
-assert.equal(ui.node('tdExactScopeField').hidden,true);
-ui.node('tdMetricBest').fire('click');
-assert.match(ui.node('tdResults').innerHTML,/td-reconcile-metric/);
-assert.equal(ui.window.test.metric(),'best');
-ui.context.response = result(false);
-await ui.window.TreasuryDashboard.render(session(false));
-assert.equal(ui.node('tdReconcileSource').value,'');
-assert.equal(ui.node('tdReconcileSourceField').hidden,true);
+ui.context.response = {...result(true), manual_datasets: [{source_file: 'AUDIT_ONLY.xlsx'}],
+  available_sessions: [session(true)]};
+await ui.window.TreasuryDashboard.render(session(true));
+ui.node('tdHistorySession').value = '20261011-01';
+let release;
+const gate = new Promise(resolve => release = resolve), fetch = ui.context.fetch;
+ui.context.fetch = async url => {const response = await fetch(url); await gate; return response;};
+const pending = ui.window.TreasuryDashboard.render();
+assert.equal(ui.node('tdStatus').textContent, 'Loading…');
+assert.equal(ui.node('tdResults').innerHTML, '');
+assert.equal(ui.node('tdMethodBody').innerHTML, '');
+assert.equal(ui.node('tdExactScopeField').hidden, false);
+assert.equal(ui.node('tdMoreFilters').hidden, false);
+assert.equal(ui.node('tdHistorySession').value, '20261011-01');
+assert.equal(ui.node('tdFrom').value, '2026-10-01');
+assert.equal(ui.node('tdTo').value, '2026-10-11');
+assert(![...ui.nodes.keys()].some(id => /Reconcile|AnalyticsWarning/.test(id)));
+release(); await pending;
+assert.match(ui.node('tdStatus').textContent, /^Updated /);
+assert.match(ui.node('tdResults').innerHTML, /Mean Δ vs BBG/);
 assert(!new URL(ui.requests.at(-1).url, 'http://localhost').searchParams.has('reconcile_source'));
 ''')
 
-    def test_reconciliation_unavailable_source_is_visible_and_dates_reset_basis(self):
+    def test_reference_metadata_does_not_change_normal_csv_export(self):
         self.run_node(r'''
-const ui = dashboard('?view=history&from=2026-10-01&to=2026-10-11'), sha = 'c'.repeat(64);
-ui.context.response = {...result(true),manual_datasets:[{source_sha256:sha,source_file:'SYNTHETIC.xlsx',records:1}]};
+const ui = dashboard('?view=history');
+ui.context.response = {...result(true), manual_datasets: [{source_file: 'AUDIT_ONLY.xlsx'}],
+  records: [{cp: 'REFERENCE_ONLY', premium_final: '123.456789'}]};
 await ui.window.TreasuryDashboard.render(session(true));
-ui.node('tdReconcileSource').value=sha;
-ui.context.response={error:'SYNTHETIC unavailable <source>'};
-await ui.window.TreasuryDashboard.render(session(true));
-assert.match(ui.node('tdResults').innerHTML,/role="alert"/);
-assert.match(ui.node('tdResults').innerHTML,/&lt;source&gt;/);
-assert.match(ui.node('tdReconcileSourceHint').textContent,/unavailable/);
-ui.context.response=result(true);
-ui.node('tdFrom').fire('change');
-assert.equal(ui.node('tdReconcileSource').value,'');
-await ui.window.TreasuryDashboard.render(session(true));
-assert.equal(ui.node('tdReconcileSourceHint').textContent,'');
-assert.equal(ui.node('tdReconcileSourceField').hidden,true);
-assert.match(ui.node('analyticsTab').innerHTML,/<details id="tdMoreFilters"/);
-''')
-
-    def test_missing_backend_catalogue_shows_restart_warning_not_fake_empty_data(self):
-        self.run_node(r'''
-const ui=dashboard('?view=history&from=2026-10-01&to=2026-10-11');
-ui.context.response=result(true); delete ui.context.response.manual_datasets;
-await ui.window.TreasuryDashboard.render(session(true));
-assert.equal(ui.node('tdAnalyticsWarning').hidden,false);
-assert.match(ui.node('tdAnalyticsWarning').textContent,/Restart the RFQ server/);
-assert.equal(ui.node('tdReconcileSourceField').hidden,true);
-assert.match(ui.node('tdResults').innerHTML,/Mean Δ vs BBG/);
+const rows = [['Counterparty', 'Mean Δ vs BBG'], ['ANZ', '-0.12']]
+  .map(values => ({cells: values.map(innerText => ({innerText}))}));
+let csv, filename, clicks = 0, revoked;
+ui.context.document.querySelector = () => ({querySelectorAll: () => rows});
+ui.context.document.createElement = () => ({click() {clicks++; filename = this.download;}, remove() {}});
+ui.context.document.body = {appendChild() {}};
+ui.context.Blob = class {constructor(parts) {csv = parts.join('');}};
+ui.context.URL = {createObjectURL: () => 'blob:history', revokeObjectURL: url => revoked = url};
+ui.context.setTimeout = fn => fn();
+ui.window.test.exportVisibleCsv();
+assert.equal(clicks, 1);
+assert.match(filename, /^treasury-analytics-history-\d{4}-\d{2}-\d{2}\.csv$/);
+assert.match(csv, /"Mode","history"/);
+assert.match(csv, /"Counterparty","Mean Δ vs BBG"\r\n"ANZ","-0.12"/);
+assert.doesNotMatch(csv, /REFERENCE_ONLY|AUDIT_ONLY|Analysis basis|reconcil|Workbook records/i);
+assert.equal(revoked, 'blob:history');
+ui.context.response = {error: 'History unavailable'};
+await ui.window.TreasuryDashboard.render();
+ui.window.test.exportVisibleCsv();
+assert.equal(clicks, 1);
 ''')
 
     def test_atm_and_flexible_history_reset_premium_before_fetch_and_render(self):
@@ -426,7 +549,7 @@ const missingRow = ui.window.test.pairwiseEvidenceHtml({...pair,
 assert(missingRow.includes('<td data-label="Quote timing">—</td>'));
 const escaped = ui.window.test.pairwiseEvidenceHtml(pair, 'BNP"<', 'SCBB/S&');
 assert(escaped.includes('BNP&quot;&lt; quoted 50m 09s later on average')); assert(!escaped.includes('BNP"<'));
-assert(fs.readFileSync(path.join(root, 'web/index.html'), 'utf8').includes('treasury_dashboard.js?v=20261014excelbasis1'));
+assert.match(fs.readFileSync(path.join(root, 'web/index.html'), 'utf8'), /treasury_dashboard\.js\?v=[^"'\s>]+/);
 ''')
 
 

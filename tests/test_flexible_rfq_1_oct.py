@@ -55,7 +55,8 @@ class OctoberCorpusTests(unittest.TestCase):
             gaps = [(ws.cell(r, 18).value - ws.cell(r, 17).value).total_seconds() for r in rows]
             self.assertEqual(min(gaps), first)
             self.assertEqual(sum(gaps) / len(gaps), mean)
-            self.assertEqual(summaries[cp]['responsiveness_sec'], round(mean))
+            # Retain the full structure mean for ranking; round only its text.
+            self.assertEqual(summaries[cp]['responsiveness_sec'], mean)
         wb.close()
 
     def test_all_seven_cp_blocks_values_and_timestamps(self):

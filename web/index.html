@@ -15,7 +15,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
     rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=20261014excelbasis1">
+    <link rel="stylesheet" href="styles.css?v=20261015pooled1">
 </head>
 
 <body class="rfq-app">
@@ -1030,11 +1030,6 @@
                 </div>
               </div>
               <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-left:auto;">
-                <label id="cumulativeBasisControl" class="analysis-sort-control" hidden>Basis
-                  <select id="cumulativeBasis" aria-label="Cumulative summary basis">
-                    <option value="">RFQ performance</option>
-                  </select>
-                </label>
                 <label style="font-size:12px; color:var(--text-secondary);">
                   Scope
                   <select id="cumulativeScope"
@@ -1070,25 +1065,6 @@
             </div>
           </div>
 
-          <div id="monthlyBasisStatus" class="ranking-status" role="status" aria-live="polite" hidden></div>
-          <div id="monthlyExcelSummaryContainer" class="table-container" hidden>
-            <div class="table-header table-header--responsive">
-              <div>
-                <div class="table-header__title">Excel records summary</div>
-                <div id="monthlyExcelSummarySource" class="table-header__sub"></div>
-                <div id="monthlyExcelSummaryNote" class="table-header__sub">Recorded quotes</div>
-              </div>
-              <div id="monthlyExcelRecordCount" class="table-header__tag"></div>
-            </div>
-            <div class="matrix-table-wrap">
-              <table id="monthlyExcelSummaryTable" class="perf-summary-table">
-                <thead id="monthlyExcelSummaryHead"></thead>
-                <tbody id="monthlyExcelSummaryBody"></tbody>
-              </table>
-            </div>
-          </div>
-
-          <div id="monthlyRfqPerformanceContainer">
           <!-- Monthly KPI Summary Cards -->
           <div class="stats-row" id="monthlyStatsRow"
             style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:18px;">
@@ -1130,8 +1106,7 @@
                 Market Avg Speed</div>
               <div class="stat-card__value font-mono" id="statMonthlyAvgSpeed"
                 style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
-              <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Sum response time / CP-date
-                responses</div>
+              <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Average valid response time</div>
             </div>
           </div>
 
@@ -1198,13 +1173,12 @@
             </div>
           </div>
 
-          <!-- Multi-Dimension Historical Matrix Explorer (Excel Live Summary Tables) -->
+          <!-- Multi-Dimension Historical Matrix Explorer -->
           <div class="table-container" style="margin-bottom:16px;">
             <div class="table-header" style="flex-wrap:wrap; gap:10px;">
               <div>
                 <div class="table-header__title">📊 Historical Dimension Matrix Explorer</div>
-                <div class="table-header__sub">Breakdown by RFQ Date / Month across counterparties matching Excel Live
-                  Summary</div>
+                <div class="table-header__sub">Breakdown by RFQ date or month across counterparties.</div>
               </div>
               <div class="pill-group" id="matrixDimensionGroup" style="display:inline-flex; flex-wrap:wrap;">
                 <button class="pill-btn active" data-dim="bbg" style="font-size:11.5px; padding:5px 11px;">📈 Comp vs
@@ -1233,7 +1207,6 @@
             </div>
           </div>
 
-          </div><!-- monthlyRfqPerformanceContainer -->
         </div>
 
       </div>
@@ -1319,17 +1292,17 @@
     <script src="band_colors.js?v=1"></script>
     <script src="structure_sorting.js?v=20261006manual2"></script>
     <script src="session_dropdown.js?v=2"></script>
-    <script src="ranking.js?v=4"></script>
+    <script src="ranking.js?v=20261015pooled1"></script>
     <script src="tenor_presets.js?v=20260924p3"></script>
-    <script src="date_format.js?v=20261014overnight1"></script>
+    <script src="date_format.js?v=20261015pooled1"></script>
     <script src="vendor/chart.umd.min.js"></script>
 <script src="analytics.js?v=20261001precision1"></script>
-    <script src="treasury_dashboard.js?v=20261014excelbasis1"></script>
+    <script src="treasury_dashboard.js?v=20261015pooled1"></script>
 <script src="flexible_quotes.js?v=20261014overnight1"></script>
   <script src="flexible_benchmarks.js?v=20261010bbg2"></script>
 <script src="flexible_comparison.js?v=20261001precision1"></script>
   <script src="atm_table_filters.js?v=20261010bbg2"></script>
-  <script src="app.js?v=20261014excelbasis1"></script>
+  <script src="app.js?v=20261015pooled1"></script>
   <script src="counterparties.js?v=20261006dates1"></script>
 </body>
 

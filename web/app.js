@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.14.2';
+const FRONTEND_VERSION = '2026.10.15.2';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -66,7 +66,6 @@ const state = {
   cumulativeMatrixDimension: 'bbg', // 'bbg' | 'best' | 'resp' | 'wins' | 'rfqs'
   matrixRowMode: 'date',
   cumulativeSelectionKey: '',
-  cumulativeReconcileSource: '',
   monthlySelectedSessionIds: new Set(),
   monthlyAvailableSessions: [],
   lastSummaryData: null,
@@ -1153,7 +1152,7 @@ async function init() {
     if (state.lastSummaryData) renderSummaryDashboard(state.lastSummaryData);
   });
 
-  // Matrix Dimension Switcher (Excel Live Summary Tables)
+  // Historical Matrix Dimension Switcher
   const matrixDimensionGroup = $('#matrixDimensionGroup');
   matrixDimensionGroup?.addEventListener('click', (e) => {
     const btn = e.target.closest('.pill-btn');
@@ -4724,6 +4723,12 @@ function roundHalfUp(val, digits = 2) {
   return sign * rounded;
 }
 
+function formatCumulativeDelta(value, missing = '—') {
+  const rounded = roundHalfUp(value, 2);
+  if (rounded === null) return missing;
+  return `${rounded > 0 ? '+' : ''}${rounded.toFixed(2)}`;
+}
+
 function formatActualNumber(value) {
   if (value === null || value === undefined || value === '') return '-';
   const raw = String(value).trim();
@@ -5011,10 +5016,7 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
     planningSummaryTableContainer.style.display = 'none';
     planningSummaryTableContainer.innerHTML = '';
   }
-  const methodNote = $('#summaryMethodNote');
-  if (methodNote) methodNote.textContent = isFlexible
-    ? 'Session averages use each available structure delta once per CP. Coverage can differ between CPs; this is not a package price.'
-    : 'Indicative RFQ pricing. Executive Analytics separately checks matching strikes and direct quotes.';
+  updateSummaryMethodNote(isFlexible);
   $('#summaryTab').classList.toggle('summary-flexible', isFlexible);
   const monthlyButton = $('#btnViewMonthlyCumulative');
   if (monthlyButton) { monthlyButton.disabled = false; monthlyButton.title = ''; }
@@ -5325,54 +5327,19 @@ function cumulativeRequestState() {
     monthStr,
     dateFrom,
     dateTo,
-    reconcileSource: state.session?.structure_schema_version === 2 ? state.cumulativeReconcileSource || '' : '',
     key: `${state.session?.structure_schema_version === 2 ? 'flexible' : 'standard'}|${scope}|${monthStr}|${scope === 'custom' ? dateFrom : ''}|${scope === 'custom' ? dateTo : ''}`,
   };
 }
 
-function syncCumulativeBasisVisibility() {
-  const flexible = state.session?.structure_schema_version === 2;
-  const excel = flexible && Boolean(state.cumulativeReconcileSource);
-  const basisControl = $('#cumulativeBasisControl');
-  if (basisControl) basisControl.hidden = !flexible;
-  const performance = $('#monthlyRfqPerformanceContainer');
-  if (performance) performance.hidden = excel;
-  const recorded = $('#monthlyExcelSummaryContainer');
-  if (recorded) recorded.hidden = !excel;
-  const structures = $('#flexCumulativeStructureFilter');
-  if (excel && structures) structures.style.display = 'none';
-  const picker = $('#flexCumulativeStructurePicker');
-  if (picker) picker.disabled = excel;
-}
-
-function renderCumulativeBasisOptions(data) {
-  const picker = $('#cumulativeBasis');
-  if (!picker) return;
-  const selected = state.cumulativeReconcileSource || '';
-  const focused = document.activeElement === picker;
-  const previous = Array.from(picker.options).find(option => option.value === selected);
-  if (Array.isArray(data.manual_datasets)) {
-    picker.innerHTML = '<option value="">RFQ performance</option>';
-    data.manual_datasets.forEach(dataset => {
-      const option = document.createElement('option');
-      option.value = dataset.source_sha256;
-      option.textContent = `Excel records · ${dataset.sheet || 'Workbook'}`;
-      option.title = dataset.source_file || '';
-      picker.appendChild(option);
-    });
-  }
-  // Keep an unavailable source explicit so a failed scope never becomes performance.
-  if (selected && !Array.from(picker.options).some(option => option.value === selected)) {
-    const option = document.createElement('option');
-    option.value = selected;
-    option.textContent = previous?.textContent || `Excel records · ${data.sheet || 'Unavailable source'}`;
-    option.title = previous?.title || data.source_file || selected;
-    picker.appendChild(option);
-  }
-  picker.value = selected;
-  picker.title = picker.selectedOptions[0]?.title || '';
-  if (focused) picker.focus({preventScroll: true});
-  syncCumulativeBasisVisibility();
+function updateSummaryMethodNote(flexible = state.session?.structure_schema_version === 2) {
+  const note = $('#summaryMethodNote');
+  if (!note) return;
+  const cumulative = $('#btnViewMonthlyCumulative')?.classList.contains('active');
+  note.textContent = flexible && cumulative
+    ? 'Average across eligible quotes · Indicative performance, not a package price.'
+    : flexible
+      ? 'Session averages use each available structure delta once per CP. Coverage can differ between CPs; this is not a package price.'
+      : 'Indicative RFQ pricing. Executive Analytics separately checks matching strikes and direct quotes.';
 }
 
 function initViewModeSwitcher() {
@@ -5380,14 +5347,7 @@ function initViewModeSwitcher() {
   const btnMonthly = $('#btnViewMonthlyCumulative');
   const singleContainer = $('#singleDateViewContainer');
   const monthlyContainer = $('#monthlyCumulativeViewContainer');
-  syncCumulativeBasisVisibility();
-
-  $('#cumulativeBasis')?.addEventListener('change', (event) => {
-    state.cumulativeReconcileSource = event.target.value || '';
-    event.target.title = event.target.selectedOptions[0]?.title || '';
-    syncCumulativeBasisVisibility();
-    loadMonthlyCumulativeSummary();
-  });
+  updateSummaryMethodNote();
 
   if (btnSingle && btnMonthly) {
     btnSingle.onclick = () => {
@@ -5395,6 +5355,7 @@ function initViewModeSwitcher() {
       btnMonthly.classList.remove('active');
       if (singleContainer) singleContainer.style.display = 'block';
       if (monthlyContainer) monthlyContainer.style.display = 'none';
+      updateSummaryMethodNote();
     };
 
     btnMonthly.onclick = () => {
@@ -5407,6 +5368,7 @@ function initViewModeSwitcher() {
         picker.value = defaultCumulativeMonth();
       }
       syncCumulativeScopeControls();
+      updateSummaryMethodNote();
       loadMonthlyCumulativeSummary();
     };
   }
@@ -5458,18 +5420,8 @@ async function loadMonthlyCumulativeSummary() {
   container?.classList.remove('analysis-error');
   syncCumulativeScopeControls();
   const request = cumulativeRequestState();
-  syncCumulativeBasisVisibility();
+  updateSummaryMethodNote();
   state.lastMonthlyData = null;
-  // Keep prior basis values out of view until this request succeeds.
-  const performance = $('#monthlyRfqPerformanceContainer');
-  const recorded = $('#monthlyExcelSummaryContainer');
-  if (performance) performance.hidden = true;
-  if (recorded) recorded.hidden = true;
-  const basisStatus = $('#monthlyBasisStatus');
-  if (basisStatus) {
-    basisStatus.hidden = true;
-    basisStatus.textContent = '';
-  }
 
   const params = new URLSearchParams({ scope: request.scope, month: request.monthStr });
   if (request.scope === 'custom') {
@@ -5481,9 +5433,7 @@ async function loadMonthlyCumulativeSummary() {
   params.set('analysis_mode', flexible ? 'flexible' : 'standard');
   const flexStructPicker = $('#flexCumulativeStructurePicker');
   if (flexStructPicker && state.cumulativeSelectionKey !== request.key) flexStructPicker.value = '';
-  if (request.reconcileSource) {
-    params.set('reconcile_source', request.reconcileSource);
-  } else if (flexible && flexStructPicker && flexStructPicker.value) {
+  if (flexible && flexStructPicker && flexStructPicker.value) {
     params.set('structure_key', flexStructPicker.value);
   }
   if (state.cumulativeSelectionKey === request.key && state.monthlySelectedSessionIds.size > 0) {
@@ -5497,9 +5447,6 @@ async function loadMonthlyCumulativeSummary() {
     if (!res.ok || data.error) {
       throw new Error(data.error || `Monthly summary failed (${res.status})`);
     }
-    if (request.reconcileSource && data.mode !== 'manual_reconciliation') {
-      throw new Error('Excel records summary is unavailable for this selection.');
-    }
     state.monthlyAvailableSessions = data.available_sessions || data.sessions || [];
     if (state.cumulativeSelectionKey !== request.key) {
       state.cumulativeSelectionKey = request.key;
@@ -5511,16 +5458,8 @@ async function loadMonthlyCumulativeSummary() {
     renderMonthlyCumulativeDashboard(data);
   } catch (e) {
     if (!isCurrent()) return;
-    if (request.reconcileSource) {
-      if (basisStatus) {
-        basisStatus.textContent = 'Excel records could not be loaded: ' + e.message;
-        basisStatus.hidden = false;
-      }
-      const recorded = $('#monthlyExcelSummaryContainer');
-      if (recorded) recorded.hidden = true;
-    } else {
-      container?.classList.add('analysis-error');
-    }
+    state.lastMonthlyData = null;
+    container?.classList.add('analysis-error');
     showToast('Failed to load monthly summary: ' + e.message, 'error');
   } finally {
     if (isCurrent()) container?.classList.remove('analysis-pending');
@@ -5743,6 +5682,7 @@ function renderMonthlyHorizontalComparison(rankings) {
   const body = $('#monthlyPerformanceBody');
   if (!head || !body) return;
 
+  rankings = cumulativePerformanceRankings(rankings);
   const { ordered: sorted, isGrouped } = getSortedMonthlyRankings(rankings);
   const ordered = sorted;
   const firstNonIsdaIndex = ordered.findIndex(r => r.isda_category !== 'ISDA');
@@ -5782,13 +5722,7 @@ function renderMonthlyHorizontalComparison(rankings) {
     }));
   }
 
-  const signed = value => {
-    if (value === null || value === undefined || value === '') return '-';
-    const r = roundHalfUp(value, 2);
-    if (r === null) return '-';
-    if (Math.abs(r) === 0) return '0.00';
-    return `${r >= 0 ? '+' : ''}${r.toFixed(2)}`;
-  };
+  const signed = value => formatCumulativeDelta(value, '-');
   const fixed = (value, places = 1, suffix = '') => value === null || value === undefined ? '-' : `${Number(value).toFixed(places)}${suffix}`;
   const wins = value => value === null || value === undefined ? '-' : Number(value).toFixed(Number(value) % 1 ? 1 : 0);
   const valueClass = (rowId, row) => {
@@ -5841,8 +5775,37 @@ function metricRowLabel(rowId) {
   }[rowId] || rowId;
 }
 
+function cumulativePerformanceRankings(rankings) {
+  return (rankings || []).map(row => ({
+    ...row,
+    avg_delta_bbg: row.raw_avg_delta_bbg ?? row.avg_delta_bbg,
+    avg_delta_best: row.raw_avg_delta_best ?? row.avg_delta_best,
+    avg_speed_minutes: row.raw_avg_speed_minutes ?? row.avg_speed_minutes,
+  }));
+}
+
 function getDimensionRows(sessions, rowMode) {
   if (rowMode !== 'month') return sessions;
+  const poolMetric = (metrics, sumKey, countKey) => {
+    const observations = metrics.filter(metric => metric[sumKey] !== undefined && metric[countKey] !== undefined);
+    if (!observations.length) return null;
+    // Backend sums are fixed-point decimal strings; keep their totals exact.
+    let total = 0n, scale = 0, count = 0;
+    observations.forEach(metric => {
+      const metricCount = Number(metric[countKey]);
+      if (!(metricCount > 0)) return;
+      const [integer, fraction = ''] = String(metric[sumKey]).split('.');
+      const nextScale = Math.max(scale, fraction.length);
+      total = total * 10n ** BigInt(nextScale - scale)
+        + BigInt(integer + fraction) * 10n ** BigInt(nextScale - fraction.length);
+      scale = nextScale;
+      count += metricCount;
+    });
+    const digits = (total < 0n ? -total : total).toString().padStart(scale + 1, '0');
+    const decimal = scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits;
+    const sum = `${total < 0n ? '-' : ''}${decimal}`.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+    return { sum, count, average: count ? Number(sum) / count : null };
+  };
   const grouped = new Map();
   sessions.forEach(session => {
     const month = String(session.date || session.session_id || '').slice(0, 7) || 'Unknown';
@@ -5854,15 +5817,27 @@ function getDimensionRows(sessions, rowMode) {
     const cpNames = new Set(monthSessions.flatMap(session => Object.keys(session.cp_metrics || {})));
     cpNames.forEach(cpName => {
       const metrics = monthSessions.map(session => (session.cp_metrics || {})[cpName]).filter(Boolean);
-      const rawAvgDeltaBbg = quoteWeightedAverage(metrics, 'raw_avg_delta_bbg', 'avg_delta_bbg');
-      const rawAvgDeltaBest = quoteWeightedAverage(metrics, 'raw_avg_delta_best', 'avg_delta_best');
-      const responseMetrics = metrics.filter(metric => Number(metric.quote_count) > 0 && metric.speed_minutes !== null && metric.speed_minutes !== undefined);
+      const bbg = poolMetric(metrics, 'raw_delta_bbg_sum', 'bbg_quote_count');
+      const best = poolMetric(metrics, 'raw_delta_best_sum', 'competitive_quote_count');
+      const response = poolMetric(metrics, 'raw_response_seconds_sum', 'response_observation_count');
+      const rawAvgDeltaBbg = bbg ? bbg.average : quoteWeightedAverage(metrics, 'raw_avg_delta_bbg', 'avg_delta_bbg');
+      const rawAvgDeltaBest = best ? best.average : quoteWeightedAverage(metrics, 'raw_avg_delta_best', 'avg_delta_best');
+      const responseMetrics = metrics.filter(metric => {
+        const speed = metric.raw_avg_speed_minutes ?? metric.speed_minutes;
+        return Number(metric.quote_count) > 0 && speed !== null && speed !== undefined;
+      });
+      const speedMinutes = response
+        ? response.average === null ? null : response.average / 60
+        : responseMetrics.length ? responseMetrics.reduce((sum, metric) => sum + Number(metric.raw_avg_speed_minutes ?? metric.speed_minutes), 0) / responseMetrics.length : null;
       cpMetrics[cpName] = {
         avg_delta_bbg: rawAvgDeltaBbg,
         avg_delta_best: rawAvgDeltaBest,
         raw_avg_delta_bbg: rawAvgDeltaBbg,
         raw_avg_delta_best: rawAvgDeltaBest,
-        speed_minutes: responseMetrics.length ? responseMetrics.reduce((sum, metric) => sum + Number(metric.speed_minutes), 0) / responseMetrics.length : null,
+        speed_minutes: speedMinutes,
+        ...(bbg ? { raw_delta_bbg_sum: bbg.sum, bbg_quote_count: bbg.count } : {}),
+        ...(best ? { raw_delta_best_sum: best.sum, competitive_quote_count: best.count } : {}),
+        ...(response ? { raw_response_seconds_sum: response.sum, response_observation_count: response.count, raw_avg_speed_minutes: speedMinutes } : {}),
         win_count: metrics.reduce((sum, metric) => sum + Number(metric.win_count || 0), 0),
         quote_count: metrics.reduce((sum, metric) => sum + Number(metric.quote_count || 0), 0),
       };
@@ -5876,7 +5851,7 @@ function renderDimensionMatrixTable(data) {
   const body = $('#dimensionMatrixBody');
   if (!head || !body) return;
 
-  const rankings = data.rankings || [];
+  const rankings = cumulativePerformanceRankings(data.rankings);
   const sessions = getDimensionRows(data.sessions || [], state.matrixRowMode);
   const dim = state.cumulativeMatrixDimension || 'bbg';
   const rowLabel = state.matrixRowMode === 'month' ? 'RFQ Month' : 'RFQ Date';
@@ -5934,27 +5909,27 @@ function renderDimensionMatrixTable(data) {
       let semanticClass = '';
 
       if (dim === 'bbg') {
-        const val = cpData.avg_delta_bbg;
+        const val = cpData.raw_avg_delta_bbg ?? cpData.avg_delta_bbg;
         if (val === null || val === undefined) {
           valStr = '—';
           semanticClass = 'delta-zero';
         } else {
           const num = Number(val);
-          valStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+          valStr = formatCumulativeDelta(val);
           semanticClass = num <= 0 ? 'delta-neg' : 'delta-pos';
         }
       } else if (dim === 'best') {
-        const val = cpData.avg_delta_best;
+        const val = cpData.raw_avg_delta_best ?? cpData.avg_delta_best;
         if (val === null || val === undefined) {
           valStr = '—';
           semanticClass = 'delta-zero';
         } else {
           const num = Number(val);
-          valStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+          valStr = formatCumulativeDelta(val);
           semanticClass = num <= 0 ? 'delta-neg' : 'delta-pos';
         }
       } else if (dim === 'resp') {
-        const val = cpData.speed_minutes;
+        const val = cpData.raw_avg_speed_minutes ?? cpData.speed_minutes;
         if (val !== null && val !== undefined) {
           valStr = formatMinutesAsTime(val);
           semanticClass = val > 20 ? 'resp-slow' : val <= 10 ? 'resp-fast' : '';
@@ -5996,7 +5971,7 @@ function renderDimensionMatrixTable(data) {
         avgClass = 'delta-zero';
       } else {
         const num = Number(val);
-        avgStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+        avgStr = formatCumulativeDelta(val);
         avgClass = num <= 0 ? 'delta-neg' : 'delta-pos';
       }
     } else if (dim === 'best') {
@@ -6006,7 +5981,7 @@ function renderDimensionMatrixTable(data) {
         avgClass = 'delta-zero';
       } else {
         const num = Number(val);
-        avgStr = Math.abs(num) < 0.0001 ? '-' : `${num >= 0 ? '+' : ''}${num.toFixed(2)}`;
+        avgStr = formatCumulativeDelta(val);
         avgClass = num <= 0 ? 'delta-neg' : 'delta-pos';
       }
     } else if (dim === 'resp') {
@@ -6071,11 +6046,7 @@ function renderMonthlyCumulativeDashboard(data) {
   syncCumulativeScopeControls();
   syncAllSortGroupButtons();
   renderMonthlySessionFilters(data);
-  renderCumulativeBasisOptions(data);
-  if (data.mode === 'manual_reconciliation') {
-    renderMonthlyExcelSummary(data);
-    return;
-  }
+  updateSummaryMethodNote(data.structure_schema_version === 2);
   renderFlexCumulativeStructurePicker(data);
 
   const statusEl = $('#monthlyRankingStatus');
@@ -6100,16 +6071,16 @@ function renderMonthlyCumulativeDashboard(data) {
   }
 
   if (statAvgDelta) {
-    const dVal = summary.avg_market_delta_bbg;
+    const dVal = summary.raw_avg_market_delta_bbg ?? summary.avg_market_delta_bbg;
     statAvgDelta.textContent = dVal === null || dVal === undefined
       ? '—'
-      : `${dVal >= 0 ? '+' : ''}${dVal.toFixed(2)} $/bbl`;
+      : `${formatCumulativeDelta(dVal)} $/bbl`;
     statAvgDelta.style.color = dVal === null || dVal === undefined
       ? 'var(--text-muted)' : dVal <= 0 ? 'var(--green)' : dVal <= 0.1 ? 'var(--amber)' : 'var(--red)';
   }
 
   if (statAvgSpeed) {
-    const sVal = summary.avg_market_speed_mins;
+    const sVal = summary.raw_avg_market_speed_mins ?? summary.avg_market_speed_mins;
     statAvgSpeed.textContent = formatMinutesAsTime(sVal);
   }
 
@@ -6117,63 +6088,19 @@ function renderMonthlyCumulativeDashboard(data) {
   const speedCard = $('#marketAvgSpeedCard');
   if (deltaCard) {
     deltaCard.title = data.structure_schema_version === 2
-      ? 'Equal RFQ average of panel means. Each CP mean uses its eligible exact-structure BBG deltas within that RFQ.'
-      : `Formula: Sum(CP premium - matching BBG premium) / eligible quotes. Current scope: ${Number(summary.market_delta_sum || 0).toFixed(4)} / ${summary.market_delta_observation_count || 0}.`;
+      ? 'Average of pooled original eligible quote deltas (CP premium - matching exact-structure Bloomberg premium) across the selected date/session range.'
+      : `Formula: Sum(CP premium - matching BBG premium) / eligible quotes. Current scope: ${Number(summary.market_delta_sum || 0).toFixed(2)} / ${summary.market_delta_observation_count || 0}.`;
   }
   if (speedCard) {
     speedCard.title = data.structure_schema_version === 2
-      ? 'Equal RFQ average of panel response-time means.'
-      : `Formula: Sum CP response minutes / CP-date responses. Current scope: ${Number(summary.market_speed_total_mins || 0).toFixed(4)} / ${summary.market_speed_observation_count || 0}.`;
+      ? 'Average response time across pooled original eligible timed observations in the selected date/session range. Sum of response seconds / timed observations.'
+      : `Formula: Sum CP response times / CP-date responses. Current scope: ${formatMinutesAsTime(summary.market_speed_total_mins || 0)} / ${summary.market_speed_observation_count || 0}.`;
   }
 
   const rankings = data.rankings || [];
   renderMonthlyScoringTable(rankings);
   renderMonthlyHorizontalComparison(rankings);
   renderDimensionMatrixTable(data);
-}
-
-function renderMonthlyExcelSummary(data) {
-  const head = $('#monthlyExcelSummaryHead');
-  const body = $('#monthlyExcelSummaryBody');
-  if (!head || !body) return;
-  const source = $('#monthlyExcelSummarySource');
-  if (source) {
-    source.textContent = `${data.sheet || 'Workbook'} · ${data.rfqs || 0} RFQs · Equal weight per recorded quote`;
-    source.title = data.source_file || '';
-  }
-  const count = $('#monthlyExcelRecordCount');
-  if (count) count.textContent = `${data.record_count || 0} records`;
-  const note = $('#monthlyExcelSummaryNote');
-  if (note) note.textContent = data.order_basis_records
-    ? `Recorded quotes · Includes ${data.order_basis_records} Order records pending review`
-    : 'Recorded quotes';
-  const rows = data.rows || [];
-  head.innerHTML = `<tr><th scope="col">Metric</th>${rows.map(row =>
-    `<th scope="col" class="text-center"><div class="cp-header-name">${escHtml(row.cp)}</div></th>`
-  ).join('')}</tr>`;
-  if (!rows.length) {
-    body.innerHTML = '<tr><td class="text-muted">No recorded quotes in this selection.</td></tr>';
-    return;
-  }
-  const price = value => {
-    const rounded = roundHalfUp(value, 2);
-    return rounded === null ? '—' : rounded.toFixed(2);
-  };
-  const responseTime = value => value === null || value === undefined || value === ''
-    ? '—' : formatMinutesAsTime(Number(value) / 60);
-  const metrics = [
-    ['Mean vs BBG (USD/bbl)', 'mean_vs_bbg', price],
-    ['Mean vs Best (USD/bbl)', 'mean_vs_best', price],
-    ['Mean response (HH:MM:SS)', 'mean_response_seconds', responseTime],
-    ['Quote count', 'quote_count', value => value ?? '—'],
-    ['Rank vs Best', 'rank_vs_best', value => value ?? '—'],
-    ['Best quote count', 'best_quote_count', value => value ?? '—'],
-  ];
-  body.innerHTML = metrics.map(([label, field, format]) =>
-    `<tr><th scope="row">${label}</th>${rows.map(row =>
-      `<td class="font-mono text-center">${escHtml(String(format(row[field])))}</td>`
-    ).join('')}</tr>`
-  ).join('');
 }
 
 function renderFlexCumulativeStructurePicker(data) {
@@ -6201,7 +6128,7 @@ function renderFlexCumulativeStructurePicker(data) {
   }
   const currentValue = picker.value || data.selected_structure_key || '';
   picker.innerHTML = '<option value="">All structures</option>';
-  picker.title = 'Performance differences are averaged within each RFQ; not a package price.';
+  picker.title = 'Average across eligible original quote deltas in the selected date/session range; not a package price.';
   const groups = new Map();
   choices.forEach(c => {
     const tenor = c.period_label;

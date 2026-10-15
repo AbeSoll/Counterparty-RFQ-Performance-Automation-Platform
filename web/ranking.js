@@ -21,7 +21,9 @@
         ? row.raw_avg_delta_best
         : row.avg_delta_best;
     }
-    if (mode === 'responsiveness') return monthly ? row.avg_speed_minutes : row.responsiveness_sec;
+    if (mode === 'responsiveness') return monthly
+      ? (!isMissing(row.raw_avg_speed_minutes) ? row.raw_avg_speed_minutes : row.avg_speed_minutes)
+      : row.responsiveness_sec;
     if (mode === 'coverage') return row.coverage_pct;
     return row.rank;
   }
@@ -45,6 +47,15 @@
     var bMissing = isMissing(bValue);
     if (aMissing !== bMissing) return aMissing ? 1 : -1;
     if (aMissing && bMissing) return String(a.cp_name).localeCompare(String(b.cp_name));
+
+    // Backend ranks compare the full Decimal aggregates, before JSON numbers or
+    // display formatting can collapse distinct values into an apparent tie.
+    var rankKey = {overall:'rank', bbg:'rank_bbg', best:'rank_best',
+      wins:'rank_best_quotes', responsiveness:'rank_resp'}[mode];
+    if (rankKey && !isMissing(a[rankKey]) && !isMissing(b[rankKey])) {
+      var rankDifference = Number(a[rankKey]) - Number(b[rankKey]);
+      if (Number.isFinite(rankDifference) && rankDifference) return rankDifference;
+    }
 
     var descending = mode === 'wins' || mode === 'coverage';
     var difference = descending

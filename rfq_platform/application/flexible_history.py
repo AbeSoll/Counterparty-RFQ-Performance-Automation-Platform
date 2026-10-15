@@ -1,25 +1,47 @@
 """Read-only flexible cumulative performance and exact-economic-structure history.
 
-Normalize deltas within each RFQ, then weight RFQs equally. Never pool raw
-premiums from different risks. Incomplete terms allow performance filtering only.
+Match deltas within each RFQ. Cumulative summaries pool eligible observations;
+executive history retains equal-RFQ weighting. Never pool raw premiums from
+different risks. Incomplete terms allow performance filtering only.
 """
 from collections import defaultdict
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from statistics import median
 
 from analytics_engine import (_apply_weighted_ranking, _average, _float, _insight_score,
-                              response_seconds)
+                              response_seconds, exact_response_seconds)
 from dashboard_metrics import _compute_pairwise_matrix, _distribution_stats
 from rfq_platform.application.analysis_scope import project_payload, scope_metadata
 from rfq_platform.application.flexible_comparison import compare_structure
 from rfq_platform.domain.counterparties import combined_category, session_category, session_cps
-from rfq_platform.domain.structures import QuoteValues, decimal_text, fingerprint, preset_months, validate_request
+from rfq_platform.domain.structures import QuoteValues, decimal_text, exact_sum, fingerprint, preset_months, validate_request
 from rfq_platform.domain.time import quote_request_time
 
 VERSION = '2026.09.26.flex-history1'
 NOTE = ('Multi-structure deltas are calculated within each RFQ, then averaged equally per RFQ. '
         'Coverage and RFQ baskets can differ. This is indicative performance, not a package price. '
         'R4 weights and the best-quote-count pillar are unchanged.')
+CUMULATIVE_VERSION = '2026.10.15.flex-cumulative-pooled1'
+CUMULATIVE_NOTE = ('Original eligible quote deltas and timed observations are pooled across the selected RFQs. '
+                   'Each metric uses its own eligible observation count. This is indicative performance, not a package price. '
+                   'R4 weights and the best-quote-count pillar are unchanged.')
+
+
+def _exact_total(values):
+    total = Decimal(0)
+    for value in values:
+        total = exact_sum(total, value)
+    return total
+
+
+def _pooled_metric(metrics, sum_key, count_key, unit=Decimal(1)):
+    """Combine original sums/counts, never rounded or equal-weight RFQ means."""
+    total = _exact_total(Decimal(m[sum_key]) for m in metrics)
+    count = sum(m[count_key] for m in metrics)
+    with localcontext() as context:
+        context.prec = 100
+        average = total / Decimal(count) / unit if count else None
+    return average, total, count
 
 
 def _eligible(row):
@@ -123,11 +145,11 @@ def _records(sessions, structure_key='', excluded_cps=()):
             bbg = [Decimal(r['delta_vs_bbg']) for r in details if r['delta_vs_bbg'] is not None]
             best = [Decimal(r['delta_vs_best']) for r in details if not r['is_sole_quote']]
             premiums = [Decimal(r['effective_net']) for r in details]
-            latencies = [response_seconds(quote_request_time(r, session), r.get('quoted_at'), session.get('date'))
+            latencies = [exact_response_seconds(quote_request_time(r, session), r.get('quoted_at'), session.get('date'))
                          for r in details if r.get('quoted_at')]
             latencies = [value for value in latencies if value is not None]
-            seconds = (round(sum(latencies) / len(latencies)) if latencies else
-                       response_seconds(session.get('rfq_t'), clean.get(cp, {}).get('first_quoted_at') or
+            seconds = (_average(latencies) if latencies else
+                       exact_response_seconds(session.get('rfq_t'), clean.get(cp, {}).get('first_quoted_at') or
                                         clean.get(cp, {}).get('rfq_a'), session.get('date'))) if details else None
             delta, delta_best = _average(bbg), _average(best)
             premium = _average(premiums) if premium_comparable else None
@@ -136,7 +158,8 @@ def _records(sessions, structure_key='', excluded_cps=()):
                 cp=cp, isda_category=session_category(session, cp), source='Quoted' if details else 'Unavailable',
                 comparable=delta is not None, delta=_float(delta), delta_bbg=_float(delta), raw_delta=decimal_text(delta),
                 raw_delta_bbg=decimal_text(delta), delta_best=_float(delta_best), raw_delta_best=decimal_text(delta_best),
-                premium=_float(premium), raw_premium=decimal_text(premium), seconds=seconds, is_best=wins > 0,
+                premium=_float(premium), raw_premium=decimal_text(premium), seconds=float(seconds) if seconds is not None else None,
+                raw_seconds=decimal_text(seconds), is_best=wins > 0,
                 quoted_count=len(details), matched_count=len(bbg), requested_count=len(scoped), win_count=wins,
                 competitive_count=len(best), insight_score=_insight_score(original.get('insight_ratings', {}).get(cp)) if details else None,
                 quote_details=details,
@@ -155,11 +178,16 @@ def _records(sessions, structure_key='', excluded_cps=()):
                     for r in details if quote_times.get(r['structure_id'])})
             records.append(record)
             cp_metrics[cp] = dict(
-                avg_delta_bbg=record['delta'],
-                avg_delta_best=record['delta_best'],
-                raw_avg_delta_bbg=_float(delta, 9),
-                raw_avg_delta_best=_float(delta_best, 9),
-                speed_minutes=seconds / 60 if seconds is not None else None,
+                avg_delta_bbg=float(delta) if delta is not None else None,
+                avg_delta_best=float(delta_best) if delta_best is not None else None,
+                raw_avg_delta_bbg=float(delta) if delta is not None else None,
+                raw_avg_delta_best=float(delta_best) if delta_best is not None else None,
+                speed_minutes=float(seconds / Decimal(60)) if seconds is not None else None,
+                raw_delta_bbg_sum=decimal_text(_exact_total(bbg)), bbg_quote_count=len(bbg),
+                raw_delta_best_sum=decimal_text(_exact_total(best)), competitive_quote_count=len(best),
+                raw_response_seconds_sum=decimal_text(_exact_total(latencies if latencies else
+                    [seconds] if seconds is not None else [])),
+                response_observation_count=len(latencies) if latencies else int(seconds is not None),
                 quote_count=len(details),
                 win_count=wins,
                 requested_count=len(scoped),
@@ -183,9 +211,10 @@ def calculate_flexible_cumulative(sessions, *, structure_key='', excluded_cps=()
     rows = []
     for cp in sorted({r['cp'] for r in records}):
         group = [r for r in records if r['cp'] == cp]
-        bbg = [Decimal(r['raw_delta']) for r in group if r['raw_delta'] is not None]
-        best = [Decimal(r['raw_delta_best']) for r in group if r['raw_delta_best'] is not None]
-        speed = [Decimal(r['seconds']) / 60 for r in group if r['seconds'] is not None]
+        metrics = [s['cp_metrics'][cp] for s in session_rows if cp in s['cp_metrics']]
+        avg_bbg, _, bbg_count = _pooled_metric(metrics, 'raw_delta_bbg_sum', 'bbg_quote_count')
+        avg_best, _, best_count = _pooled_metric(metrics, 'raw_delta_best_sum', 'competitive_quote_count')
+        avg_speed, _, response_count = _pooled_metric(metrics, 'raw_response_seconds_sum', 'response_observation_count', Decimal(60))
         insight = _average([r['insight_score'] for r in group if r['insight_score'] is not None])
         quotes, requested = sum(r['quoted_count'] for r in group), sum(r['requested_count'] for r in group)
         wins = sum(r['win_count'] for r in group)
@@ -193,26 +222,28 @@ def calculate_flexible_cumulative(sessions, *, structure_key='', excluded_cps=()
             sessions_participated=sum(r['quoted_count'] > 0 for r in group), total_quotes=quotes, requested_quotes=requested,
             coverage_pct=round(quotes/requested*100, 1) if requested else 0, best_quote_count=wins,
             win_rate_pct=round((wins / quotes) * 100, 1) if quotes else 0.0,
-            competitive_quotes=sum(r['competitive_count'] for r in group),
-            avg_delta_bbg=_float(_average(bbg)), avg_delta_best=_float(_average(best)),
-            raw_avg_delta_bbg=_float(_average(bbg), 9), raw_avg_delta_best=_float(_average(best), 9),
-            avg_speed_minutes=_float(_average(speed), 2), insight_score=_float(insight),
-            bbg_rfq_count=len(bbg), best_rfq_count=len(best), synthetic_quote_count=0, synthetic_excluded_count=0,
-            _metric_bbg=_average(bbg), _metric_best=_average(best), _metric_best_quotes=Decimal(wins),
-            _metric_speed=_average(speed), _metric_insight=insight)
+            competitive_quotes=best_count,
+            avg_delta_bbg=float(avg_bbg) if avg_bbg is not None else None,
+            avg_delta_best=float(avg_best) if avg_best is not None else None,
+            raw_avg_delta_bbg=float(avg_bbg) if avg_bbg is not None else None,
+            raw_avg_delta_best=float(avg_best) if avg_best is not None else None,
+            avg_speed_minutes=float(avg_speed) if avg_speed is not None else None,
+            raw_avg_speed_minutes=float(avg_speed) if avg_speed is not None else None, insight_score=_float(insight),
+            bbg_quote_count=bbg_count, response_observation_count=response_count,
+            bbg_rfq_count=sum(r['raw_delta'] is not None for r in group),
+            best_rfq_count=sum(r['raw_delta_best'] is not None for r in group),
+            synthetic_quote_count=0, synthetic_excluded_count=0,
+            _metric_bbg=avg_bbg, _metric_best=avg_best, _metric_best_quotes=Decimal(wins),
+            _metric_speed=avg_speed, _metric_insight=insight)
         rows.append(row)
     rankings, scoring = _apply_weighted_ranking(rows)
-    # Panel means within each RFQ first; days with more CPs do not dominate.
-    market_bbg, market_speed = [], []
-    for session in session_rows:
-        group = [r for r in records if r['session_id'] == session['session_id']]
-        delta = _average([Decimal(r['raw_delta']) for r in group if r['raw_delta'] is not None])
-        speed = _average([Decimal(r['seconds'])/60 for r in group if r['seconds'] is not None])
-        if delta is not None:
-            market_bbg.append(delta)
-        if speed is not None:
-            market_speed.append(speed)
-    return dict(scope, structure_schema_version=2, calculation_version=VERSION, method_note=NOTE,
+    market_metrics = [m for s in session_rows for m in s['cp_metrics'].values()]
+    market_bbg, delta_sum, delta_count = _pooled_metric(market_metrics, 'raw_delta_bbg_sum', 'bbg_quote_count')
+    market_speed, response_sum, response_count = _pooled_metric(market_metrics, 'raw_response_seconds_sum', 'response_observation_count', Decimal(60))
+    return dict(scope, structure_schema_version=2, calculation_version=CUMULATIVE_VERSION, method_note=CUMULATIVE_NOTE,
+        method=dict(mode='flexible_cumulative', weighting='equal_per_eligible_quote',
+                    eligibility='approved_exact_structure_quotes; independent BBG, peer and timing denominators',
+                    response_basis='quote_times; legacy response-level fallback only when quote times are absent'),
         **scoring, analysis_scope=scope_metadata(list(used.values()), excluded_cps), rankings=rankings,
         session_count=len(session_rows), selected_session_ids=list(used), sessions=session_rows,
         structure_choices=choices, selected_structure_key=structure_key,
@@ -221,9 +252,10 @@ def calculate_flexible_cumulative(sessions, *, structure_key='', excluded_cps=()
         unknown_terms_count=sum(not c['cross_session_comparable'] for c in choices),
         summary=dict(total_sessions=len(session_rows), total_structures=sum(s['structures_count'] for s in session_rows),
             active_cps_count=sum(r['has_activity'] for r in rankings),
-            avg_market_delta_bbg=_float(_average(market_bbg)), avg_market_speed_mins=_float(_average(market_speed), 2),
-            market_delta_sum=_float(sum(market_bbg, Decimal(0))), market_delta_observation_count=len(market_bbg),
-            market_speed_total_mins=_float(sum(market_speed, Decimal(0))), market_speed_observation_count=len(market_speed),
+            avg_market_delta_bbg=float(market_bbg) if market_bbg is not None else None,
+            avg_market_speed_mins=float(market_speed) if market_speed is not None else None,
+            market_delta_sum=float(delta_sum), market_delta_observation_count=delta_count,
+            market_speed_total_mins=float(response_sum / Decimal(60)), market_speed_observation_count=response_count,
             synthetic_quote_count=0))
 
 

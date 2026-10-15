@@ -5,7 +5,7 @@ from rfq_platform.domain.counterparties import session_cps, session_category, co
 from rfq_platform.domain.time import infer_response_datetime
 
 from datetime import date, datetime, time, timedelta
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
 from typing import Any, Dict, Iterable, Mapping, Optional
 
 from rfq_platform.domain.rules import (
@@ -48,7 +48,9 @@ def _float(value: Optional[Decimal], digits: int = 4) -> Optional[float]:
 
 def _average(values: Iterable[Decimal]) -> Optional[Decimal]:
     items = list(values)
-    return sum(items, Decimal("0")) / Decimal(len(items)) if items else None
+    with localcontext() as context:
+        context.prec = 100
+        return sum(items, Decimal("0")) / Decimal(len(items)) if items else None
 
 
 # PB-01: Numeric representation tolerance for strike matching against Bloomberg benchmarks
@@ -145,7 +147,7 @@ def _parse_date(value: Any) -> Optional[date]:
         return None
 
 
-def response_seconds(rfq_t: Any, rfq_a: Any, session_date: Any = None) -> Optional[int]:
+def exact_response_seconds(rfq_t: Any, rfq_a: Any, session_date: Any = None) -> Optional[Decimal]:
     sent = _parse_datetime(rfq_t, session_date)
     arrived = _parse_datetime(rfq_a, session_date)
     if arrived and isinstance(rfq_a, str) and 'T' not in rfq_a and ' ' not in rfq_a and session_date:
@@ -160,15 +162,23 @@ def response_seconds(rfq_t: Any, rfq_a: Any, session_date: Any = None) -> Option
     elif arrived.tzinfo is not None and sent.tzinfo is None:
         sent = sent.replace(tzinfo=arrived.tzinfo)
     delta = arrived - sent
-    if delta.total_seconds() < 0:
+    if delta < timedelta(0):
         return None
-    return int(delta.total_seconds())
+    return Decimal(delta.days * 86400 + delta.seconds) + Decimal(delta.microseconds) / Decimal(1000000)
 
 
-def format_seconds(seconds: Optional[int]) -> str:
+def response_seconds(rfq_t: Any, rfq_a: Any, session_date: Any = None) -> Optional[int]:
+    """Legacy whole-second field; cumulative calculations use the exact duration."""
+    seconds = exact_response_seconds(rfq_t, rfq_a, session_date)
+    return int(seconds) if seconds is not None else None
+
+
+def format_seconds(seconds: Optional[Decimal | float | int]) -> str:
     if seconds is None:
         return "—"
-    hours, remainder = divmod(max(0, int(seconds)), 3600)
+    # Round the completed mean only for the whole-second display, never ranking.
+    displayed = int(Decimal(str(seconds)).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    hours, remainder = divmod(max(0, displayed), 3600)
     minutes, secs = divmod(remainder, 60)
     return f"{hours:02d}:{minutes:02d}:{secs:02d}"
 
@@ -583,7 +593,7 @@ def calculate_monthly_summary(
         cp_metrics_map = {}
         for cp_summary in result["cp_summaries"]:
             cp = cp_summary["cp_name"]
-            resp_sec = cp_summary.get("responsiveness_sec")
+            resp_sec = exact_response_seconds(session.get('rfq_t'), approved.get(cp, {}).get('rfq_a'), session.get('date'))
             cp_metrics_map[cp] = {
                 "isda_category": cp_summary["isda_category"],
                 "avg_delta_bbg": cp_summary.get("avg_delta_bbg"),
@@ -592,7 +602,7 @@ def calculate_monthly_summary(
                 "raw_avg_delta_best": cp_summary.get("raw_avg_delta_best"),
                 "win_count": cp_summary.get("win_count", 0),
                 "quote_count": cp_summary.get("quote_count", 0),
-                "speed_minutes": round(resp_sec / 60.0, 2) if resp_sec is not None else None,
+                "speed_minutes": float(resp_sec / Decimal(60)) if resp_sec is not None else None,
             }
 
         session_rows.append(
@@ -617,9 +627,10 @@ def calculate_monthly_summary(
             bucket["wins"] += cp_summary["win_count"]
             bucket["synthetic_excluded"] += cp_summary["synthetic_excluded_count"]
             bucket["synthetic_available"] += cp_summary["synthetic_quote_count"]
-            if cp_summary["responsiveness_sec"] is not None and cp_summary["quote_count"]:
+            response_exact = exact_response_seconds(session.get('rfq_t'), approved.get(cp, {}).get('rfq_a'), session.get('date'))
+            if response_exact is not None and cp_summary["quote_count"]:
                 bucket["response_minutes"].append(
-                    Decimal(cp_summary["responsiveness_sec"]) / Decimal(60)
+                    response_exact / Decimal(60)
                 )
 
         # Retain quote-level rather than average-of-average price observations.
@@ -666,11 +677,12 @@ def calculate_monthly_summary(
                 "total_quotes": quotes,
                 "requested_quotes": bucket["requested"],
                 "coverage_pct": round((quotes / bucket["requested"]) * 100, 1) if bucket["requested"] else 0.0,
-                "avg_delta_bbg": _float(avg_bbg),
-                "avg_delta_best": _float(avg_best),
+                "avg_delta_bbg": float(avg_bbg) if avg_bbg is not None else None,
+                "avg_delta_best": float(avg_best) if avg_best is not None else None,
                 "raw_avg_delta_bbg": float(avg_bbg) if avg_bbg is not None else None,
                 "raw_avg_delta_best": float(avg_best) if avg_best is not None else None,
-                "avg_speed_minutes": _float(avg_speed, 2),
+                "avg_speed_minutes": float(avg_speed) if avg_speed is not None else None,
+                "raw_avg_speed_minutes": float(avg_speed) if avg_speed is not None else None,
                 "best_quote_count": wins,
                 "win_rate_pct": round((wins / quotes) * 100, 1) if quotes else 0.0,
                 "synthetic_excluded_count": int(bucket["synthetic_excluded"]),
@@ -713,8 +725,8 @@ def calculate_monthly_summary(
             "total_sessions": len(chosen),
             "total_structures": requested_per_cp,
             "active_cps_count": sum(row["has_activity"] for row in rows),
-            "avg_market_delta_bbg": _float(_average(all_price_observations)),
-            "avg_market_speed_mins": _float(_average(all_response_observations), 2),
+            "avg_market_delta_bbg": float(_average(all_price_observations)) if all_price_observations else None,
+            "avg_market_speed_mins": float(_average(all_response_observations)) if all_response_observations else None,
             "market_delta_sum": _float(
                 sum(all_price_observations, Decimal("0")), 6
             ),
