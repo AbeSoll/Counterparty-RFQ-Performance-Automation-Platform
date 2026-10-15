@@ -1,7 +1,7 @@
 """Read-only flexible cumulative performance and exact-economic-structure history.
 
-Match deltas within each RFQ. Cumulative summaries pool eligible observations;
-executive history retains equal-RFQ weighting. Never pool raw premiums from
+Match deltas within each RFQ. Cumulative and historical means pool eligible
+observations; trends, distributions and Pairwise retain RFQ samples. Never pool raw premiums from
 different risks. Incomplete terms allow performance filtering only.
 """
 from collections import defaultdict
@@ -9,16 +9,19 @@ from decimal import Decimal, localcontext
 from statistics import median
 
 from analytics_engine import (_apply_weighted_ranking, _average, _float, _insight_score,
-                              response_seconds, exact_response_seconds)
+                              exact_response_seconds)
 from dashboard_metrics import _compute_pairwise_matrix, _distribution_stats
 from rfq_platform.application.analysis_scope import project_payload, scope_metadata
-from rfq_platform.application.flexible_comparison import compare_structure
+from rfq_platform.application.flexible_comparison import (
+    compare_structure, _canonical_quotes, _eligible_quote, _response_latencies,
+)
 from rfq_platform.domain.counterparties import combined_category, session_category, session_cps
-from rfq_platform.domain.structures import QuoteValues, decimal_text, exact_sum, fingerprint, preset_months, validate_request
-from rfq_platform.domain.time import quote_request_time
+from rfq_platform.domain.structures import decimal_text, exact_sum, fingerprint, preset_months, validate_request
+from rfq_platform.domain.time import quote_request_time, recorded_arrival_seconds
 
-VERSION = '2026.09.26.flex-history1'
-NOTE = ('Multi-structure deltas are calculated within each RFQ, then averaged equally per RFQ. '
+VERSION = '2026.10.15.flex-history-pooled2'
+NOTE = ('Mean performance pools original eligible quote deltas using each metric\'s own quote count. '
+        'Trend points, distributions, median/P90 response times and Pairwise retain RFQ-level samples. '
         'Coverage and RFQ baskets can differ. This is indicative performance, not a package price. '
         'R4 weights and the best-quote-count pillar are unchanged.')
 CUMULATIVE_VERSION = '2026.10.15.flex-cumulative-pooled1'
@@ -42,16 +45,6 @@ def _pooled_metric(metrics, sum_key, count_key, unit=Decimal(1)):
         context.prec = 100
         average = total / Decimal(count) / unit if count else None
     return average, total, count
-
-
-def _eligible(row):
-    try:
-        values = QuoteValues.from_dict(row)
-        return (row.get('review_status') == 'approved' and row.get('terms_confirmed') is True
-                and row.get('quote_type') != 'Order' and not row.get('is_synthetic') and values.effective_net is not None
-                and values.arithmetic_status != 'invalid_leg_order_or_values')
-    except (ValueError, TypeError):
-        return False
 
 
 def _catalogue(sessions):
@@ -123,14 +116,10 @@ def _records(sessions, structure_key='', excluded_cps=()):
         used[sid] = original
         payload = project_payload(original, excluded_cps)
         session, approved = payload['session'], payload['approved_cps']
-        clean = {}
-        for cp, response in approved.items():
-            rows = response.get('quotes', [])
-            counts = defaultdict(int)
-            for row in rows:
-                counts[row.get('structure_id')] += 1
-            clean[cp] = dict(response, quotes=[r for r in rows if counts[r.get('structure_id')] == 1 and _eligible(r)])
-        benchmarks = {b['structure_id']: b for b in session.get('benchmarks', []) if _eligible(b)}
+        requested_ids = {s.structure_id for s, _, _, _ in scoped}
+        clean = {cp: dict(response, quotes=list(_canonical_quotes(response, requested_ids).values()))
+                 for cp, response in approved.items()}
+        benchmarks = {b['structure_id']: b for b in session.get('benchmarks', []) if _eligible_quote(b)}
         results = [(compare_structure(s, p, clean, benchmarks.get(s.structure_id)), k, ek) for s, p, k, ek in scoped]
         cp_metrics = {}
         for cp in session_cps(session, clean):
@@ -145,20 +134,27 @@ def _records(sessions, structure_key='', excluded_cps=()):
             bbg = [Decimal(r['delta_vs_bbg']) for r in details if r['delta_vs_bbg'] is not None]
             best = [Decimal(r['delta_vs_best']) for r in details if not r['is_sole_quote']]
             premiums = [Decimal(r['effective_net']) for r in details]
-            latencies = [exact_response_seconds(quote_request_time(r, session), r.get('quoted_at'), session.get('date'))
-                         for r in details if r.get('quoted_at')]
-            latencies = [value for value in latencies if value is not None]
-            seconds = (_average(latencies) if latencies else
-                       exact_response_seconds(session.get('rfq_t'), clean.get(cp, {}).get('first_quoted_at') or
-                                        clean.get(cp, {}).get('rfq_a'), session.get('date'))) if details else None
+            latencies = _response_latencies(session, approved.get(cp, {}), details)
+            seconds = _average(latencies)
+            structure_seconds, structure_arrivals = {}, {}
+            for row in details:
+                requested = quote_request_time(row, session)
+                duration = exact_response_seconds(requested, row.get('quoted_at'), session.get('date'))
+                arrival = recorded_arrival_seconds(session.get('date'), requested, row.get('quoted_at'))
+                if duration is not None:
+                    structure_seconds[row['exact_key']] = float(duration)
+                if arrival is not None:
+                    structure_arrivals[row['exact_key']] = decimal_text(arrival)
             delta, delta_best = _average(bbg), _average(best)
             premium = _average(premiums) if premium_comparable else None
             wins = sum(r['is_best'] for r in details)
             record = dict(session_id=sid, date=session.get('date'), exercise_sequence=session.get('exercise_sequence', 1),
                 cp=cp, isda_category=session_category(session, cp), source='Quoted' if details else 'Unavailable',
-                comparable=delta is not None, delta=_float(delta), delta_bbg=_float(delta), raw_delta=decimal_text(delta),
-                raw_delta_bbg=decimal_text(delta), delta_best=_float(delta_best), raw_delta_best=decimal_text(delta_best),
-                premium=_float(premium), raw_premium=decimal_text(premium), seconds=float(seconds) if seconds is not None else None,
+                comparable=delta is not None, delta=float(delta) if delta is not None else None,
+                delta_bbg=float(delta) if delta is not None else None, raw_delta=decimal_text(delta),
+                raw_delta_bbg=decimal_text(delta), delta_best=float(delta_best) if delta_best is not None else None,
+                raw_delta_best=decimal_text(delta_best), premium=float(premium) if premium is not None else None,
+                raw_premium=decimal_text(premium), seconds=float(seconds) if seconds is not None else None,
                 raw_seconds=decimal_text(seconds), is_best=wins > 0,
                 quoted_count=len(details), matched_count=len(bbg), requested_count=len(scoped), win_count=wins,
                 competitive_count=len(best), insight_score=_insight_score(original.get('insight_ratings', {}).get(cp)) if details else None,
@@ -168,14 +164,13 @@ def _records(sessions, structure_key='', excluded_cps=()):
                 pairwise_prices={r['exact_key']: r['effective_net'] for r in details},
                 structure_quote_details={r['exact_key']: dict(
                     premium=r['effective_net'], quoted_at=quote_times.get(r['structure_id']),
+                    requested_at=quote_rows[r['structure_id']].get('requested_at'),
                     rfq_t=quote_request_time(quote_rows[r['structure_id']], session), date=session.get('date'),
                     timestamp_basis=quote_rows[r['structure_id']].get('timestamp_basis'),
                     source_lines=quote_rows[r['structure_id']].get('source_evidence', {}).get('source_lines', []),
                     source_message_id=quote_rows[r['structure_id']].get('source_message_id'),
                     review_method=quote_rows[r['structure_id']].get('review_method')) for r in details},
-                structure_seconds={r['exact_key']: response_seconds(
-                    quote_request_time(quote_rows[r['structure_id']], session), quote_times[r['structure_id']], session.get('date'))
-                    for r in details if quote_times.get(r['structure_id'])})
+                structure_seconds=structure_seconds, structure_arrival_seconds=structure_arrivals)
             records.append(record)
             cp_metrics[cp] = dict(
                 avg_delta_bbg=float(delta) if delta is not None else None,
@@ -185,9 +180,8 @@ def _records(sessions, structure_key='', excluded_cps=()):
                 speed_minutes=float(seconds / Decimal(60)) if seconds is not None else None,
                 raw_delta_bbg_sum=decimal_text(_exact_total(bbg)), bbg_quote_count=len(bbg),
                 raw_delta_best_sum=decimal_text(_exact_total(best)), competitive_quote_count=len(best),
-                raw_response_seconds_sum=decimal_text(_exact_total(latencies if latencies else
-                    [seconds] if seconds is not None else [])),
-                response_observation_count=len(latencies) if latencies else int(seconds is not None),
+                raw_response_seconds_sum=decimal_text(_exact_total(latencies)),
+                response_observation_count=len(latencies),
                 quote_count=len(details),
                 win_count=wins,
                 requested_count=len(scoped),
@@ -268,17 +262,32 @@ def flexible_history(sessions, *, structure_key='', excluded_cps=()):
         bbg = [Decimal(r['raw_delta']) for r in group if r['raw_delta'] is not None]
         best = [Decimal(r['raw_delta_best']) for r in group if r['raw_delta_best'] is not None]
         premiums = [Decimal(r['raw_premium']) for r in group if r['raw_premium'] is not None]
-        times = sorted(r['seconds'] for r in group if r['seconds'] is not None)
+        metrics = [s['cp_metrics'][cp] for s in session_rows if cp in s['cp_metrics']]
+        avg_bbg, bbg_sum, bbg_count = _pooled_metric(metrics, 'raw_delta_bbg_sum', 'bbg_quote_count')
+        avg_best, best_sum, best_count = _pooled_metric(metrics, 'raw_delta_best_sum', 'competitive_quote_count')
+        times = sorted(Decimal(r['raw_seconds']) for r in group if r['raw_seconds'] is not None)
+        with localcontext() as context:
+            context.prec = 100
+            median_seconds = median(times) if times else None
+        p90_seconds = times[(9*len(times)+9)//10-1] if times else None
+        mean_premium = _average(premiums)
         rows.append(dict(cp=cp, isda_category=combined_category(r['isda_category'] for r in group),
-            delta=_float(_average(bbg)), delta_bbg=_float(_average(bbg)), raw_delta=decimal_text(_average(bbg)),
-            delta_best=_float(_average(best)), raw_delta_best=decimal_text(_average(best)),
-            mean_premium=_float(_average(premiums)), raw_mean_premium=decimal_text(_average(premiums)),
+            delta=float(avg_bbg) if avg_bbg is not None else None,
+            delta_bbg=float(avg_bbg) if avg_bbg is not None else None, raw_delta=decimal_text(avg_bbg),
+            delta_best=float(avg_best) if avg_best is not None else None, raw_delta_best=decimal_text(avg_best),
+            raw_delta_bbg_sum=decimal_text(bbg_sum), bbg_quote_count=bbg_count,
+            raw_delta_best_sum=decimal_text(best_sum), competitive_quote_count=best_count,
+            mean_premium=float(mean_premium) if mean_premium is not None else None,
+            raw_mean_premium=decimal_text(mean_premium),
             premium_samples=len(premiums), samples=len(bbg), best_samples=len(best),
             responses=sum(r['quoted_count'] > 0 for r in group), best_wins=sum(r['win_count'] for r in group),
-            median_seconds=median(times) if times else None, p90_seconds=times[(9*len(times)+9)//10-1] if times else None,
+            median_seconds=float(median_seconds) if median_seconds is not None else None,
+            p90_seconds=float(p90_seconds) if p90_seconds is not None else None,
+            raw_median_seconds=decimal_text(median_seconds), raw_p90_seconds=decimal_text(p90_seconds),
             distribution=_distribution_stats(bbg), distribution_bbg=_distribution_stats(bbg),
             distribution_best=_distribution_stats(best), distribution_premium=_distribution_stats(premiums)))
-    rows.sort(key=lambda r: (r['delta'] is None, r['delta'] or 0, r['cp']))
+    rows.sort(key=lambda r: (r['raw_delta'] is None,
+                            Decimal(r['raw_delta']) if r['raw_delta'] is not None else Decimal(0), r['cp']))
     pair_records = [dict(r, comparable=bool(r['pairwise_prices']), delta=r['delta_best'] if r['delta_best'] is not None else 0,
                          structure_deltas=r['pairwise_prices'], seconds=r.get('seconds')) for r in records]
     exact_labels = {}
@@ -319,7 +328,10 @@ def flexible_history(sessions, *, structure_key='', excluded_cps=()):
         premium_unavailable_reason=('Select one structure with matching delivery schedules, quantities and confirmed terms across RFQs.'
                                     if not any(c['key'] == structure_key and c['cross_session_comparable'] for c in choices) else ''),
         scope=dict(mode='flexible_history', structure_key=structure_key),
-        method=dict(mode='flexible_history', weighting='equal_per_rfq_after_equal_per_structure',
+        method=dict(mode='flexible_history', weighting='equal_per_eligible_quote',
+                    observation_weighting='equal_per_rfq_after_equal_per_structure',
+                    distribution_weighting='equal_per_rfq_after_equal_per_structure',
+                    response_sample_unit='rfq_mean_seconds', pairwise_sample_unit='shared_rfq',
                     eligibility='approved_exact_structure_quotes; pairwise common structures within RFQ', scope=structure_key or 'performance_only'),
         quality=dict(rfqs_in_scope=len(session_rows), rows=len(records),
                      matched_observations=sum(r['matched_count'] for r in records),

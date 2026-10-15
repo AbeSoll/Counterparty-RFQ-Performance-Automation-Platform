@@ -108,7 +108,7 @@ def test_combined_history_best_contract_keeps_equal_rfq_weight():
     assert not result['premium_comparable'] and result['premium_unavailable_reason']
 
 
-def test_combined_best_average_does_not_pool_larger_rfq_baskets():
+def test_combined_best_mean_pools_quotes_but_distribution_keeps_rfq_samples():
     session, cps = legacy_example()
     cps['BNP'] = deepcopy(cps['ANZ'])
     cps['BNP']['cp_name'] = 'BNP'
@@ -125,5 +125,5 @@ def test_combined_best_average_does_not_pool_larger_rfq_baskets():
     result = history_combined({'one': first, 'two': second}, 'monthly', '-10')
     row = next(r for r in result['rows'] if r['cp'] == 'ANZ')
     assert row['best_samples'] == 2
-    assert Decimal(row['raw_delta_best']) == Decimal('.6')  # (.3 + .9) / 2, not pooled .45.
+    assert Decimal(row['raw_delta_best']) == Decimal('.45')  # Four original quotes, not the mean of two RFQ means.
     assert row['distribution_best']['points'] == [.3, .9]

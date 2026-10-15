@@ -23,10 +23,8 @@ from analytics_engine import (
     SLOW_RESPONSE_SECONDS,
     _apply_weighted_ranking,
     _average,
-    _float,
     _insight_score,
     format_seconds,
-    response_seconds,
     exact_response_seconds,
     session_cps,
 )
@@ -63,6 +61,45 @@ def safe_decimal_text(val: Any) -> Optional[str]:
     return s if s else None
 
 
+def _eligible_quote(row: Dict[str, Any]) -> bool:
+    """Absent legacy review metadata is allowed; explicit invalid evidence is not."""
+    return (isinstance(row, dict) and row.get('review_status') in (None, 'approved')
+            and row.get('terms_confirmed', True) is True
+            and str(row.get('quote_type') or '').strip().lower() != 'order'
+            and not row.get('is_synthetic'))
+
+
+def _canonical_quotes(cp_entry, requested_ids):
+    """One unambiguous eligible row per requested structure, without mutating inputs."""
+    by_sid = {}
+    duplicates = set()
+    for row in cp_entry.get('quotes', []):
+        if not isinstance(row, dict) or row.get('structure_id') not in requested_ids:
+            continue
+        sid = row['structure_id']
+        if sid in by_sid:
+            duplicates.add(sid)
+        by_sid[sid] = row
+    return {sid: row for sid, row in by_sid.items()
+            if sid not in duplicates and _eligible_quote(row)}
+
+
+def _response_latencies(session, cp_entry, quote_rows):
+    """Original quote observations, or at most ONE wholly untimed legacy response."""
+    if not quote_rows:
+        return []
+    latencies = [exact_response_seconds(quote_request_time(row, session), row.get('quoted_at'), session.get('date'))
+                 for row in quote_rows if row.get('quoted_at')]
+    latencies = [value for value in latencies if value is not None]
+    # An explicit but invalid clock is missing evidence, not permission to use
+    # the first response. Check the whole response even in a structure filter.
+    if any(row.get('quoted_at') for row in cp_entry.get('quotes', []) if isinstance(row, dict)):
+        return latencies
+    fallback = exact_response_seconds(session.get('rfq_t'),
+        cp_entry.get('first_quoted_at') or cp_entry.get('rfq_a'), session.get('date'))
+    return [fallback] if fallback is not None else []
+
+
 def compare_structure(
     structure: PutSpreadStructure,
     period: DeliveryPeriod,
@@ -95,7 +132,7 @@ def compare_structure(
     bbg_lower_leg_barrels: Optional[Decimal] = None
 
     bbg_calculated_net = None
-    if benchmark and benchmark.get("net_premium") is not None:
+    if benchmark and _eligible_quote(benchmark) and benchmark.get("net_premium") is not None:
         try:
             bbg_net = Decimal(str(benchmark["net_premium"]))
             if not bbg_net.is_finite() or bbg_net < 0:
@@ -116,9 +153,8 @@ def compare_structure(
     # Collect valid approved quotes for this structure across all counterparties
     candidates = []
     for cp_name, cp_entry in approved_quotes_by_cp.items():
-        quotes = cp_entry.get("quotes", [])
-        q = next((item for item in quotes if item.get("structure_id") == sid), None)
-        if not q or q.get('review_status') not in (None, 'approved') or q.get('quote_type') == 'Order':
+        q = _canonical_quotes(cp_entry, {sid}).get(sid)
+        if q is None:
             continue
 
         try:
@@ -150,7 +186,7 @@ def compare_structure(
             "upper_leg_barrels": decimal_text(upper_bbl),
             "lower_leg_barrels": decimal_text(lower_bbl),
             "default_monthly_quantity_bbl": decimal_text(default_monthly_qty),
-            "quoted_at": q.get("quoted_at") or cp_entry.get("first_quoted_at"),
+            "quoted_at": q.get("quoted_at"),
             "requested_at": q.get("requested_at"),
             "arithmetic_status": values.arithmetic_status,
             "response_coverage": cp_entry.get("response_coverage", "complete"),
@@ -290,13 +326,9 @@ def calculate_flexible_summary(
         })
 
         for row in comp["leaderboard"]:
+            cp_quotes_count[row['cp_name']] = cp_quotes_count.get(row['cp_name'], 0) + 1
             if row["is_best"]:
                 cp_wins[row["cp_name"]] = cp_wins.get(row["cp_name"], 0) + 1
-
-    # Tally CP participation across panel
-    for cp_name, cp_entry in approved_map.items():
-        q_count = len([q for q in cp_entry.get("quotes", []) if q.get("net_premium") is not None or q.get("calculated_net") is not None or q.get("effective_net") is not None])
-        cp_quotes_count[cp_name] = q_count
 
     active_cps_summary = []
     for cp_name, cp_entry in approved_map.items():
@@ -338,11 +370,8 @@ def calculate_flexible_summary(
                     win_count += 1
 
         quote_rows = [r for comp in structure_results for r in comp.get('leaderboard', []) if r.get('cp_name') == cp_name]
-        latencies = [exact_response_seconds(quote_request_time(row, session), row.get('quoted_at'), session.get('date'))
-                     for row in quote_rows if row.get('quoted_at')]
-        latencies = [seconds for seconds in latencies if seconds is not None]
-        latency = _average(latencies) if latencies else exact_response_seconds(
-            session.get('rfq_t'), cp_entry.get('first_quoted_at') or cp_entry.get('rfq_a'), session.get('date'))
+        latencies = _response_latencies(session, cp_entry, quote_rows)
+        latency = _average(latencies)
         avg_bbg = _average(deltas_bbg)
         avg_best = _average(deltas_best)
         insight = _insight_score(insight_scores.get(cp_name))
@@ -359,8 +388,10 @@ def calculate_flexible_summary(
             "synthetic_quote_count": 0,
             "synthetic_excluded_count": 0,
             "confidence": float(cp_entry.get("confidence", 0) or 0),
-            "avg_delta_bbg": _float(avg_bbg),
-            "avg_delta_best": _float(avg_best),
+            "avg_delta_bbg": float(avg_bbg) if avg_bbg is not None else None,
+            "avg_delta_best": float(avg_best) if avg_best is not None else None,
+            "raw_avg_delta_bbg_text": decimal_text(avg_bbg),
+            "raw_avg_delta_best_text": decimal_text(avg_best),
             "raw_avg_delta_bbg": float(avg_bbg) if avg_bbg is not None else None,
             "raw_avg_delta_best": float(avg_best) if avg_best is not None else None,
             "win_count": win_count,
@@ -368,6 +399,7 @@ def calculate_flexible_summary(
             "win_rate_pct": round((win_count / eligible_count) * 100, 1) if eligible_count else 0.0,
             "rfq_a": cp_entry.get("first_quoted_at") or cp_entry.get("rfq_a"),
             "responsiveness_sec": float(latency) if latency is not None else None,
+            "response_observation_count": len(latencies),
             "responsiveness_str": format_seconds(latency),
             "is_slow": latency is not None and latency > SLOW_RESPONSE_SECONDS,
             "insight_score": float(insight) if insight is not None else None,
@@ -496,63 +528,11 @@ def flexible_dashboard_metrics(
 
     # Package scope (summary of all structures across panel)
     if scope == "package":
-        summary = calculate_flexible_summary(session, approved_cps)
-        # Compute package-level CP ranking and statistics
-        rankings = []
-        for cp_item in summary.get("active_cps", []):
-            cp_name = cp_item["cp_name"]
-            quoted_count = cp_item["quoted_structures_count"]
-            wins_count = cp_item["best_execution_count"]
-
-            deltas_best = []
-            deltas_bbg = []
-            for st in summary.get("structures", []):
-                for row in st.get("leaderboard", []):
-                    if row["cp_name"] == cp_name:
-                        if row["delta_vs_best_num"] is not None:
-                            deltas_best.append(row["delta_vs_best_num"])
-                        if row["delta_vs_bbg_num"] is not None:
-                            deltas_bbg.append(row["delta_vs_bbg_num"])
-
-            avg_delta_best = round(sum(deltas_best) / len(deltas_best), 4) if deltas_best else None
-            avg_delta_bbg = round(sum(deltas_bbg) / len(deltas_bbg), 4) if deltas_bbg else None
-            coverage_pct = round((quoted_count / summary["structures_count"]) * 100, 1) if summary["structures_count"] > 0 else 0.0
-            win_rate_pct = round((wins_count / quoted_count) * 100, 1) if quoted_count > 0 else 0.0
-
-            rankings.append({
-                "cp_name": cp_name,
-                "isda_category": session_category(session, cp_name),
-                "quote_count": quoted_count,
-                "coverage_pct": coverage_pct,
-                "win_count": wins_count,
-                "win_rate_pct": win_rate_pct,
-                "avg_delta_best": avg_delta_best,
-                "avg_delta_bbg": avg_delta_bbg,
-                "first_quoted_at": cp_item.get("first_quoted_at"),
-            })
-
-        # Sort: lower avg delta vs best, higher win count, higher quote count
-        rankings.sort(key=lambda r: (
-            r["avg_delta_best"] if r["avg_delta_best"] is not None else float("inf"),
-            -r["win_count"],
-            -r["quote_count"],
-            r["cp_name"],
-        ))
-        for idx, r in enumerate(rankings):
-            r["rank"] = idx + 1
-
-        # Enrich with official 5-pillar ranking attributes from summary
-        cp_summaries_map = {c["cp_name"]: c for c in summary.get("cp_summaries", [])}
-        for r in rankings:
-            s_data = cp_summaries_map.get(r["cp_name"])
-            if s_data:
-                r["rank_bbg"] = s_data.get("rank_bbg")
-                r["rank_best"] = s_data.get("rank_best")
-                r["rank_wins"] = s_data.get("rank_best_quotes") or s_data.get("rank_wins")
-                r["rank_resp"] = s_data.get("rank_resp")
-                r["rank_insight"] = s_data.get("rank_insight")
-                r["weighted_score"] = s_data.get("weighted_score")
-                r["performance_tier"] = s_data.get("performance_tier")
+        summary = calculate_flexible_summary(session, approved_map)
+        # The official ranking already owns exact aggregates, ties, inactive
+        # rows and R4 weights. Re-ranking display floats would contradict it.
+        rankings = [dict(row, first_quoted_at=approved_map.get(row['cp_name'], {}).get('first_quoted_at'))
+                    for row in summary['cp_summaries']]
 
         return {
             "status": session.get("workflow_status", "ready"),
@@ -645,7 +625,8 @@ def flexible_dashboard_metrics(
             is_best = bool(cand.get("is_best"))
             sole_quote = bool(cand.get("is_sole_quote"))
             arrival = cand.get("quoted_at")
-            secs = response_seconds(quote_request_time(cand, session), arrival, session.get("date")) if arrival else None
+            duration = exact_response_seconds(quote_request_time(cand, session), arrival, session.get("date")) if arrival else None
+            secs = float(duration) if duration is not None else None
             rows.append({
                 "cp": cp_name,
                 "comparable": cand.get("delta_vs_bbg") is not None,
@@ -674,6 +655,7 @@ def flexible_dashboard_metrics(
                 "comparison_reason": "direct_exact_strike",
                 "disposition": "quoted",
                 "arrival": arrival,
+                "requested_at": cand.get("requested_at"),
                 "seconds": secs,
             })
         else:
@@ -704,7 +686,7 @@ def flexible_dashboard_metrics(
     # Quoted prices remain visible even without a Bloomberg benchmark.
     rows.sort(key=lambda r: (
         r["source"] != 'Quoted',
-        float(r["premium"]) if r["premium"] is not None else float("inf"),
+        Decimal(r["raw_premium"]) if r["raw_premium"] is not None else Decimal("Infinity"),
         r["cp"],
     ))
 

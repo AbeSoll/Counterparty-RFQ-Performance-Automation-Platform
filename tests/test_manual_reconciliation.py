@@ -82,8 +82,9 @@ class ReconciliationTests(unittest.TestCase):
         reconciliation = reconcile_records(sessions, DATASET)
         self.assertEqual(reconciliation['rows'][0]['mean_vs_bbg'], '4.666666666666666666666666667')
         performance = flexible_history(sessions)
-        self.assertEqual(performance['method']['weighting'], 'equal_per_rfq_after_equal_per_structure')
-        self.assertEqual(performance['rows'][0]['raw_delta'], '6')
+        self.assertEqual(performance['method']['weighting'], 'equal_per_eligible_quote')
+        self.assertEqual(performance['method']['observation_weighting'], 'equal_per_rfq_after_equal_per_structure')
+        self.assertAlmostEqual(performance['rows'][0]['delta'], 4.666666666666667)
         self.assertEqual(reconciliation['rows'][0]['quote_count'], 3)
 
     def test_cp_filter_applies_before_best_and_does_not_write(self):

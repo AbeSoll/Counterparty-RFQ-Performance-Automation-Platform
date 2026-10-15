@@ -1,11 +1,12 @@
 """Read-only, comparable indicative pricing metrics for the treasury dashboard."""
 from decimal import Decimal, localcontext
 from statistics import median
-from analytics_engine import _decimal, _float, _find_quote, _canonical_approved, response_seconds
+from analytics_engine import _decimal, _float, _average, _find_quote, _canonical_approved, exact_response_seconds
 from analytics_engine import _benchmark_mismatch_reason, STRIKE_MATCH_TOLERANCE
 from rfq_platform.domain.counterparties import session_cps, session_category, combined_category
 from rfq_platform.domain.rules import CALCULATION_VERSION, session_tenor_band_pairs
-from rfq_platform.domain.time import infer_response_datetime, normalize_valuation_timestamp
+from rfq_platform.domain.time import infer_response_datetime, normalize_valuation_timestamp, recorded_arrival_seconds, quote_request_time
+from rfq_platform.domain.structures import exact_difference
 
 
 # Numeric representation tolerance only. Market drift is not a strike match.
@@ -73,17 +74,26 @@ def _is_quarterly(tenor):
     return text.startswith('q') or text.startswith('1q') or text.startswith('2q') or text.startswith('3q') or text.startswith('4q')
 
 
+def _number(value):
+    """JSON number at the boundary only; never quantise a calculation input."""
+    return float(value) if value is not None else None
+
+
+def _quantile_decimal(sorted_vals, q):
+    if not sorted_vals:
+        return Decimal('0')
+    with localcontext() as context:
+        context.prec = 100
+        idx = Decimal(len(sorted_vals) - 1) * Decimal(str(q))
+        low = int(idx)
+        high = min(low + 1, len(sorted_vals) - 1)
+        weight = idx - low
+        return sorted_vals[low] * (1 - weight) + sorted_vals[high] * weight
+
+
 def _quantile(sorted_vals, q):
     """Linear interpolation percentile (method='linear', standard in stats)."""
-    if not sorted_vals:
-        return 0.0
-    if len(sorted_vals) == 1:
-        return sorted_vals[0]
-    idx = (len(sorted_vals) - 1) * q
-    low = int(idx)
-    high = min(low + 1, len(sorted_vals) - 1)
-    weight = idx - low
-    return sorted_vals[low] * (1.0 - weight) + sorted_vals[high] * weight
+    return float(_quantile_decimal([Decimal(str(v)) for v in sorted_vals], q))
 
 
 def _distribution_stats(raw_values, min_box_samples=5):
@@ -95,32 +105,30 @@ def _distribution_stats(raw_values, min_box_samples=5):
     """
     if not raw_values:
         return None
-    vals = sorted(float(v) for v in raw_values if v is not None and Decimal(str(v)).is_finite())
+    vals = sorted(value for value in map(_decimal, raw_values) if value is not None)
     if not vals:
         return None
     n = len(vals)
-    min_val = round(vals[0], 4)
-    max_val = round(vals[-1], 4)
-    med = _quantile(vals, 0.5)
-    q1 = _quantile(vals, 0.25)
-    q3 = _quantile(vals, 0.75)
-    iqr = q3 - q1
-    lower_fence, upper_fence = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+    med = _quantile_decimal(vals, '0.5')
+    q1 = _quantile_decimal(vals, '0.25')
+    q3 = _quantile_decimal(vals, '0.75')
+    with localcontext() as context:
+        context.prec = 100
+        iqr = q3 - q1
+        lower_fence, upper_fence = q1 - Decimal('1.5') * iqr, q3 + Decimal('1.5') * iqr
     inliers = [v for v in vals if lower_fence <= v <= upper_fence]
     lower_whisker, upper_whisker = min(inliers), max(inliers)
-    outliers = [round(v, 4) for v in vals if v < lower_fence or v > upper_fence]
+    outliers = [v for v in vals if v < lower_fence or v > upper_fence]
+    exact = dict(min=vals[0], q1=q1, median=med, q3=q3, max=vals[-1], iqr=iqr,
+                 lower_whisker=lower_whisker, upper_whisker=upper_whisker)
     return {
         'n': n,
-        'min': min_val,
-        'q1': round(q1, 4),
-        'median': round(med, 4),
-        'q3': round(q3, 4),
-        'max': max_val,
-        'iqr': round(iqr, 4),
-        'lower_whisker': round(lower_whisker, 4),
-        'upper_whisker': round(upper_whisker, 4),
-        'outliers': outliers,
-        'points': [round(v, 4) for v in vals],
+        **{key: float(value) for key, value in exact.items()},
+        **{'raw_' + key: str(value) for key, value in exact.items()},
+        'outliers': list(map(float, outliers)),
+        'raw_outliers': list(map(str, outliers)),
+        'points': list(map(float, vals)),
+        'raw_points': list(map(str, vals)),
         'is_box_eligible': n >= min_box_samples,
         'quantile_method': 'linear',
         'whisker_method': 'observed_extrema_within_1.5_iqr',
@@ -162,8 +170,18 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
             if value is not None and Decimal(str(value)).is_finite()
         }
         # Never infer matched timing from an average over a different basket.
-        session_cp_latencies[sid][cp] = r.get('structure_seconds') or {}
-        session_quote_details[sid][cp] = r.get('structure_quote_details') or {}
+        details = r.get('structure_quote_details') or {}
+        arrivals = r.get('structure_arrival_seconds')
+        if arrivals is None and details:
+            arrivals = {key: recorded_arrival_seconds(value.get('date', r.get('date')),
+                        value.get('rfq_t'), value.get('quoted_at')) for key, value in details.items()}
+        # Old caller fixtures without any quote evidence share a common time
+        # origin. Current producers always supply an explicit arrivals map;
+        # an empty map must stay missing rather than inherit response latency.
+        if arrivals is None:
+            arrivals = r.get('structure_seconds') or {}
+        session_cp_latencies[sid][cp] = {key: _decimal(value) for key, value in arrivals.items()}
+        session_quote_details[sid][cp] = details
 
     pairwise = {}
     overlap_matrix = {cp1: {cp2: 0 for cp2 in all_cps} for cp1 in all_cps}
@@ -228,7 +246,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                     t2 = session_cp_latencies[sid].get(cp2, {})
                     gaps = [t1[k] - t2[k] for k in common
                             if t1.get(k) is not None and t2.get(k) is not None]
-                    time_difference = round(sum(gaps) / len(gaps), 1) if gaps else None
+                    time_difference = _number(_average(gaps))
 
                     labels = {k: (structure_labels or {}).get(k) or
                               session_quote_details[sid].get(cp1, {}).get(k, {}).get('label') or k
@@ -250,7 +268,7 @@ def _compute_pairwise_matrix(observations, all_cps, structure_labels=None, struc
                         # Preserve the old B - A field during mixed-version
                         # rollout. Never relabel its existing sign as A - B.
                         'time_gap_seconds': -time_difference if time_difference is not None else None,
-                        'max_abs_gap_seconds': max(map(abs, gaps)) if gaps else None,
+                        'max_abs_gap_seconds': float(max(map(abs, gaps))) if gaps else None,
                         'timestamp_coverage': {'matched': len(gaps), 'total': len(common)},
                     })
                     if abs(diff) <= Decimal('0.001'):  # tie within 0.1 cent/bbl
@@ -309,8 +327,7 @@ def _standard_quote_evidence(session, response, quote, tenor, band):
     if recorded:
         try:
             if 'T' not in str(recorded) and ' ' not in str(recorded):
-                blast = str(session.get('rfq_t') or '').split('T')[-1][:8]
-                quoted_at = infer_response_datetime(session.get('date'), blast, recorded).isoformat()
+                quoted_at = infer_response_datetime(session.get('date'), quote_request_time(quote, session), recorded).isoformat()
             else:
                 quoted_at = normalize_valuation_timestamp(recorded, 'MYT')
         except (TypeError, ValueError):
@@ -320,7 +337,7 @@ def _standard_quote_evidence(session, response, quote, tenor, band):
     label = f'{tenor} · {upper}/{lower}' if upper is not None and lower is not None else f'{tenor} · USD{abs(Decimal(band))}/bbl wide'
     source = quote.get('source_evidence') or {}
     return dict(premium=quote.get('premium'), label=label,
-                rfq_t=session.get('rfq_t'), date=session.get('date'), quoted_at=quoted_at,
+                rfq_t=quote_request_time(quote, session), date=session.get('date'), quoted_at=quoted_at,
                 timestamp_basis=(quote.get('timestamp_basis') or
                     ('recorded_quote_time_MYT' if quote.get('quoted_at') else 'recorded_response_arrival_MYT')) if quoted_at else None,
                 review_method=quote.get('review_method') or response.get('review_method'),
@@ -349,10 +366,11 @@ def comparison(payload, tenor, band):
             mismatch_reason = _benchmark_mismatch_reason(q, benchmark, band)
             same = mismatch_reason is None
 
-        delta = premium - bp if same else None
+        delta = exact_difference(premium, bp) if same else None
         key = f'{tenor}|{band}'
         evidence = _standard_quote_evidence(session, obj, q, tenor, band) if direct else None
-        quote_seconds = response_seconds(session.get('rfq_t'), evidence['quoted_at'], session.get('date')) if evidence else None
+        quote_seconds = exact_response_seconds(evidence['rfq_t'], evidence['quoted_at'], session.get('date')) if evidence else None
+        arrival_seconds = recorded_arrival_seconds(session.get('date'), evidence['rfq_t'], evidence['quoted_at']) if evidence else None
 
         if q:
             source = 'Calculated' if not direct else 'Quoted'
@@ -390,20 +408,22 @@ def comparison(payload, tenor, band):
 
         rows.append(dict(cp=cp, isda_category=session_category(session, cp), structure_key=f'{tenor}|{band}', premium=q.get('premium') if q else None,
             upper=q.get('atm_strike') if q else None, lower=q.get('lower_strike') if q else None,
-            swap=q.get('swap_ref') if q else None, delta=_float(delta), raw_delta=str(delta) if delta is not None else None,
+            raw_premium=str(premium) if premium is not None else None,
+            swap=q.get('swap_ref') if q else None, delta=_number(delta), raw_delta=str(delta) if delta is not None else None,
             comparable=bool(same), source=source, status=status, comparison_reason=comparison_reason, disposition=disp,
             comparison_basis=('confirmed' if same else 'assumed' if mismatch_reason in {'missing_strikes', 'assumed_terms'} else 'not_comparable'),
-            seconds=response_seconds(session.get('rfq_t'),obj.get('received_at') or obj.get('rfq_a'),session.get('date')) if direct else None,
-            arrival=obj.get('received_at') or obj.get('rfq_a'),
+            seconds=_number(quote_seconds),
+            arrival=evidence['quoted_at'] if evidence else None,
             structure_quote_details={key: evidence} if evidence else {},
-            structure_seconds={key: quote_seconds} if quote_seconds is not None else {}))
+            structure_seconds={key: float(quote_seconds)} if quote_seconds is not None else {},
+            structure_arrival_seconds={key: str(arrival_seconds)} if arrival_seconds is not None else {}))
 
     comparable_rows = [r for r in rows if r['comparable'] and r['premium'] is not None]
     quoted_rows = [r for r in rows if r.get('source') == 'Quoted' and r['premium'] is not None]
     candidate_rows = comparable_rows
     if candidate_rows:
         best_prem_dec = min(_decimal(r['premium']) for r in candidate_rows)
-        best_premium = _float(best_prem_dec)
+        best_premium = float(best_prem_dec)
         best_cps = [r['cp'] for r in candidate_rows if abs(_decimal(r['premium']) - best_prem_dec) <= Decimal('0.0001')]
     else:
         best_prem_dec = None
@@ -412,8 +432,8 @@ def comparison(payload, tenor, band):
 
     for r in rows:
         if r['comparable'] and r['premium'] is not None and best_prem_dec is not None:
-            d_best = _decimal(r['premium']) - best_prem_dec
-            r['delta_best'] = _float(d_best)
+            d_best = exact_difference(_decimal(r['premium']), best_prem_dec)
+            r['delta_best'] = float(d_best)
             r['raw_delta_best'] = str(d_best)
             r['is_best'] = r['cp'] in best_cps
         else:
@@ -423,11 +443,12 @@ def comparison(payload, tenor, band):
         r['delta_bbg'] = r['delta']
         r['raw_delta_bbg'] = r['raw_delta']
 
-    rows.sort(key=lambda r: (not r['comparable'], float(r['premium']) if r['premium'] is not None else float('inf'),r['cp']))
+    rows.sort(key=lambda r: (not r['comparable'], _decimal(r['premium']) if _decimal(r['premium']) is not None else Decimal('Infinity'),r['cp']))
     return dict(
         rows=rows,
         benchmark=benchmark,
         best_premium=best_premium,
+        raw_best_premium=str(best_prem_dec) if best_prem_dec is not None else None,
         best_cps=best_cps,
         requested=requested,
         session_id=session.get('session_id'),
@@ -473,15 +494,15 @@ def history(sessions, tenor, band):
         matched = [r for r in group if r['comparable']]
         quoted_premiums = [_positive_decimal(r.get('premium')) for r in group if r.get('source') == 'Quoted']
         quoted_premiums = [value for value in quoted_premiums if value is not None]
-        times = sorted(r['seconds'] for r in group if r['seconds'] is not None)
+        times = sorted(_decimal(r['seconds']) for r in group if r['seconds'] is not None)
         deltas = [_decimal(r['raw_delta']) for r in matched]
         deltas_best = [_decimal(r['raw_delta_best']) for r in group if r.get('raw_delta_best') is not None]
-        mean_delta_decimal = sum(deltas)/Decimal(len(deltas)) if deltas else None
-        mean_best_decimal = sum(deltas_best)/Decimal(len(deltas_best)) if deltas_best else None
-        mean_delta = _float(mean_delta_decimal)
-        mean_delta_best = _float(mean_best_decimal)
-        mean_premium_decimal = sum(quoted_premiums, Decimal('0')) / Decimal(len(quoted_premiums)) if quoted_premiums else None
-        mean_premium = _float(mean_premium_decimal) if mean_premium_decimal is not None else None
+        mean_delta_decimal = _average(deltas)
+        mean_best_decimal = _average(deltas_best)
+        mean_delta = _number(mean_delta_decimal)
+        mean_delta_best = _number(mean_best_decimal)
+        mean_premium_decimal = _average(quoted_premiums)
+        mean_premium = _number(mean_premium_decimal)
         best_wins = sum(1 for r in group if r.get('is_best'))
         dist_bbg = _distribution_stats(deltas)
         dist_best = _distribution_stats(deltas_best)
@@ -499,13 +520,13 @@ def history(sessions, tenor, band):
             best_wins=best_wins,
             best_samples=len(deltas_best),
             samples=len(matched), responses=sum(r['source']=='Quoted' for r in group),
-            median_seconds=median(times) if times else None,
-            p90_seconds=times[max(0, (9*len(times)+9)//10-1)] if times else None,
+            median_seconds=_number(_quantile_decimal(times, '0.5')) if times else None,
+            p90_seconds=float(times[max(0, (9*len(times)+9)//10-1)]) if times else None,
             distribution=dist_bbg,
             distribution_bbg=dist_bbg,
             distribution_best=dist_best,
             distribution_premium=dist_prem))
-    rows.sort(key=lambda r:(r['delta'] is None, r['delta'] or 0,r['cp']))
+    rows.sort(key=lambda r:(r['raw_delta'] is None, _decimal(r['raw_delta']) or 0,r['cp']))
     all_observed_cps = sorted(set(r['cp'] for r in observations))
     pairwise_info = _compute_pairwise_matrix(observations, all_observed_cps)
     return dict(rows=rows, observations=observations, rfqs=applicable,
@@ -525,8 +546,8 @@ def history(sessions, tenor, band):
 def history_combined(sessions, tenor_scope, band):
     """Return cumulative performance for a monthly or quarterly structure family.
 
-    Each RFQ contributes one average delta per counterparty. Structures within
-    that RFQ have equal weight, then RFQs have equal weight across the period.
+    Mean performance pools original eligible quotes. RFQ-level observations
+    remain separate for trends, distributions and head-to-head outcomes.
     Monthly and quarterly scopes are intentionally handled in separate calls.
     """
     if tenor_scope not in {'monthly', 'quarterly'}:
@@ -555,7 +576,7 @@ def history_combined(sessions, tenor_scope, band):
             best_deltas = []
             quoted_premiums = []
             response_seen = False
-            seconds = None
+            response_times = []
             for result in results:
                 row = next((item for item in result['rows'] if item['cp'] == cp), None)
                 if not row:
@@ -564,7 +585,8 @@ def history_combined(sessions, tenor_scope, band):
                     best_deltas.append(_decimal(row['raw_delta_best']))
                 if row['source'] == 'Quoted':
                     response_seen = True
-                    seconds = row.get('seconds') if row.get('seconds') is not None else seconds
+                    if row.get('seconds') is not None:
+                        response_times.append(_decimal(row['seconds']))
                     quoted_premium = _positive_decimal(row.get('premium'))
                     if quoted_premium is not None:
                         quoted_premiums.append(quoted_premium)
@@ -578,19 +600,19 @@ def history_combined(sessions, tenor_scope, band):
                 else:
                     status_counts['no_response'] += 1
             deltas = [_decimal(row['raw_delta']) for row in matched]
-            rfq_delta = sum(deltas, Decimal('0')) / Decimal(len(deltas)) if deltas else None
-            rfq_best = sum(best_deltas, Decimal('0')) / Decimal(len(best_deltas)) if best_deltas else None
-            rfq_premium = sum(quoted_premiums, Decimal('0')) / Decimal(len(quoted_premiums)) if quoted_premiums else None
+            rfq_delta = _average(deltas)
+            rfq_best = _average(best_deltas)
+            rfq_premium = _average(quoted_premiums)
             records.append({
                 'session_id': sid,
                 'date': session.get('date'),
                 'cp': cp,
                 'isda_category': session_category(session, cp),
-                'delta': _float(rfq_delta),
+                'delta': _number(rfq_delta),
                 'raw_delta': str(rfq_delta) if rfq_delta is not None else None,
-                'delta_best': _float(rfq_best),
+                'delta_best': _number(rfq_best),
                 'raw_delta_best': str(rfq_best) if rfq_best is not None else None,
-                'premium': _float(rfq_premium),
+                'premium': _number(rfq_premium),
                 'raw_premium': str(rfq_premium) if rfq_premium is not None else None,
                 'source': 'Quoted' if quoted_premiums else 'Unavailable',
                 'comparable': rfq_delta is not None,
@@ -599,10 +621,14 @@ def history_combined(sessions, tenor_scope, band):
                 'requested_count': len(structures),
                 'coverage': _float(Decimal(len(matched)) / Decimal(len(structures)), 4) if structures else None,
                 'response': response_seen,
-                'seconds': seconds,
+                'seconds': _number(_average(response_times)),
+                'quote_deltas': list(map(str, deltas)),
+                'quote_best_deltas': list(map(str, best_deltas)),
+                'quote_premiums': list(map(str, quoted_premiums)),
                 'structure_keys': [f"{pair['tenor']}|{pair['band']}" for pair in structures],
                 'structure_deltas': {row['structure_key']: row['raw_delta'] for row in matched},
                 'structure_seconds': {key: value for row in matched for key, value in row['structure_seconds'].items()},
+                'structure_arrival_seconds': {key: value for row in matched for key, value in row['structure_arrival_seconds'].items()},
                 'structure_quote_details': {key: value for row in matched for key, value in row['structure_quote_details'].items()},
             })
 
@@ -612,37 +638,43 @@ def history_combined(sessions, tenor_scope, band):
         rfq_values = [_decimal(record['raw_delta']) for record in group if record['raw_delta'] is not None]
         rfq_best_values = [_decimal(record['raw_delta_best']) for record in group if record['raw_delta_best'] is not None]
         rfq_premiums = [_decimal(record['raw_premium']) for record in group if record['raw_premium'] is not None]
+        quote_values = [_decimal(value) for record in group for value in record['quote_deltas']]
+        quote_best_values = [_decimal(value) for record in group for value in record['quote_best_deltas']]
+        quote_premiums = [_decimal(value) for record in group for value in record['quote_premiums']]
+        mean_delta, mean_best, mean_premium = map(_average, (quote_values, quote_best_values, quote_premiums))
         matched_observations = sum(record['matched_count'] for record in group)
         requested_for_cp = sum(record['requested_count'] for record in group)
-        times = sorted(record['seconds'] for record in group if record['seconds'] is not None)
+        times = sorted(_decimal(record['seconds']) for record in group if record['seconds'] is not None)
         dist_bbg = _distribution_stats(rfq_values)
         dist_best = _distribution_stats(rfq_best_values)
         dist_prem = _distribution_stats(rfq_premiums)
         rows.append({
             'cp': cp,
             'isda_category': combined_category(r['isda_category'] for r in group),
-            'delta': _float(sum(rfq_values, Decimal('0')) / Decimal(len(rfq_values))) if rfq_values else None,
-            'raw_delta': str(sum(rfq_values, Decimal('0')) / Decimal(len(rfq_values))) if rfq_values else None,
-            'delta_best': _float(sum(rfq_best_values, Decimal('0')) / Decimal(len(rfq_best_values))) if rfq_best_values else None,
-            'raw_delta_best': str(sum(rfq_best_values, Decimal('0')) / Decimal(len(rfq_best_values))) if rfq_best_values else None,
-            'mean_premium': _float(sum(rfq_premiums, Decimal('0')) / Decimal(len(rfq_premiums))) if rfq_premiums else None,
-            'raw_mean_premium': str(sum(rfq_premiums, Decimal('0')) / Decimal(len(rfq_premiums))) if rfq_premiums else None,
+            'delta': _number(mean_delta),
+            'raw_delta': str(mean_delta) if mean_delta is not None else None,
+            'delta_best': _number(mean_best),
+            'raw_delta_best': str(mean_best) if mean_best is not None else None,
+            'mean_premium': _number(mean_premium),
+            'raw_mean_premium': str(mean_premium) if mean_premium is not None else None,
             'samples': len(rfq_values),
             'best_samples': len(rfq_best_values),
             'premium_samples': len(rfq_premiums),
+            'quote_samples': len(quote_values),
+            'best_quote_samples': len(quote_best_values),
             'responses': sum(1 for record in group if record['response']),
             'rfqs_with_response': sum(1 for record in group if record['response']),
             'matched_observations': matched_observations,
             'requested_observations': requested_for_cp,
             'coverage': _float(Decimal(matched_observations) / Decimal(requested_for_cp), 4) if requested_for_cp else None,
-            'median_seconds': median(times) if times else None,
-            'p90_seconds': times[max(0, (9 * len(times) + 9) // 10 - 1)] if times else None,
+            'median_seconds': _number(_quantile_decimal(times, '0.5')) if times else None,
+            'p90_seconds': float(times[max(0, (9 * len(times) + 9) // 10 - 1)]) if times else None,
             'distribution': dist_bbg,
             'distribution_bbg': dist_bbg,
             'distribution_best': dist_best,
             'distribution_premium': dist_prem,
         })
-    rows.sort(key=lambda row: (row['delta'] is None, row['delta'] if row['delta'] is not None else 0, row['cp']))
+    rows.sort(key=lambda row: (row['raw_delta'] is None, _decimal(row['raw_delta']) or 0, row['cp']))
 
     rfq_ids = sorted(scoped_rfq_ids)
     matched_records = [record for record in records if record['raw_delta'] is not None]
@@ -654,8 +686,8 @@ def history_combined(sessions, tenor_scope, band):
         'premium_comparable': False,
         'premium_unavailable_reason': 'Select a single tenor and explicit strike pair before viewing raw historical premiums.',
         'scope': {'mode': 'historical_combined', 'tenor_scope': tenor_scope, 'band': band},
-        'method': _method('historical_combined', 'equal_per_rfq_after_equal_per_structure', f'{tenor_scope} structures and one protection width'),
-        'method_note': 'Each RFQ contributes one equal-weight average across its comparable structures; the period average then weights each RFQ equally. Monthly and quarterly scopes are separate.',
+        'method': _method('historical_combined', 'equal_per_eligible_quote', f'{tenor_scope} structures and one protection width'),
+        'method_note': 'Mean performance pools original eligible quotes. Trends and distributions use one average per RFQ; pairwise outcomes count each shared RFQ once. Monthly and quarterly scopes are separate.',
         'quality': {
             'rfqs_in_scope': len(rfq_ids),
             'rfqs_with_matched_data': len({record['session_id'] for record in matched_records}),
@@ -712,17 +744,22 @@ def package_summary(payload, tenor_scope='monthly', bands=None):
                     'status': status,
                     'premium': row.get('premium'),
                     'delta': row.get('delta'),
+                    'raw_premium': row.get('raw_premium'),
+                    'raw_delta': row.get('raw_delta'),
                     'detail': row.get('status'),
                 })
             matched = [cell for cell in cells if cell['status'] == 'matched']
             quoted = [cell for cell in cells if cell['status'] in {'matched', 'quoted_unmatched'}]
-            premium_values = [_decimal(r['premium']) for r in matched]
-            delta_values = [_decimal(r['delta']) for r in matched]
+            premium_values = [_decimal(r['raw_premium']) for r in matched]
+            delta_values = [_decimal(r['raw_delta']) for r in matched]
+            mean_premium, mean_delta = _average(premium_values), _average(delta_values)
             row_data = {
                 'cp': cp,
                 'isda_category': session_category(session, cp),
-                'avg_premium': _float(sum(premium_values, Decimal('0')) / Decimal(len(premium_values))) if premium_values else None,
-                'avg_delta': _float(sum(delta_values, Decimal('0')) / Decimal(len(delta_values))) if delta_values else None,
+                'avg_premium': _number(mean_premium),
+                'raw_avg_premium': str(mean_premium) if mean_premium is not None else None,
+                'avg_delta': _number(mean_delta),
+                'raw_avg_delta': str(mean_delta) if mean_delta is not None else None,
                 'matched_count': len(matched),
                 'quoted_count': len(quoted),
                 'requested_count': len(structures),
@@ -733,8 +770,8 @@ def package_summary(payload, tenor_scope='monthly', bands=None):
             }
             rows.append(row_data)
             matrix.append({'cp': cp, 'cells': cells})
-        complete = sorted([r for r in rows if r['complete']], key=lambda r: (r['avg_premium'] is None, r['avg_premium'] or 0, r['cp']))
-        rows = sorted(rows, key=lambda r: (not r['complete'], r['avg_premium'] is None, r['avg_premium'] or 0, r['cp']))
+        complete = sorted([r for r in rows if r['complete']], key=lambda r: (_decimal(r['raw_avg_premium']) is None, _decimal(r['raw_avg_premium']) or 0, r['cp']))
+        rows = sorted(rows, key=lambda r: (not r['complete'], _decimal(r['raw_avg_premium']) is None, _decimal(r['raw_avg_premium']) or 0, r['cp']))
         sections.append({
             'label': 'Quarterly tenor' if current_scope == 'quarterly' else 'Monthly tenors',
             'band': band,

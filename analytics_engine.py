@@ -127,7 +127,7 @@ def _parse_datetime(value: Any, session_date: Any = None) -> Optional[datetime]:
         pass
 
     base = _parse_date(session_date) or date.today()
-    for fmt in ("%H:%M:%S", "%H:%M", "%I:%M:%S %p", "%I:%M %p"):
+    for fmt in ("%H:%M:%S.%f", "%H:%M:%S", "%H:%M", "%I:%M:%S.%f %p", "%I:%M:%S %p", "%I:%M %p"):
         try:
             parsed_time = datetime.strptime(text, fmt).time()
             return datetime.combine(base, parsed_time)
@@ -219,6 +219,89 @@ def _canonical_approved(approved_cps: Mapping[str, Any]) -> Dict[str, dict]:
     return result
 
 
+def _peer_eligible_cps(
+    quotes: Mapping[str, Mapping[str, Any]], benchmark: Any, band: str,
+    *, include_synthetic: bool = not EXCLUDE_SYNTHETIC_FROM_OFFICIAL_RANKING,
+) -> set[str]:
+    """Return best-price candidate CPs for one requested tenor/band.
+
+    ``quotes`` maps CP names to raw quote mappings, including premium and strike
+    evidence. A benchmark needs verified strikes, not a positive premium. With
+    no verified benchmark anchor, all verified peer terms must agree; conflicting
+    strike groups yield an empty set. Quote availability is a separate metric.
+    """
+    # Peer comparison may include calculated prices when requested, but their
+    # contractual terms still need proof. BBG delta eligibility remains direct.
+    terms = {
+        cp: {**quote, "is_synthetic": False} if quote.get("is_synthetic") else quote
+        for cp, quote in quotes.items()
+        if isinstance(quote, Mapping) and _is_eligible_quote(quote, include_synthetic)
+    }
+    if _benchmark_mismatch_reason(benchmark, benchmark, band) is None:
+        return {
+            cp for cp, quote in terms.items()
+            if _benchmark_mismatch_reason(quote, benchmark, band) is None
+        }
+
+    verified = {
+        cp: quote for cp, quote in terms.items()
+        if _benchmark_mismatch_reason(quote, quote, band) is None
+    }
+    peers = list(verified.values())
+    if any(
+        _benchmark_mismatch_reason(quote, other, band) is not None
+        for index, quote in enumerate(peers) for other in peers[index + 1:]
+    ):
+        # With no benchmark anchor, choosing one strike group would be arbitrary.
+        return set()
+    return set(verified)
+
+
+def _session_price_observations(structures, approved, bbg, include_synthetic):
+    """Share quote availability, peer eligibility and exact deltas across scopes."""
+    quote_index = {}
+    best_quotes = {}
+    price_deltas = {}
+    for structure in structures:
+        key = structure["key"]
+        quotes = {}
+        for cp, cp_data in approved.items():
+            quote = _find_quote(cp_data, structure["tenor"], structure["band"], include_synthetic)
+            if quote is not None:
+                quotes[cp] = quote
+                quote_index[(cp, key)] = quote
+        benchmark = bbg.get(key, {}) or {}
+        peer_cps = _peer_eligible_cps(
+            quotes, benchmark, structure["band"], include_synthetic=include_synthetic,
+        )
+        premiums = {cp: _decimal(quote.get("premium")) for cp, quote in quotes.items()}
+        best_premium = min(premiums[cp] for cp in peer_cps) if peer_cps else None
+        if best_premium is not None:
+            winners = sorted(
+                cp for cp in peer_cps
+                if abs(premiums[cp] - best_premium) <= PRICE_TIE_TOLERANCE
+            )
+            best_quotes[key] = {
+                "best_premium": float(best_premium),
+                "raw_best_premium": str(best_premium),
+                "best_cp": winners[0],
+                "best_cps": winners,
+                "is_shared_win": len(winners) > 1,
+            }
+        bbg_premium = _decimal(benchmark.get("premium"))
+        for cp, quote in quotes.items():
+            premium = premiums[cp]
+            delta_bbg = (
+                premium - bbg_premium
+                if bbg_premium is not None and bbg_premium > 0
+                and _is_benchmark_comparable(quote, benchmark, structure["band"])
+                else None
+            )
+            delta_best = premium - best_premium if cp in peer_cps else None
+            price_deltas[(cp, key)] = (delta_bbg, delta_best)
+    return quote_index, best_quotes, price_deltas
+
+
 def calculate_session_summary(
     session: Mapping[str, Any],
     approved_cps: Mapping[str, Any],
@@ -234,32 +317,9 @@ def calculate_session_summary(
         for pair in session_tenor_band_pairs(session)
     ]
 
-    best_quotes: Dict[str, dict] = {}
-    quote_index: Dict[tuple[str, str], Mapping[str, Any]] = {}
-    for structure in structures:
-        offers: list[tuple[Decimal, str]] = []
-        for cp_name, cp_data in approved.items():
-            quote = _find_quote(cp_data, structure["tenor"], structure["band"], include_synthetic)
-            if quote is None:
-                continue
-            premium = _decimal(quote.get("premium"))
-            if premium is None:
-                continue
-            quote_index[(cp_name, structure["key"])] = quote
-            offers.append((premium, cp_name))
-        if offers:
-            best_premium = min(premium for premium, _ in offers)
-            winners = sorted(
-                cp_name
-                for premium, cp_name in offers
-                if abs(premium - best_premium) <= PRICE_TIE_TOLERANCE
-            )
-            best_quotes[structure["key"]] = {
-                "best_premium": float(best_premium),
-                "best_cp": winners[0],
-                "best_cps": winners,
-                "is_shared_win": len(winners) > 1,
-            }
+    quote_index, best_quotes, price_deltas = _session_price_observations(
+        structures, approved, bbg, include_synthetic,
+    )
 
     insight_scores = insight_scores or {}
     summaries = []
@@ -294,27 +354,17 @@ def calculate_session_summary(
             quote = quote_index.get((cp_name, structure["key"]))
             if quote is None:
                 continue
-            premium = _decimal(quote.get("premium"))
-            if premium is None:
-                continue
             eligible_count += 1
-            benchmark = bbg.get(structure["key"], {}) or {}
-            bbg_premium = _decimal(benchmark.get("premium"))
-            if (
-                bbg_premium is not None
-                and bbg_premium > 0
-                and _is_benchmark_comparable(quote, benchmark, structure.get("band"))
-            ):
-                deltas_bbg.append(premium - bbg_premium)
+            delta_bbg, delta_best = price_deltas[(cp_name, structure["key"])]
+            if delta_bbg is not None:
+                deltas_bbg.append(delta_bbg)
+            if delta_best is not None:
+                deltas_best.append(delta_best)
             best = best_quotes.get(structure["key"])
-            if best:
-                best_premium = _decimal(best["best_premium"])
-                if best_premium is not None:
-                    deltas_best.append(premium - best_premium)
-                if cp_name in best["best_cps"]:
-                    win_count += 1
+            if best and cp_name in best["best_cps"]:
+                win_count += 1
 
-        latency = response_seconds(session.get("rfq_t"), cp_data.get("rfq_a"), session.get("date"))
+        latency = exact_response_seconds(session.get("rfq_t"), cp_data.get("rfq_a"), session.get("date"))
         avg_delta_bbg = _average(deltas_bbg)
         avg_delta_best = _average(deltas_best)
         insight = _insight_score(insight_scores.get(cp_name))
@@ -337,14 +387,14 @@ def calculate_session_summary(
                 "best_quote_count": win_count,
                 "win_rate_pct": round((win_count / eligible_count) * 100, 1) if eligible_count else 0.0,
                 "rfq_a": cp_data.get("rfq_a"),
-                "responsiveness_sec": latency,
+                "responsiveness_sec": float(latency) if latency is not None else None,
                 "responsiveness_str": format_seconds(latency),
                 "is_slow": latency is not None and latency > SLOW_RESPONSE_SECONDS,
                 "insight_score": float(insight) if insight is not None else None,
                 "_metric_bbg": avg_delta_bbg,
                 "_metric_best": avg_delta_best,
                 "_metric_best_quotes": Decimal(win_count),
-                "_metric_speed": Decimal(latency) if latency is not None else None,
+                "_metric_speed": latency,
                 "_metric_insight": insight,
             }
         )
@@ -634,28 +684,16 @@ def calculate_monthly_summary(
                 )
 
         # Retain quote-level rather than average-of-average price observations.
-        bbg = session.get("bbg_benchmarks", {}) or {}
-        for structure in result["structures"]:
-            key = structure["key"]
-            best = result["best_quotes"].get(key)
-            best_premium = _decimal(best.get("best_premium")) if best else None
-            bbg_benchmark = bbg.get(key, {}) or {}
-            bbg_premium = _decimal(bbg_benchmark.get("premium"))
-            for cp, cp_data in approved.items():
-                quote = _find_quote(cp_data, structure["tenor"], structure["band"], include_synthetic)
-                if quote is None or cp not in accum:
-                    continue
-                premium = _decimal(quote.get("premium"))
-                if premium is None:
-                    continue
-                if (
-                    bbg_premium is not None
-                    and bbg_premium > 0
-                    and _is_benchmark_comparable(quote, bbg_benchmark, structure.get("band"))
-                ):
-                    accum[cp]["delta_bbg"].append(premium - bbg_premium)
-                if best_premium is not None:
-                    accum[cp]["delta_best"].append(premium - best_premium)
+        _, _, price_deltas = _session_price_observations(
+            result["structures"], approved, session.get("bbg_benchmarks", {}) or {}, include_synthetic,
+        )
+        for (cp, _), (delta_bbg, delta_best) in price_deltas.items():
+            if cp not in accum:
+                continue
+            if delta_bbg is not None:
+                accum[cp]["delta_bbg"].append(delta_bbg)
+            if delta_best is not None:
+                accum[cp]["delta_best"].append(delta_best)
 
     insight_scores = insight_scores or {}
     rows = []

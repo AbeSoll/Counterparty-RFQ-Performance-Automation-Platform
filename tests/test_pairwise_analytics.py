@@ -75,6 +75,7 @@ class TestPairwiseAnalytics(unittest.TestCase):
             with self.subTest(price_b=price_b):
                 records = [dict(session_id='rfq', cp=cp, comparable=True, delta=0,
                     structure_deltas={'same': price}, structure_seconds={'same': seconds},
+                    structure_arrival_seconds={'same': str(seconds)},
                     structure_quote_details={'same': {'premium': price}})
                     for cp, price, seconds in [('A', '1.50', 600), ('B', price_b, 900)]]
                 matrix = _compute_pairwise_matrix(records, ['A', 'B'])['matrix']

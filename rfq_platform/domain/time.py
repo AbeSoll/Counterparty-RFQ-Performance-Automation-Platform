@@ -59,8 +59,9 @@ def request_datetime(session_date, raw):
     text = str(raw or '').strip()
     if not text:
         return None
-    if re.fullmatch(r'\d{2}:\d{2}:\d{2}', text):
-        return datetime.combine(_source_date(session_date), time.fromisoformat(text), MYT)
+    if re.fullmatch(CLOCK, text):
+        clock = time.fromisoformat(text.replace('Z', '+00:00'))
+        return datetime.combine(_source_date(session_date), clock, clock.tzinfo or MYT).astimezone(MYT)
     return datetime.fromisoformat(normalize_valuation_timestamp(text, 'MYT'))
 
 
@@ -81,6 +82,31 @@ def normalize_request_time(raw, session_date):
 def quote_request_time(quote, session):
     """A CP-specific request/refresh takes precedence over the basket blast."""
     return quote.get('requested_at') or session.get('rfq_t')
+
+
+def recorded_arrival_seconds(session_date, requested_at, quoted_at):
+    """Exact absolute arrival instant for matched quote comparisons, not latency.
+
+    Date a legacy clock from its actual request (including midnight rollover).
+    Missing/invalid quote evidence never inherits another quote's arrival.
+    """
+    from decimal import Decimal
+    if not quoted_at:
+        return None
+    try:
+        text = str(quoted_at).strip()
+        if re.fullmatch(CLOCK, text):
+            arrival = infer_response_datetime(session_date, requested_at, text)
+            explicit_zone = time.fromisoformat(text.replace('Z', '+00:00')).tzinfo
+            if explicit_zone is not None:
+                arrival = arrival.replace(tzinfo=explicit_zone)
+        else:
+            arrival = datetime.fromisoformat(normalize_valuation_timestamp(text, 'MYT'))
+        elapsed = arrival.astimezone(timezone.utc) - datetime(1970, 1, 1, tzinfo=timezone.utc)
+        return (Decimal(elapsed.days * 86400 + elapsed.seconds)
+                + Decimal(elapsed.microseconds) / Decimal(1000000))
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def session_activity_dates(session, responses):

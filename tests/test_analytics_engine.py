@@ -81,23 +81,23 @@ class TestAnalyticsEngine(unittest.TestCase):
             "tenors": ["Jan27", "Feb27"],
             "bands": ["-5"],
             "bbg_benchmarks": {
-                "Jan27|-5": {"premium": 1},
-                "Feb27|-5": {"premium": 1},
+                "Jan27|-5": {"premium": 1, "atm_strike": 80, "lower_strike": 75},
+                "Feb27|-5": {"premium": 1, "atm_strike": 80, "lower_strike": 75},
             },
         }
         approved = {
             "ANZ": {
                 "rfq_a": "10:01:00",
                 "quotes": [
-                    {"tenor": "Jan27", "band": "-5", "premium": 1},
-                    {"tenor": "Feb27", "band": "-5", "premium": 1.000298},
+                    {"tenor": "Jan27", "band": "-5", "premium": 1, "atm_strike": 80, "lower_strike": 75},
+                    {"tenor": "Feb27", "band": "-5", "premium": 1.000298, "atm_strike": 80, "lower_strike": 75},
                 ],
             },
             "BNP": {
                 "rfq_a": "10:01:00",
                 "quotes": [
-                    {"tenor": "Jan27", "band": "-5", "premium": 1.000202},
-                    {"tenor": "Feb27", "band": "-5", "premium": 1},
+                    {"tenor": "Jan27", "band": "-5", "premium": 1.000202, "atm_strike": 80, "lower_strike": 75},
+                    {"tenor": "Feb27", "band": "-5", "premium": 1, "atm_strike": 80, "lower_strike": 75},
                 ],
             },
         }
@@ -199,24 +199,24 @@ class TestAnalyticsEngine(unittest.TestCase):
                 {"tenor": "Mar27", "band": "-5"},
             ],
             "bbg_benchmarks": {
-                "Jan27|-5": {"premium": 1.0},
-                "Feb27|-5": {"premium": 1.0},
-                "Mar27|-5": {"premium": 1.1},
+                "Jan27|-5": {"premium": 1.0, "atm_strike": 80, "lower_strike": 75},
+                "Feb27|-5": {"premium": 1.0, "atm_strike": 80, "lower_strike": 75},
+                "Mar27|-5": {"premium": 1.1, "atm_strike": 80, "lower_strike": 75},
             },
         }
         approved = {
             "ANZ": {
                 "rfq_a": "10:01:00",
                 "quotes": [
-                    {"tenor": "Jan27", "band": "-5", "premium": 1.0},
-                    {"tenor": "Feb27", "band": "-5", "premium": 1.0},
-                    {"tenor": "Mar27", "band": "-5", "premium": 1.1},
+                    {"tenor": "Jan27", "band": "-5", "premium": 1.0, "atm_strike": 80, "lower_strike": 75},
+                    {"tenor": "Feb27", "band": "-5", "premium": 1.0, "atm_strike": 80, "lower_strike": 75},
+                    {"tenor": "Mar27", "band": "-5", "premium": 1.1, "atm_strike": 80, "lower_strike": 75},
                 ],
             },
             "BNP": {
                 "rfq_a": "10:02:00",
                 "quotes": [
-                    {"tenor": "Mar27", "band": "-5", "premium": 1.0},
+                    {"tenor": "Mar27", "band": "-5", "premium": 1.0, "atm_strike": 80, "lower_strike": 75},
                 ],
             },
         }

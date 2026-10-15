@@ -42,7 +42,7 @@ class FlexibleCumulativePoolingTests(unittest.TestCase):
         self.assertEqual(sessions,before)
         # Executive history/pairwise remains a separate, unchanged analysis.
         history=flexible_history(sessions)
-        self.assertEqual(next(r for r in history['rows'] if r['cp']=='ANZ')['raw_delta'],'0.06')
+        self.assertEqual(next(r for r in history['rows'] if r['cp']=='ANZ')['raw_delta'],'0.04')
 
     def test_each_metric_has_its_own_denominator(self):
         sessions=unequal_sessions()

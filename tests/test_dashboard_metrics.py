@@ -130,7 +130,7 @@ def test_package_keeps_widths_and_quarterly_separate():
     assert result['method']['mode'] == 'package'
 
 
-def test_combined_history_averages_within_rfq_then_across_rfqs():
+def test_combined_history_pools_quotes_and_retains_rfq_samples():
     first = fixture()
     first['session']['tenor_band_pairs'].append({'tenor': 'Feb27', 'band': '-5'})
     first['session']['bbg_benchmarks']['Feb27|-5'] = {'premium': 3.0, 'atm_strike': 80, 'lower_strike': 75}
@@ -152,7 +152,7 @@ def test_combined_history_averages_within_rfq_then_across_rfqs():
     assert row['premium_samples'] == 2
     assert row['responses'] == 2
     assert row['delta'] == 0.05
-    assert result['method']['weighting'] == 'equal_per_rfq_after_equal_per_structure'
+    assert result['method']['weighting'] == 'equal_per_eligible_quote'
     assert result['quality']['requested_observations'] == 60
     assert result['quality']['matched_observations'] == 4
 
