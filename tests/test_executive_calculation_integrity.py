@@ -4,6 +4,7 @@ from decimal import Decimal, localcontext
 
 from dashboard_metrics import comparison, history, history_combined, package_summary, _distribution_stats
 from rfq_platform.domain.time import recorded_arrival_seconds
+from analytics_engine import calculate_session_summary, calculate_monthly_summary
 from test_dashboard_metrics import fixture
 
 
@@ -59,6 +60,45 @@ def test_arrival_inference_keeps_actual_next_day_request_and_missing_evidence():
     assert after - before == 120
     assert recorded_arrival_seconds('2026-10-01', '10:00:00', None) is None
     assert recorded_arrival_seconds('2026-10-01', '10:00:00', 'invalid') is None
+
+
+def test_standard_peer_metrics_do_not_require_bbg_but_do_require_matching_strikes():
+    data = fixture()
+    data['session']['bbg_benchmarks'] = {}
+    data['approved_cps']['BNP'] = deepcopy(data['approved_cps']['ANZ'])
+    data['approved_cps']['BNP']['quotes'][0]['premium'] = '2.6'
+    result = comparison(data, 'Jan27', '-5')
+    assert result['best_cps'] == ['ANZ']
+    assert all(not row['comparable'] and row['delta'] is None for row in result['rows'])
+    for builder in (lambda: history({'one': data}, 'Jan27', '-5'),
+                    lambda: history_combined({'one': data}, 'monthly', '-5')):
+        pair = builder()['pairwise']['ANZ']['BNP']
+        assert pair['shared_sessions'] == 1 and pair['wins'] == 1
+        assert Decimal(pair['raw_mean_advantage']) == Decimal('-.1')
+    data['approved_cps']['BNP']['quotes'][0].update(atm_strike=70, lower_strike=65)
+    assert comparison(data, 'Jan27', '-5')['best_cps'] == []
+    assert history({'one': data}, 'Jan27', '-5')['pairwise']['ANZ']['BNP']['shared_sessions'] == 0
+
+
+def test_standard_engines_use_quote_specific_requests_and_do_not_duplicate_missing_clocks():
+    data = fixture()
+    data['session'].update(date='2026-10-01', rfq_t='10:00:00')
+    data['session']['tenor_band_pairs'].append(dict(tenor='Feb27', band='-5'))
+    data['approved_cps']['ANZ']['quotes'][0].update(requested_at='10:09:00', quoted_at='10:10:01.9')
+    data['approved_cps']['ANZ']['quotes'].append(dict(tenor='Feb27', band='-5', premium='2.5', atm_strike=80, lower_strike=75))
+    data['approved_cps']['ANZ']['rfq_a'] = '10:01:00'
+    daily = calculate_session_summary(data['session'], data['approved_cps'])
+    row = next(row for row in daily['cp_summaries'] if row['cp_name'] == 'ANZ')
+    assert row['responsiveness_sec'] == 61.9 and row['response_observation_count'] == 1
+    executive = history_combined({'one': data}, 'monthly', '-5')
+    observation = next(row for row in executive['observations'] if row['cp'] == 'ANZ')
+    assert observation['seconds'] == 61.9
+    assert comparison(data, 'Feb27', '-5')['rows'][0]['seconds'] is None
+    monthly = calculate_monthly_summary('2026-10', {'one': data})
+    row = next(row for row in monthly['rankings'] if row['cp_name'] == 'ANZ')
+    assert abs(row['avg_speed_minutes'] * 60 - 61.9) < 1e-12
+    assert row['response_observation_count'] == 1
+    assert monthly['sessions'][0]['cp_metrics']['ANZ']['raw_response_seconds_sum'] == '61.9'
 
 
 def test_combined_mean_pools_original_quotes_but_distribution_and_outcomes_keep_rfq_basis():

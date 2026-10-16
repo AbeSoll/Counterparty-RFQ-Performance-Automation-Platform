@@ -15,7 +15,8 @@ const context={document:{documentElement:{getAttribute(){return 'light';}}},acti
  num:v=>Number(v).toFixed(2),formatGapMinSec:v=>v==null?'—':v+'s',
  RFQDates:require(path.join(root,'web/date_format.js')),RFQStructureSorting:require(path.join(root,'web/structure_sorting.js'))};
 vm.createContext(context);
-vm.runInContext(code+';this.api={pairwiseTableHtml,pairwiseEvidenceHtml,pairMetricValue,pairMetricColour,pairMetricScale,pairMetricText};',context);
+const helpers=source.slice(source.indexOf('  function metricValue('),source.indexOf('  const formatValuationTime'));
+vm.runInContext(helpers+code+';this.api={pairwiseTableHtml,pairwiseEvidenceHtml,pairMetricValue,pairMetricColour,pairMetricScale,pairMetricText};',context);
 const api=context.api,pair={shared_sessions:3,wins:1,losses:1,ties:1,win_rate_pct:33.3,
  matched_quote_count:12,structure_wins:10,structure_losses:1,structure_ties:1,median_advantage:-.001,mean_advantage:-.007,
  price_difference_convention:'A_MINUS_B',quote_time_difference_convention:'A_MINUS_B'};

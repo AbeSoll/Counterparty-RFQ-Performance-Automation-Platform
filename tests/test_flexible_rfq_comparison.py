@@ -351,7 +351,13 @@ class TestFlexibleComparison(unittest.TestCase):
         }
         res = flexible_dashboard_metrics(self.session, approved, query={"scope": "package"})
         self.assertEqual(res["scope"]["mode"], "package")
-        self.assertEqual(len(res["rankings"]), 2)
+        # Package scoring uses the same frozen panel and inactive-row rules as
+        # the official summary, rather than silently dropping non-responders.
+        official = calculate_flexible_summary(self.session, approved)
+        self.assertEqual(len(res["rankings"]), len(official["cp_summaries"]))
+        self.assertEqual(sum(row['has_activity'] for row in res['rankings']), 2)
+        self.assertEqual([row['cp_name'] for row in res['rankings']],
+                         [row['cp_name'] for row in official['cp_summaries']])
         top_cp = res["rankings"][0]
         self.assertIn("rank_bbg", top_cp)
         self.assertIn("rank_best", top_cp)

@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 from rfq_platform.domain.counterparties import session_cps, session_category, combined_category
-from rfq_platform.domain.time import infer_response_datetime
+from rfq_platform.domain.time import infer_response_datetime, quote_request_time
+from rfq_platform.domain.structures import exact_difference
 
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
@@ -292,14 +293,28 @@ def _session_price_observations(structures, approved, bbg, include_synthetic):
         for cp, quote in quotes.items():
             premium = premiums[cp]
             delta_bbg = (
-                premium - bbg_premium
+                exact_difference(premium, bbg_premium)
                 if bbg_premium is not None and bbg_premium > 0
                 and _is_benchmark_comparable(quote, benchmark, structure["band"])
                 else None
             )
-            delta_best = premium - best_premium if cp in peer_cps else None
+            delta_best = exact_difference(premium, best_premium) if cp in peer_cps else None
             price_deltas[(cp, key)] = (delta_bbg, delta_best)
     return quote_index, best_quotes, price_deltas
+
+
+def _session_response_observations(session, response, quotes):
+    """Use original quote clocks; a wholly untimed legacy response counts once."""
+    if not quotes:
+        return []
+    observations = [exact_response_seconds(quote_request_time(quote, session), quote.get('quoted_at'), session.get('date'))
+                    for quote in quotes if quote.get('quoted_at')]
+    observations = [value for value in observations if value is not None]
+    if any(isinstance(quote, Mapping) and quote.get('quoted_at') for quote in response.get('quotes', [])):
+        return observations
+    fallback = exact_response_seconds(session.get('rfq_t'),
+        response.get('rfq_a') or response.get('received_at'), session.get('date'))
+    return [fallback] if fallback is not None else []
 
 
 def calculate_session_summary(
@@ -364,7 +379,9 @@ def calculate_session_summary(
             if best and cp_name in best["best_cps"]:
                 win_count += 1
 
-        latency = exact_response_seconds(session.get("rfq_t"), cp_data.get("rfq_a"), session.get("date"))
+        response_observations = _session_response_observations(session, cp_data,
+            [quote for (cp, _), quote in quote_index.items() if cp == cp_name])
+        latency = _average(response_observations)
         avg_delta_bbg = _average(deltas_bbg)
         avg_delta_best = _average(deltas_best)
         insight = _insight_score(insight_scores.get(cp_name))
@@ -388,6 +405,7 @@ def calculate_session_summary(
                 "win_rate_pct": round((win_count / eligible_count) * 100, 1) if eligible_count else 0.0,
                 "rfq_a": cp_data.get("rfq_a"),
                 "responsiveness_sec": float(latency) if latency is not None else None,
+                "response_observation_count": len(response_observations),
                 "responsiveness_str": format_seconds(latency),
                 "is_slow": latency is not None and latency > SLOW_RESPONSE_SECONDS,
                 "insight_score": float(insight) if insight is not None else None,
@@ -621,7 +639,7 @@ def calculate_monthly_summary(
         cp: {
             "delta_bbg": [],
             "delta_best": [],
-            "response_minutes": [],
+            "response_seconds": [],
             "wins": 0,
             "quotes": 0,
             "sessions": 0,
@@ -638,12 +656,20 @@ def calculate_monthly_summary(
         session = payload.get("session", {}) or {}
         approved = _canonical_approved(payload.get("approved_cps", {}) or {})
         result = calculate_session_summary(session, approved, include_synthetic=include_synthetic)
+        quote_index, _, price_deltas = _session_price_observations(
+            result["structures"], approved, session.get("bbg_benchmarks", {}) or {}, include_synthetic,
+        )
+        response_observations = {
+            row['cp_name']: _session_response_observations(session, approved.get(row['cp_name'], {}),
+                [quote for (cp, _), quote in quote_index.items() if cp == row['cp_name']])
+            for row in result['cp_summaries']
+        }
         requested = len(result["structures"])
         requested_per_cp += requested
         cp_metrics_map = {}
         for cp_summary in result["cp_summaries"]:
             cp = cp_summary["cp_name"]
-            resp_sec = exact_response_seconds(session.get('rfq_t'), approved.get(cp, {}).get('rfq_a'), session.get('date'))
+            resp_sec = _average(response_observations[cp])
             cp_metrics_map[cp] = {
                 "isda_category": cp_summary["isda_category"],
                 "avg_delta_bbg": cp_summary.get("avg_delta_bbg"),
@@ -653,6 +679,8 @@ def calculate_monthly_summary(
                 "win_count": cp_summary.get("win_count", 0),
                 "quote_count": cp_summary.get("quote_count", 0),
                 "speed_minutes": float(resp_sec / Decimal(60)) if resp_sec is not None else None,
+                "response_observation_count": len(response_observations[cp]),
+                "raw_response_seconds_sum": str(sum(response_observations[cp], Decimal(0))),
             }
 
         session_rows.append(
@@ -677,16 +705,9 @@ def calculate_monthly_summary(
             bucket["wins"] += cp_summary["win_count"]
             bucket["synthetic_excluded"] += cp_summary["synthetic_excluded_count"]
             bucket["synthetic_available"] += cp_summary["synthetic_quote_count"]
-            response_exact = exact_response_seconds(session.get('rfq_t'), approved.get(cp, {}).get('rfq_a'), session.get('date'))
-            if response_exact is not None and cp_summary["quote_count"]:
-                bucket["response_minutes"].append(
-                    response_exact / Decimal(60)
-                )
+            bucket["response_seconds"].extend(response_observations[cp])
 
         # Retain quote-level rather than average-of-average price observations.
-        _, _, price_deltas = _session_price_observations(
-            result["structures"], approved, session.get("bbg_benchmarks", {}) or {}, include_synthetic,
-        )
         for (cp, _), (delta_bbg, delta_best) in price_deltas.items():
             if cp not in accum:
                 continue
@@ -701,7 +722,10 @@ def calculate_monthly_summary(
         bucket = accum[cp]
         avg_bbg = _average(bucket["delta_bbg"])
         avg_best = _average(bucket["delta_best"])
-        avg_speed = _average(bucket["response_minutes"])
+        avg_seconds = _average(bucket["response_seconds"])
+        with localcontext() as context:
+            context.prec = 100
+            avg_speed = avg_seconds / Decimal(60) if avg_seconds is not None else None
         insight = _insight_score(insight_scores.get(cp))
         quotes = int(bucket["quotes"])
         wins = int(bucket["wins"])
@@ -721,6 +745,7 @@ def calculate_monthly_summary(
                 "raw_avg_delta_best": float(avg_best) if avg_best is not None else None,
                 "avg_speed_minutes": float(avg_speed) if avg_speed is not None else None,
                 "raw_avg_speed_minutes": float(avg_speed) if avg_speed is not None else None,
+                "response_observation_count": len(bucket["response_seconds"]),
                 "best_quote_count": wins,
                 "win_rate_pct": round((wins / quotes) * 100, 1) if quotes else 0.0,
                 "synthetic_excluded_count": int(bucket["synthetic_excluded"]),
@@ -738,7 +763,7 @@ def calculate_monthly_summary(
 
     all_price_observations = [value for cp in accum for value in accum[cp]["delta_bbg"]]
     all_response_observations = [
-        value for cp in accum for value in accum[cp]["response_minutes"]
+        value for cp in accum for value in accum[cp]["response_seconds"]
     ]
     return {
         "month": month,
@@ -764,12 +789,12 @@ def calculate_monthly_summary(
             "total_structures": requested_per_cp,
             "active_cps_count": sum(row["has_activity"] for row in rows),
             "avg_market_delta_bbg": float(_average(all_price_observations)) if all_price_observations else None,
-            "avg_market_speed_mins": float(_average(all_response_observations)) if all_response_observations else None,
+            "avg_market_speed_mins": float(_average(all_response_observations) / Decimal(60)) if all_response_observations else None,
             "market_delta_sum": _float(
                 sum(all_price_observations, Decimal("0")), 6
             ),
             "market_speed_total_mins": _float(
-                sum(all_response_observations, Decimal("0")), 4
+                sum(all_response_observations, Decimal("0")) / Decimal(60), 4
             ),
             "market_delta_observation_count": len(all_price_observations),
             "market_speed_observation_count": len(all_response_observations),

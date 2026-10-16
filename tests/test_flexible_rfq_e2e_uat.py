@@ -416,9 +416,11 @@ class TestFlexibleRFQEndToEndUAT(unittest.TestCase):
         self.assertEqual(mscg_summary["win_count"], 16)
         self.assertEqual(mscg_summary["coverage_pct"], 100.0)
 
-        # 3. History scope provides multi-structure guidance
+        # 3. Historical mean and RFQ-level statistical samples are distinguished.
         hist_res = flexible_dashboard_metrics(session, cps, {"scope": "history"})
-        self.assertIn("Multi-structure", hist_res["method_note"])
+        self.assertIn("pools original eligible quote deltas", hist_res["method_note"])
+        self.assertIn("RFQ-level samples", hist_res["method_note"])
+        self.assertEqual(hist_res['method']['weighting'], 'equal_per_eligible_quote')
 
     def test_06_master_excel_export_and_formula_verification(self):
         """UAT Step 6: Master Excel export clones 23 Sep 26 layout, preserves native formulas."""

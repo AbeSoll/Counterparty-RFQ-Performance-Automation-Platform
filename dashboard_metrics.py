@@ -2,7 +2,7 @@
 from decimal import Decimal, localcontext
 from statistics import median
 from analytics_engine import _decimal, _float, _average, _find_quote, _canonical_approved, exact_response_seconds
-from analytics_engine import _benchmark_mismatch_reason, STRIKE_MATCH_TOLERANCE
+from analytics_engine import _benchmark_mismatch_reason, _peer_eligible_cps, STRIKE_MATCH_TOLERANCE
 from rfq_platform.domain.counterparties import session_cps, session_category, combined_category
 from rfq_platform.domain.rules import CALCULATION_VERSION, session_tenor_band_pairs
 from rfq_platform.domain.time import infer_response_datetime, normalize_valuation_timestamp, recorded_arrival_seconds, quote_request_time
@@ -322,7 +322,9 @@ def _standard_quote_evidence(session, response, quote, tenor, band):
     Older responses record one user-supplied arrival for the response, not a
     separate clock for every quote. Expose that basis explicitly in evidence.
     """
-    recorded = quote.get('quoted_at') or response.get('received_at') or response.get('rfq_a')
+    recorded = quote.get('quoted_at')
+    if not recorded and not any(isinstance(item, dict) and item.get('quoted_at') for item in response.get('quotes', [])):
+        recorded = response.get('received_at') or response.get('rfq_a')
     quoted_at = None
     if recorded:
         try:
@@ -420,7 +422,12 @@ def comparison(payload, tenor, band):
 
     comparable_rows = [r for r in rows if r['comparable'] and r['premium'] is not None]
     quoted_rows = [r for r in rows if r.get('source') == 'Quoted' and r['premium'] is not None]
-    candidate_rows = comparable_rows
+    peer_cps = _peer_eligible_cps(
+        {cp: quote for cp, response in approved.items()
+         if (quote := _find_quote(response, tenor, band, False)) is not None} if requested else {},
+        benchmark, band, include_synthetic=False,
+    )
+    candidate_rows = [r for r in quoted_rows if r['cp'] in peer_cps]
     if candidate_rows:
         best_prem_dec = min(_decimal(r['premium']) for r in candidate_rows)
         best_premium = float(best_prem_dec)
@@ -431,7 +438,8 @@ def comparison(payload, tenor, band):
         best_cps = []
 
     for r in rows:
-        if r['comparable'] and r['premium'] is not None and best_prem_dec is not None:
+        r['peer_comparable'] = r['cp'] in peer_cps
+        if r['peer_comparable'] and r['premium'] is not None and best_prem_dec is not None:
             d_best = exact_difference(_decimal(r['premium']), best_prem_dec)
             r['delta_best'] = float(d_best)
             r['raw_delta_best'] = str(d_best)
@@ -528,7 +536,10 @@ def history(sessions, tenor, band):
             distribution_premium=dist_prem))
     rows.sort(key=lambda r:(r['raw_delta'] is None, _decimal(r['raw_delta']) or 0,r['cp']))
     all_observed_cps = sorted(set(r['cp'] for r in observations))
-    pairwise_info = _compute_pairwise_matrix(observations, all_observed_cps)
+    pair_records = [dict(row, comparable=row['peer_comparable'], delta=row['delta_best'],
+                    structure_deltas={row['structure_key']: row['raw_premium']} if row['peer_comparable'] else {})
+                    for row in observations]
+    pairwise_info = _compute_pairwise_matrix(pair_records, all_observed_cps)
     return dict(rows=rows, observations=observations, rfqs=applicable,
         premium_comparable=_historical_premium_comparable(observations),
         premium_unavailable_reason=('Quoted premium requires one explicit strike pair across the selected RFQs; ATM strikes may change.'
@@ -575,6 +586,7 @@ def history_combined(sessions, tenor_scope, band):
             matched = []
             best_deltas = []
             quoted_premiums = []
+            peer_rows = []
             response_seen = False
             response_times = []
             for result in results:
@@ -583,6 +595,7 @@ def history_combined(sessions, tenor_scope, band):
                     continue
                 if row.get('raw_delta_best') is not None:
                     best_deltas.append(_decimal(row['raw_delta_best']))
+                    peer_rows.append(row)
                 if row['source'] == 'Quoted':
                     response_seen = True
                     if row.get('seconds') is not None:
@@ -630,6 +643,9 @@ def history_combined(sessions, tenor_scope, band):
                 'structure_seconds': {key: value for row in matched for key, value in row['structure_seconds'].items()},
                 'structure_arrival_seconds': {key: value for row in matched for key, value in row['structure_arrival_seconds'].items()},
                 'structure_quote_details': {key: value for row in matched for key, value in row['structure_quote_details'].items()},
+                'pairwise_prices': {row['structure_key']: row['raw_premium'] for row in peer_rows},
+                'pairwise_arrivals': {key: value for row in peer_rows for key, value in row['structure_arrival_seconds'].items()},
+                'pairwise_quote_details': {key: value for row in peer_rows for key, value in row['structure_quote_details'].items()},
             })
 
     rows = []
@@ -678,7 +694,10 @@ def history_combined(sessions, tenor_scope, band):
 
     rfq_ids = sorted(scoped_rfq_ids)
     matched_records = [record for record in records if record['raw_delta'] is not None]
-    pairwise_info = _compute_pairwise_matrix(records, sorted(all_cps))
+    pair_records = [dict(row, comparable=bool(row['pairwise_prices']), delta=0,
+                    structure_deltas=row['pairwise_prices'], structure_arrival_seconds=row['pairwise_arrivals'],
+                    structure_quote_details=row['pairwise_quote_details']) for row in records]
+    pairwise_info = _compute_pairwise_matrix(pair_records, sorted(all_cps))
     return {
         'rows': rows,
         'observations': records,
