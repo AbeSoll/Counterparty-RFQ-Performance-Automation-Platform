@@ -11,6 +11,7 @@ import time
 from datetime import date, datetime, time as datetime_time, timezone
 from pathlib import Path
 from typing import Any
+from runtime_paths import runtime_default
 
 try:
     import blpapi
@@ -41,7 +42,7 @@ def load_bloomberg_config(config: dict | None = None) -> tuple[dict, list[str]]:
     supplied = config
     if supplied is None:
         configured_path = os.environ.get("RFQ_BLOOMBERG_CONFIG")
-        path = Path(configured_path) if configured_path else Path(__file__).parent / "config" / "bloomberg.json"
+        path = Path(configured_path) if configured_path else runtime_default('config/bloomberg.json', Path(__file__).parent / "config" / "bloomberg.json")
         if path.exists() or configured_path:
             source = str(path)
             try:

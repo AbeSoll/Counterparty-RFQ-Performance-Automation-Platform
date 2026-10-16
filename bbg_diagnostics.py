@@ -14,12 +14,13 @@ from pathlib import Path
 from bbg_client import BloombergClient, load_bloomberg_config
 from bbg_extractor import BloombergBOPExtractor
 from rfq_platform.application.benchmark_discovery import BenchmarkDiscovery
+from runtime_paths import runtime_default
 
 
 def save_report(result, destination=None):
     """Write local evidence exclusively; never replace configuration or an old report."""
     path = Path(destination) if destination else (
-        Path(__file__).resolve().parent / 'data' / 'bloomberg-diagnostics' /
+        runtime_default('bloomberg-diagnostics', Path(__file__).resolve().parent / 'data' / 'bloomberg-diagnostics') /
         ('discovery-' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S%fZ') + '.json')
     )
     path.parent.mkdir(parents=True, exist_ok=True)

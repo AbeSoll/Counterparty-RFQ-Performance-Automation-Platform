@@ -17,11 +17,12 @@ from database import SQLiteSessionRepository
 from rfq_platform.domain.counterparties import session_directory
 from rfq_platform.application.structure_composer import require_legacy_scope
 from rfq_platform.domain.time import session_activity_dates
+from runtime_paths import runtime_default
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent
-SESSIONS_DIR = PROJECT_ROOT / "data" / "sessions"
-DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "rfq_platform.db"
+SESSIONS_DIR = runtime_default('sessions', PROJECT_ROOT / "data" / "sessions")
+DEFAULT_DB_PATH = runtime_default('rfq_platform.db', PROJECT_ROOT / "data" / "rfq_platform.db")
 
 
 def _environment_path(name: str) -> Optional[Path]:

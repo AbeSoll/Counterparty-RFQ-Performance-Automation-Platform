@@ -10,8 +10,6 @@ Conforms strictly to PETRONAS GCEM template layout and Copilot recommendations.
 """
 from __future__ import annotations
 
-import copy
-import io
 import os
 import re
 import shutil
@@ -27,6 +25,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from analytics_engine import calculate_monthly_summary
+from runtime_paths import runtime_default
 
 ROOT = Path(__file__).resolve().parent
 WORKBOOK_NAME = 'FY2027 PCHP CP P&R Analysis.xlsx'
@@ -59,7 +58,7 @@ def find_master_workbook() -> Path:
     env_path = os.environ.get("RFQ_MASTER_WORKBOOK_PATH")
     if env_path:
         return Path(env_path).expanduser().resolve()
-    return ROOT / 'data' / 'workbooks' / WORKBOOK_NAME
+    return runtime_default(Path('workbooks') / WORKBOOK_NAME, ROOT / 'data' / 'workbooks' / WORKBOOK_NAME)
 
 
 def find_ingest_workbook() -> Path:
@@ -95,7 +94,7 @@ def get_export_dir() -> Path:
         p = Path(env_path)
         p.mkdir(parents=True, exist_ok=True)
         return p
-    d = Path(__file__).resolve().parent / "exports"
+    d = runtime_default('exports', ROOT / "exports")
     d.mkdir(parents=True, exist_ok=True)
     return d
 

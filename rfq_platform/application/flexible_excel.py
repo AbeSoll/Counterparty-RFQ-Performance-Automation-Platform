@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import openpyxl
+from runtime_paths import runtime_default
 from openpyxl.utils import get_column_letter
 from openpyxl.cell.cell import MergedCell
 
@@ -325,7 +326,7 @@ def export_flexible_session_to_excel(
     timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
 
     if output_path is None:
-        export_dir = ROOT / "exports"
+        export_dir = Path(os.environ['RFQ_EXPORT_DIR']) if os.environ.get('RFQ_EXPORT_DIR') else runtime_default('exports', ROOT / "exports")
         export_dir.mkdir(parents=True, exist_ok=True)
         safe_sheet_name = target_sheet.replace(" ", "_").replace("-", "_")
         output_path = export_dir / f"FY2027_PCHP_CP_PR_{safe_sheet_name}_{timestamp_str}.xlsx"

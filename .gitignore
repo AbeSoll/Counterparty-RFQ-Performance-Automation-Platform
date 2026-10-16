@@ -41,6 +41,11 @@ skills-lock.json
 
 # Local / Machine-specific calibration & harvest cache
 config/ovml_coords.json
+config/ovml_coords_*.json
+config/bloomberg-bop.json
+config/ovml_structures.json
+config/shared-state-path.txt
+bbg-screen-job*.json
 config/bop_harvest_latest.json
 config/bloomberg.json
 config/ovml-results/
@@ -51,6 +56,9 @@ data/bloomberg-diagnostics/
 data/*.db
 data/*.db-shm
 data/*.db-wal
+data/*.db-journal
+data/*.db.*
+data/rfq-data-collection/
 data/sessions/
 data/workbook_sources/
 data/workbooks/
@@ -61,6 +69,8 @@ data/migration-backups/
 exports/*.xlsx
 exports/maintenance-backups/
 exports/maintenance-reports/
+exports/
+uat-seed/
 
 # Temporary / Scratch scripts and Excel locks
 scratch/
@@ -75,3 +85,10 @@ outputs/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Local audit/release outputs are not a distribution policy. OneDrive does NOT
+# honour .gitignore: share only the allowlisted folder built by build_runtime.py.
+# Developer docs/tests remain in the private checkout, never in that release.
+.coverage
+.coverage.*
+htmlcov/

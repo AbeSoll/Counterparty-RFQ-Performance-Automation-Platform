@@ -1,0 +1,4 @@
+-r requirements.txt
+
+# Development verification only; never installed automatically by the release.
+pytest>=8.0.0

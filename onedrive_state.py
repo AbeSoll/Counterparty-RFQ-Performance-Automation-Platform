@@ -55,14 +55,16 @@ def default_local_database() -> Path:
     base = os.environ.get("LOCALAPPDATA", "").strip()
     if not base:
         raise OneDriveStateError("LOCALAPPDATA is unavailable; set RFQ_DB_PATH explicitly.")
-    return (Path(base) / "PETRONAS" / "RFQPlatform" / "rfq_platform.db").resolve()
+    from runtime_paths import runtime_default
+    return runtime_default('rfq_platform.db', Path(base) / "PETRONAS" / "RFQPlatform" / "rfq_platform.db").resolve()
 
 
 def default_shared_directory() -> Path:
     configured = _configured_path("RFQ_ONEDRIVE_STATE_DIR")
     if configured is not None:
         return configured
-    config = ROOT / "config" / "shared-state-path.txt"
+    from runtime_paths import runtime_default
+    config = runtime_default('config/shared-state-path.txt', ROOT / "config" / "shared-state-path.txt")
     if config.is_file():
         value = config.read_text(encoding="utf-8-sig").strip()
         if value:

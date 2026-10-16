@@ -11,12 +11,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--legacy-fixtures', action='store_true',
-                        help='Copy tracked session JSON used by historical golden tests (never SQLite).')
+                        help='Copy private session JSON used by historical golden tests (never SQLite).')
     parser.add_argument('--response-corpus', action='store_true',
                         help='Copy Markdown and text response examples from data/rfq-data-collection for parser regression.')
     parser.add_argument('--tests', nargs='+', default=['tests'])
@@ -32,6 +33,18 @@ def main():
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=source,
     ).decode().split("\0")
+    # Operational fixtures are intentionally untracked. They enter the private
+    # disposable QA copy only through these explicit opt-in switches; never a
+    # runtime release. Keep the historical golden-test workflow available.
+    for enabled, folder, suffixes in (
+        (args.legacy_fixtures, source / 'data/sessions', {'.json'}),
+        (args.response_corpus, source / 'data/rfq-data-collection', {'.md', '.txt'}),
+    ):
+        if enabled and folder.is_dir():
+            for path in folder.iterdir():
+                if (path.suffix.lower() in suffixes and path.is_file() and not path.is_symlink()
+                        and path.resolve().is_relative_to(source)):
+                    files.append(path.relative_to(source).as_posix())
     for relative in set(files):
         path = Path(relative)
         legacy_fixture = (args.legacy_fixtures and path.parent == Path('data/sessions')
@@ -66,7 +79,17 @@ def main():
         command = [sys.executable, "-m", "unittest", "discover", "-s", "tests", "-p", "test_*.py"]
     with (root / "pytest.log").open("w", encoding="utf-8") as log:
         result = subprocess.run(command, cwd=workspace, env=env, stdout=log, stderr=subprocess.STDOUT)
-    print((root / "pytest.log").read_text(encoding="utf-8"), flush=True)
+    # A failing golden assertion can contain quotations or chat text. Keep the
+    # full output local instead of echoing private fixture contents to a tool.
+    report = root / "pytest.xml"
+    if report.is_file():
+        suites = ET.parse(report).getroot()
+        names = ('tests', 'failures', 'errors', 'skipped')
+        totals = {name: sum(int(s.get(name, 0)) for s in suites.iter('testsuite'))
+                  for name in names}
+        print('QA totals: ' + ', '.join(f'{name}={value}' for name, value in totals.items()), flush=True)
+    else:
+        print(f'QA exit status: {result.returncode}. Detailed output retained locally.', flush=True)
     print(f"QA artifacts retained: {root}", flush=True)
     return result.returncode
 

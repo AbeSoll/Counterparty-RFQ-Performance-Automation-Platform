@@ -34,6 +34,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
+from runtime_paths import runtime_default
 
 try:  # These dependencies exist only on the Bloomberg desktop workstation.
     import pyautogui  # type: ignore
@@ -56,8 +57,8 @@ except ImportError:  # pragma: no cover - host dependent
     ImageGrab = None
 
 
-CONFIG_DIR = Path(__file__).resolve().parent / "config"
-CONFIG_DIR.mkdir(exist_ok=True)
+CONFIG_DIR = Path(os.environ['RFQ_OVML_CONFIG_DIR']) if os.environ.get('RFQ_OVML_CONFIG_DIR') else runtime_default('config', Path(__file__).resolve().parent / "config")
+CONFIG_DIR.mkdir(parents=True, exist_ok=True)
 COORDS_FILE = CONFIG_DIR / "ovml_coords.json"
 STRUCTURES_FILE = CONFIG_DIR / "ovml_structures.json"
 BOP_OUTPUT_FILE = CONFIG_DIR / "bop_harvest_latest.json"
