@@ -175,8 +175,11 @@ def session_inputs(session, responses, blocks, cps, offsets, *, date1904=False):
             for col,field in [('M','premium_initial'),('N','premium'),('O','swap_ref')]:
                 updates[f'{col}{r}'] = ('n',numeric(q.get(field)))
             updates[f'P{r}'] = ('inlineStr',('Synthetic' if q.get('is_synthetic') else q.get('quote_type') or 'Indic') if q else None)
-            updates[f'Q{r}'] = ('n',sent if q else None)
-            updates[f'R{r}'] = ('n',excel_time(response.get('rfq_a'),day,arrival=True,sent=sent,date1904=date1904) if q else None)
+            from rfq_platform.domain.time import quote_request_time
+            requested = excel_time(quote_request_time(q, session), day, arrival=True, date1904=date1904) if q else None
+            updates[f'Q{r}'] = ('n',requested)
+            updates[f'R{r}'] = ('n',excel_time(q.get('quoted_at') or response.get('rfq_a'),day,
+                                           arrival=True,sent=requested,date1904=date1904) if q else None)
     return updates
 
 

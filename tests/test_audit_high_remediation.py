@@ -80,7 +80,8 @@ function fn(name){
       const toasts=[];
       const s={state:{session:{bbg_benchmarks:{original:1}},approvedCPs:{ANZ:{}}},
         showConfirmDialog:async()=>true, rfqFetch:async()=>response,
-        showToast:(...x)=>toasts.push(x), console:{error(){}},updateMasterSyncBadge(){}};
+        showToast:(...x)=>toasts.push(x), console:{error(){}},updateMasterSyncBadge(){},
+        invalidateCumulativeReport(){},syncMasterExcelExport(){}};
       vm.createContext(s);vm.runInContext(fn(name),s); await s[name]();
       assert.equal(s.state.session.bbg_benchmarks.original,1);
       assert(s.state.approvedCPs.ANZ); assert(toasts.some(t=>t[1]==='error'));

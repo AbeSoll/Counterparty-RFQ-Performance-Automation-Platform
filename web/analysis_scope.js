@@ -22,7 +22,7 @@ window.RFQAnalysisScope = (() => {
       list.querySelectorAll('input').forEach(node => node.checked = !hidden.has(node.dataset.analysisCp));
       host.querySelector('[data-cp-label]').textContent = hidden.size ? `Counterparties · ${hidden.size} hidden` : 'Counterparties · All';
       host.querySelector('[data-scope-note]').textContent = hidden.size
-        ? 'Filtered ranking · Live Comparison and Executive Analytics use visible CPs. Master Excel keeps the full panel.'
+        ? 'Filters apply to analysis and cumulative exports. Saved quotes stay unchanged.'
         : 'All counterparties included';
       if (all.length && all.every(cp => hidden.has(cp))) host.querySelector('[data-scope-note]').textContent = 'No counterparties selected. Show a CP or reset the filter to see rankings.';
       host.classList.toggle('analysis-scope--filtered', hidden.size > 0);

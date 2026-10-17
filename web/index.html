@@ -1035,6 +1035,7 @@
                   <select id="cumulativeScope"
                     style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
                     <option value="monthly">Monthly</option>
+                    <option value="mtd">Month to date</option>
                     <option value="ytd">Year to date</option>
                     <option value="custom">Date range</option>
                   </select>
@@ -1042,6 +1043,10 @@
                 <label id="cumulativeMonthControl" style="font-size:12px; color:var(--text-secondary);">
                   <span id="cumulativeMonthLabel">Month</span>
                   <input id="monthlyMonthPicker" type="month"
+                    style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                </label>
+                <label id="cumulativeAsOfControl" style="display:none; font-size:12px; color:var(--text-secondary);">As of
+                  <input id="cumulativeAsOf" type="date"
                     style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
                 </label>
                 <div id="cumulativeCustomRange" style="display:none; align-items:center; gap:8px;">

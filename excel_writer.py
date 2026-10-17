@@ -287,6 +287,16 @@ class RFQExcelWriter:
     def sync_to_master(self, session_data, approved_cps, master_path=None):
         return self._sync([(session_data, approved_cps)], master_path)
 
+    def export_cumulative_master(self, payloads, report_metrics, output_path):
+        """Export selected frozen revisions across months with dashboard metrics."""
+        sessions = [({**p['session'], 'insight_ratings': p.get('insight_ratings', {})},
+                     p.get('approved_cps', {})) for p in payloads.values()]
+        return self._export_sessions_to_package(
+            sessions, output_path, prune_unrelated=True,
+            include_synthetic=report_metrics.get('include_synthetic', True),
+            report_metrics=report_metrics,
+        )
+
     def sync_month_to_master(self, month_str, sessions_dict, master_path=None, *, insight_scores=None):
         sessions = [({**p['session'],
                       **({'insight_ratings': p['insight_ratings']} if 'insight_ratings' in p else {})},
@@ -362,6 +372,7 @@ class RFQExcelWriter:
         include_synthetic: bool = True,
         insight_scores: Optional[Dict[str, Any]] = None,
         prune_unrelated: bool = True,
+        report_metrics: Optional[dict] = None,
     ) -> Path:
         with zipfile.ZipFile(self.template_path, "r") as zin:
             self._retain_monthly_history = not prune_unrelated
@@ -705,6 +716,7 @@ class RFQExcelWriter:
         return attach_release_summary(
             output_path, sessions_to_export, include_synthetic=include_synthetic,
             insight_scores=insight_scores,
+            report_metrics=report_metrics,
         )
 
     # ------------------------------------------------------------------ #

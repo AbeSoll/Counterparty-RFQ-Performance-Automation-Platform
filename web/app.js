@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.17.2';
+const FRONTEND_VERSION = '2026.10.17.3';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -70,6 +70,10 @@ const state = {
   monthlyAvailableSessions: [],
   lastSummaryData: null,
   lastMonthlyData: null,
+  lastMonthlyFingerprint: '',
+  monthlyLoading: false,
+  sessionLoading: false,
+  masterExportPending: false,
   hiddenMonthlyRows: new Set(),
   insightRatings: {},
   insightDirtyCPs: new Set(),
@@ -1406,6 +1410,7 @@ function updateCpSelectOptions() {
 }
 
 function setActiveSession(session, source) {
+  invalidateCumulativeReport();
   const sessionChanged = state.session?.session_id && state.session.session_id !== session?.session_id;
   if (session && !session.display_sequence && typeof sessionPickerData !== 'undefined' && Array.isArray(sessionPickerData)) {
     const matched = sessionPickerData.find(s => s && s.session_id === session.session_id);
@@ -1425,6 +1430,8 @@ function setActiveSession(session, source) {
     if (monthPicker && /^\d{4}-\d{2}-\d{2}$/.test(session?.date || '')) {
       monthPicker.value = session.date.slice(0, 7);
     }
+    const asOf = $('#cumulativeAsOf');
+    if (asOf) asOf.value = defaultCumulativeDate();
     resetCumulativeSelection();
     handleClearParser();
     state.insightRatings = {};
@@ -1511,6 +1518,8 @@ async function loadSessionList() {
 async function handleSwitchSession() {
   const sessionId = sessionSelect.value;
   if (!sessionId) return;
+  state.sessionLoading = true;
+  invalidateCumulativeReport();
   showToast(`Loading RFQ ${RFQDates.sessionId(sessionId)}...`, 'info');
   try {
     const res = await rfqFetch('/api/sessions/load', {
@@ -1549,6 +1558,9 @@ async function handleSwitchSession() {
     }
   } catch (err) {
     showToast('Failed to switch RFQ date: ' + err.message, 'error');
+  } finally {
+    state.sessionLoading = false;
+    syncMasterExcelExport();
   }
 }
 
@@ -1585,6 +1597,8 @@ async function loadSupportedCPs() {
 }
 
 async function loadSessionData() {
+  state.sessionLoading = true;
+  invalidateCumulativeReport();
   updateMasterSyncBadge(null);
   state.analyticsData = null;
   try {
@@ -1609,6 +1623,9 @@ async function loadSessionData() {
   } catch (e) {
     console.error('Failed to load session:', e);
     showToast('Failed to load RFQ: ' + (e.message || e), 'error');
+  } finally {
+    state.sessionLoading = false;
+    syncMasterExcelExport();
   }
 }
 
@@ -4639,14 +4656,14 @@ window.addEventListener('rfq-analysis-beforechange', event => {
 });
 window.addEventListener('rfq-analysis-change', () => {
   state.lastSummaryData = null;
-  state.lastMonthlyData = null;
+  invalidateCumulativeReport();
   state.analyticsData = null;
   loadSummaryMatrix();
   if ($('#analyticsTab')?.classList.contains('active')) renderAnalyticsDashboard();
 });
 window.addEventListener('rfq:session-updated', () => {
   state.lastSummaryData = null;
-  state.lastMonthlyData = null;
+  invalidateCumulativeReport();
   state.analyticsData = null;
   if ($('#summaryTab')?.classList.contains('active')) loadSummaryMatrix();
   if ($('#analyticsTab')?.classList.contains('active')) renderAnalyticsDashboard();
@@ -5273,8 +5290,14 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
 // ================================================================
 // Monthly Cumulative Analytics View Switcher & Loader
 // ================================================================
+function defaultCumulativeDate() {
+  if (state.session.date) return state.session.date.slice(0, 10);
+  const today = new Date();
+  return `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+}
+
 function defaultCumulativeMonth() {
-  return (state.session.date || new Date().toISOString()).slice(0, 7);
+  return defaultCumulativeDate().slice(0, 7);
 }
 
 function resetCumulativeSelection() {
@@ -5284,7 +5307,14 @@ function resetCumulativeSelection() {
 
 function syncCumulativeScopeControls() {
   const scope = $('#cumulativeScope')?.value || 'monthly';
+  const throughDate = scope === 'mtd' || scope === 'ytd';
+  const asOf = $('#cumulativeAsOf');
+  if (asOf && !asOf.value && !asOf.dataset.initialized) {
+    asOf.value = defaultCumulativeDate();
+    asOf.dataset.initialized = 'true';
+  }
   const monthPicker = $('#monthlyMonthPicker');
+  if (throughDate && asOf?.value && monthPicker) monthPicker.value = asOf.value.slice(0, 7);
   const monthStr = monthPicker?.value || defaultCumulativeMonth();
   if (monthPicker && !monthPicker.value) monthPicker.value = monthStr;
 
@@ -5292,15 +5322,19 @@ function syncCumulativeScopeControls() {
   const customRange = $('#cumulativeCustomRange');
   const monthLabel = $('#cumulativeMonthLabel');
   const help = $('#monthlyScopeHelp');
-  if (monthControl) monthControl.style.display = scope === 'custom' ? 'none' : '';
+  if (monthControl) monthControl.style.display = scope === 'monthly' ? '' : 'none';
+  const asOfControl = $('#cumulativeAsOfControl');
+  if (asOfControl) asOfControl.style.display = throughDate ? '' : 'none';
   if (customRange) customRange.style.display = scope === 'custom' ? 'flex' : 'none';
-  if (monthLabel) monthLabel.textContent = scope === 'ytd' ? 'Through month' : 'Month';
+  if (monthLabel) monthLabel.textContent = 'Month';
 
   if (help) {
     help.textContent = scope === 'monthly'
       ? 'Select one or more RFQ dates within the selected month.'
-      : scope === 'ytd'
-        ? 'Compare RFQ dates from January through the selected month.'
+      : scope === 'mtd'
+        ? 'Compare RFQ dates from the start of the month through the As of date.'
+        : scope === 'ytd'
+        ? 'Compare RFQ dates from January 1 through the As of date.'
         : 'Compare RFQ dates within an inclusive custom date range.';
   }
 
@@ -5319,16 +5353,69 @@ function syncCumulativeScopeControls() {
 
 function cumulativeRequestState() {
   const scope = $('#cumulativeScope')?.value || 'monthly';
-  const monthStr = $('#monthlyMonthPicker')?.value || defaultCumulativeMonth();
+  const throughDate = scope === 'mtd' || scope === 'ytd';
+  const asOf = $('#cumulativeAsOf')?.value || '';
+  const monthStr = throughDate ? asOf.slice(0, 7) : ($('#monthlyMonthPicker')?.value || defaultCumulativeMonth());
   const dateFrom = $('#cumulativeDateFrom')?.value || '';
-  const dateTo = $('#cumulativeDateTo')?.value || '';
+  const dateTo = throughDate ? asOf : ($('#cumulativeDateTo')?.value || '');
   return {
     scope,
     monthStr,
     dateFrom,
     dateTo,
-    key: `${state.session?.structure_schema_version === 2 ? 'flexible' : 'standard'}|${scope}|${monthStr}|${scope === 'custom' ? dateFrom : ''}|${scope === 'custom' ? dateTo : ''}`,
+    key: `${state.session?.structure_schema_version === 2 ? 'flexible' : 'standard'}|${scope}|${monthStr}|${scope === 'custom' ? dateFrom : ''}|${scope === 'monthly' ? '' : dateTo}`,
   };
+}
+
+function cumulativeFingerprint() {
+  return JSON.stringify({
+    request: cumulativeRequestState().key,
+    session: state.session.session_id,
+    date: state.session.date,
+    revision: revisionTokens,
+    cpScope: window.RFQAnalysisScope?.url('/api/monthly-summary') || '/api/monthly-summary',
+    cpRevision: window.RFQAnalysisScope?.revision(),
+    selectionKey: state.cumulativeSelectionKey,
+    sessions: [...state.monthlySelectedSessionIds].sort(),
+    structure: state.session?.structure_schema_version === 2 ? ($('#flexCumulativeStructurePicker')?.value || '') : '',
+  });
+}
+
+function invalidateCumulativeReport() {
+  monthlyRequestSequence++;
+  state.lastMonthlyData = null;
+  state.lastMonthlyFingerprint = '';
+  state.monthlyLoading = false;
+  $('#monthlyCumulativeViewContainer')?.classList.remove('analysis-pending');
+  syncMasterExcelExport();
+}
+
+function cumulativeExportProblem() {
+  if (state.sessionLoading || state.monthlyLoading || $('#monthlyCumulativeViewContainer')?.classList.contains('analysis-pending')) {
+    return 'Wait for the selected analysis to finish loading.';
+  }
+  if ($('#monthlyCumulativeViewContainer')?.classList.contains('analysis-error')) {
+    return 'Refresh cumulative analysis before exporting.';
+  }
+  if (!state.monthlySelectedSessionIds.size) return 'Select at least one RFQ for cumulative analysis.';
+  if (!state.lastMonthlyData?.report_id || !state.lastMonthlyFingerprint || state.lastMonthlyFingerprint !== cumulativeFingerprint()) {
+    return 'Refresh cumulative analysis to export the current selection.';
+  }
+  return '';
+}
+
+function syncMasterExcelExport() {
+  const button = $('#exportMonthlyExcelBtn');
+  if (!button) return;
+  const cumulative = $('#btnViewMonthlyCumulative')?.classList.contains('active');
+  const problem = cumulative ? cumulativeExportProblem() : (state.sessionLoading || !state.session.session_id ? 'Load a saved RFQ before exporting.' : '');
+  button.disabled = state.masterExportPending || Boolean(problem);
+  button.title = state.masterExportPending ? 'Preparing workbook…' : (problem || (cumulative ? 'Export the displayed report with its RFQ, date, CP and structure filters.' : 'Export this RFQ workbook.'));
+}
+
+function cumulativeAvailableSessions(data) {
+  const flexible = state.session?.structure_schema_version === 2;
+  return (data.available_sessions || data.sessions || []).filter(session => Boolean(session.is_flexible || session.structure_schema_version === 2) === flexible);
 }
 
 function updateSummaryMethodNote(flexible = state.session?.structure_schema_version === 2) {
@@ -5356,6 +5443,7 @@ function initViewModeSwitcher() {
       if (singleContainer) singleContainer.style.display = 'block';
       if (monthlyContainer) monthlyContainer.style.display = 'none';
       updateSummaryMethodNote();
+      syncMasterExcelExport();
     };
 
     btnMonthly.onclick = () => {
@@ -5395,12 +5483,15 @@ function initViewModeSwitcher() {
     syncCumulativeScopeControls();
     loadMonthlyCumulativeSummary();
   });
-  ['#cumulativeDateFrom', '#cumulativeDateTo'].forEach(selector => {
+  ['#cumulativeAsOf', '#cumulativeDateFrom', '#cumulativeDateTo'].forEach(selector => {
     $(selector)?.addEventListener('change', () => {
       state.hiddenMonthlyRows.clear();
       resetCumulativeSelection();
       loadMonthlyCumulativeSummary();
     });
+  });
+  ['#cumulativeScope', '#monthlyMonthPicker', '#cumulativeAsOf', '#cumulativeDateFrom', '#cumulativeDateTo'].forEach(selector => {
+    $(selector)?.addEventListener('input', invalidateCumulativeReport);
   });
   $('#monthlySelectAllBtn')?.addEventListener('click', () => {
     state.monthlySelectedSessionIds = new Set(
@@ -5411,23 +5502,31 @@ function initViewModeSwitcher() {
 }
 
 async function loadMonthlyCumulativeSummary() {
-  const sequence = ++monthlyRequestSequence;
-  const scopeVersion = window.RFQAnalysisScope?.revision();
-  const sessionId = state.session.session_id;
-  const isCurrent = () => sequence === monthlyRequestSequence && scopeVersion === window.RFQAnalysisScope?.revision() && sessionId === state.session.session_id;
+  invalidateCumulativeReport();
+  const sequence = monthlyRequestSequence;
   const container = $('#monthlyCumulativeViewContainer');
-  container?.classList.add('analysis-pending');
   container?.classList.remove('analysis-error');
   syncCumulativeScopeControls();
   const request = cumulativeRequestState();
   updateSummaryMethodNote();
-  state.lastMonthlyData = null;
+
+  let problem = '';
+  if ((request.scope === 'mtd' || request.scope === 'ytd') && !request.dateTo) problem = 'Choose an As of date for cumulative analysis.';
+  if (request.scope === 'custom' && (!request.dateFrom || !request.dateTo || request.dateFrom > request.dateTo)) problem = 'Choose an inclusive date range with From on or before To.';
+  if (state.cumulativeSelectionKey === request.key && !state.monthlySelectedSessionIds.size) problem = 'Select at least one RFQ for cumulative analysis.';
+  if (problem) {
+    const status = $('#monthlyRankingStatus');
+    if (status) { status.textContent = problem; status.style.display = ''; }
+    showToast(problem, 'info');
+    return;
+  }
 
   const params = new URLSearchParams({ scope: request.scope, month: request.monthStr });
   if (request.scope === 'custom') {
     params.set('date_from', request.dateFrom);
     params.set('date_to', request.dateTo);
   }
+  if (request.scope === 'mtd' || request.scope === 'ytd') params.set('date_to', request.dateTo);
   params.set('include_synthetic', 'true');
   const flexible = state.session?.structure_schema_version === 2;
   params.set('analysis_mode', flexible ? 'flexible' : 'standard');
@@ -5439,6 +5538,11 @@ async function loadMonthlyCumulativeSummary() {
   if (state.cumulativeSelectionKey === request.key && state.monthlySelectedSessionIds.size > 0) {
     params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
   }
+  let fingerprint = cumulativeFingerprint();
+  const isCurrent = () => sequence === monthlyRequestSequence && fingerprint === cumulativeFingerprint();
+  state.monthlyLoading = true;
+  container?.classList.add('analysis-pending');
+  syncMasterExcelExport();
   try {
     const path = `/api/monthly-summary?${params.toString()}`;
     const res = await rfqFetch(window.RFQAnalysisScope?.url(path) || path);
@@ -5447,22 +5551,38 @@ async function loadMonthlyCumulativeSummary() {
     if (!res.ok || data.error) {
       throw new Error(data.error || `Monthly summary failed (${res.status})`);
     }
-    state.monthlyAvailableSessions = data.available_sessions || data.sessions || [];
+    state.monthlyAvailableSessions = cumulativeAvailableSessions(data);
     if (state.cumulativeSelectionKey !== request.key) {
       state.cumulativeSelectionKey = request.key;
       state.monthlySelectedSessionIds = new Set(
-        state.monthlyAvailableSessions.map(session => session.session_id)
+        data.selected_session_ids || state.monthlyAvailableSessions.map(session => session.session_id)
       );
     }
+    fingerprint = cumulativeFingerprint();
     window.RFQAnalysisScope?.learn(data.analysis_scope, 'monthly');
     renderMonthlyCumulativeDashboard(data);
+    if (state.monthlySelectedSessionIds.size && data.analysis_scope?.visible_cps?.length !== 0) {
+      state.lastMonthlyData = data;
+      state.lastMonthlyFingerprint = cumulativeFingerprint();
+    } else {
+      const status = $('#monthlyRankingStatus');
+      if (status) {
+        status.textContent = state.monthlySelectedSessionIds.size ? 'No counterparties selected. Show a CP to see rankings and export.' : 'No RFQs in this scope. Choose another period.';
+        status.style.display = '';
+      }
+    }
   } catch (e) {
     if (!isCurrent()) return;
     state.lastMonthlyData = null;
+    state.lastMonthlyFingerprint = '';
     container?.classList.add('analysis-error');
     showToast('Failed to load monthly summary: ' + e.message, 'error');
   } finally {
-    if (isCurrent()) container?.classList.remove('analysis-pending');
+    if (sequence === monthlyRequestSequence) {
+      state.monthlyLoading = false;
+      container?.classList.remove('analysis-pending');
+      syncMasterExcelExport();
+    }
   }
 }
 
@@ -5471,7 +5591,7 @@ function renderMonthlySessionFilters(data) {
   if (!container) return;
   const focusedId = container.contains(document.activeElement) ? document.activeElement.dataset?.sessionId : '';
   const scrollTop = container.scrollTop;
-  const rawSessions = data.available_sessions || data.sessions || [];
+  const rawSessions = cumulativeAvailableSessions(data);
   const sessions = (typeof window !== 'undefined' && window.RFQSessionDropdown && window.RFQSessionDropdown.withDisplaySequences)
     ? window.RFQSessionDropdown.withDisplaySequences(rawSessions)
     : rawSessions;
@@ -5498,10 +5618,6 @@ function renderMonthlySessionFilters(data) {
     input.addEventListener('change', () => {
       if (input.checked) {
         state.monthlySelectedSessionIds.add(session.session_id);
-      } else if (state.monthlySelectedSessionIds.size === 1) {
-        input.checked = true;
-        showToast('Select at least one RFQ date for cumulative analysis', 'info');
-        return;
       } else {
         state.monthlySelectedSessionIds.delete(session.session_id);
       }
@@ -6024,7 +6140,6 @@ function renderDimensionMatrixTable(data) {
 }
 
 function renderMonthlyCumulativeDashboard(data) {
-  state.lastMonthlyData = data;
   const monthStr = data.month || '2026-08';
   let periodFormatted = data.period_label || monthStr;
   if (!data.period_label) {
@@ -6039,10 +6154,6 @@ function renderMonthlyCumulativeDashboard(data) {
   const mTitle = $('#monthlyTableTitle');
   if (mLabel) mLabel.textContent = periodFormatted;
   if (mTitle) mTitle.textContent = periodFormatted;
-  const scopeControl = $('#cumulativeScope');
-  if (scopeControl && data.scope) scopeControl.value = data.scope;
-  const picker = $('#monthlyMonthPicker');
-  if (picker && picker.value !== monthStr) picker.value = monthStr;
   syncCumulativeScopeControls();
   syncAllSortGroupButtons();
   renderMonthlySessionFilters(data);
@@ -6123,6 +6234,7 @@ function renderFlexCumulativeStructurePicker(data) {
     picker = document.createElement('select');
     picker.id = 'flexCumulativeStructurePicker';
     picker.style.cssText = 'font-size:12px;padding:6px 10px;border-radius:6px;background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border-subtle);width:340px;max-width:100%;min-width:0;text-overflow:ellipsis;';
+    picker.addEventListener('input', invalidateCumulativeReport);
     picker.addEventListener('change', () => loadMonthlyCumulativeSummary());
     container.appendChild(picker);
   }
@@ -6151,40 +6263,48 @@ function renderFlexCumulativeStructurePicker(data) {
 // Export Handlers (Excel)
 // ================================================================
 async function handleExportMasterExcel() {
-  const isFlexible = state.session?.structure_schema_version === 2;
+  if (state.masterExportPending) return;
+  const cumulative = Boolean($('#btnViewMonthlyCumulative')?.classList.contains('active'));
+  const sessionId = state.session?.session_id;
+  const sequence = monthlyRequestSequence;
+  const fingerprint = cumulative ? cumulativeFingerprint() : '';
+  const reportId = state.lastMonthlyData?.report_id;
   let downloadUrl;
   let fallbackFilename;
-  if (isFlexible) {
-    const sessionId = state.session?.session_id;
-    if (!sessionId) {
+  if (cumulative) {
+    const problem = cumulativeExportProblem();
+    if (problem) {
+      syncMasterExcelExport();
+      showToast(problem, 'info');
+      return;
+    }
+    downloadUrl = `/api/export-cumulative-excel?report_id=${encodeURIComponent(reportId)}`;
+    fallbackFilename = `RFQ_Master_${cumulativeRequestState().monthStr}.xlsx`;
+  } else {
+    if (state.sessionLoading || !sessionId) {
       showToast('Save this RFQ before exporting its workbook.', 'error');
       return;
     }
     downloadUrl = `/api/export-excel?session_id=${encodeURIComponent(sessionId)}`;
     fallbackFilename = `RFQ_${sessionId}.xlsx`;
-  } else {
-    const request = cumulativeRequestState();
-    if (request.scope !== 'monthly') {
-      showToast('Master workbook export remains monthly. Switch the cumulative scope to Monthly before exporting.', 'info');
-      return;
-    }
-    const monthStr = request.monthStr;
-    const params = new URLSearchParams({ month: monthStr, _t: Date.now().toString() });
-    if (state.cumulativeSelectionKey === request.key && state.monthlySelectedSessionIds.size > 0) {
-      params.set('session_ids', [...state.monthlySelectedSessionIds].join(','));
-    }
-    params.set('include_synthetic', 'true');
-    downloadUrl = `/api/export-monthly-excel?${params.toString()}`;
-    fallbackFilename = `RFQ_Master_${monthStr}.xlsx`;
   }
+  const isCurrent = () => sessionId === state.session?.session_id && !state.sessionLoading
+    && cumulative === Boolean($('#btnViewMonthlyCumulative')?.classList.contains('active'))
+    && (!cumulative || (sequence === monthlyRequestSequence && reportId === state.lastMonthlyData?.report_id
+      && fingerprint === cumulativeFingerprint() && !cumulativeExportProblem()));
+  state.masterExportPending = true;
+  syncMasterExcelExport();
   try {
-    const response = await window.fetch(downloadUrl);
+    // rfqFetch leaves binary GET responses untouched; mutation JSON handling does not apply.
+    const response = await rfqFetch(downloadUrl, { cache: 'no-store' });
     if (!response.ok) {
       const error = await response.json().catch(() => ({}));
-      throw new Error(error.error || `Export failed (HTTP ${response.status})`);
+      throw new Error(error.detail || error.error || `Export failed (HTTP ${response.status})`);
     }
+    if (!isCurrent()) throw new Error('Selection changed. Refresh the analysis and export again.');
     const blob = await response.blob();
     if (!blob.size) throw new Error('Export returned an empty workbook');
+    if (!isCurrent()) throw new Error('Selection changed. Refresh the analysis and export again.');
     const disposition = response.headers.get('Content-Disposition') || '';
     const filename = /filename="?([^";]+\.xlsx)"?/i.exec(disposition)?.[1]
       || fallbackFilename;
@@ -6196,12 +6316,12 @@ async function handleExportMasterExcel() {
     link.click();
     link.remove();
     setTimeout(() => URL.revokeObjectURL(href), 1000);
-    const excluded = Number(response.headers.get('X-RFQ-Excluded-Flexible-Sessions') || 0);
-    showToast(excluded > 0
-      ? `Master Excel download started. ${excluded} flexible RFQ${excluded === 1 ? '' : 's'} excluded; export each individually.`
-      : 'Master Excel Workbook download started.', 'success');
+    showToast('Master Excel Workbook download started.', 'success');
   } catch (error) {
     showToast(`Master Excel export failed: ${error.message}`, 'error');
+  } finally {
+    state.masterExportPending = false;
+    syncMasterExcelExport();
   }
 }
 

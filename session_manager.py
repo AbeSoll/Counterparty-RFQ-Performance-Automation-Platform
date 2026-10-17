@@ -223,8 +223,8 @@ class SessionManager:
         reconcile_source: str = "",
     ) -> Dict[str, Any]:
         scope = str(scope or "monthly").strip().lower()
-        if scope not in {"monthly", "ytd", "custom"}:
-            raise ValueError("scope must be monthly, ytd, or custom")
+        if scope not in {"monthly", "mtd", "ytd", "custom"}:
+            raise ValueError("scope must be monthly, mtd, ytd, or custom")
 
         anchor_month = str(month_str or "").strip().replace("_", "-")
         if not re.fullmatch(r"\d{4}-\d{2}", anchor_month):
@@ -239,10 +239,20 @@ class SessionManager:
             range_from = f"{anchor_month}-01"
             range_to = f"{anchor_month}-{last_day:02d}"
             period_label = anchor.strftime("%b %Y")
-        elif scope == "ytd":
-            range_from = f"{anchor.year}-01-01"
-            range_to = f"{anchor_month}-{last_day:02d}"
-            period_label = f"{anchor.year} YTD through {anchor.strftime('%b')}"
+        elif scope in {"mtd", "ytd"}:
+            # Existing callers without a cutoff retain their through-month YTD
+            # contract. The UI supplies an explicit MYT business-date cutoff.
+            if scope == 'mtd' and not str(date_to or '').strip():
+                raise ValueError('MTD scope requires an explicit date_to cutoff')
+            range_to = str(date_to or f"{anchor_month}-{last_day:02d}").strip()
+            try:
+                cutoff = datetime.strptime(range_to, "%Y-%m-%d")
+            except ValueError as exc:
+                raise ValueError("date_to must be a valid YYYY-MM-DD cutoff") from exc
+            if cutoff.strftime('%Y-%m') != anchor_month or cutoff.strftime('%Y-%m-%d') != range_to:
+                raise ValueError("date_to must be within the selected month")
+            range_from = f"{anchor_month}-01" if scope == 'mtd' else f"{anchor.year}-01-01"
+            period_label = f"{scope.upper()} through {cutoff.strftime('%d %b %Y')}"
         else:
             range_from = str(date_from or "").strip()
             range_to = str(date_to or "").strip()
@@ -260,6 +270,8 @@ class SessionManager:
 
         all_in_range = self.repository.list_range(range_from, range_to)
         selected = list(selected_session_ids or [])
+        if selected_session_ids is not None and (not selected or len(selected) != len(set(selected))):
+            raise ValueError('Select at least one RFQ, without duplicates')
         if analysis_mode not in (None, "standard", "flexible"):
             raise ValueError('analysis_mode must be standard or flexible')
 

@@ -46,7 +46,7 @@ PACKAGES = {
         'domain/__init__', 'domain/benchmark', 'domain/counterparties',
         'domain/monthly_strip', 'domain/ports', 'domain/rules',
         'domain/structure_snapshot', 'domain/structures', 'domain/time',
-        'infrastructure/local_capture', 'infrastructure/manual_import_separation',
+        'infrastructure/cumulative_excel', 'infrastructure/local_capture', 'infrastructure/manual_import_separation',
         'infrastructure/manual_price_import', 'infrastructure/manual_workbook_sync',
         'infrastructure/schema', 'infrastructure/structure_storage',
     ),

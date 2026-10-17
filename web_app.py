@@ -91,7 +91,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.10.17.2"
+DEPLOYMENT_VERSION = "2026.10.17.3"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -154,6 +154,7 @@ def is_mutating_api(path: str) -> bool:
         "/api/export",
         "/api/export-excel",
         "/api/export-monthly-excel",
+        "/api/export-cumulative-excel",
         "/api/generate-commentary",
     }
     return path.startswith("/api/") and path not in read_only_post_paths
@@ -1014,6 +1015,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if path == "/api/export-monthly-excel":
             return self._handle_export_monthly_excel()
 
+        if path == "/api/export-cumulative-excel":
+            return self._handle_export_cumulative_excel()
+
         if path == "/api/bbg-status":
             return self._json_response({"error": "Desktop API workflow has been retired. Use manual benchmark entry or screen automation.", "code": "desktop_api_retired"}, 410)
 
@@ -1126,6 +1130,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/export-monthly-excel":
             return self._handle_export_monthly_excel()
+
+        if path == "/api/export-cumulative-excel":
+            return self._handle_export_cumulative_excel()
 
         if path == "/api/sync-master-excel":
             return self._handle_sync_master_excel()
@@ -2363,7 +2370,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def _handle_get_monthly_summary(self):
         """GET cumulative analytics for monthly, YTD, or custom date scopes."""
         try:
-            query = parse_qs(urlparse(self.path).query)
+            query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
             from rfq_platform.application.analysis_scope import excluded_from_query
             month_str = query.get("month", [""])[0]
             if not month_str:
@@ -2388,7 +2395,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 month_str=month_str,
                 date_from=date_from,
                 date_to=date_to,
-                selected_session_ids=selected_ids or None,
+                selected_session_ids=selected_ids if ('session_id' in query or 'session_ids' in query) else None,
                 include_synthetic=include_synthetic,
                 excluded_cps=excluded_from_query(query),
                 structure_key=structure_key,
@@ -2548,6 +2555,34 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.wfile.write(data)
         except Exception as exc:
             return self._json_response({"error": str(exc)}, status=500)
+
+    def _handle_export_cumulative_excel(self):
+        """Download precisely the saved report displayed by cumulative analytics."""
+        try:
+            from rfq_platform.infrastructure.cumulative_excel import export_cumulative_report
+            query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            body = self._read_body() if self.command == 'POST' else {}
+            values = query.get('report_id', [body.get('report_id', '')])
+            if len(values) != 1 or set(query) - {'report_id', '_t'} or set(body) - {'report_id'}:
+                raise ValueError('Export a displayed report ID without additional filters')
+            out_path = export_cumulative_report(session_manager.repository, values[0])
+            data = out_path.read_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            self.send_header('Content-Disposition', f'attachment; filename="{out_path.name}"')
+            self.send_header('Content-Length', str(len(data)))
+            self.send_header('Cache-Control', 'no-store')
+            if ALLOWED_ORIGIN:
+                self.send_header('Access-Control-Allow-Origin', ALLOWED_ORIGIN)
+            self.send_header('Access-Control-Expose-Headers', 'Content-Disposition, Content-Type, Content-Length')
+            self.end_headers()
+            self.wfile.write(data)
+        except LookupError as exc:
+            return self._json_response({'error': str(exc)}, status=404)
+        except ValueError as exc:
+            return self._json_response({'error': str(exc)}, status=400)
+        except Exception:
+            return self._json_response({'error': 'Cumulative export failed; refresh the summary and try again'}, status=500)
 
     def _handle_export_monthly_excel(self):
         """GET/POST /api/export-monthly-excel — bundle all sessions in month into master Excel."""

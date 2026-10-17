@@ -282,6 +282,28 @@ class RevisionRepositoryMixin:
             row = db.execute('SELECT * FROM rfq_sessions WHERE session_id=? AND deleted_at IS NULL',(session_id,)).fetchone()
             return revision_payload(db,row, allow_flexible=self.enable_flexible_structures)
 
+    def load_report_snapshot(self, report_id):
+        """Read a displayed report and its exact input revisions in one transaction."""
+        with self._connection() as db:
+            db.execute('BEGIN')
+            row = db.execute('SELECT * FROM report_manifests WHERE report_id=?', (report_id,)).fetchone()
+            if row is None:
+                return None
+            selection = json.loads(row['revision_selection_json'])
+            payloads = {}
+            for sid, revision in selection.items():
+                saved = db.execute('SELECT snapshot_json FROM rfq_revisions WHERE session_id=? AND revision_id=?',
+                                   (sid, revision)).fetchone()
+                if saved is None:
+                    raise ValueError('A report input revision is unavailable; refresh the summary')
+                payload = json.loads(saved['snapshot_json'])
+                _check_snapshot(payload, self.enable_flexible_structures)
+                payload['session']['counterparty_snapshot'] = frozen_directory(db, payload['session'])
+                payloads[sid] = payload
+            return {'report_id': row['report_id'], 'revision_selection': selection,
+                    'scope': json.loads(row['scope_json']),
+                    'metrics': json.loads(row['result_snapshot_json']), 'sessions': payloads}
+
     def load_structure_snapshot(self, session_id, revision_id=None):
         """Explicit versioned read API; the existing legacy load shape is unchanged."""
         with self._connection() as db:

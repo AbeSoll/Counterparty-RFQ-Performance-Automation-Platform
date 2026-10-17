@@ -29,11 +29,12 @@ class Node {
 const list=new Node(), summary=new Node(),doc={activeElement:null,createElement:()=>new Node()};
 let refreshed=0;
 const ctx={document:doc,window:{},RFQDates:require('./web/date_format.js'),sessionPickerData:[],
-state:{monthlySelectedSessionIds:new Set(['20301001-01','20301001-02'])},
-$: id=>id==='#monthlySessionFilters'?list:summary,
+state:{session:{structure_schema_version:1},monthlySelectedSessionIds:new Set(['20301001-01','20301001-02'])},
+$: id=>id==='#monthlySessionFilters'?list:id==='#monthlySessionSelectionLabel'?summary:null,
 loadMonthlyCumulativeSummary:()=>refreshed++,showToast:()=>{}};
 vm.createContext(ctx);
 vm.runInContext(app.slice(app.indexOf('function formatDateDDMMYYYY('),app.indexOf('function classificationMeta(')),ctx);
+vm.runInContext(app.slice(app.indexOf('function cumulativeAvailableSessions('),app.indexOf('function updateSummaryMethodNote(')),ctx);
 vm.runInContext(app.slice(app.indexOf('function renderMonthlySessionFilters('),app.indexOf('function getSortedMonthlyRankings(')),ctx);
 const data={available_sessions:[{session_id:'20301001-01',date:'2030-10-01',exercise_sequence:1,rfq_t:'2030-10-02T01:00:00+08:00'},
 {session_id:'20301001-02',date:'2030-10-01',exercise_sequence:2,rfq_t:'2030-10-02T02:00:00+08:00'}]};
@@ -48,6 +49,33 @@ checkbox.focus();list.scrollTop=64;
 ctx.renderMonthlySessionFilters(data);
 assert.equal(doc.activeElement.dataset.sessionId,'20301001-01');
 assert.equal(list.scrollTop,64);
+assert.equal(list.children[0].children[0].checked,false);
+assert.equal(list.children[1].children[0].checked,true);
+
+// Mixed synthetic responses must only expose RFQs matching the active ATM/Flex mode.
+const mixedSessions=[...data.available_sessions,
+ {session_id:'flex-flag',date:'2030-10-01',is_flexible:true},
+ {session_id:'flex-schema',date:'2030-10-01',structure_schema_version:2}];
+for(const field of ['available_sessions','sessions']) {
+ for(const [schema,expectedIds] of [[1,['20301001-01','20301001-02']],[2,['flex-flag','flex-schema']]]) {
+  ctx.state.session={structure_schema_version:schema};
+  ctx.state.monthlySelectedSessionIds=new Set(mixedSessions.map(s=>s.session_id));
+  doc.activeElement=null;
+  const response={[field]:mixedSessions};
+  ctx.renderMonthlySessionFilters(response);
+  assert.deepEqual(list.children.map(row=>row.children[0].dataset.sessionId),expectedIds);
+  assert.equal(summary.textContent,'All 2 RFQs');
+  const first=list.children[0].children[0],before=refreshed;
+  first.checked=false;first.handlers.change();
+  assert.equal(refreshed,before+1);assert.equal(summary.textContent,'1 of 2 RFQs');
+  first.focus();list.scrollTop=64;
+  ctx.renderMonthlySessionFilters(response);
+  assert.equal(doc.activeElement.dataset.sessionId,expectedIds[0]);
+  assert.equal(list.children[0].children[0].checked,false);
+  assert.equal(list.children[1].children[0].checked,true);
+  assert.equal(list.scrollTop,64);
+ }
+}
 '''
         result=subprocess.run(['node','-e',script],cwd=ROOT,capture_output=True,text=True)
         self.assertEqual(result.returncode,0,result.stdout+result.stderr)

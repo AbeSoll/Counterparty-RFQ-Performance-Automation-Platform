@@ -77,10 +77,14 @@ const source = fs.readFileSync(root + '/web/app.js', 'utf8');
 const start = source.indexOf('async function handleExportMasterExcel()');
 const end = source.indexOf('// Utility Helpers', start);
 const code = source.slice(start, end);
-let clicked = false, revoked = false, download = '', toasts = [], fetchedUrl = '';
+let clicked = false, revoked = false, download = '', toasts = [], fetchedUrl = '', cumulative = true;
 const context = {
   cumulativeRequestState: () => ({scope:'monthly', monthStr:'2026-09', key:'test'}),
-  state: {cumulativeSelectionKey:'test', monthlySelectedSessionIds:new Set()},
+  cumulativeFingerprint: () => 'test', cumulativeExportProblem: () => '', syncMasterExcelExport(){},
+  monthlyRequestSequence: 1,
+  $: () => ({classList:{contains:()=>cumulative}}),
+  state: {session:{session_id:'synthetic'}, lastMonthlyData:{report_id:'a'.repeat(32)},
+    cumulativeSelectionKey:'test', monthlySelectedSessionIds:new Set(['synthetic'])},
   URLSearchParams, Date, Blob,
   URL: {createObjectURL: () => 'blob:test', revokeObjectURL: () => {revoked = true;}},
   document: {createElement: () => ({click(){clicked = true; download = this.download;}, remove(){}}),
@@ -90,14 +94,16 @@ const context = {
   showToast: (message, kind) => toasts.push(kind),
   setTimeout: fn => fn()
 };
+context.rfqFetch = (...args) => context.window.fetch(...args);
 (async () => {
   await vm.runInNewContext(code + '\nhandleExportMasterExcel()', context);
   assert(clicked && revoked);
-  assert(fetchedUrl.startsWith('/api/export-monthly-excel?'));
+  assert.equal(fetchedUrl,'/api/export-cumulative-excel?report_id='+'a'.repeat(32));
   assert.equal(download, 'RFQ_2026-09.xlsx');
   assert.equal(toasts.at(-1), 'success');
   clicked = false; toasts = [];
   context.state.session = {structure_schema_version:2, session_id:'20260923-01'};
+  cumulative = false;
   context.cumulativeRequestState = () => {throw Error('Flexible export must not read monthly scope');};
   context.window.fetch = async (url) => {fetchedUrl = url; return {ok:true,
     headers:{get:()=> 'attachment; filename="Flexible_20260923.xlsx"'},

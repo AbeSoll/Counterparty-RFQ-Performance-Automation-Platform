@@ -275,6 +275,63 @@ def _metrics(sessions, include_synthetic, insight_scores):
                                          period_label=period), f"Flexible | {period} | Backend export snapshot"
 
 
+def _validated_report_metrics(sessions, report_metrics):
+    """Copy a trusted backend result and verify its exported selection boundary."""
+    if not isinstance(report_metrics, dict):
+        raise ReleaseWorkbookError("RELEASE report_metrics must be a backend result dictionary")
+    metrics = deepcopy(report_metrics)
+    if not sessions:
+        raise ReleaseWorkbookError("A RELEASE report requires at least one RFQ session")
+    identifiers, schemas, dates = set(), set(), []
+    for session, _ in sessions:
+        if not isinstance(session, Mapping):
+            raise ReleaseWorkbookError("RELEASE sessions must be mappings")
+        sid = session.get("session_id")
+        if not isinstance(sid, str) or not sid.strip() or sid in identifiers:
+            raise ReleaseWorkbookError("RELEASE RFQ identifiers must be present and unique")
+        _text(sid)
+        identifiers.add(sid)
+        schema = session.get("structure_schema_version", 1)
+        if isinstance(schema, bool) or schema not in (1, 2):
+            raise ReleaseWorkbookError("Unsupported RELEASE RFQ schema")
+        schemas.add(schema)
+        try:
+            day = date.fromisoformat(session["date"])
+            if day.isoformat() != session["date"]:
+                raise ValueError
+            dates.append(day)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ReleaseWorkbookError("RELEASE sessions require ISO exercise dates") from exc
+    if len(schemas) != 1:
+        raise ReleaseWorkbookError("RELEASE summary cannot mix Standard ATM and Flexible RFQs")
+    selected = metrics.get("selected_session_ids")
+    if (not isinstance(selected, (list, tuple))
+            or any(not isinstance(sid, str) or not sid.strip() for sid in selected)
+            or len(selected) != len(identifiers) or set(selected) != identifiers):
+        raise ReleaseWorkbookError("RELEASE report selection must match exported RFQ identifiers exactly")
+    if (isinstance(metrics.get("session_count"), bool)
+            or metrics.get("session_count") != len(identifiers)):
+        raise ReleaseWorkbookError("RELEASE report session count must match exported RFQs")
+    flexible = schemas == {2}
+    report_schema = metrics.get("structure_schema_version", 1)
+    if isinstance(report_schema, bool) or report_schema != (2 if flexible else 1):
+        raise ReleaseWorkbookError("RELEASE report schema must match exported RFQs")
+    period = metrics.get("period_label")
+    if not isinstance(period, str) or not period.strip():
+        raise ReleaseWorkbookError("RELEASE report requires a nonempty period_label")
+    try:
+        start, end = (date.fromisoformat(metrics[key]) for key in ("date_from", "date_to"))
+        if (start.isoformat() != metrics["date_from"] or end.isoformat() != metrics["date_to"]
+                or start > min(dates) or end < max(dates)):
+            raise ValueError
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ReleaseWorkbookError("RELEASE report requires consistent ISO date_from/date_to bounds") from exc
+    mode = "Flexible" if flexible else "Standard ATM"
+    label = f"{mode} | {period} | {start.isoformat()} to {end.isoformat()} | Backend export snapshot"
+    _text(label)
+    return metrics, label
+
+
 def _replace_data(source, data):
     if len(list(_SHEET_DATA.finditer(source))) != 1:
         raise ReleaseWorkbookError("Malformed RELEASE sheetData markup")
@@ -663,11 +720,13 @@ def _original_summary_xml(source, live, rows, metrics, label, strings):
 
 
 def attach_release_summary(output_path, sessions: list[tuple[dict, object]], *,
-                           include_synthetic=True, insight_scores=None):
+                           include_synthetic=True, insight_scores=None, report_metrics=None):
     """Atomically populate an already-generated, explicitly marked RELEASE output.
 
     Returns the supplied path unchanged in type. Invalid marked packages fail
     before replacement; the caller must pass the output, never a source template.
+    A supplied backend report is copied, scope-validated and used without
+    recalculation. Only this explicit path permits multi-month Standard ATM.
     """
     path = Path(output_path)
     temporary = None
@@ -724,9 +783,12 @@ def attach_release_summary(output_path, sessions: list[tuple[dict, object]], *,
                         raise ReleaseWorkbookError("RELEASE presentation requires rows 9:23")
                     _check_presentation_row(live_rows[number], number)
                 duration_style = _duration_style(live_rows, archive)
-            metric_sessions, metric_insights = (_original_metric_inputs(sessions, insight_scores) if original
-                                               else (sessions, insight_scores))
-            metrics, label = _metrics(metric_sessions, include_synthetic, metric_insights)
+            if report_metrics is None:
+                metric_sessions, metric_insights = (_original_metric_inputs(sessions, insight_scores) if original
+                                                   else (sessions, insight_scores))
+                metrics, label = _metrics(metric_sessions, include_synthetic, metric_insights)
+            else:
+                metrics, label = _validated_report_metrics(sessions, report_metrics)
             if original:
                 # Policy uses '-' for unavailable ranks/scores. V2's visible and
                 # hidden cells use true blanks and the unrounded weighted score.

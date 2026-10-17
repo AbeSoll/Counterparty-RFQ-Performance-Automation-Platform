@@ -36,14 +36,19 @@ assert.equal(rows[0].quote_basis,'MONTHLY_STRIP');assert.notEqual(rows[0].struct
         script = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const app=fs.readFileSync(process.argv[1],'utf8');
-const source=app.slice(app.indexOf('function renderFlexCumulativeStructurePicker('),app.indexOf('// Export Handlers (Excel)'));
-let picker, loads=0;
+const source=[
+  app.slice(app.indexOf('function invalidateCumulativeReport('),app.indexOf('function cumulativeExportProblem(')),
+  app.slice(app.indexOf('function renderFlexCumulativeStructurePicker('),app.indexOf('// Export Handlers (Excel)'))
+].join('\n');
+let picker, loads=0, exportSyncs=0;
 const element=tag=>({tag,style:{},children:[],value:'',
   set innerHTML(value){this.children=[];this.value='';},
   appendChild(child){this.children.push(child);if(child.id)picker=child;},
   addEventListener(event,fn){this[event]=fn;}});
 const container=element('div');
-const context={$:id=>id==='#flexCumulativeStructureFilter'?container:picker,
+const context={$:id=>id==='#flexCumulativeStructureFilter'?container:id==='#flexCumulativeStructurePicker'?picker:null,
+  monthlyRequestSequence:0,state:{lastMonthlyData:{report_id:'synthetic'},lastMonthlyFingerprint:'synthetic',monthlyLoading:true},
+  syncMasterExcelExport:()=>exportSyncs++,
   document:{createElement:element},loadMonthlyCumulativeSummary:()=>loads++};
 vm.runInNewContext(source,context);
 const choices=["Q1'27","1H'27","2H'27","Cal'27"].flatMap((period,i)=>
@@ -59,6 +64,12 @@ const original=picker; picker.value='2-1';
 context.renderFlexCumulativeStructurePicker({structure_choices:choices});
 assert.strictEqual(picker,original);
 assert(picker.children[2].children[1].selected);
+picker.input();
+assert.equal(context.monthlyRequestSequence,1);
+assert.strictEqual(context.state.lastMonthlyData,null);
+assert.equal(context.state.lastMonthlyFingerprint,'');
+assert.equal(context.state.monthlyLoading,false);
+assert.equal(exportSyncs,1);assert.equal(loads,0);
 picker.change(); assert.equal(loads,1);
 assert(picker.style.cssText.includes('max-width:100%'));
 context.renderFlexCumulativeStructurePicker({structure_choices:[]});
@@ -79,24 +90,28 @@ assert.equal(container.style.display,'none');
         script = r'''
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const app=fs.readFileSync(process.argv[1],'utf8');
-const source=app.slice(app.indexOf('function defaultCumulativeMonth('),app.indexOf('async function loadMonthlyCumulativeSummary('));
-const element=()=>({style:{display:''},value:'',classList:{values:new Set(),add(x){this.values.add(x)},remove(x){this.values.delete(x)},contains(x){return this.values.has(x)}},addEventListener(){}});
-const nodes=Object.fromEntries(['#btnViewSingleDate','#btnViewMonthlyCumulative','#singleDateViewContainer','#monthlyCumulativeViewContainer','#monthlyMonthPicker'].map(id=>[id,element()]));
+const source=app.slice(app.indexOf('function defaultCumulativeDate('),app.indexOf('async function loadMonthlyCumulativeSummary('));
+const element=()=>({style:{display:''},value:'',dataset:{},classList:{values:new Set(),add(x){this.values.add(x)},remove(x){this.values.delete(x)},contains(x){return this.values.has(x)}},addEventListener(){}});
+const nodes=Object.fromEntries(['#btnViewSingleDate','#btnViewMonthlyCumulative','#singleDateViewContainer','#monthlyCumulativeViewContainer','#monthlyMonthPicker','#cumulativeAsOf','#exportMonthlyExcelBtn'].map(id=>[id,element()]));
 let loads=0;
-const context={state:{session:{date:'2026-09-24'},monthlySelectedSessionIds:new Set(),hiddenMonthlyRows:new Set()},$:(id)=>nodes[id]||null,window:{},loadMonthlyCumulativeSummary:()=>loads++};
+const context={state:{session:{session_id:'synthetic',date:'2026-09-24'},monthlySelectedSessionIds:new Set(),hiddenMonthlyRows:new Set()},$:(id)=>nodes[id]||null,window:{},loadMonthlyCumulativeSummary:()=>loads++};
 vm.runInNewContext(source,context);
-context.syncCumulativeScopeControls=()=>{};
 context.initViewModeSwitcher();
 nodes['#btnViewMonthlyCumulative'].onclick();
 assert.equal(nodes['#singleDateViewContainer'].style.display,'none');
 assert.equal(nodes['#monthlyCumulativeViewContainer'].style.display,'block');
 assert.equal(nodes['#monthlyMonthPicker'].value,'2026-09');
+assert.equal(nodes['#cumulativeAsOf'].value,'2026-09-24');
+assert.equal(nodes['#cumulativeAsOf'].dataset.initialized,'true');
 assert(nodes['#btnViewMonthlyCumulative'].classList.contains('active'));
 assert.equal(loads,1);
+nodes['#exportMonthlyExcelBtn'].disabled=true;
 nodes['#btnViewSingleDate'].onclick();
 assert.equal(nodes['#singleDateViewContainer'].style.display,'block');
 assert.equal(nodes['#monthlyCumulativeViewContainer'].style.display,'none');
 assert(nodes['#btnViewSingleDate'].classList.contains('active'));
+assert.equal(nodes['#exportMonthlyExcelBtn'].disabled,false);
+assert.equal(nodes['#exportMonthlyExcelBtn'].title,'Export this RFQ workbook.');
 context.state.session={date:'2026-10-02',structure_schema_version:2};
 nodes['#monthlyMonthPicker'].value='';
 nodes['#btnViewMonthlyCumulative'].onclick();

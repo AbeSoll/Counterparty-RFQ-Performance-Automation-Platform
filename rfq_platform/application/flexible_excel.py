@@ -28,6 +28,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+from collections.abc import Mapping
 from copy import copy, deepcopy
 from datetime import datetime, time
 from decimal import Decimal
@@ -51,6 +52,7 @@ from rfq_platform.domain.rules import (
     canonical_cp_name,
 )
 from rfq_platform.domain.time import MYT, infer_response_datetime, request_datetime, quote_request_time
+from rfq_platform.domain.counterparties import session_directory
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -130,7 +132,10 @@ def populate_flexible_sheet(
     periods, structures = validate_request(raw_periods, raw_structures)
     period_map = {p.period_id: p for p in periods}
 
-    active_cps = list(counterparties or session_data.get("counterparties") or CANONICAL_15_CPS)
+    panel = counterparties if counterparties is not None else session_data.get("counterparties")
+    active_cps = list(CANONICAL_15_CPS if panel is None else panel)
+    if not active_cps and approved_cps:
+        raise ValueError('No RFQs/counterparties remain in the export selection.')
 
     # Normalize approved CPs mapping
     if isinstance(approved_cps, list):
@@ -263,8 +268,10 @@ def populate_flexible_sheet(
 
             row_request = request_datetime(dt_str, quote_request_time(q or {}, session_data))
             row_blast = row_request.replace(tzinfo=None) if row_request else blast_datetime
-            if q and q.get('review_status') in (None, 'approved') and q.get('quote_type') != 'Order':
-                raw_net = q.get("net_premium") or q.get("calculated_net") or q.get("effective_net")
+            from rfq_platform.application.flexible_comparison import _eligible_quote
+            if q and _eligible_quote(q):
+                raw_net = next((q.get(key) for key in ('net_premium', 'calculated_net', 'effective_net')
+                                if q.get(key) is not None), None)
                 if raw_net is not None:
                     try:
                         net_prem_val = float(Decimal(str(raw_net)))
@@ -302,6 +309,33 @@ def populate_flexible_sheet(
     if ws.max_row > last_row:
         ws.delete_rows(last_row + 1, ws.max_row - last_row)
 
+
+
+def _clone_flexible_sheet(wb, prototype_sheet, target_sheet):
+    ws_proto = wb[prototype_sheet]
+    ws = wb.copy_worksheet(ws_proto)
+    ws.title = target_sheet
+    # copy_worksheet omits these features. Preserve the clean prototype's
+    # native presentation without copying arbitrary historical objects.
+    if prototype_sheet == 'FlexiblePrototype':
+        ws.views = deepcopy(ws_proto.views)
+        ws.conditional_formatting = deepcopy(ws_proto.conditional_formatting)
+        ws.data_validations = deepcopy(ws_proto.data_validations)
+    return ws
+
+
+def _populate_flexible_export_sheet(wb, ws, session_data, approved_cps, counterparties):
+    populate_flexible_sheet(ws, session_data, approved_cps, counterparties=counterparties)
+    if 'RFQ_ORIGINAL_LAYOUT_V2' in wb.defined_names:
+        for row in ws.iter_rows(min_row=17):
+            for column in (11, 17, 18):
+                cell = row[column - 1]
+                if 'dd/' not in cell.number_format:
+                    cell.number_format = 'hh:mm:ss'
+            row[22].number_format = '[hh]:mm:ss'
+        for row in ws.iter_rows(min_row=6, max_row=6, min_col=4, max_col=18):
+            for cell in row:
+                cell.number_format = '[hh]:mm:ss'
 
 
 def export_flexible_session_to_excel(
@@ -343,29 +377,10 @@ def export_flexible_session_to_excel(
         # Clone from prototype sheet (prefer '23 Sep 26' if available)
         prototype_sheet = next((name for name in ('FlexiblePrototype', '23 Sep 26', 'TemplateByDay', 'TemplateByDaily')
                                 if name in wb.sheetnames), wb.sheetnames[-1])
-        ws_proto = wb[prototype_sheet]
-        ws = wb.copy_worksheet(ws_proto)
-        ws.title = target_sheet
-        # copy_worksheet intentionally omits these native presentation features.
-        # Keep them for the reviewed clean prototype, without changing legacy
-        # explicit-template behavior or copying arbitrary historical objects.
-        if prototype_sheet == 'FlexiblePrototype':
-            ws.views = deepcopy(ws_proto.views)
-            ws.conditional_formatting = deepcopy(ws_proto.conditional_formatting)
-            ws.data_validations = deepcopy(ws_proto.data_validations)
+        ws = _clone_flexible_sheet(wb, prototype_sheet, target_sheet)
 
     # Populate data & formulas
-    populate_flexible_sheet(ws, session_data, approved_cps, counterparties=counterparties)
-    if 'RFQ_ORIGINAL_LAYOUT_V2' in wb.defined_names:
-        for row in ws.iter_rows(min_row=17):
-            for column in (11, 17, 18):
-                cell = row[column - 1]
-                if 'dd/' not in cell.number_format:
-                    cell.number_format = 'hh:mm:ss'
-            row[22].number_format = '[hh]:mm:ss'
-        for row in ws.iter_rows(min_row=6, max_row=6, min_col=4, max_col=18):
-            for cell in row:
-                cell.number_format = '[hh]:mm:ss'
+    _populate_flexible_export_sheet(wb, ws, session_data, approved_cps, counterparties)
 
     # Move active sheet to target
     wb.active = wb.sheetnames.index(target_sheet)
@@ -383,4 +398,100 @@ def export_flexible_session_to_excel(
                             else session_data.get('insight_ratings')),
         )
         os.replace(staged, output_path)
+    return output_path
+
+
+def export_flexible_cumulative_to_excel(
+    payloads: Dict[str, dict],
+    *,
+    report_metrics: dict,
+    output_path: Optional[Path] = None,
+) -> Path:
+    """Export a projected backend report with one clean daily sheet per RFQ.
+
+    Payloads and metrics are copied. Frozen projected panels, including empty
+    panels, take precedence over legacy counterparties; no metrics are rebuilt.
+    """
+    from release_workbook import _validated_report_metrics, attach_release_summary
+
+    if not isinstance(payloads, dict) or not payloads:
+        raise ValueError('No RFQs/counterparties remain in the export selection.')
+    payloads = deepcopy(payloads)
+    sessions = []
+    for sid, payload in payloads.items():
+        if not isinstance(payload, Mapping) or not isinstance(payload.get('session'), dict):
+            raise ValueError('Flexible export payloads require a session dictionary.')
+        session = payload['session']
+        if not isinstance(sid, str) or not sid.strip() or session.get('session_id') != sid:
+            raise ValueError('Flexible export payload keys must match their session identifiers.')
+        if 'insight_ratings' in payload:
+            session['insight_ratings'] = payload['insight_ratings']
+        sessions.append((session, payload.get('approved_cps', {})))
+    metrics, _ = _validated_report_metrics(sessions, report_metrics)
+    if metrics.get('structure_schema_version', 1) != 2:
+        raise ValueError('Flexible cumulative export requires Flexible RFQs only.')
+    if not metrics.get('rankings'):
+        raise ValueError('No RFQs/counterparties remain in the export selection.')
+
+    plans, exercises, names = [], set(), set()
+    for session, approved in sessions:
+        sequence = session.get('exercise_sequence', 1)
+        sequence = 1 if sequence is None else sequence
+        if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+            raise ValueError('Flexible export exercise sequences must be positive integers.')
+        exercise = (session['date'], sequence)
+        if exercise in exercises:
+            raise ValueError('Flexible export cannot contain duplicate (date, exercise_sequence) RFQs.')
+        exercises.add(exercise)
+        snapshot = session.get('counterparty_snapshot')
+        if snapshot is not None and not isinstance(snapshot, Mapping):
+            raise ValueError('Flexible export counterparty snapshots must be mappings.')
+        panel = (list(session_directory(session)) if snapshot is not None
+                 else session.get('counterparties'))
+        if panel is None:
+            panel = list(session_directory(session))
+        if not isinstance(panel, (list, tuple)):
+            raise ValueError('No RFQs/counterparties remain in the export selection.')
+        if (any(not isinstance(cp, str) or not cp.strip() for cp in panel)
+                or len({canonical_cp_name(cp) for cp in panel}) != len(panel)):
+            raise ValueError('Flexible export counterparty panels require unique nonempty names.')
+        validate_request(session.get('delivery_periods', []), session.get('requested_structures', []))
+        target_sheet = flexible_sheet_name(session)
+        if len(target_sheet) > 31 or target_sheet.casefold() in names:
+            raise ValueError('Flexible export RFQs require unique valid worksheet names.')
+        names.add(target_sheet.casefold())
+        plans.append((session, approved, list(panel), target_sheet, sequence))
+    plans.sort(key=lambda plan: (plan[0]['date'], plan[4], plan[0]['session_id']))
+
+    src_template = Path(find_flexible_template()).resolve()
+    if output_path is None:
+        export_dir = (Path(os.environ['RFQ_EXPORT_DIR']) if os.environ.get('RFQ_EXPORT_DIR')
+                      else runtime_default('exports', ROOT / 'exports'))
+        output_path = export_dir / f"FY2027_PCHP_CP_PR_Flexible_Cumulative_{datetime.now():%Y%m%d_%H%M%S}.xlsx"
+    else:
+        output_path = Path(output_path).resolve()
+    if output_path.resolve() == src_template:
+        raise ValueError('The export destination must not overwrite its source template.')
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+
+    wb = openpyxl.load_workbook(src_template)
+    try:
+        if 'FlexiblePrototype' not in wb.sheetnames:
+            raise ValueError('Flexible cumulative export requires the clean FlexiblePrototype.')
+        helpers = {'FO_Checklist', 'TemplateFOComm', 'TemplateByDay', 'Live_Summary',
+                   'Random', 'Order', 'RFQ_Report_Data', 'FlexiblePrototype'}
+        for sheet in list(wb):
+            if sheet.title not in helpers:
+                wb.remove(sheet)
+        for session, approved, panel, target_sheet, _ in plans:
+            ws = _clone_flexible_sheet(wb, 'FlexiblePrototype', target_sheet)
+            _populate_flexible_export_sheet(wb, ws, session, approved, panel)
+        wb.active = wb.sheetnames.index(plans[0][3])
+        with tempfile.TemporaryDirectory(prefix='rfq-flex-export-', dir=output_path.parent) as scratch:
+            staged = Path(scratch) / 'report.xlsx'
+            wb.save(staged)
+            attach_release_summary(staged, sessions, report_metrics=metrics)
+            os.replace(staged, output_path)
+    finally:
+        wb.close()
     return output_path
