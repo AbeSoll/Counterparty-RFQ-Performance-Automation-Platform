@@ -28,7 +28,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
-from copy import copy
+from copy import copy, deepcopy
 from datetime import datetime, time
 from decimal import Decimal
 from pathlib import Path
@@ -59,18 +59,9 @@ CP_ALIASES = dict(DOMAIN_CP_ALIASES)
 
 
 def find_flexible_template() -> Path:
-    """Find the best prototype Excel template for flexible multi-structure export."""
-    candidates = [
-        ROOT / "FY2027 PCHP CP P&R Analysis 2.xlsx",
-        ROOT / "data" / "workbooks" / "FY2027 PCHP CP P&R Analysis 2.xlsx",
-        ROOT / "templates" / "FY2027 PCHP CP P&R Analysis 2.xlsx",
-        ROOT / "data" / "workbooks" / "FY2027 PCHP CP P&R Analysis.xlsx",
-        ROOT / "templates" / "FY2027 PCHP CP P&R Analysis.xlsx",
-    ]
-    for p in candidates:
-        if p.exists():
-            return p.resolve()
-    raise FileNotFoundError("No master Excel template found in repository.")
+    """Use the reviewed data-free prototype, never historical working reports."""
+    from export_templates import find_clean_export_template
+    return find_clean_export_template(ROOT, flexible=True)
 
 
 def flexible_sheet_name(session_data: Dict[str, Any]) -> str:
@@ -319,8 +310,14 @@ def export_flexible_session_to_excel(
     output_path: Optional[Path] = None,
     template_path: Optional[Path] = None,
     counterparties: Optional[List[str]] = None,
+    *,
+    insight_scores: Optional[Dict[str, Any]] = None,
 ) -> Path:
-    """Export a flexible multi-structure session to a master Excel workbook copy."""
+    """Atomically export a flexible session and its backend summary snapshot.
+
+    Explicit scores override session_data['insight_ratings'], including an
+    explicitly empty mapping. Revision payload callers must pass sibling ratings.
+    """
     src_template = Path(template_path or find_flexible_template()).resolve()
     target_sheet = flexible_sheet_name(session_data)
     timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -334,6 +331,9 @@ def export_flexible_session_to_excel(
         output_path = Path(output_path).resolve()
         output_path.parent.mkdir(parents=True, exist_ok=True)
 
+    if output_path.resolve() == src_template:
+        raise ValueError('The export destination must not overwrite its source template.')
+
     wb = openpyxl.load_workbook(src_template)
 
     # Locate or create the worksheet
@@ -341,16 +341,46 @@ def export_flexible_session_to_excel(
         ws = wb[target_sheet]
     else:
         # Clone from prototype sheet (prefer '23 Sep 26' if available)
-        prototype_sheet = "23 Sep 26" if "23 Sep 26" in wb.sheetnames else wb.sheetnames[-1]
+        prototype_sheet = next((name for name in ('FlexiblePrototype', '23 Sep 26', 'TemplateByDay', 'TemplateByDaily')
+                                if name in wb.sheetnames), wb.sheetnames[-1])
         ws_proto = wb[prototype_sheet]
         ws = wb.copy_worksheet(ws_proto)
         ws.title = target_sheet
+        # copy_worksheet intentionally omits these native presentation features.
+        # Keep them for the reviewed clean prototype, without changing legacy
+        # explicit-template behavior or copying arbitrary historical objects.
+        if prototype_sheet == 'FlexiblePrototype':
+            ws.views = deepcopy(ws_proto.views)
+            ws.conditional_formatting = deepcopy(ws_proto.conditional_formatting)
+            ws.data_validations = deepcopy(ws_proto.data_validations)
 
     # Populate data & formulas
     populate_flexible_sheet(ws, session_data, approved_cps, counterparties=counterparties)
+    if 'RFQ_ORIGINAL_LAYOUT_V2' in wb.defined_names:
+        for row in ws.iter_rows(min_row=17):
+            for column in (11, 17, 18):
+                cell = row[column - 1]
+                if 'dd/' not in cell.number_format:
+                    cell.number_format = 'hh:mm:ss'
+            row[22].number_format = '[hh]:mm:ss'
+        for row in ws.iter_rows(min_row=6, max_row=6, min_col=4, max_col=18):
+            for cell in row:
+                cell.number_format = '[hh]:mm:ss'
 
     # Move active sheet to target
     wb.active = wb.sheetnames.index(target_sheet)
 
-    wb.save(output_path)
+    from release_workbook import attach_release_summary
+    with tempfile.TemporaryDirectory(prefix='rfq-flex-export-', dir=output_path.parent) as scratch:
+        staged = Path(scratch) / 'report.xlsx'
+        try:
+            wb.save(staged)
+        finally:
+            wb.close()
+        attach_release_summary(
+            staged, [(session_data, approved_cps)],
+            insight_scores=(insight_scores if insight_scores is not None
+                            else session_data.get('insight_ratings')),
+        )
+        os.replace(staged, output_path)
     return output_path

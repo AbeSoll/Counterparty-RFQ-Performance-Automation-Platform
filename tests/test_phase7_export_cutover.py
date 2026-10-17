@@ -4,6 +4,7 @@ tests/test_phase7_export_cutover.py — Acceptance tests for Phase 7: Export Sep
 import io
 import json
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -16,7 +17,6 @@ from unittest.mock import patch
 from excel_writer import (
     RFQExcelWriter,
     find_export_template,
-    find_template_workbook,
     get_export_dir,
     export_session_to_excel,
     export_monthly_to_excel,
@@ -42,7 +42,7 @@ class TestPhase7ExportCutover(unittest.TestCase):
         shutil.rmtree(self.temp_dir, ignore_errors=True)
 
     def test_clean_export_template_contains_only_structural_sheets(self):
-        """1. Verify templates/export_template_v1.xlsx exists and contains ONLY structural layout sheets."""
+        """1. Verify the clean baseline contains only public structural/report roles."""
         template_path = find_export_template()
         self.assertTrue(template_path.exists(), f"Clean template not found: {template_path}")
         self.assertIn("export_template_v1.xlsx", str(template_path))
@@ -59,6 +59,7 @@ class TestPhase7ExportCutover(unittest.TestCase):
             "Live_Summary",
             "Random",
             "Order",
+            "RFQ_Report_Data",
         ]
         self.assertEqual(sheet_names, expected_structural_sheets)
         for s in sheet_names:
@@ -67,8 +68,43 @@ class TestPhase7ExportCutover(unittest.TestCase):
 
     def test_export_prunes_unrelated_dated_sheets(self):
         """2. Verify export prunes unrelated dated sheets when given a template with historical sheets."""
-        # Initialize writer with the master workbook that contains August 2026 sheets
-        master_tpl = Path(__file__).resolve().parent.parent / "templates" / "FY2027 PCHP CP P&R Analysis.xlsx"
+        # Build a synthetic legacy layout from the clean baseline, never a working master.
+        master_tpl = self.temp_dir / "synthetic_legacy_template.xlsx"
+        with zipfile.ZipFile(find_export_template()) as baseline:
+            parts = {name: baseline.read(name) for name in baseline.namelist()}
+        workbook_xml = parts["xl/workbook.xml"].decode("utf-8")
+        workbook_xml = workbook_xml.replace('name="Live_Summary"', 'name="Live Summary"')
+        workbook_xml = workbook_xml.replace('name="TemplateByDay"', 'name="TemplateByDaily"')
+        # This fixture deliberately exercises the legacy alias contract, not a
+        # V2 report with its fixed summary name. Do not leave a misleading V2
+        # marker on a workbook whose presentation has just been renamed.
+        workbook_xml = re.sub(r'<definedName\b[^>]*name="RFQ_ORIGINAL_LAYOUT_V2"[^>]*>.*?</definedName>',
+                              '', workbook_xml, flags=re.S)
+        rels_xml = parts["xl/_rels/workbook.xml.rels"].decode("utf-8")
+        content_types_xml = parts["[Content_Types].xml"].decode("utf-8")
+        sheet_id = max(int(s.attrib["sheetId"]) for s in ET.fromstring(workbook_xml).iter()
+                       if s.tag.endswith("}sheet"))
+        sheet_number = max(int(Path(name).stem[5:]) for name in parts
+                           if name.startswith("xl/worksheets/sheet") and name.endswith(".xml"))
+        relationships = list(ET.fromstring(rels_xml))
+        rel_id = max((int(r.attrib["Id"][3:]) for r in relationships
+                      if r.attrib["Id"].startswith("rId") and r.attrib["Id"][3:].isdigit()), default=0)
+        worksheet_type = next(r.attrib["Type"] for r in relationships if r.attrib["Type"].endswith("/worksheet"))
+        for offset, name in enumerate(("6 Aug 26", "11 Aug 26", "24 Aug 26", "26 Aug 26", "Aug 26"), 1):
+            target = f"worksheets/sheet{sheet_number + offset}.xml"
+            workbook_xml = workbook_xml.replace("</sheets>",
+                f'<sheet name="{name}" sheetId="{sheet_id + offset}" r:id="rId{rel_id + offset}"/></sheets>')
+            rels_xml = rels_xml.replace("</Relationships>",
+                f'<Relationship Id="rId{rel_id + offset}" Type="{worksheet_type}" Target="{target}"/></Relationships>')
+            content_types_xml = content_types_xml.replace("</Types>",
+                f'<Override PartName="/xl/{target}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+            parts[f"xl/{target}"] = parts["xl/worksheets/sheet3.xml"]
+        parts.update({"xl/workbook.xml": workbook_xml,
+                      "xl/_rels/workbook.xml.rels": rels_xml,
+                      "[Content_Types].xml": content_types_xml})
+        with zipfile.ZipFile(master_tpl, "w", zipfile.ZIP_DEFLATED) as workbook:
+            for name, contents in parts.items():
+                workbook.writestr(name, contents)
         writer = RFQExcelWriter(template_path=master_tpl)
 
         # Export a September session
@@ -235,7 +271,9 @@ class TestPhase7ExportCutover(unittest.TestCase):
 
     def test_ingest_master_excel_routes_to_preview_url(self):
         """8. Verify former master-import entry point registers source and routes to preview without direct DB mutation."""
-        source = self.service.register_current(find_template_workbook())
+        synthetic_master = self.temp_dir / "synthetic_master.xlsx"
+        synthetic_master.write_bytes(workbook_bytes())
+        source = self.service.register_current(synthetic_master)
         self.assertIsNotNone(source["source_id"])
         preview = self.service.create_preview(source["source_id"])
         self.assertIsNotNone(preview["preview_id"])

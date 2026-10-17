@@ -1,7 +1,7 @@
 """Phase 6: Multi-Structure Master Excel Export tests."""
-import os
 import sys
 import tempfile
+import zipfile
 from pathlib import Path
 import unittest
 from copy import deepcopy
@@ -102,7 +102,7 @@ class TestFlexibleExcelExport(unittest.TestCase):
 
     def test_blocks_expand_beyond_template_with_matching_styles(self):
         wb = openpyxl.load_workbook(find_flexible_template())
-        ws = wb['23 Sep 26']
+        ws = wb['TemplateByDay']
         expected_styles = [[deepcopy(ws.cell(17 + i, c)._style) for c in range(1, 31)]
                            for i in range(15)]
         session = deepcopy(self.session)
@@ -112,14 +112,17 @@ class TestFlexibleExcelExport(unittest.TestCase):
             session['requested_structures'].append(structure)
         populate_flexible_sheet(ws, session, self.approved_cps)
         self.assertEqual(ws.max_row, 391)
+        time_formats = {11: 'hh:mm:ss', 17: 'h:mm:ss', 18: 'h:mm:ss', 23: '[h]:mm:ss'}
         for row in range(257, 392):
             for col in range(1, 31):
                 expected = deepcopy(expected_styles[(row - 17) % 15][col - 1])
-                if col == 23:
-                    expected.numFmtId = ws.cell(row, col)._style.numFmtId
+                if col in time_formats:
+                    expected.numFmtId = ws.cell(17 + (row - 17) % 15, col)._style.numFmtId
                 self.assertEqual(ws.cell(row, col)._style, expected,
                                  ws.cell(row, col).coordinate)
-            self.assertEqual(ws.cell(row, 23).number_format, '[h]:mm:ss')
+            for col, number_format in time_formats.items():
+                self.assertEqual(ws.cell(row, col).number_format, number_format,
+                                 ws.cell(row, col).coordinate)
         self.assertIn('$W$391', ws['K6'].value)
         wb.close()
 
@@ -178,7 +181,7 @@ class TestFlexibleExcelExport(unittest.TestCase):
             )
             self.assertEqual(generated, out_file)
             self.assertTrue(out_file.exists())
-            self.assertGreater(out_file.stat().st_size, 50000)
+            self.assertTrue(zipfile.is_zipfile(out_file))
 
             # Load generated workbook and verify sheet structure
             wb = openpyxl.load_workbook(out_file, data_only=False)
@@ -294,30 +297,44 @@ class TestFlexibleExcelExport(unittest.TestCase):
                 value = (type(value).__name__, vars(value))
             return value, cell.number_format
         source = openpyxl.load_workbook(find_flexible_template(), data_only=False)
-        original = source['Live Summary']
+        original = source['Live_Summary']
         expected_cells = {c.coordinate: signature(c) for row in original for c in row
                           if c.value is not None}
+        expected_formulas = {c.coordinate: c.value for row in original for c in row
+                             if c.data_type == 'f'}
+        original_layout = 'RFQ_ORIGINAL_LAYOUT_V2' in source.defined_names
+        self.assertEqual(bool(expected_formulas), not original_layout)
         expected_merges = sorted(str(r) for r in original.merged_cells.ranges)
         source.close()
+        # Keep this preservation fixture on the canonical fifteen-CP panel.
+        # The roundtrip test separately verifies the MLI alias maps to MLIL.
+        approved_cps = deepcopy(self.approved_cps)
+        approved_cps['MLIL'] = approved_cps.pop('MLI')
+        approved_cps['MLIL']['cp_name'] = 'MLIL'
         with tempfile.NamedTemporaryFile(suffix=".xlsx", delete=False) as tf:
             out_file = Path(tf.name)
 
         try:
             export_flexible_session_to_excel(
                 self.session,
-                self.approved_cps,
+                approved_cps,
                 output_path=out_file,
             )
             wb = openpyxl.load_workbook(out_file, data_only=False)
-            self.assertIn("Live Summary", wb.sheetnames)
-            ws = wb["Live Summary"]
-            formulas = sum(
-                1 for row in ws.iter_rows(values_only=True)
-                for cell in row if str(cell).startswith("=")
-            )
-            self.assertGreaterEqual(formulas, 2800)
-            self.assertEqual({c.coordinate: signature(c) for row in ws for c in row
-                              if c.value is not None}, expected_cells)
+            self.assertIn("Live_Summary", wb.sheetnames)
+            ws = wb["Live_Summary"]
+            self.assertEqual({c.coordinate: c.value for row in ws for c in row
+                              if c.data_type == 'f'}, expected_formulas)
+            actual_cells = {c.coordinate: signature(c) for row in ws for c in row
+                            if c.value is not None}
+            if original_layout:
+                # Original-format snapshots fill formerly blank result cells;
+                # every original public label and its format must remain exact.
+                self.assertEqual({ref: actual_cells[ref] for ref in expected_cells}, expected_cells)
+                self.assertEqual(wb['RFQ_Report_Data']['B5'].value, 1)
+                self.assertEqual(ws['B13'].value, 'CP')
+            else:
+                self.assertEqual(actual_cells, expected_cells)
             self.assertEqual(sorted(str(r) for r in ws.merged_cells.ranges), expected_merges)
             wb.close()
         finally:

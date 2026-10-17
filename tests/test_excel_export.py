@@ -32,6 +32,7 @@ class TestExcelExport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_dir:
             output_path = Path(tmp_dir) / "rfq_export.xlsx"
             session = {
+                "session_id": "20991231-01",
                 "date": "2099-12-31",
                 "exercise_sequence": 1,
                 "rfq_t": "16:40:21",
@@ -60,6 +61,7 @@ class TestExcelExport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_dir:
             output_path = Path(tmp_dir) / "rfq_day_export.xlsx"
             session = {
+                "session_id": "20260818-01",
                 "date": "2026-08-18",
                 "exercise_sequence": 1,
                 "rfq_t": "16:40:21",

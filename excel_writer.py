@@ -37,16 +37,8 @@ def reference_workbook() -> Path:
 
 
 def find_export_template() -> Path:
-    env_path = os.environ.get("RFQ_EXPORT_TEMPLATE")
-    if env_path:
-        p = Path(env_path)
-        if not p.is_file():
-            raise FileNotFoundError(f'Configured export template does not exist: {p}')
-        return p
-    target = ROOT / 'templates' / 'export_template_v1.xlsx'
-    if target.exists():
-        return target
-    return reference_workbook()
+    from export_templates import find_clean_export_template
+    return find_clean_export_template(ROOT)
 
 
 def find_template_workbook() -> Path:
@@ -70,7 +62,10 @@ def find_ingest_workbook() -> Path:
 
 def _check_writable_destination(path):
     path = Path(path).resolve()
-    protected = [reference_workbook().resolve(), find_template_workbook().resolve(), find_export_template().resolve()]
+    protected = [reference_workbook().resolve(), find_template_workbook().resolve()]
+    configured = os.environ.get('RFQ_EXPORT_TEMPLATE', '').strip()
+    if configured:
+        protected.append(Path(configured).resolve())
     if path in protected or path.is_relative_to(ROOT / 'templates') or path.is_relative_to(ROOT / 'data' / 'workbook_sources'):
         raise ValueError('Reference templates and immutable uploads are read-only. Use a separate working workbook for sync/export.')
 
@@ -100,7 +95,13 @@ def get_export_dir() -> Path:
 
 
 TEMPLATE_WORKBOOK = find_template_workbook()
-EXPORT_TEMPLATE = find_export_template()
+# Compatibility path constant only. Validating a download baseline at import
+# would incorrectly disable explicit legacy exports/sync when it is unavailable.
+EXPORT_TEMPLATE = Path(os.environ.get('RFQ_EXPORT_TEMPLATE') or (
+    ROOT / 'templates' / 'clean_v2' / 'export_template_v1.xlsx'
+    if (ROOT / 'templates' / 'clean_v2' / 'export_template_v1.xlsx').is_file()
+    else ROOT / 'templates' / 'export_template_v1.xlsx'
+))
 
 
 def rfq_sheet_name(session_data: dict) -> str:
@@ -205,7 +206,7 @@ class RFQExcelWriter:
     def __init__(self, template_path: Optional[Path] = None, *, use_clean_template: bool = True):
         if template_path is not None:
             self.template_path = Path(template_path)
-        elif use_clean_template and os.environ.get('RFQ_EXPORT_TEMPLATE'):
+        elif use_clean_template:
             self.template_path = Path(find_export_template())
         else:
             self.template_path = reference_workbook()
@@ -218,9 +219,14 @@ class RFQExcelWriter:
         session_data: dict,
         approved_cps: dict,
         output_path: Optional[Path] = None,
+        *,
+        insight_scores: Optional[Dict[str, Any]] = None,
     ) -> Path:
         """
         Create a populated workbook copy containing the updated/new dated session sheet.
+
+        Explicit scores take precedence over ratings carried in session_data.
+        Callers loading a revision payload must pass its sibling insight_ratings.
         """
         dt_str = session_data.get("date", datetime.now().strftime("%Y-%m-%d"))
         try:
@@ -238,6 +244,7 @@ class RFQExcelWriter:
         return self._export_sessions_to_package(
             [(session_data, approved_cps)], output_path,
             prune_unrelated=self.template_path.resolve() != reference_workbook().resolve(),
+            insight_scores=insight_scores,
         )
 
     def export_monthly_master(
@@ -261,7 +268,9 @@ class RFQExcelWriter:
             output_path = output_dir / f"FY2027_PCHP_CP_PR_Master_{clean_month}_{timestamp_str}.xlsx"
 
         sessions_list = [
-            (data.get("session", {}), data.get("approved_cps", {}))
+            ({**data.get("session", {}),
+              **({"insight_ratings": data["insight_ratings"]} if "insight_ratings" in data else {})},
+             data.get("approved_cps", {}))
             for data in sessions_dict.values()
         ]
         if prune_unrelated is None:
@@ -279,12 +288,14 @@ class RFQExcelWriter:
         return self._sync([(session_data, approved_cps)], master_path)
 
     def sync_month_to_master(self, month_str, sessions_dict, master_path=None, *, insight_scores=None):
-        sessions = [(p['session'], p.get('approved_cps', {})) for p in sessions_dict.values()]
+        sessions = [({**p['session'],
+                      **({'insight_ratings': p['insight_ratings']} if 'insight_ratings' in p else {})},
+                     p.get('approved_cps', {})) for p in sessions_dict.values()]
         if any(s['date'][:7] != month_str for s, _ in sessions):
             return {'success': False, 'locked': False, 'message': 'Session outside requested month'}
-        return self._sync(sessions, master_path)
+        return self._sync(sessions, master_path, insight_scores=insight_scores)
 
-    def _sync(self, sessions, master_path=None):
+    def _sync(self, sessions, master_path=None, *, insight_scores=None):
         target = Path(master_path or find_master_workbook()).resolve()
         backup = None
         try:
@@ -301,7 +312,9 @@ class RFQExcelWriter:
                     shutil.copyfile(source, snapshot)
                     before = hashlib.sha256(snapshot.read_bytes()).hexdigest()
                     staged = Path(scratch) / 'updated.xlsx'
-                    RFQExcelWriter(snapshot)._export_sessions_to_package(sessions, staged, prune_unrelated=False)
+                    RFQExcelWriter(snapshot)._export_sessions_to_package(
+                        sessions, staged, prune_unrelated=False, insight_scores=insight_scores,
+                    )
                     if target.exists():
                         if hashlib.sha256(target.read_bytes()).hexdigest() != before:
                             raise ValueError('Workbook changed during sync. Retry after reviewing the external edit.')
@@ -686,7 +699,13 @@ class RFQExcelWriter:
                 if not core_written:
                     zout.writestr("docProps/core.xml", core_props_xml.encode("utf-8"))
 
-        return output_path
+        from release_workbook import attach_release_summary
+        if insight_scores is None and len(sessions_to_export) == 1:
+            insight_scores = sessions_to_export[0][0].get("insight_ratings")
+        return attach_release_summary(
+            output_path, sessions_to_export, include_synthetic=include_synthetic,
+            insight_scores=insight_scores,
+        )
 
     # ------------------------------------------------------------------ #
     # Internal XML Manipulation Helpers                                   #
@@ -1000,12 +1019,16 @@ def export_session_to_excel(
     session_data: dict,
     approved_cps: dict,
     output_path: Optional[Path] = None,
+    *,
+    insight_scores: Optional[Dict[str, Any]] = None,
 ) -> Path:
     """
     Convenience wrapper to export the active session to the master Excel workbook.
     """
     writer = RFQExcelWriter()
-    return writer.export_session(session_data, approved_cps, output_path)
+    return writer.export_session(
+        session_data, approved_cps, output_path, insight_scores=insight_scores,
+    )
 
 
 def export_monthly_to_excel(

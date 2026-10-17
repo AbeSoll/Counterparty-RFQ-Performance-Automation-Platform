@@ -493,6 +493,20 @@ def _constant(role, ref, kind, value):
 
 def _sanitize(data, kind):
     parts = _parts(data)
+    if __package__:
+        from .original_template_policy import has_marker as original_marker, canonicalize as original_canonical
+    else:
+        from original_template_policy import has_marker as original_marker, canonicalize as original_canonical
+    if original_marker(parts):
+        return original_canonical(data, flexible=kind == 'flexible')
+    # A deliberately new release baseline is accepted only against its entire
+    # public specification. This never grants clearance to old broken formulas.
+    if __package__:
+        from .repaired_template_policy import has_marker, canonicalize
+    else:
+        from repaired_template_policy import has_marker, canonicalize
+    if has_marker(parts):
+        return canonicalize(data, flexible=kind == 'flexible')
     workbook, sheets, strings = _model(parts)
     selected = {}
     for name, node in sheets:
@@ -708,7 +722,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         receipt = prepare_release_templates(args.source_root, args.destination)
-    except (TemplateClearanceError, OSError):
+    except (ValueError, OSError):
         print("Template clearance failed; no release is approved.")
         return 2
     print(json.dumps(receipt, sort_keys=True))

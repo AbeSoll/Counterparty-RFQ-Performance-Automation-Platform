@@ -49,7 +49,9 @@ class TestOriginalWorkbookRoundtrip(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root=Path(self.temp.name)
-        self.writer=RFQExcelWriter()
+        # This suite explicitly verifies the original-layout compatibility
+        # contract, not the clean data-free template used for new downloads.
+        self.writer=RFQExcelWriter(use_clean_template=False)
 
     def tearDown(self):
         self.assertEqual(digest(self.reference),self.original_hash)

@@ -91,7 +91,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.10.16.1"
+DEPLOYMENT_VERSION = "2026.10.17.2"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -2527,11 +2527,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 return self._json_response({'error': 'Requested RFQ does not exist or has not been saved.'}, status=404)
             target_sess = loaded['session']
             target_approved = loaded.get('approved_cps', {})
+            export_insights = loaded.get('insight_ratings', {})
             if target_sess.get("structure_schema_version") == 2:
                 from rfq_platform.application.flexible_excel import export_flexible_session_to_excel
-                out_path = export_flexible_session_to_excel(target_sess, target_approved)
+                out_path = export_flexible_session_to_excel(target_sess, target_approved, insight_scores=export_insights)
             else:
-                out_path = export_session_to_excel(target_sess, target_approved)
+                out_path = export_session_to_excel(target_sess, target_approved, insight_scores=export_insights)
             with open(out_path, "rb") as f:
                 data = f.read()
 
@@ -2590,6 +2591,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 monthly_sessions[current_session.session_id] = {
                     "session": current_session.to_dict(),
                     "approved_cps": approved_cps,
+                    "insight_ratings": monthly_sessions.get(current_session.session_id, {}).get('insight_ratings', {}),
                 }
 
             if not monthly_sessions:
@@ -2606,7 +2608,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             if flexible_ids and len(monthly_sessions) == 1:
                 from rfq_platform.application.flexible_excel import export_flexible_session_to_excel
                 target = next(iter(monthly_sessions.values()))
-                out_path = export_flexible_session_to_excel(target["session"], target.get("approved_cps", {}))
+                out_path = export_flexible_session_to_excel(
+                    target["session"], target.get("approved_cps", {}),
+                    insight_scores=target.get("insight_ratings", {}),
+                )
             else:
                 if flexible_ids:
                     if selected_ids:

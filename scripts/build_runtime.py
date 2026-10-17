@@ -10,7 +10,12 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 import re
 import shutil
 import stat
+import sys
 import tempfile
+
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 
 ROOT_MODULES = (
@@ -20,7 +25,7 @@ ROOT_MODULES = (
     'excel_reader', 'excel_writer', 'onedrive_state', 'operator_identity',
     'parse_cp_cli', 'recover_rfq_snapshot', 'revision_store', 'session_manager',
     'web_app', 'workbook_counterparties', 'workbook_monthly', 'workbook_values',
-    'runtime_launcher', 'runtime_paths',
+    'runtime_launcher', 'runtime_paths', 'release_workbook', 'export_templates',
 )
 PACKAGES = {
     'cp_parser': (
@@ -194,7 +199,17 @@ def _validate_template_content(root):
         from .sanitize_release_templates import validate_release_templates
     else:
         from sanitize_release_templates import validate_release_templates
-    validate_release_templates(root)
+    from export_templates import validate_clean_export_template
+
+    try:
+        validate_release_templates(root)
+        template_dir = Path(root) / 'templates'
+        if not template_dir.is_dir():
+            template_dir = Path(root)
+        validate_clean_export_template(template_dir / 'export_template_v1.xlsx')
+        validate_clean_export_template(template_dir / 'FY2027 PCHP CP P&R Analysis.xlsx', flexible=True)
+    except (ValueError, OSError):
+        raise ReleaseError('Release templates failed canonical or approved-baseline validation.') from None
 
 
 def _configuration_examples():
@@ -233,6 +248,8 @@ Databases, exports and local settings stay under
 Existing databases are not replaced. Configure Bloomberg locally; the example
 configuration contains no real instrument mappings. Calibrate the mouse on the
 Bloomberg workstation: python -B bbg_ovml_bot.py calibrate
+Live Summary shows a backend-calculated export snapshot. Update RFQs in the
+application and export again; editing Excel quotes does not rerun system ranks.
 Use python -B for any support command so no bytecode is written into this
 application folder. Never use another workstation's calibration without review.
 

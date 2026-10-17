@@ -52,9 +52,11 @@ class TestExcelExportRouting(unittest.TestCase):
         book.save(self.legacy_path)
         book.close()
         self.monthly_calls = []
+        self.exported_insights = []
 
-        def flexible_export(session, approved):
-            return export_flexible_session_to_excel(session, approved, output_path=self.flex_path)
+        def flexible_export(session, approved, **kwargs):
+            self.exported_insights.append(kwargs.get('insight_scores'))
+            return export_flexible_session_to_excel(session, approved, output_path=self.flex_path, **kwargs)
 
         def monthly_export(month, sessions, **kwargs):
             self.monthly_calls.append((month, set(sessions)))
@@ -94,6 +96,24 @@ class TestExcelExportRouting(unittest.TestCase):
         self.assertEqual(set(self.manager.get_monthly_sessions("2026-09", strict=False)),
                          {self.legacy["session_id"], self.flexible["session_id"], self.flexible_next["session_id"]})
 
+    def test_export_routes_forward_saved_insights(self):
+        ratings = {'ANZ': 4, 'BNP': 2}
+        self.manager.save_insight_scores(self.flexible['session_id'], ratings)
+        expected = self.manager.load_session(self.flexible['session_id'])['insight_ratings']
+        for path in (
+            f'/api/export-excel?session_id={self.flexible["session_id"]}',
+            f'/api/export-monthly-excel?month=2026-09&session_ids={self.flexible["session_id"]}',
+        ):
+            status, _, _ = self.request(path)
+            self.assertEqual(status, 200)
+            self.assertEqual(self.exported_insights[-1], expected)
+        self.manager.save_insight_scores(self.legacy['session_id'], ratings)
+        expected = self.manager.load_session(self.legacy['session_id'])['insight_ratings']
+        with patch('web_app.export_session_to_excel', return_value=self.legacy_path) as exporter:
+            status, _, _ = self.request(f'/api/export-excel?session_id={self.legacy["session_id"]}')
+            self.assertEqual(status, 200)
+            self.assertEqual(exporter.call_args.kwargs['insight_scores'], expected)
+
     def test_flexible_session_downloads_valid_15_cp_workbook(self):
         for session in (self.flexible, self.flexible_next):
             for path in (
@@ -127,3 +147,26 @@ class TestExcelExportRouting(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertIn('one session at a time', json.loads(body)['error'])
         self.assertEqual(self.monthly_calls, [])
+
+    def test_real_single_and_monthly_routes_never_add_unselected_history(self):
+        from excel_writer import export_monthly_to_excel,rfq_sheet_name
+        from scripts.repaired_template_policy import specification
+        with patch.dict('os.environ',{'RFQ_EXPORT_TEMPLATE':'','RFQ_FLEXIBLE_EXPORT_TEMPLATE':''}):
+            for session in (self.legacy,self.flexible,self.flexible_next):
+                flexible=session.get('structure_schema_version')==2
+                selected=flexible_sheet_name(session) if flexible else rfq_sheet_name(session)
+                allowed=set(specification(flexible))|{selected}
+                if not flexible:allowed.add('Sep_26')
+                for path in (
+                    f'/api/export-excel?session_id={session["session_id"]}',
+                    f'/api/export-monthly-excel?month=2026-09&session_ids={session["session_id"]}',
+                ):
+                    with self.subTest(flexible=flexible,path=path),patch('web_app.export_monthly_to_excel',side_effect=export_monthly_to_excel):
+                        status,_,body=self.request(path)
+                        self.assertEqual(status,200)
+                        book=openpyxl.load_workbook(io.BytesIO(body),data_only=False)
+                        try:
+                            self.assertEqual(set(book.sheetnames),allowed)
+                            self.assertEqual(book['RFQ_Report_Data']['B7'].value,session['session_id'])
+                            self.assertEqual(book['RFQ_Report_Data']['B5'].value,1)
+                        finally:book.close()
