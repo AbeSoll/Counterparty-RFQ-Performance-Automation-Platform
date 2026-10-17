@@ -91,7 +91,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.10.17.3"
+DEPLOYMENT_VERSION = "2026.10.17.4"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -921,7 +921,17 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/dashboard":
             from rfq_platform.application.analysis_scope import excluded_from_query, project_payload, scope_metadata, historical_session_selection
-            query = parse_qs(urlparse(self.path).query)
+            from rfq_platform.application.report_period import history_period
+            query = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            report_period = None
+            if len(query.get('scope', ['daily'])) != 1:
+                return self._json_response({'error': 'Supply one scope parameter'}, status=400)
+            if query.get('scope', ['daily']) == ['history']:
+                try:
+                    report_period = history_period(query, (current_session.date or datetime.now(MYT).date().isoformat())[:7])
+                    query['from'], query['to'] = [report_period['date_from']], [report_period['date_to']]
+                except ValueError as exc:
+                    return self._json_response({'error': str(exc)}, status=400)
             excluded = excluded_from_query(query)
             original = session_manager.load_session(current_session.session_id) or {
                 'session': current_session.to_dict(), 'approved_cps': approved_cps}
@@ -929,6 +939,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
             def respond_scoped(result, originals=None):
                 result['analysis_scope'] = scope_metadata(originals if originals is not None else [original], excluded)
+                if report_period is not None:
+                    result['report_period'] = report_period
                 return self._json_response(result)
 
             is_schema_v2 = (
@@ -963,6 +975,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 try:
                     result = flexible_dashboard_metrics(sess, cps, query, sessions_dict=sessions_range)
                     if scope_val == 'history':
+                        result['report_period'] = report_period
                         result['available_sessions'] = available
                         result['selected_session_ids'] = list(sessions_range)
                         result.setdefault('history_scope', {})['excluded_other_type_sessions'] = excluded_other
@@ -972,7 +985,6 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             if query.get('reconcile_source', [''])[0]:
                 return self._json_response({'error': 'Workbook reconciliation requires historical Flexible scope'}, status=400)
             from dashboard_metrics import comparison, history, history_combined, package_summary
-            query = parse_qs(urlparse(self.path).query)
             tenor = query.get('tenor', [''])[0]
             band = query.get('band', ['-5'])[0]
             if query.get('scope', ['daily'])[0] == 'package':

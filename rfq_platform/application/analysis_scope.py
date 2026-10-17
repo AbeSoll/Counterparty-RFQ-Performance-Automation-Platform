@@ -57,7 +57,9 @@ def historical_session_selection(sessions, query, *, flexible):
         if len(raw) != 1:
             raise ValueError('Supply one session_ids parameter')
         raw = raw[0]
-    selected = str(raw or '').split(',') if raw else []
+    selected = [part.strip() for part in str(raw or '').split(',')] if raw else []
+    if 'session_ids' in query and (not selected or any(not sid for sid in selected)):
+        raise ValueError('Select at least one RFQ')
     if len(selected) > 500 or len(selected) != len(set(selected)) or set(selected) - eligible.keys():
         raise ValueError('Selected RFQs are outside the session-date range or RFQ mode')
     return ({sid: eligible[sid] for sid in selected} if selected else eligible), available, len(sessions) - len(eligible)

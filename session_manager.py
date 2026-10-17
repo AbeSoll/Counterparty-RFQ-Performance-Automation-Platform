@@ -6,7 +6,6 @@ import json
 import math
 import os
 import re
-from calendar import monthrange
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
@@ -222,51 +221,10 @@ class SessionManager:
         analysis_mode: Optional[str] = None,
         reconcile_source: str = "",
     ) -> Dict[str, Any]:
-        scope = str(scope or "monthly").strip().lower()
-        if scope not in {"monthly", "mtd", "ytd", "custom"}:
-            raise ValueError("scope must be monthly, mtd, ytd, or custom")
-
-        anchor_month = str(month_str or "").strip().replace("_", "-")
-        if not re.fullmatch(r"\d{4}-\d{2}", anchor_month):
-            raise ValueError("month must use YYYY-MM format")
-        try:
-            anchor = datetime.strptime(anchor_month, "%Y-%m")
-        except ValueError as exc:
-            raise ValueError("month must be a valid YYYY-MM value") from exc
-
-        last_day = monthrange(anchor.year, anchor.month)[1]
-        if scope == "monthly":
-            range_from = f"{anchor_month}-01"
-            range_to = f"{anchor_month}-{last_day:02d}"
-            period_label = anchor.strftime("%b %Y")
-        elif scope in {"mtd", "ytd"}:
-            # Existing callers without a cutoff retain their through-month YTD
-            # contract. The UI supplies an explicit MYT business-date cutoff.
-            if scope == 'mtd' and not str(date_to or '').strip():
-                raise ValueError('MTD scope requires an explicit date_to cutoff')
-            range_to = str(date_to or f"{anchor_month}-{last_day:02d}").strip()
-            try:
-                cutoff = datetime.strptime(range_to, "%Y-%m-%d")
-            except ValueError as exc:
-                raise ValueError("date_to must be a valid YYYY-MM-DD cutoff") from exc
-            if cutoff.strftime('%Y-%m') != anchor_month or cutoff.strftime('%Y-%m-%d') != range_to:
-                raise ValueError("date_to must be within the selected month")
-            range_from = f"{anchor_month}-01" if scope == 'mtd' else f"{anchor.year}-01-01"
-            period_label = f"{scope.upper()} through {cutoff.strftime('%d %b %Y')}"
-        else:
-            range_from = str(date_from or "").strip()
-            range_to = str(date_to or "").strip()
-            try:
-                parsed_from = datetime.strptime(range_from, "%Y-%m-%d")
-                parsed_to = datetime.strptime(range_to, "%Y-%m-%d")
-            except ValueError as exc:
-                raise ValueError("custom scope requires valid date_from and date_to values") from exc
-            if parsed_from > parsed_to:
-                raise ValueError("date_from must be on or before date_to")
-            period_label = (
-                f"{parsed_from.strftime('%d %b %Y')} - "
-                f"{parsed_to.strftime('%d %b %Y')}"
-            )
+        from rfq_platform.application.report_period import resolve_period
+        period = resolve_period(scope, month_str, date_from=date_from, date_to=date_to)
+        scope, anchor_month = period['scope'], period['month']
+        range_from, range_to, period_label = period['date_from'], period['date_to'], period['period_label']
 
         all_in_range = self.repository.list_range(range_from, range_to)
         selected = list(selected_session_ids or [])

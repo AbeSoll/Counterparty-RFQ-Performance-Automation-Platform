@@ -74,6 +74,11 @@ def is_reference_sheet(sheet_name: str) -> tuple[bool, str, str]:
     """
     name = sheet_name.strip()
 
+    # Consolidated exports repeat the individual RFQ sheets for viewing only.
+    # Never offer this duplicate presentation as another operational import.
+    if name.casefold() == 'all rfqs':
+        return True, 'reference', 'Consolidated RFQ export view; individual RFQ sheets are authoritative'
+
     # Operational templates, checklists, summary, random/order sheets
     if re.search(r"(?i)summary|checklist|template|^random$|^order$|^cover$|^notes$|^readme$|^instructions$|^settings$", name):
         return True, "reference", f"Reference/summary sheet ({name})"

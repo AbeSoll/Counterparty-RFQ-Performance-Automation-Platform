@@ -16,7 +16,7 @@ function dashboard(search = '') {
     constructor(id) {
       this.id = id; this.value = ''; this.textContent = ''; this.title = '';
       this.hidden = false; this.disabled = false; this.options = []; this.attrs = {};
-      this.handlers = {}; this.style = {}; this.dataset = {}; this.html = '';
+      this.handlers = {}; this.style = {}; this.dataset = {}; this.html = ''; this.inputs = [];
       const classes = new Set();
       this.classList = {toggle(c, on) {on ? classes.add(c) : classes.delete(c);},
         contains: c => classes.has(c), add: c => classes.add(c), remove: c => classes.delete(c)};
@@ -32,6 +32,11 @@ function dashboard(search = '') {
       for (const m of html.matchAll(/<select[^>]*id="([^"]+)"[^>]*>(.*?)<\/select>/gs)) {
         node(m[1]).innerHTML = m[2];
       }
+      this.inputs = [...html.matchAll(/<input[^>]*data-history-session-id="([^"]+)"[^>]*>/gs)].map(m => {
+        const input = new Element('checkbox-' + m[1]);
+        input.dataset.historySessionId = m[1]; input.parentElement = this;
+        return input;
+      });
     }
     get innerHTML() {return this.html;}
     get selectedOptions() {return this.options.filter(o => o.value === this.value);}
@@ -39,14 +44,15 @@ function dashboard(search = '') {
     getAttribute(key) {return this.attrs[key] ?? null;}
     removeAttribute(key) {delete this.attrs[key];}
     addEventListener(type, fn) {(this.handlers[type] ||= []).push(fn);}
-    fire(type) {
-      for (const fn of this.handlers[type] || []) fn({target: this});
+    fire(type, target = this) {
+      for (const fn of this.handlers[type] || []) fn({target});
       return new Promise(resolve => setImmediate(resolve));
     }
     querySelector() {return null;}
-    querySelectorAll() {return [];}
+    querySelectorAll(selector) {return selector === '[data-history-session-id]' ? this.inputs : [];}
     replaceChildren() {this.html = '';}
-    focus() {}
+    contains(child) {return this.inputs.includes(child);}
+    focus() {document.activeElement = this;}
   }
   function node(id) {if (!nodes.has(id)) nodes.set(id, new Element(id)); return nodes.get(id);}
   const document = {getElementById: node, querySelectorAll: () => [],
@@ -99,6 +105,7 @@ function result(flexible = false) {
     structure_schema_version: flexible ? 2 : 1, pairwise: {}, active_pairwise_cps: ['ANZ'],
     history_scope: {excluded_other_type_sessions: 2}, structure_choices: [{key: 'exact', label: 'Jan27 · 72/62 · 100,000 bbl/month'}],
     selected_structure_key: 'exact', scope: {tenor: 'Jan27', band: '-5'}, manual_datasets: [],
+    available_sessions: [session(flexible)], selected_session_ids: ['20261011-01'],
     benchmark: {premium: null, atm_strike: null, lower_strike: null, timestamp: null}};
 }
 '''
@@ -127,6 +134,96 @@ const chart=ui.chartCalls.find(c=>c.id==='tdPrices');
 assert.equal(chart.data.datasets[0].data[0],.00496);
 ''')
 
+    def test_presets_default_to_session_month_and_preserve_selection_across_views(self):
+        self.run_node(r'''
+for (const flexible of [false, true]) {
+  const ui = dashboard('?view=history');
+  const sessions = [session(flexible), {...session(flexible), session_id:'20261010-01'}];
+  ui.context.response = {...result(flexible), available_sessions:sessions};
+  await ui.window.TreasuryDashboard.render(session(flexible));
+  let params = new URL(ui.requests.at(-1).url, 'http://localhost').searchParams;
+  assert.equal(params.get('period'), 'monthly'); assert.equal(params.get('month'), '2026-10');
+  assert.equal(ui.node('tdPeriodPanel').hidden, false);
+  assert.equal(ui.node('tdPeriodMonthField').hidden, false);
+  assert.equal(ui.node('tdFromField').hidden, true);
+  assert.doesNotMatch(ui.node('analyticsTab').innerHTML, /tdHistorySession/);
+  const checkbox = ui.node('tdHistoryRfqList').inputs[1]; checkbox.checked = false;
+  ui.node('tdHistoryRfqList').scrollTop = 37; checkbox.focus();
+  await ui.node('tdHistoryRfqList').fire('change', checkbox);
+  assert.equal(ui.node('tdHistoryRfqList').inputs[1], checkbox);
+  assert.equal(ui.context.document.activeElement, checkbox);
+  assert.equal(ui.node('tdHistoryRfqList').scrollTop, 37);
+  for (const subview of ['rankings', 'distribution', 'pairwise']) {
+    ui.window.test.setSubview(subview);
+    await ui.window.TreasuryDashboard.render();
+    params = new URL(ui.requests.at(-1).url, 'http://localhost').searchParams;
+    assert.equal(params.get('session_ids'), '20261011-01');
+  }
+  for (const scope of ['mtd','ytd','custom']) {
+    ui.node('tdPeriodScope').value = scope;
+    await ui.node('tdPeriodScope').fire('change');
+    params = new URL(ui.requests.at(-1).url, 'http://localhost').searchParams;
+    assert.equal(params.get('period'), scope); assert.equal(params.has('session_ids'), false);
+    assert.equal(ui.node('tdPeriodAsOfField').hidden, scope === 'custom');
+    assert.equal(ui.node('tdFromField').hidden, scope !== 'custom');
+    if (scope !== 'custom') assert.equal(params.get('date_to'), '2026-10-11');
+  }
+  ui.node('tdScope').value = 'daily'; await ui.node('tdScope').fire('change');
+  assert.equal(ui.node('tdPeriodPanel').hidden, true);
+  params = new URL(ui.requests.at(-1).url, 'http://localhost').searchParams;
+  assert.equal(params.get('scope'), 'daily'); assert.equal(params.has('period'), false);
+}
+''')
+
+    def test_empty_selection_never_requests_or_displays_all_rfqs(self):
+        self.run_node(r'''
+const ui = dashboard('?view=history'); ui.context.response = result(true);
+await ui.window.TreasuryDashboard.render(session(true));
+const checkbox = ui.node('tdHistoryRfqList').inputs[0]; checkbox.checked = false;
+const count = ui.requests.length;
+await ui.node('tdHistoryRfqList').fire('change', checkbox);
+assert.equal(ui.requests.length, count);
+assert.match(ui.node('tdResults').innerHTML, /No RFQs selected/);
+assert.equal(ui.node('tdMethodBody').innerHTML, '');
+assert.equal(ui.node('tdHistorySelectionLabel').textContent, 'No RFQs selected');
+await ui.node('tdHistorySelectAll').fire('click');
+assert.equal(ui.requests.length, count+1);
+assert.match(ui.node('tdStatus').textContent, /^Updated /);
+''')
+
+    def test_mode_filter_does_not_renumber_the_main_session_picker_label(self):
+        self.run_node(r'''
+const ui=dashboard('?view=history');
+const selected={...session(true),session_id:'20261011-02',exercise_sequence:2};
+ui.context.response={...result(true),available_sessions:[selected]};
+ui.context.rfqDropdownLabel=s=>`${s.date} RFQ ${s.display_sequence||s.exercise_sequence}`;
+ui.window.RFQSessionDropdown={withDisplaySequences:()=>{throw Error('Do not renumber a filtered catalogue');}};
+await ui.window.TreasuryDashboard.render(selected);
+assert.match(ui.node('tdHistoryRfqList').textContent+ui.node('tdHistoryRfqList').innerHTML,/RFQ 2/);
+''')
+
+    def test_period_change_discards_stale_response_and_rejects_invalid_range(self):
+        self.run_node(r'''
+const ui = dashboard('?view=history'); ui.context.response = result(true);
+await ui.window.TreasuryDashboard.render(session(true));
+let release; const gate = new Promise(resolve => release=resolve);
+const fetch = ui.context.fetch;
+ui.context.fetch = async url => { const response=await fetch(url); await gate; return response; };
+const stale = ui.window.TreasuryDashboard.render();
+ui.node('tdPeriodMonth').value = '2026-09';
+await ui.node('tdPeriodMonth').fire('input');
+release(); await stale;
+assert.equal(ui.node('tdResults').innerHTML, '');
+assert.doesNotMatch(ui.node('tdStatus').textContent, /^Updated /);
+ui.context.fetch = fetch;
+await ui.node('tdPeriodMonth').fire('change');
+assert.equal(new URL(ui.requests.at(-1).url,'http://localhost').searchParams.get('month'), '2026-09');
+ui.node('tdPeriodScope').value='custom'; ui.node('tdFrom').value='2026-10-20'; ui.node('tdTo').value='2026-10-01';
+const count=ui.requests.length; await ui.node('tdPeriodScope').fire('change');
+assert.equal(ui.requests.length, count);
+assert.match(ui.node('tdResults').innerHTML, /From on or before To/);
+''')
+
     def test_reference_metadata_never_adds_controls_or_requests(self):
         self.run_node(r'''
 assert.doesNotMatch(source, /tdReconcile|reconcile_source|manual_reconciliation|Excel|workbook/i);
@@ -150,7 +247,8 @@ for (const flexible of [false, true]) {
     }
     if (view === 'history') {
       assert.match(ui.node('analyticsTab').innerHTML, /<details id="tdMoreFilters"/);
-      assert.match(ui.node('analyticsTab').innerHTML, /Historical RFQ round/);
+      assert.match(ui.node('analyticsTab').innerHTML, /Choose RFQs/);
+      assert.doesNotMatch(ui.node('analyticsTab').innerHTML, /tdHistorySession/);
       assert.match(ui.node('tdResults').innerHTML, /Historical Counterparty Performance Breakdown/);
       assert.match(ui.node('tdResults').innerHTML, /Equal per RFQ/);
     }
@@ -163,13 +261,13 @@ for (const flexible of [false, true]) {
 for (const flexible of [false, true]) {
   const ui = dashboard('?view=history&from=2026-10-01&to=2026-10-11');
   ui.context.response = {...result(flexible), manual_datasets: [{source_file: 'AUDIT_ONLY.xlsx'}],
-    available_sessions: [session(flexible)], active_pairwise_cps: ['ANZ', 'BNP'],
+    available_sessions: [session(flexible), {...session(flexible), session_id:'20261010-01'}], active_pairwise_cps: ['ANZ', 'BNP'],
     pairwise: {ANZ: {BNP: {shared_sessions: 1, wins: 1, losses: 0, ties: 0, win_rate_pct: 100,
       price_difference_convention: 'A_MINUS_B', matched_quote_count: 1, median_advantage: '-0.1'}}}};
   await ui.window.TreasuryDashboard.render(session(flexible));
-  assert.match(ui.node('tdHistorySession').innerHTML, /20261011-01/);
-  ui.node('tdHistorySession').value = '20261011-01';
-  await ui.node('tdHistorySession').fire('change');
+  assert.match(ui.node('tdHistoryRfqList').innerHTML, /20261011-01/);
+  const removed = ui.node('tdHistoryRfqList').inputs[1]; removed.checked = false;
+  await ui.node('tdHistoryRfqList').fire('change', removed);
   assert.equal(ui.requests.length, 2);
   let params = new URL(ui.requests.at(-1).url, 'http://localhost').searchParams;
   assert.equal(params.get('session_ids'), '20261011-01');
@@ -186,7 +284,7 @@ for (const flexible of [false, true]) {
   assert.equal(ui.node('tdMetricField').hidden, true);
   assert.match(ui.node('tdResults').innerHTML, /Quote Evidence Inspector/);
   assert.match(ui.node('tdResults').innerHTML, /data-pair-a="ANZ"/);
-  assert.equal(ui.node('tdHistorySession').value, '20261011-01');
+  assert.equal(ui.node('tdHistorySelectionLabel').textContent, '1 of 2 RFQs');
   ui.node('tdFrom').value = '2026-10-02';
   await ui.node('tdFrom').fire('change');
   params = new URL(ui.requests.at(-1).url, 'http://localhost').searchParams;
@@ -194,7 +292,7 @@ for (const flexible of [false, true]) {
   assert.equal(params.get('to'), '2026-10-11');
   assert(!params.has('session_ids'));
   if (flexible) assert.equal(params.get('structure_key'), '');
-  assert.equal(ui.node('tdHistorySession').value, '');
+  assert.equal(ui.node('tdHistorySelectionLabel').textContent, 'All 2 RFQs');
   assert(ui.requests.every(request => !new URL(request.url, 'http://localhost').searchParams.has('reconcile_source')));
 }
 ''')
@@ -229,7 +327,7 @@ for (const flexible of [false, true]) {
   await ui.window.TreasuryDashboard.render(session(flexible));
   assert.match(ui.node('tdStatus').textContent, /^Updated /);
   assert.match(ui.node('tdResults').innerHTML, /No eligible price observations are available/);
-  assert.equal(ui.node('tdHistorySession').innerHTML, '<option value="">All RFQs</option>');
+  assert.match(ui.node('tdHistoryRfqList').innerHTML, /No saved RFQs/);
   if (flexible) assert.equal(ui.node('tdExactScope').innerHTML, '<option value="">All structures</option>');
   for (const failure of ['api', 'http', 'network']) {
     if (failure === 'api') ui.context.response = {error: 'History unavailable <scope>'};
@@ -260,7 +358,6 @@ const ui = dashboard('?view=history&from=2026-10-01&to=2026-10-11');
 ui.context.response = {...result(true), manual_datasets: [{source_file: 'AUDIT_ONLY.xlsx'}],
   available_sessions: [session(true)]};
 await ui.window.TreasuryDashboard.render(session(true));
-ui.node('tdHistorySession').value = '20261011-01';
 let release;
 const gate = new Promise(resolve => release = resolve), fetch = ui.context.fetch;
 ui.context.fetch = async url => {const response = await fetch(url); await gate; return response;};
@@ -270,7 +367,7 @@ assert.equal(ui.node('tdResults').innerHTML, '');
 assert.equal(ui.node('tdMethodBody').innerHTML, '');
 assert.equal(ui.node('tdExactScopeField').hidden, false);
 assert.equal(ui.node('tdMoreFilters').hidden, false);
-assert.equal(ui.node('tdHistorySession').value, '20261011-01');
+assert.equal(ui.node('tdHistorySelectionLabel').textContent, 'All 1 RFQs');
 assert.equal(ui.node('tdFrom').value, '2026-10-01');
 assert.equal(ui.node('tdTo').value, '2026-10-11');
 assert(![...ui.nodes.keys()].some(id => /Reconcile|AnalyticsWarning/.test(id)));

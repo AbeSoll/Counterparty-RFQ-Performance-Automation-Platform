@@ -8575,6 +8575,27 @@ dialog.cp-dialog::backdrop {
 .rfq-selection__option:hover { background: var(--bg-hover); }
 .rfq-selection > summary:focus-visible, .rfq-selection__option:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 
+/* Executive Analytics History: period controls share the cumulative RFQ picker. */
+.td-history-period { margin-bottom: 10px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm, 6px); background: var(--bg-card); }
+.td-history-period[hidden] { display: none; }
+.td-history-period__fields { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 10px 12px; }
+.td-history-period__fields .pbi-slicer-field { min-width: 0; max-width: 100%; }
+.td-history-period__fields .pbi-input, .td-history-period__fields .pbi-select { min-width: 0; max-width: 100%; font-variant-numeric: tabular-nums; }
+.td-history-period__label { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.td-history-rfqs { margin: 0 12px 10px; }
+.td-history-rfqs > summary { gap: 12px; flex-wrap: wrap; }
+.td-history-rfqs .rfq-selection__list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
+.td-history-rfqs .rfq-selection__option span { min-width: 0; overflow-wrap: anywhere; }
+.td-history-rfqs input[type="checkbox"] { flex-shrink: 0; accent-color: var(--accent); }
+.td-history-rfqs .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.td-history-empty { padding: 12px; margin: 0; font-size: 12px; color: var(--text-secondary); }
+@media (max-width: 640px) {
+  .td-history-period__fields { align-items: stretch; gap: 10px; }
+  .td-history-period__fields > .pbi-slicer-label, .td-history-period__label { flex-basis: 100%; }
+  .td-history-period__fields .pbi-slicer-field { flex: 1 1 180px; justify-content: space-between; }
+  .td-history-rfqs .rfq-selection__list { grid-template-columns: 1fr; }
+}
+
 .pbi-more-filters { position: relative; align-self: center; }
 .pbi-more-filters > summary { padding: 6px 10px; border: 1px solid var(--border-subtle); border-radius: 4px; cursor: pointer; color: var(--text-primary); font-size: 12px; white-space: nowrap; }
 .pbi-more-filters > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

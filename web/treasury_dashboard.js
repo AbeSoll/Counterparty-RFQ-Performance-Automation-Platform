@@ -1,6 +1,8 @@
 /* Presentation only: financial aggregates are supplied by /api/dashboard. */
 (function () {
   let charts = [], sequence = 0, mounted = false, lastData = null, lastView = 'daily', activeMetric = 'bbg', activeHighlightedCp = null, initialParamsApplied = false, activeHistorySubView = 'rankings', activePairwiseMode = 'winrate';
+  // null follows every RFQ in the period; an empty Set is an explicit empty selection.
+  let historySessionIds = null, historySessions = [], historySessionsReady = false, historyMode = null, historySelectionKey = null, legacyHistoryRange = false;
   const esc = v => String(v ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const num = (v, digits=2) => {
     const decimal = decimalParts(v);
@@ -161,6 +163,10 @@
         structureKey: p.get('structure_key'),
         from: p.get('from'),
         to: p.get('to'),
+        period: p.get('period'),
+        month: p.get('month'),
+        dateTo: p.get('date_to'),
+        sessionIds: p.has('session_ids') ? p.get('session_ids').split(',').map(s=>s.trim()).filter(Boolean) : null,
         rfq: p.get('rfq') || p.get('session'),
         cps: p.get('cps') ? p.get('cps').split(',').map(s=>s.trim()).filter(Boolean) : null
       };
@@ -188,24 +194,109 @@
         url.searchParams.delete('structure_id'); url.searchParams.delete('structure_key');
       }
       if (view === 'history') {
-        const fromVal = el('tdFrom')?.value;
-        const toVal = el('tdTo')?.value;
-        if (fromVal) url.searchParams.set('from', fromVal);
-        if (toVal) url.searchParams.set('to', toVal);
+        ['period', 'month', 'date_to', 'from', 'to', 'session_ids'].forEach(key => url.searchParams.delete(key));
+        historyPeriodParams().forEach((value, key) => url.searchParams.set(key, value));
+        if (historySessionIds !== null) url.searchParams.set('session_ids', [...historySessionIds].join(','));
         if (activeCps && totalCps > 0 && activeCps.size < totalCps) {
           url.searchParams.set('cps', Array.from(activeCps).join(','));
         } else if (activeCps && activeCps.size === totalCps) {
           url.searchParams.delete('cps');
         }
       } else {
-        url.searchParams.delete('from');
-        url.searchParams.delete('to');
+        ['period', 'month', 'date_to', 'from', 'to', 'session_ids'].forEach(key => url.searchParams.delete(key));
         url.searchParams.delete('cps');
       }
       const rfqId = currentSession?.session_id || window.TreasuryDashboard.sessionId;
       if (rfqId) url.searchParams.set('rfq', rfqId);
       window.history.replaceState({ tab: 'analytics', view, rfq: rfqId }, '', url.pathname + url.search);
     } catch (e) {}
+  }
+
+  function businessDate(session) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(session?.date || '')) return session.date;
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).formatToParts(new Date());
+    const value = type => parts.find(part => part.type === type).value;
+    return `${value('year')}-${value('month')}-${value('day')}`;
+  }
+
+  function historyPeriodParams() {
+    const scope = el('tdPeriodScope').value;
+    const params = new URLSearchParams();
+    if (!(legacyHistoryRange && scope === 'custom')) params.set('period', scope);
+    if (scope === 'monthly') params.set('month', el('tdPeriodMonth').value);
+    else if (scope === 'mtd' || scope === 'ytd') {
+      params.set('month', el('tdPeriodAsOf').value.slice(0,7));
+      params.set('date_to', el('tdPeriodAsOf').value);
+    }
+    else {
+      if (el('tdFrom').value) params.set('from', el('tdFrom').value);
+      if (el('tdTo').value) params.set('to', el('tdTo').value);
+    }
+    return params;
+  }
+
+  function syncHistoryPeriodControls() {
+    const history = el('tdScope').value === 'history', scope = el('tdPeriodScope').value;
+    el('tdPeriodPanel').hidden = !history;
+    el('tdPeriodMonthField').hidden = scope !== 'monthly';
+    el('tdPeriodAsOfField').hidden = scope !== 'mtd' && scope !== 'ytd';
+    el('tdFromField').hidden = el('tdToField').hidden = scope !== 'custom';
+    el('tdFrom').title = el('tdTo').title = 'Session / night-shift date, not the actual quote calendar date';
+  }
+
+  function resetHistorySelection() {
+    historySessionIds = null;
+    historySessions = [];
+    historySessionsReady = false;
+    el('tdExactScope').value = '';
+    renderHistorySessions();
+  }
+
+  function renderHistorySessions() {
+    const container = el('tdHistoryRfqList');
+    const selected = historySessions.filter(s => historySessionIds === null || historySessionIds.has(s.session_id)).length;
+    el('tdHistorySelectionLabel').textContent = historySessionIds?.size === 0 ? 'No RFQs selected' : !historySessionsReady ? 'Choose a period'
+      : selected === historySessions.length ? `All ${selected} RFQs` : `${selected} of ${historySessions.length} RFQs`;
+    el('tdHistorySelectAll').disabled = historySessionIds?.size === 0 ? false : !historySessionsReady || !historySessions.length;
+    const focused = document.activeElement;
+    const focusedId = container.contains?.(focused) ? focused?.dataset?.historySessionId : null;
+    const scrollTop = container.scrollTop;
+    const content = historySessions.map(s => {
+      const label = typeof rfqDropdownLabel === 'function' ? rfqDropdownLabel(s) : RFQDates.sessionId(s.session_id);
+      const details = typeof rfqSessionDetails === 'function' ? rfqSessionDetails(s)
+        : `${RFQDates.sessionId(s.session_id)} · Session date ${RFQDates.date(s.date)} · RFQ.T ${RFQDates.dateTime(s.rfq_t)}${s.activity_date_to ? ' · Activity to ' + RFQDates.date(s.activity_date_to) : ''}`;
+      return {id: s.session_id, label, details};
+    });
+    // Leave the checklist nodes in place when only their selection has changed.
+    const markup = content.map(s => `<label class="rfq-selection__option" title="${esc(s.details)}"><input type="checkbox" data-history-session-id="${esc(s.id)}"><span>${esc(s.label)}</span></label>`).join('')
+      || `<span class="td-history-empty">${historySessionsReady ? 'No saved RFQs in this period.' : historySessionIds?.size === 0 ? 'Select all to load RFQs in this period.' : 'RFQs will appear after the period loads.'}</span>`;
+    if (container.dataset.content !== markup) {
+      container.innerHTML = markup;
+      container.dataset.content = markup;
+    }
+    container.querySelectorAll('[data-history-session-id]').forEach(input => {
+      input.checked = historySessionIds === null || historySessionIds.has(input.dataset.historySessionId);
+      if (input.dataset.historySessionId === focusedId) input.focus({preventScroll: true});
+    });
+    container.scrollTop = scrollTop;
+  }
+
+  function historyPeriodProblem() {
+    const scope = el('tdPeriodScope').value;
+    if (scope === 'monthly' && !/^\d{4}-\d{2}$/.test(el('tdPeriodMonth').value)) return 'Choose a month for History.';
+    if ((scope === 'mtd' || scope === 'ytd') && !/^\d{4}-\d{2}-\d{2}$/.test(el('tdPeriodAsOf').value)) return 'Choose an As of date (MYT) for History.';
+    if (scope === 'custom' && !legacyHistoryRange && (!el('tdFrom').value || !el('tdTo').value || el('tdFrom').value > el('tdTo').value)) return 'Choose an inclusive date range with From on or before To.';
+    return '';
+  }
+
+  function dashboardFingerprint() {
+    return JSON.stringify([
+      window.TreasuryDashboard.session?.session_id, historyMode,
+      ...['tdScope', 'tdTenor', 'tdBand', 'tdDailyStructure', 'tdExactScope', 'tdPeriodScope', 'tdPeriodMonth', 'tdPeriodAsOf', 'tdFrom', 'tdTo'].map(id => el(id).value),
+      historySessionIds === null ? null : [...historySessionIds].sort(), window.RFQAnalysisScope?.revision()
+    ]);
   }
 
   function printHeaderHtml(session, data, title) {
@@ -406,25 +497,6 @@
             </div>
             <span id="tdMetricHint" class="pbi-metric-hint" hidden></span>
           </div>
-          <div class="pbi-slicer-field td-period" hidden>
-            <label for="tdFrom" class="pbi-slicer-label">From</label>
-            <input type="date" id="tdFrom" class="pbi-input">
-          </div>
-          <div class="pbi-slicer-field td-period" hidden>
-            <label for="tdTo" class="pbi-slicer-label">To</label>
-            <input type="date" id="tdTo" class="pbi-input">
-          </div>
-          <details id="tdMoreFilters" class="pbi-more-filters" hidden>
-            <summary>Filters</summary>
-            <div class="pbi-more-filters-body">
-              <div class="pbi-slicer-field td-period" hidden>
-                <label for="tdHistorySession" class="pbi-slicer-label">RFQ round</label>
-                <select id="tdHistorySession" class="pbi-select" title="Session-date grouping; early-morning activity keeps its actual date" aria-label="Historical RFQ round">
-                  <option value="">All RFQs</option>
-                </select>
-              </div>
-            </div>
-          </details>
         </div>
 
         <div class="pbi-slicer-right">
@@ -438,6 +510,41 @@
           </button>
         </div>
       </div>
+
+      <section id="tdPeriodPanel" class="td-history-period" aria-labelledby="tdPeriodTitle" hidden>
+        <div class="td-history-period__fields">
+          <span id="tdPeriodTitle" class="pbi-slicer-label">Period</span>
+          <div class="pbi-slicer-field">
+            <label for="tdPeriodScope" class="pbi-slicer-label">Scope</label>
+            <select id="tdPeriodScope" class="pbi-select">
+              <option value="monthly">Monthly</option><option value="mtd">MTD</option>
+              <option value="ytd">YTD</option><option value="custom">Date range</option>
+            </select>
+          </div>
+          <div id="tdPeriodMonthField" class="pbi-slicer-field">
+            <label for="tdPeriodMonth" class="pbi-slicer-label">Month</label>
+            <input type="month" id="tdPeriodMonth" class="pbi-input">
+          </div>
+          <div id="tdPeriodAsOfField" class="pbi-slicer-field" hidden>
+            <label for="tdPeriodAsOf" class="pbi-slicer-label">As of (MYT)</label>
+            <input type="date" id="tdPeriodAsOf" class="pbi-input">
+          </div>
+          <div id="tdFromField" class="pbi-slicer-field" hidden>
+            <label for="tdFrom" class="pbi-slicer-label">From</label>
+            <input type="date" id="tdFrom" class="pbi-input">
+          </div>
+          <div id="tdToField" class="pbi-slicer-field" hidden>
+            <label for="tdTo" class="pbi-slicer-label">To</label>
+            <input type="date" id="tdTo" class="pbi-input">
+          </div>
+          <span id="tdPeriodLabel" class="td-history-period__label" aria-live="polite"></span>
+        </div>
+        <details id="tdMoreFilters" class="rfq-selection td-history-rfqs">
+          <summary><span>Choose RFQs</span><span id="tdHistorySelectionLabel" class="rfq-selection__hint">Choose a period</span></summary>
+          <div class="rfq-selection__actions"><button id="tdHistorySelectAll" type="button" class="btn btn-xs btn-secondary" disabled>Select all</button></div>
+          <div id="tdHistoryRfqList" class="rfq-selection__list"></div>
+        </details>
+      </section>
 
       <!-- Audit Governance Modal (Clean & Out of Way) -->
       <div id="tdMethodModal" class="pbi-modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="tdAuditModalTitle">
@@ -500,11 +607,35 @@
       }
     });
 
-    ['tdScope','tdTenor','tdBand','tdFrom','tdTo','tdExactScope','tdDailyStructure','tdHistorySession'].forEach(id=>el(id).addEventListener('change',()=> {
-      if (['tdScope','tdFrom','tdTo'].includes(id)) el('tdHistorySession').value = '';
-      if (['tdFrom','tdTo'].includes(id)) el('tdExactScope').value = '';
+    const periodIds = ['tdPeriodScope', 'tdPeriodMonth', 'tdPeriodAsOf', 'tdFrom', 'tdTo'];
+    ['tdScope','tdTenor','tdBand','tdExactScope','tdDailyStructure', ...periodIds].forEach(id=>el(id).addEventListener('change',()=> {
+      if (periodIds.includes(id)) {
+        legacyHistoryRange = false;
+        resetHistorySelection();
+        syncHistoryPeriodControls();
+      }
       window.TreasuryDashboard.render();
     }));
+    // Invalidate on input, before a date/month edit is committed by change or blur.
+    ['tdScope','tdTenor','tdBand','tdExactScope','tdDailyStructure', ...periodIds].forEach(id=>el(id).addEventListener('input',()=> {
+      ++sequence; lastData = null; destroy();
+      el('tdResults').replaceChildren(); el('tdMethodBody').replaceChildren();
+      el('tdStatus').textContent = 'Apply filters to update History.';
+      el('tdPeriodLabel').textContent = '';
+    }));
+    el('tdHistoryRfqList').addEventListener('change', e => {
+      const id = e.target.dataset.historySessionId;
+      if (!id) return;
+      if (historySessionIds === null) historySessionIds = new Set(historySessions.map(s => s.session_id));
+      if (e.target.checked) historySessionIds.add(id); else historySessionIds.delete(id);
+      renderHistorySessions();
+      window.TreasuryDashboard.render();
+    });
+    el('tdHistorySelectAll').addEventListener('click', () => {
+      historySessionIds = null;
+      renderHistorySessions();
+      window.TreasuryDashboard.render();
+    });
     el('tdRefresh').addEventListener('click',()=>window.TreasuryDashboard.render());
     el('tdExport')?.addEventListener('click', exportVisibleCsv);
     el('tdPrint')?.addEventListener('click', () => window.print());
@@ -550,7 +681,8 @@
     const label = v => id === 'tdBand'
       ? (v === 'both' ? 'Both widths · side-by-side' : String(v).endsWith(' Put') ? v : String(v).includes('/') ? `${v} Put Spread` : `USD${Math.abs(Number(v))}/bbl wide`)
       : v;
-    node.innerHTML = values.map(v => `<option value="${esc(v)}">${esc(label(v))}</option>`).join('');
+    const options = values.map(v => `<option value="${esc(v)}">${esc(label(v))}</option>`).join('');
+    if (node.innerHTML !== options) node.innerHTML = options;
     if (values.includes(previous)) node.value = previous;
     else if (values.length) node.value = values[0];
   }
@@ -568,7 +700,7 @@
       const node = el('tdDailyStructure');
       const previous = node.value;
       const periods = Object.fromEntries((session.delivery_periods || []).map(p => [p.period_id, p]));
-      node.innerHTML = RFQStructureSorting.sortExactStructuresForDisplay(session.requested_structures, session.delivery_periods).map(s => {
+      const options = RFQStructureSorting.sortExactStructuresForDisplay(session.requested_structures, session.delivery_periods).map(s => {
         const p = periods[s.period_id] || {};
         const quantities = p.monthly_quantities_bbl || [];
         const quantity = quantities.length && quantities.every(q => String(q) === String(quantities[0]))
@@ -579,6 +711,7 @@
         const terms = `${s.quote_basis || 'basis unknown'} · ${s.settlement_convention || 'settlement unknown'}`;
         return `<option value="${esc(s.structure_id)}" title="${esc(label + ' · ' + terms)}">${esc(label + (sameLabel ? ' · ' + terms : ''))}</option>`;
       }).join('');
+      if (node.innerHTML !== options) node.innerHTML = options;
       if ([...node.options].some(o => o.value === previous)) node.value = previous;
     }
     updateMetricUI();
@@ -641,7 +774,13 @@
         ? el('tdExactScope').selectedOptions[0]?.textContent || 'All structures'
         : `${el('tdTenor').value} · ${el('tdBand').selectedOptions[0]?.textContent || el('tdBand').value}`;
       const excluded = data?.history_scope?.excluded_other_type_sessions;
-      const context = `${label} · ${formatDate(el('tdFrom').value)} to ${formatDate(el('tdTo').value)} · ${scope}${excluded ? ` · ${excluded} RFQ(s) of the other type excluded` : ''}`;
+      const period = data?.report_period;
+      const periodScope = el('tdPeriodScope').value;
+      const dates = period ? `${formatDate(period.date_from)} to ${formatDate(period.date_to)}`
+        : periodScope === 'monthly' ? `Monthly · ${el('tdPeriodMonth').value}`
+        : periodScope === 'mtd' || periodScope === 'ytd' ? `${periodScope.toUpperCase()} · As of ${formatDate(el('tdPeriodAsOf').value)} MYT`
+        : `${formatDate(el('tdFrom').value)} to ${formatDate(el('tdTo').value)}`;
+      const context = `${label} · ${dates} · ${scope}${excluded ? ` · ${excluded} RFQ(s) of the other type excluded` : ''}`;
       el('tdContext').textContent = label;
       chip.title = context;
       chip.setAttribute('aria-label', context);
@@ -1982,9 +2121,11 @@ ${metricCardHtml}
       if(session) this.session=session;
       session=this.session || {};
       const urlParams = readUrlParams();
+      const mode = session.structure_schema_version === 2 || Array.isArray(session.delivery_periods) ? 'flexible' : 'atm';
+      if (historyMode !== null && historyMode !== mode) resetHistorySelection();
+      historyMode = mode;
 
-      if(session.session_id!==this.sessionId) {
-        el('tdHistorySession').value = '';
+      if(!initialParamsApplied || session.session_id!==this.sessionId) {
         el('tdExactScope').value = '';
         el('tdDailyStructure').value = '';
         this.sessionId=session.session_id;
@@ -1997,8 +2138,18 @@ ${metricCardHtml}
           el('tdExactScope').innerHTML = `<option value="${esc(urlParams.structureKey)}">Selected structure</option>`;
           el('tdExactScope').value = urlParams.structureKey;
         }
-        el('tdFrom').value = (!initialParamsApplied && urlParams.from) ? urlParams.from : ((session.date || new Date().toISOString().slice(0,7)).slice(0,7)+'-01');
-        el('tdTo').value = (!initialParamsApplied && urlParams.to) ? urlParams.to : (session.date || new Date().toISOString().slice(0,10));
+        if (!initialParamsApplied) {
+          const date = businessDate(session);
+          legacyHistoryRange = !urlParams.period && (urlParams.from !== null || urlParams.to !== null);
+          el('tdPeriodScope').value = urlParams.from !== null || urlParams.to !== null ? 'custom'
+            : ['monthly', 'mtd', 'ytd', 'custom'].includes(urlParams.period) ? urlParams.period : 'monthly';
+          el('tdPeriodMonth').value = urlParams.month || date.slice(0,7);
+          el('tdPeriodAsOf').value = urlParams.dateTo ?? date;
+          el('tdFrom').value = urlParams.from ?? (legacyHistoryRange ? '' : date.slice(0,7) + '-01');
+          el('tdTo').value = urlParams.to ?? (legacyHistoryRange ? '' : date);
+          historySessionIds = urlParams.sessionIds === null ? null : new Set(urlParams.sessionIds);
+          renderHistorySessions();
+        }
         if (!initialParamsApplied && urlParams.metric && ['bbg', 'best', 'premium'].includes(urlParams.metric)) {
           activeMetric = urlParams.metric;
         }
@@ -2009,16 +2160,34 @@ ${metricCardHtml}
       const view=el('tdScope').value;
       configureScopeControls(session, view);
       const history=view==='history';
-      document.querySelectorAll('.td-period').forEach(n=>n.hidden=!history);
+      syncHistoryPeriodControls();
+      const selectionKey = JSON.stringify([historyMode, historyPeriodParams().toString()]);
+      if (historySelectionKey !== null && historySelectionKey !== selectionKey) resetHistorySelection();
+      historySelectionKey = selectionKey;
       const token=++sequence; lastView=history?'history':'daily'; lastData=null; destroy(); el('tdResults').replaceChildren();
       el('tdStatus').textContent='Loading…';
 
       el('tdMethodBody').replaceChildren();
 
       updateContextBadge(session, view);
+      el('tdPeriodLabel').textContent = '';
+
+      const problem = history ? historyPeriodProblem() : '';
+      if (problem || (history && historySessionIds !== null && !historySessionIds.size)) {
+        const message = problem || 'No RFQs selected. Choose at least one RFQ to see History.';
+        el('tdStatus').textContent = message;
+        el('tdResults').innerHTML = `<p class="td-history-empty" role="status">${esc(message)}</p>`;
+        renderHistorySessions();
+        syncUrlParams(view, session);
+        return;
+      }
 
       const params=new URLSearchParams({scope:history?'history':'daily',tenor:el('tdTenor').value,band:el('tdBand').value,from:el('tdFrom').value,to:el('tdTo').value});
-      if(history && el('tdHistorySession').value) params.set('session_ids', el('tdHistorySession').value);
+      if (history) {
+        params.delete('from'); params.delete('to');
+        historyPeriodParams().forEach((value, key) => params.set(key, value));
+        if (historySessionIds !== null) params.set('session_ids', [...historySessionIds].join(','));
+      }
       const isFlexible = session.structure_schema_version === 2 || Array.isArray(session.delivery_periods);
       const exactHistory = history && isFlexible;
       if (exactHistory) {
@@ -2029,12 +2198,12 @@ ${metricCardHtml}
         params.set('structure_id', el('tdDailyStructure').value);
       }
 
+      let fingerprint = dashboardFingerprint();
+      const isCurrent = () => token === sequence && fingerprint === dashboardFingerprint();
       try {
         const path = '/api/dashboard?'+params;
-        const scopeVersion = window.RFQAnalysisScope?.revision();
         const res=await fetch(window.RFQAnalysisScope?.url(path) || path); const data=await res.json();
-        if(scopeVersion !== window.RFQAnalysisScope?.revision()) return;
-        if(token!==sequence) return;
+        if (!isCurrent()) return;
         if(!res.ok || data.error) throw Error(data.error || 'Analytics request failed');
         window.RFQAnalysisScope?.learn(data.analysis_scope, 'analytics');
         // Make the current response authoritative before either renderer uses
@@ -2042,22 +2211,28 @@ ${metricCardHtml}
         // category labels and tooltips from falling back to Unclassified.
         lastData=data;
         if (history) {
-          const selected = el('tdHistorySession').value;
-          el('tdHistorySession').innerHTML = '<option value="">All RFQs</option>' +
-            (data.available_sessions || []).map(s => {
-              const label = typeof rfqDropdownLabel === 'function' ? rfqDropdownLabel(s) : RFQDates.sessionId(s.session_id);
-              const details = typeof rfqSessionDetails === 'function' ? rfqSessionDetails(s)
-                : `${RFQDates.sessionId(s.session_id)} · Session date ${RFQDates.date(s.date)} · RFQ.T ${RFQDates.dateTime(s.rfq_t)}${s.activity_date_to ? ' · Activity to ' + RFQDates.date(s.activity_date_to) : ''}`;
-              return `<option value="${esc(s.session_id)}" title="${esc(details)}">${esc(label)}</option>`;
-            }).join('');
-          el('tdHistorySession').value = selected;
-          el('tdFrom').title = el('tdTo').title = 'Session / night-shift date, not the actual quote calendar date';
+          const sessions = data.available_sessions || [];
+          // Labels resolve against the full session picker; filtering the
+          // catalogue must not renumber an RFQ that the user already knows.
+          historySessions = [...sessions].sort((a, b) => String(b.date).localeCompare(String(a.date))
+            || Number(b.exercise_sequence || 1) - Number(a.exercise_sequence || 1));
+          historySessionsReady = true;
+          renderHistorySessions();
+          if (data.report_period) {
+            el('tdPeriodLabel').textContent = data.report_period.period_label || '';
+            if (el('tdPeriodScope').value !== 'custom') {
+              el('tdFrom').value = data.report_period.date_from || '';
+              el('tdTo').value = data.report_period.date_to || '';
+            }
+          }
         }
         if (exactHistory) {
-          el('tdExactScope').innerHTML = '<option value="">All structures</option>' +
+          const options = '<option value="">All structures</option>' +
             (data.structure_choices || []).map(c => `<option value="${esc(c.key)}">${esc(c.label)}</option>`).join('');
+          if (el('tdExactScope').innerHTML !== options) el('tdExactScope').innerHTML = options;
           el('tdExactScope').value = data.selected_structure_key || '';
         }
+        fingerprint = dashboardFingerprint();
         updateContextBadge(session, view, data);
         if(history) {
           historical(data);
@@ -2068,7 +2243,7 @@ ${metricCardHtml}
         el('tdStatus').textContent=`Updated ${new Date().toLocaleTimeString()} · USD/bbl`;
         syncUrlParams(view, session);
       } catch(error) {
-        if(token===sequence) {
+        if(isCurrent()) {
           lastData = null;
           el('tdStatus').textContent=`Error: ${error.message}`;
           el('tdResults').innerHTML = `<p class="deployment-warning" role="alert">${esc(error.message)}</p>`;

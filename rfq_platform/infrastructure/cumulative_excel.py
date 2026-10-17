@@ -2,7 +2,9 @@
 from copy import deepcopy
 from datetime import date
 from pathlib import Path
+import os
 import re
+import tempfile
 from uuid import uuid4
 
 from rfq_platform.application.analysis_scope import project_payload
@@ -75,8 +77,20 @@ def export_cumulative_report(repository, report_id, *, output_dir=None):
     mode = 'Flexible' if metrics.get('structure_schema_version') == 2 else 'ATM'
     start, end = snapshot['scope']['date_from'], snapshot['scope']['date_to']
     path = Path(output_dir) / f'RFQ_{mode}_{start}_{end}_{uuid4().hex[:12]}.xlsx'
-    if mode == 'Flexible':
-        from rfq_platform.application.flexible_excel import export_flexible_cumulative_to_excel
-        return export_flexible_cumulative_to_excel(payloads, report_metrics=metrics, output_path=path)
-    from excel_writer import RFQExcelWriter
-    return RFQExcelWriter().export_cumulative_master(payloads, metrics, path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # The consolidated view and individual sheets are one publication unit.
+    # A failed attachment must not leave a partially completed public export.
+    with tempfile.TemporaryDirectory(prefix='rfq-cumulative-', dir=path.parent) as scratch:
+        staged = Path(scratch) / 'report.xlsx'
+        if mode == 'Flexible':
+            from rfq_platform.application.flexible_excel import export_flexible_cumulative_to_excel
+            export_flexible_cumulative_to_excel(payloads, report_metrics=metrics, output_path=staged)
+        else:
+            from excel_writer import RFQExcelWriter
+            RFQExcelWriter().export_cumulative_master(payloads, metrics, staged)
+        from rfq_platform.infrastructure.combined_excel import attach_combined_sheet
+        from workbook_import.extractor import validate_package
+        attach_combined_sheet(staged, payloads, metrics)
+        validate_package(staged)
+        os.replace(staged, path)
+    return path
