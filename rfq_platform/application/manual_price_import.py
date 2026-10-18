@@ -16,6 +16,7 @@ from rfq_platform.domain.structures import (
     preset_months, requested_structure,
 )
 from rfq_platform.domain.structure_snapshot import flexible_payload
+from rfq_platform.domain.quote_review import performance_quote_eligible
 from rfq_platform.domain.time import MYT, normalize_valuation_timestamp
 
 VERSION = 'manual-price-tsv-v1'
@@ -279,7 +280,7 @@ def plan_import(records, existing, *, source_sha256, source_name='datas.txt', re
             response.update(rfq_a=min(times), received_at=min(times), first_quoted_at=min(times),
                 review_status='approved' if any(q.get('review_status') == 'approved' for q in response['quotes']) else 'needs_review')
             requested_count = len(s['requested_structures'])
-            direct_count = sum(q.get('review_status') == 'approved' and q.get('quote_type') != 'Order' for q in response['quotes'])
+            direct_count = sum(performance_quote_eligible(q) for q in response['quotes'])
             response['coverage'] = dict(direct_count=direct_count, expected_count=requested_count,
                 missing_count=requested_count - direct_count)
             cp_rows = [r for r in rows if r['cp'] == cp]

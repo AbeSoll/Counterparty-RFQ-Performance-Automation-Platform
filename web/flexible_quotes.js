@@ -63,8 +63,15 @@ window.RFQFlexibleQuotes = (() => {
     // A small negative clock skew is unknown, not a 24-hour response.
     return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
   }
+  function eligiblePrice(q) {
+    if (!q || ![undefined, null, 'approved'].includes(q.review_status) ||
+        (q.terms_confirmed !== undefined && q.terms_confirmed !== true) || q.is_synthetic ||
+        ['unverified_order_basis', 'front_office_target', 'executed_trade'].includes(q.pricing_basis)) return false;
+    return String(q.quote_type || '').trim().toLowerCase() !== 'order' ||
+      (q.review_status === 'approved' && q.terms_confirmed === true);
+  }
   function averageQuoteLatency(record, session) {
-    const times = (record.quotes || record.candidates || []).filter(q => q.quote_type !== 'Order')
+    const times = (record.quotes || record.candidates || []).filter(eligiblePrice)
       .map(q => quoteLatencySeconds(q.requested_at ? {...session, rfq_t: q.requested_at} : session, q.quoted_at)).filter(v => v !== null);
     if (!times.length) return '—';
     const seconds = Math.round(times.reduce((sum, v) => sum + v, 0) / times.length);
@@ -74,7 +81,7 @@ window.RFQFlexibleQuotes = (() => {
   function metrics(data, session, saved = false, options = {}) {
     const count = Number(data.coverage?.direct_count ?? (saved ? data.quotes.length : new Set(data.candidates.filter(c => c.mapping_status === 'matched' && !c.conflict).map(c => c.structure_id)).size));
     const total = session.requested_structures.length;
-    const status = saved && data.quotes?.some(q => q.review_status === 'needs_review') ? 'Review pending' : saved ? 'Approved' : 'Review Required';
+    const status = saved && data.quotes?.some(q => !eligiblePrice(q)) ? 'Review pending' : saved ? 'Approved' : 'Review Required';
     const cells = [['Counterparty', data.cp_name], ['Direct Coverage', `${count}/${total}`],
       ['Review Status', status], ['Turnaround Latency', session.date && session.rfq_t ? averageQuoteLatency(data, session) : options.latency || '—']];
     return `<div class="stats-row flex-quote-metrics">${cells.map(([label, value]) => {
@@ -82,7 +89,7 @@ window.RFQFlexibleQuotes = (() => {
       const sub = label === 'Direct Coverage' ? `${Math.max(0, total - count)} without direct quote` :
         label === 'Review Status' ? (saved ? 'Saved in active RFQ' : 'Review quotes before approval') :
         label === 'Turnaround Latency' ? 'Mean of recorded structure quote times' : '';
-      return `<div class="stat-card"><div class="stat-card__label">${label}</div><div class="stat-card__value${valueClass}" ${label === 'Turnaround Latency' ? 'data-quote-latency' : label === 'Direct Coverage' ? 'data-quote-coverage' : ''} title="${escape(value)}">${label === 'Review Status' ? `<span class="review-badge ${saved ? 'ready' : 'review'}">${escape(value)}</span>` : escape(value)}</div>${sub ? `<div class="stat-card__sub" ${label === 'Direct Coverage' ? 'data-quote-missing' : ''}>${escape(sub)}</div>` : ''}</div>`;
+      return `<div class="stat-card"><div class="stat-card__label">${label}</div><div class="stat-card__value${valueClass}" ${label === 'Turnaround Latency' ? 'data-quote-latency' : label === 'Direct Coverage' ? 'data-quote-coverage' : ''} title="${escape(value)}">${label === 'Review Status' ? `<span class="review-badge ${status === 'Approved' ? 'ready' : 'review'}">${escape(value)}</span>` : escape(value)}</div>${sub ? `<div class="stat-card__sub" ${label === 'Direct Coverage' ? 'data-quote-missing' : ''}>${escape(sub)}</div>` : ''}</div>`;
     }).join('')}</div>`;
   }
 
@@ -584,13 +591,13 @@ window.RFQFlexibleQuotes = (() => {
                 : escape(val == null ? '—' : priceDisplay(f, val))}${index === 0 ? '<div data-arithmetic class="flex-quote-edit-error"></div><div data-calculated></div>' : ''}</td>`;
             }).join('')}
             <td class="font-mono" title="${escape(q.quoted_at ? RFQDates.dateTime(q.quoted_at) : 'No quote time recorded')} · ${escape(q.timestamp_basis || 'Unknown time basis')}">${options.update ? `<input class="editable font-mono flex-quote-time" type="text" data-quoted-at aria-label="Quote time MYT for ${escape(q.structure_id)}" value="${escape(displayedQuoteClock(q.quoted_at))}" placeholder="HH:MM:SS">` : escape(q.quoted_at ? displayedQuoteClock(q.quoted_at) + ' MYT' : 'Not recorded')}<small class="flex-quote-time-note">${escape(/^\d{4}-\d{2}-\d{2}[T ]/.test(q.quoted_at || '') ? RFQDates.date(q.quoted_at.slice(0, 10)) : 'Date inferred / not recorded')} · ${escape(!q.quoted_at ? 'Time not recorded' : q.timestamp_basis === 'user_provided_arrival_MYT' ? 'Arrival supplied by user' : q.timestamp_basis === 'user_entered_quote_time_MYT' ? 'Time supplied by user' : q.timestamp_basis ? 'Source time' : 'Basis not recorded')}</small></td>
-            <td style="font-size:12px; color:var(--text-secondary);">${escape(q.quote_type === 'Order' ? 'Order · not a CP quote' : q.review_status)}</td>
+            <td style="font-size:12px; color:var(--text-secondary);">${escape(String(q.quote_type || '').trim().toLowerCase() === 'order' ? (eligiblePrice(q) ? 'Order · confirmed CP quote' : 'Order · review pending') : q.review_status)}</td>
           </tr>`;
         }).join('')}</tbody></table></div>
       </div>
-      <div class="approval-status is-ready" style="margin-bottom:16px;">
-        <div class="approval-status__title">${record.quotes.some(q => q.review_status === 'needs_review') ? 'Review pending' : 'Approved &amp; Verified'}</div>
-        <ul class="approval-status__reasons"><li>${record.quotes.some(q => q.quote_type === 'Order') ? 'Order instructions are saved for review and excluded from CP price comparisons.' : "This counterparty's quotes have been reviewed and approved for the active RFQ."}</li></ul>
+      <div class="approval-status ${record.quotes.some(q => !eligiblePrice(q)) ? 'is-review' : 'is-ready'}" style="margin-bottom:16px;">
+        <div class="approval-status__title">${record.quotes.some(q => !eligiblePrice(q)) ? 'Review pending' : 'Approved &amp; Verified'}</div>
+        <ul class="approval-status__reasons"><li>${record.quotes.some(q => !eligiblePrice(q)) ? 'Records pending confirmation are saved but excluded from CP price comparisons.' : "This counterparty's quotes have been reviewed and approved for the active RFQ."}</li></ul>
       </div>
       <details class="flex-review-source"><summary>Saved source evidence</summary>${(record.source_messages || [{raw_text: record.raw_text}]).map(m => `<p>${m.entry_mode === 'manual' ? 'Manual entry' : 'Parsed message'}</p><pre>${escape(m.raw_text)}${m.review_note ? '\nReview note: ' + escape(m.review_note) : ''}</pre>`).join('')}</details>
       <p class="flex-review-error" data-edit-error role="alert"></p>`;

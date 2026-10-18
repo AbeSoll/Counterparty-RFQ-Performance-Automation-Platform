@@ -3,6 +3,7 @@ from copy import deepcopy
 import re
 
 from rfq_platform.domain.structure_snapshot import flexible_payload
+from rfq_platform.domain.quote_review import performance_quote_eligible
 from rfq_platform.domain.structures import fingerprint
 
 
@@ -82,7 +83,7 @@ def plan_separation(existing, baseline, *, source_session_id, dataset_id, next_s
         times = [q['quoted_at'] for q in quotes]
         response.update(quotes=quotes, rfq_a=min(times), first_quoted_at=min(times), received_at=min(times),
                         source_messages=[deepcopy(m) for m in current.get('source_messages', []) if m.get('source_sha256') == dataset_id])
-        approved = sum(q.get('review_status') == 'approved' and q.get('quote_type') != 'Order' for q in quotes)
+        approved = sum(performance_quote_eligible(q) for q in quotes)
         response['review_status'] = 'approved' if approved else 'needs_review'
         responses[cp] = response
     structure_ids = {q['structure_id'] for qs in moved.values() for q in qs}
@@ -96,7 +97,7 @@ def plan_separation(existing, baseline, *, source_session_id, dataset_id, next_s
     dest['counterparty_snapshot'] = {cp: dest['counterparty_snapshot'][cp] for cp in moved}
     dest['manual_price_import']['split_from_session_id'] = source_session_id
     for response in responses.values():
-        direct = sum(q.get('review_status') == 'approved' and q.get('quote_type') != 'Order' for q in response['quotes'])
+        direct = sum(performance_quote_eligible(q) for q in response['quotes'])
         response['coverage'] = dict(direct_count=direct, expected_count=len(structure_ids), missing_count=len(structure_ids)-direct)
     restored_session = deepcopy(source['session'])
     restored_session.pop('manual_price_import', None)

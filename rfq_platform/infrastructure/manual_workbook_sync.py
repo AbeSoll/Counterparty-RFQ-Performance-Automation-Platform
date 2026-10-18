@@ -8,7 +8,7 @@ from pathlib import Path
 import sqlite3
 
 from rfq_platform.application.manual_price_import import FIELDS, parse_manual_records
-from rfq_platform.application.manual_workbook_sync import plan_workbook_sync
+from rfq_platform.application.manual_workbook_sync import plan_workbook_sync, plan_cp_price_confirmation
 from rfq_platform.domain.time import MYT
 from rfq_platform.infrastructure.manual_price_import import apply_manual_plans
 
@@ -85,5 +85,35 @@ def sync_manual_workbook(workbook_path, database, backup_dir, *, dataset_id, she
     if apply and report['actions']['revision']:
         backup = apply_manual_plans(plans, database, backup_dir,
             reason='User-authorized workbook reconciliation ' + sha[:16], backup_label='manual-workbook-reconciliation')
+        report.update(applied=True, backup=str(backup))
+    return report
+
+
+def confirm_manual_cp_prices(workbook_path, database, backup_dir, *, dataset_id, sheet, year,
+        confirmed_rows, reviewer, apply=False, expected_sha256=None):
+    """Dry-run first, then an explicit backed-up review of exact source rows."""
+    workbook_path = Path(workbook_path).resolve(strict=True)
+    database = Path(database).resolve(strict=True)
+    raw = workbook_path.read_bytes()
+    sha = hashlib.sha256(raw).hexdigest()
+    if expected_sha256 and sha != expected_sha256:
+        raise ValueError('Workbook changed after review; recheck it before applying')
+    records = read_workbook_records(workbook_path, sheet=sheet, year=year, workbook_bytes=raw)
+    with closing(sqlite3.connect(database.as_uri() + '?mode=ro', uri=True)) as db:
+        existing = {sid: dict(json.loads(snapshot), active_revision_id=rid, row_version=version)
+            for sid, rid, version, snapshot in db.execute('''
+            SELECT s.session_id,s.active_revision_id,s.row_version,r.snapshot_json
+            FROM rfq_sessions s JOIN rfq_revisions r ON r.revision_id=s.active_revision_id
+            WHERE s.deleted_at IS NULL
+            AND json_extract(r.snapshot_json,'$.session.structure_schema_version')=2
+            AND json_extract(r.snapshot_json,'$.session.manual_price_import.source_sha256')=?''', (dataset_id,))}
+    plans = plan_cp_price_confirmation(records, existing, dataset_id=dataset_id,
+        confirmed_rows=confirmed_rows, workbook_sha256=sha, source_file=workbook_path.name,
+        sheet=sheet, reviewer=reviewer, reviewed_at=datetime.now(MYT).isoformat())
+    report = dict(workbook_records=len(records), selected_records=len(confirmed_rows),
+        reviewed_records=sum(p['records'] for p in plans), revised_rfqs=len(plans), workbook_sha256=sha, applied=False)
+    if apply and plans:
+        backup = apply_manual_plans(plans, database, backup_dir,
+            reason='User-authorized CP price confirmation ' + sha[:16], backup_label='manual-workbook-reconciliation')
         report.update(applied=True, backup=str(backup))
     return report

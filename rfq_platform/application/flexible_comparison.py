@@ -30,6 +30,7 @@ from analytics_engine import (
 )
 from rfq_platform.domain.counterparties import session_category
 from rfq_platform.domain.time import quote_request_time
+from rfq_platform.domain.quote_review import performance_quote_eligible as _eligible_quote
 from rfq_platform.domain.structures import (
     DeliveryPeriod,
     PutSpreadStructure,
@@ -59,14 +60,6 @@ def safe_decimal_text(val: Any) -> Optional[str]:
         return decimal_text(val)
     s = str(val).strip()
     return s if s else None
-
-
-def _eligible_quote(row: Dict[str, Any]) -> bool:
-    """Absent legacy review metadata is allowed; explicit invalid evidence is not."""
-    return (isinstance(row, dict) and row.get('review_status') in (None, 'approved')
-            and row.get('terms_confirmed', True) is True
-            and str(row.get('quote_type') or '').strip().lower() != 'order'
-            and not row.get('is_synthetic'))
 
 
 def _canonical_quotes(cp_entry, requested_ids):

@@ -44,7 +44,7 @@ PACKAGES = {
         'application/manual_workbook_sync', 'application/response_corpus',
         'application/screen_automation', 'application/structure_composer', 'application/report_period',
         'domain/__init__', 'domain/benchmark', 'domain/counterparties',
-        'domain/monthly_strip', 'domain/ports', 'domain/rules',
+        'domain/monthly_strip', 'domain/ports', 'domain/quote_review', 'domain/rules',
         'domain/structure_snapshot', 'domain/structures', 'domain/time',
         'infrastructure/cumulative_excel', 'infrastructure/combined_excel',
         'infrastructure/local_capture', 'infrastructure/manual_import_separation',
