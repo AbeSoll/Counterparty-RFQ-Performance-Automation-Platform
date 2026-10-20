@@ -92,3 +92,7 @@ Desktop.ini
 .coverage
 .coverage.*
 htmlcov/
+
+# Private UI development context; never a runtime distribution input.
+DESIGN.md
+UX-CONTRACT.md
