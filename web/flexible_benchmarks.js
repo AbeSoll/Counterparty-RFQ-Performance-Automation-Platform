@@ -4,9 +4,11 @@ window.RFQFlexibleBenchmarks = (() => {
   const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const strikeLabel = s => typeof RFQStructureSorting !== 'undefined' && RFQStructureSorting.strikeLabel
     ? RFQStructureSorting.strikeLabel(s) : s.product === 'BRENT_APO_PUT' ? s.buy_put_strike + ' Put' : s.buy_put_strike + '/' + s.sell_put_strike;
-  const fields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref', 'upper_volume_pct', 'lower_volume_pct', 'valuation_at'];
+  const tableFields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref', 'upper_avg_vol', 'lower_avg_vol', 'valuation_at'];
+  const allocationFields = ['upper_volume_pct', 'lower_volume_pct'];
+  const fields = [...tableFields, ...allocationFields];
   const priceFields = new Set(['net_premium', 'buy_leg_premium', 'sell_leg_premium']);
-  const labels = ['BBG net', 'Buy leg (optional)', 'Sell leg (optional)', 'Swap ref', 'Upper Put Vol %', 'Lower Put Vol %', 'Valuation time (MYT)'];
+  const labels = ['BBG net', 'Buy leg (optional)', 'Sell leg (optional)', 'Swap ref', 'Buy volatility (%)', 'Sell volatility (%)', 'Valuation time (MYT)'];
   const clock = value => String(value ?? '').match(/(?:T|^)(\d{2}:\d{2}:\d{2})/)?.[1] || String(value ?? '');
   const priceDisplay = value => {
     const text = String(value ?? '').trim();
@@ -229,6 +231,8 @@ window.RFQFlexibleBenchmarks = (() => {
       fields.forEach(f => {
         const inp = row.querySelector(`[data-field="${f}"]`);
         if (inp) {
+          // Allocation is a quantity setting, not captured market volatility.
+          if (allocationFields.includes(f) && q[f] == null && q[f.replace('_pct', '_allocation_pct')] == null) return;
           const val = q[f] ?? (f === 'upper_volume_pct' ? q.upper_volume_allocation_pct : f === 'lower_volume_pct' ? q.lower_volume_allocation_pct : '');
           setFieldValue(inp, val);
         }
@@ -293,6 +297,19 @@ window.RFQFlexibleBenchmarks = (() => {
   async function save() {
     if (options.readOnly || busy || run?.active) return;
     const ctx = {...options.context};
+    for (const row of readyRows()) {
+      for (const field of ['upper_avg_vol', 'lower_avg_vol']) {
+        const input = row.querySelector(`[data-field="${field}"]`);
+        const value = input?.value.trim().replace(/%$/, '').trim();
+        if (value && (!/^[+]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(value) || !Number.isFinite(Number(value)) || Number(value) <= 0)) {
+          input.setAttribute?.('aria-invalid', 'true');
+          message(`${field === 'upper_avg_vol' ? 'Buy' : 'Sell'} volatility must be a positive percentage, or left blank.`, 'save');
+          input.focus?.();
+          return;
+        }
+        input?.removeAttribute?.('aria-invalid');
+      }
+    }
     const incomplete = rows().filter(r => {
       const values = rowValues(r);
       return ['net_premium', 'buy_leg_premium', 'sell_leg_premium'].some(f => values[f] !== null)
@@ -453,7 +470,7 @@ window.RFQFlexibleBenchmarks = (() => {
         <div class="bbg-review-status">
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="font-size:12px; font-weight:600; color:var(--text-primary);">Status:</span>
-            <span data-status style="font-size:12px; color:var(--text-secondary);" role="status" aria-live="polite">
+            <span id="flexBenchmarkStatus" data-status style="font-size:12px; color:var(--text-secondary);" role="status" aria-live="polite">
               Enter or capture values. Review prices and source valuation time (MYT) before saving.
             </span>
           </div>
@@ -495,8 +512,8 @@ window.RFQFlexibleBenchmarks = (() => {
                 <th style="min-width:110px; text-align:center;">BUY LEG (OPTIONAL)</th>
                 <th style="min-width:110px; text-align:center;">SELL LEG (OPTIONAL)</th>
                 <th style="min-width:110px; text-align:center;">SWAP REF ($/BBL)</th>
-                <th style="min-width:110px; text-align:center;">UPPER PUT VOL %</th>
-                <th style="min-width:110px; text-align:center;">LOWER PUT VOL %</th>
+                <th style="min-width:110px; text-align:center;">BUY VOL (%)</th>
+                <th style="min-width:110px; text-align:center;">SELL VOL (%)</th>
                 <th style="min-width:110px; text-align:center;">VALUATION TIME (MYT)</th>
                 <th style="min-width:130px; text-align:center;">STATUS</th>
               </tr>
@@ -514,18 +531,26 @@ window.RFQFlexibleBenchmarks = (() => {
                     <td>
                       <div style="font-weight:700; color:var(--text-primary); font-size:12.5px;">${esc(rowLabel)}</div>
                       ${schedule}
+                      <details class="bbg-allocation"><summary>Allocation</summary>
+                        ${allocationFields.map((f, i) => `<label>${i ? 'Sell' : 'Buy'} allocation (%)
+                          <input type="text" class="input-field bbg-cell font-mono" data-field="${f}" inputmode="decimal"
+                            aria-label="${i ? 'Sell' : 'Buy'} volume allocation (%) for ${esc(s.structure_id)}"
+                            value="${esc(q[f] ?? q[f.replace('_pct', '_allocation_pct')] ?? '')}"
+                            ${s.product === 'BRENT_APO_PUT' && i ? 'disabled aria-disabled="true" placeholder="N/A"' : 'placeholder="—"'}></label>`).join('')}
+                      </details>
                     </td>
-                    ${fields.map((f, i) => {
+                    ${tableFields.map((f, i) => {
                       const val = f === 'valuation_at' ? clock(q[f]) : q[f] ?? (f === 'upper_volume_pct' ? q.upper_volume_allocation_pct : f === 'lower_volume_pct' ? q.lower_volume_allocation_pct : '');
                       return `
                         <td style="text-align:center;">
                           <input type="text"
                             class="input-field bbg-cell font-mono"
                             data-field="${f}"
-                            ${(s.product === 'BRENT_APO_PUT' && (f === 'sell_leg_premium' || f === 'lower_volume_pct')) ? 'disabled aria-disabled="true"' : ''}
+                            ${(s.product === 'BRENT_APO_PUT' && (f === 'sell_leg_premium' || f === 'lower_avg_vol')) ? 'disabled aria-disabled="true"' : ''}
                             aria-label="${labels[i]} for ${esc(s.structure_id)}"
+                            ${f.endsWith('_avg_vol') ? 'aria-describedby="flexBenchmarkStatus"' : ''}
                             value="${esc(priceFields.has(f) ? priceDisplay(val) : val)}"
-                            placeholder="${s.product === 'BRENT_APO_PUT' && (f === 'sell_leg_premium' || f === 'lower_volume_pct') ? 'N/A' : f === 'valuation_at' ? 'HH:MM:SS' : (f.includes('volume') ? '50%' : '—')}"
+                            placeholder="${s.product === 'BRENT_APO_PUT' && (f === 'sell_leg_premium' || f === 'lower_avg_vol') ? 'N/A' : f === 'valuation_at' ? 'HH:MM:SS' : '—'}"
                             ${f === 'valuation_at' ? '' : 'inputmode="decimal"'}>
                         </td>
                       `;
@@ -540,7 +565,7 @@ window.RFQFlexibleBenchmarks = (() => {
           </table>
         </div>
 
-        <p class="flex-review-footnote">Prices display 2 decimals; full precision is saved. Focus a price to view or edit all digits. Saving does not execute a trade.</p>
+        <p class="flex-review-footnote">Vol = volatility, not volume allocation. Prices display 2 decimals; full precision is saved. Saving does not execute a trade.</p>
       </section>
     `;
 
@@ -567,6 +592,7 @@ window.RFQFlexibleBenchmarks = (() => {
 
     root.oninput = event => {
       if (event.target.matches('[data-field]')) {
+        event.target.removeAttribute?.('aria-invalid');
         if (priceFields.has(event.target.dataset.field)) {
           // Even typing the displayed rounded price explicitly is a real manual edit.
           delete event.target.dataset.exactValue;

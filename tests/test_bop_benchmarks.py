@@ -1,6 +1,7 @@
 """BOP integration: synthetic API data, real HTTP/SQLite; no Terminal contact."""
 from copy import deepcopy
 import http.client
+import io
 from http.server import ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -217,15 +218,19 @@ class MonthlyBopTests(unittest.TestCase):
         self.assertEqual(result['benchmarks']['s1']['provenance']['aggregation']['total_quantity_bbl'], '6000000')
         self.assertEqual(result['benchmarks']['s2']['provenance']['aggregation']['total_quantity_bbl'], '1500000')
 
-    def test_recurring_means_fail_closed_without_backend_rounding(self):
+    def test_recurring_mean_retains_exact_fraction_and_explicit_decimal_projection(self):
         session, config, client = monthly_fixture()
         for row in client.response['securities'].values():
             row['fields']['TEST_PREMIUM'] = '0'; row['fields']['TEST_FORWARD'] = '80'
         client.response['securities']['BOPM20270172 Comdty']['fields']['TEST_PREMIUM'] = '1'
         result = fetch_bop_benchmarks(session, config, client)
-        self.assertFalse(result['complete'])
-        self.assertEqual(result['benchmarks'], {})
-        self.assertIn('recurring (1/3)', ' '.join(result['errors']))
+        self.assertTrue(result['complete'], result)
+        row = result['benchmarks']['s1']
+        self.assertEqual(row['net_premium'], '0.' + '3'*28)
+        evidence = row['provenance']['aggregation']
+        self.assertEqual(evidence['exact_ratios']['net_premium'], dict(numerator='1', denominator='3'))
+        self.assertEqual(evidence['rounding'], 'final_decimal_projection')
+        self.assertEqual(evidence['decimal_projection']['significant_digits'], 28)
 
     def test_source_precision_and_oversized_mean_contract(self):
         session, config, client = monthly_fixture(quantities=['1','1','2'])
@@ -233,8 +238,9 @@ class MonthlyBopTests(unittest.TestCase):
             row['fields']['TEST_PREMIUM'] = '0'; row['fields']['TEST_FORWARD'] = '80'
         client.response['securities']['BOPM20270172 Comdty']['fields']['TEST_PREMIUM'] = '1.000000000000000000000000001'
         result = fetch_bop_benchmarks(session, config, client)
-        self.assertFalse(result['complete'])
-        self.assertIn('28 digits', ' '.join(result['errors']))
+        self.assertTrue(result['complete'], result)
+        self.assertEqual(result['benchmarks']['s1']['net_premium'], '0.2500000000000000000000000002')
+        self.assertIn('net_premium', result['benchmarks']['s1']['provenance']['aggregation']['decimal_projection']['fields'])
         # A finite, supported mean keeps all digits; the presentation alone rounds.
         for row in client.response['securities'].values():
             if row['fields']['TEST_STRIKE'] == '72': row['fields']['TEST_PREMIUM'] = '1.000000000000000000000000001'
@@ -576,6 +582,49 @@ class BopHTTPTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.manager.load_session(session['session_id'])['session']['benchmarks'][0]['provenance'], stored['provenance'])
 
+    def test_auto_monthly_repeating_mean_preview_save_reload_and_export_in_both_schemas(self):
+        from test_monthly_benchmark_path import monthly_catalogue
+        import openpyxl
+        for legacy in (False,True):
+            with self.subTest(legacy=legacy):
+                session,self.config,self.client=monthly_catalogue("Q1'27",standard=legacy)
+                session.update(session_id='20261004-04' if legacy else '20261004-03',exercise_sequence=4 if legacy else 3)
+                for row in self.client.response['securities'].values(): row['fields']['TEST_PREMIUM']='0'
+                self.client.response['securities']['BOPM20270172 Comdty']['fields']['TEST_PREMIUM']='1'
+                self.activate(session)
+                before=self.context()
+                status,preview=self.request(action='fetch')
+                self.assertEqual(status,200,preview)
+                self.assertEqual(before,self.context())
+                values=preview['benchmarks'] if legacy else [dict(structure_id=k,valuation_at=q['valuation_at'],
+                    **{f:q[f] for f in PRICE_FIELDS}) for k,q in preview['benchmarks'].items()]
+                status,result=self.request('/api/bbg-benchmark',preview_id=preview['preview_id'],benchmarks=values)
+                self.assertEqual(status,200,result)
+                stored=self.manager.load_session(session['session_id'])['session']
+                q=next(iter(stored['bbg_benchmarks'].values())) if legacy else stored['benchmarks'][0]
+                self.assertEqual(q['premium'] if legacy else q['net_premium'],'0.'+'3'*28)
+                evidence=q['provenance'] if legacy else q['provenance']['original_capture']['provenance']
+                self.assertEqual(evidence['aggregation']['exact_ratios']['net_premium'],dict(numerator='1',denominator='3'))
+                self.assertEqual(q['source'],'BOP_API')
+                self.assertEqual(self.request('/api/bbg-benchmark',preview_id=preview['preview_id'],benchmarks=values)[0],409)
+                connection=http.client.HTTPConnection('127.0.0.1',self.server.server_port,timeout=20)
+                try:
+                    connection.request('GET','/api/export-excel?session_id='+session['session_id'])
+                    response=connection.getresponse()
+                    self.assertEqual(response.status,200)
+                    exported=response.read()
+                finally:
+                    connection.close()
+                workbook=openpyxl.load_workbook(io.BytesIO(exported),data_only=False)
+                try:
+                    sheets=[s for s in workbook if s.title[:1].isdigit()]
+                    self.assertEqual(len(sheets),1)
+                    # Excel's own numeric serialization is a presentation boundary.
+                    self.assertAlmostEqual(sheets[0]['I17'].value,1/3,places=14)
+                    self.assertNotEqual(sheets[0]['I17'].value,0.33)
+                finally:
+                    workbook.close()
+
     def test_hhmm_preview_save_reload_retains_source_date_and_precision_in_both_schemas(self):
         for legacy in (False, True):
             with self.subTest(legacy=legacy):
@@ -715,7 +764,16 @@ assert(html.includes('Σ(barrels'));assert(html.includes('Weighted net: 1.05'));
 assert(html.includes('Winter &lt;test&gt;')); assert.equal(JSON.stringify(data),original);
 assert.equal(api.reviewHTML({benchmarks:{s1:{provenance:{valuation_method:'direct'}}}}),'');
 assert(api.reviewHTML({benchmarks:{s1:{...row,source:'BOP_API',provenance:{original_capture:{provenance:row.provenance}}}}}).includes('Weighted net: 1.05'));
+const standard={...row,premium:'0.'+'3'.repeat(28),net_premium:undefined};
+standard.provenance.aggregation.decimal_projection={significant_digits:28,max_decimal_places:28};
+const standardHTML=api.reviewHTML({benchmarks:{'Q127|-7':standard}});
+assert(standardHTML.includes('Weighted net: 0.33'));
+assert(standardHTML.includes('Exact fractions are retained'));
+assert(!standardHTML.includes('NaN'));
 """)
+        css = (ROOT / 'web' / 'styles.css').read_text(encoding='utf-8')
+        self.assertRegex(css, r'\.bbg-strip-table table\s*\{[^}]*min-width:\s*960px')
+        self.assertRegex(css, r'\.bbg-strip-table td\s*\{[^}]*white-space:\s*nowrap')
 
     def test_monthly_evidence_cannot_enter_benchmark_row_operations(self):
         source = (ROOT / 'web' / 'flexible_benchmarks.js').read_text(encoding='utf-8')

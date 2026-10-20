@@ -91,7 +91,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.10.18.2"
+DEPLOYMENT_VERSION = "2026.10.20.1"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -856,6 +856,12 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         path = urlparse(self.path).path
 
+        if path.startswith('/api/manual-import/'):
+            return self._handle_manual_staging(path, 'GET')
+        if path in ('/manual-import', '/manual-import/'):
+            self.path = '/manual_import.html'
+            return super().do_GET()
+
         if not workbook_import_enabled() and path in {"/import", "/import/", "/import.html"}:
             self.send_response(303)
             self.send_header("Location", "/?tab=parser")
@@ -1051,9 +1057,13 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             cl = int(self.headers.get("Content-Length", 0) or 0)
         except (ValueError, TypeError):
             cl = 0
-        if cl > MAX_BODY_BYTES:
+        body_limit = MAX_BODY_BYTES
+        if path == '/api/manual-import/sources':
+            from workbook_import.models import Limits
+            body_limit = Limits.from_environment().upload_bytes + 64 * 1024
+        if cl > body_limit:
             return self._json_response({
-                "error": f"Payload size exceeds limit ({MAX_BODY_BYTES} bytes)",
+                "error": f"Payload size exceeds limit ({body_limit} bytes)",
                 "code": "payload_too_large",
             }, status=413)
 
@@ -1069,6 +1079,9 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 "code": "read_only_viewer",
                 "message": "To create sessions, parse quotes, or approve RFQs, launch as Operator.",
             }, status=403)
+
+        if path.startswith('/api/manual-import/'):
+            return self._handle_manual_staging(path, 'POST')
 
         if path in ("/api/workbook-sources", "/api/workbook-sources/register-current", "/api/import-previews", '/api/import-batches') or re.fullmatch(r"/api/import-previews/[a-f0-9\-]+/decisions", path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/export',path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/rollback-preview',path) or re.fullmatch(r'/api/import-batches/[a-f0-9\-]+/rollback',path):
             return self._handle_workbook_staging(path, "POST")
@@ -1173,16 +1186,42 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     # API Handlers
     # ------------------------------------------------------------------ #
 
-    def _handle_workbook_staging(self, path, method):
+    def _handle_manual_staging(self, path, method):
+        """Front Office manual logs do not enable legacy workbook recovery."""
+        if is_viewer_mode():
+            return self._json_response({'code': 'read_only_viewer', 'message': 'Open as Operator to import manual records.'}, 403)
+        suffix = path.removeprefix('/api/manual-import/')
+        if not re.fullmatch(r'(?:sources|previews(?:/[a-f0-9]{32}(?:/decisions)?)?|batches(?:/[a-f0-9]{32}(?:/rollback-preview|/rollback)?)?)', suffix):
+            return self._json_response({'code': 'not_found', 'message': 'Manual import endpoint not found.'}, 404)
+        owner, _, remainder = suffix.partition('/')
+        mapped = '/api/' + {'sources': 'workbook-sources', 'previews': 'import-previews', 'batches': 'import-batches'}[owner]
+        if remainder:
+            mapped += '/' + remainder
+        return self._handle_workbook_staging(mapped, method, manual_only=True)
+
+    def _handle_workbook_staging(self, path, method, manual_only=False):
         request_id = secrets.token_hex(8)
         try:
             origin = self.headers.get("Origin")
             if origin and origin not in (f"http://{self.headers.get('Host')}", f"https://{self.headers.get('Host')}", ALLOWED_ORIGIN):
                 raise ImportFailure("ORIGIN_REJECTED", "Use the workbook upload page on this server.", 403)
             service = get_workbook_import_service()
+            if manual_only:
+                # A manual endpoint cannot inspect, commit or reverse a legacy
+                # recovery preview/batch merely by guessing its identifier.
+                preview_match = re.match(r'/api/import-previews/([a-f0-9]{32})', path)
+                batch_match = re.match(r'/api/import-batches/([a-f0-9]{32})', path)
+                with service.store.connection() as db:
+                    row = (db.execute('SELECT payload_json FROM import_previews WHERE preview_id=?', (preview_match[1],)).fetchone()
+                           if preview_match else db.execute('SELECT result_json FROM import_batches WHERE batch_id=?', (batch_match[1],)).fetchone()
+                           if batch_match else None)
+                if (preview_match or batch_match) and (not row or json.loads(row[0]).get('mode') != 'manual_log'):
+                    raise ImportFailure('NOT_FOUND', 'Manual import review not found.', 404)
             if method == "GET":
                 if path == "/api/import-batches":
                     from workbook_import.rollback import list_batches
+                    if manual_only:
+                        raise ImportFailure('NOT_FOUND', 'Choose a saved manual import preview.', 404)
                     return self._json_response(list_batches(service))
                 if path.endswith('/rollback-preview') and path.startswith('/api/import-batches/'):
                     from workbook_import.rollback import preview_rollback
@@ -1191,6 +1230,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     from workbook_import.rollback import get_batch_detail
                     return self._json_response(get_batch_detail(service,path.rsplit('/',1)[-1]))
                 if path == "/api/workbook-sources":
+                    if manual_only:
+                        return self._json_response({'max_upload_bytes': service.store.limits.upload_bytes})
                     return self._json_response({"sources": service.store.list_sources(), "max_upload_bytes": service.store.limits.upload_bytes})
                 preview_id = path.removeprefix("/api/import-previews/")
                 if not re.fullmatch(r"[a-f0-9]{32}", preview_id):
@@ -1199,8 +1240,17 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             if path == "/api/workbook-sources":
                 stream, filename = upload_part(self, service.store.limits.upload_bytes)
                 result = service.upload(stream, filename)
+                if manual_only:
+                    result['sheet_names'] = service.manual_worksheets(result['source_id'])
                 return self._json_response(result, 200 if result["duplicate"] else 201)
-            body = json_body(self)
+            body = json_body(self, 4 * 1024 * 1024) if manual_only else json_body(self)
+            if manual_only and path == '/api/import-batches':
+                if not isinstance(body.get('preview_id'), str) or not re.fullmatch(r'[a-f0-9]{32}', body['preview_id']):
+                    raise ImportFailure('INVALID_REQUEST', 'Choose a valid saved manual preview.', 400)
+                with service.store.connection() as db:
+                    row = db.execute('SELECT payload_json FROM import_previews WHERE preview_id=?', (body.get('preview_id'),)).fetchone()
+                if not row or json.loads(row[0]).get('mode') != 'manual_log':
+                    raise ImportFailure('NOT_FOUND', 'Manual import review not found.', 404)
             if path.endswith('/rollback-preview') and path.startswith('/api/import-batches/'):
                 from workbook_import.rollback import preview_rollback
                 return self._json_response(preview_rollback(service, path.split('/')[3]))
@@ -1227,14 +1277,21 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             adapter = body.get("adapter_id")
             if adapter is not None and not isinstance(adapter, str):
                 raise ImportFailure("INVALID_REQUEST", "adapter_id must be text.", 400)
+            if manual_only:
+                from workbook_import.manual_extract import ADAPTER_VERSION as MANUAL_ADAPTER
+                sheet_name = body.get('sheet_name')
+                if sheet_name is not None and (not isinstance(sheet_name, str) or len(sheet_name) > 31):
+                    raise ImportFailure('INVALID_SHEET_SELECTION', 'Enter an exact worksheet name of at most 31 characters.', 400)
+                return self._json_response(service.create_preview(source_id, MANUAL_ADAPTER, sheet_name=sheet_name or None), 201)
             return self._json_response(service.create_preview(source_id, adapter), 201)
         except ImportFailure as exc:
             self.close_connection = True
             return self._json_response({"error": exc.message, "code": exc.code, "message": exc.message,
                                         "findings": [], "request_id": request_id}, exc.status)
         except Exception:
-            import traceback
-            traceback.print_exc()
+            if not manual_only:
+                import traceback
+                traceback.print_exc()
             return self._json_response({"code": "STAGING_FAILED", "message": "Workbook staging failed. No RFQ data was imported.",
                                         "findings": [], "request_id": request_id}, 500)
 
@@ -2737,7 +2794,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             return {}
 
     def _json_response(self, data: dict, status: int = 200):
-        if isinstance(data, dict) and status < 400 and not urlparse(self.path).path.startswith(('/api/workbook-', '/api/import-', '/api/bbg-status', '/api/bbg-bop-extract', '/api/bbg-screen-')):
+        if isinstance(data, dict) and status < 400 and not urlparse(self.path).path.startswith(('/api/manual-import/', '/api/workbook-', '/api/import-', '/api/bbg-status', '/api/bbg-bop-extract', '/api/bbg-screen-')):
             stored = session_manager.load_session(current_session.session_id)
             data = {**data, 'revision_tokens': {'session_id': current_session.session_id, 'expected_revision_id': (stored or {}).get('active_revision_id'), 'expected_row_version': (stored or {}).get('row_version', 0)}}
         body = json.dumps(data, indent=2, default=str).encode("utf-8")

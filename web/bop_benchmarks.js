@@ -43,9 +43,9 @@
       if (evidence?.valuation_method !== 'monthly_strip') return '';
       return `<details class="bbg-strip-evidence"><summary>Monthly calculation · ${esc(evidence.requested_label || q.structure_id)} · ${evidence.monthly_values.length} months</summary>
         <p>Each month settles independently. Net = Buy − Sell. Strip price = Σ(barrels × monthly price) ÷ Σ(barrels). Zero premiums are included.</p>
-        <div class="bbg-strip-table"><table><thead><tr><th>Month</th><th>Barrels</th><th>Buy ($/bbl)</th><th>Sell ($/bbl)</th><th>Net ($/bbl)</th><th>Swap ($/bbl)</th></tr></thead><tbody>
-          ${evidence.monthly_values.map(r => `<tr><td>${esc(r.month)}</td><td>${esc(r.quantity_bbl)}</td><td>${money(r.buy_leg_premium)}</td><td>${money(r.sell_leg_premium)}</td><td>${money(r.net_premium)}</td><td>${money(r.swap_ref)}</td></tr>`).join('')}
-        </tbody></table></div><p>Total: ${esc(evidence.aggregation.total_quantity_bbl)} bbl · Weighted net: ${money(q.net_premium)} USD/bbl · Source: ${esc(RFQDates.dateTime(q.valuation_at))}. Display: 2 decimals; stored values are not rounded.</p></details>`;
+        <div class="bbg-strip-table"><table><thead><tr><th>Month</th><th>Barrels</th><th>Buy ($/bbl)</th><th>Sell ($/bbl)</th><th>Net ($/bbl)</th><th>Swap ($/bbl)</th><th>Buy vol (%)</th><th>Sell vol (%)</th></tr></thead><tbody>
+          ${evidence.monthly_values.map(r => `<tr><td>${esc(r.month)}</td><td>${esc(r.quantity_bbl)}</td><td>${money(r.buy_leg_premium)}</td><td>${money(r.sell_leg_premium)}</td><td>${money(r.net_premium)}</td><td>${money(r.swap_ref)}</td><td>${r.upper_avg_vol == null ? '—' : esc(r.upper_avg_vol)}</td><td>${r.lower_avg_vol == null ? '—' : esc(r.lower_avg_vol)}</td></tr>`).join('')}
+        </tbody></table></div><p>Total: ${esc(evidence.aggregation.total_quantity_bbl)} bbl · Weighted net: ${money(q.net_premium ?? q.premium)} USD/bbl · Source: ${esc(RFQDates.dateTime(q.valuation_at))}. Display: 2 decimals. ${evidence.aggregation.decimal_projection ? 'Calculated from original monthly values; up to 28 significant digits and 28 decimal places are stored. Exact fractions are retained.' : 'Finite averages retain their original precision.'} Volatility is retained per month, not averaged into a strip volatility.</p></details>`;
     }).join('');
   }
 
@@ -81,6 +81,7 @@
       <p data-api-status role="status" aria-live="polite">Checking exact BOP mappings for this RFQ…</p>
       <details class="bbg-capture-help"><summary>Mapping &amp; setup details</summary>
         <p>Only verified IDs matching the requested months, strikes and quantities are used. Unmapped structures stay unchanged. Review returned prices, then use Save Benchmark above.</p>
+        <p data-api-volatility></p>
         <div class="bbg-api-mappings" data-api-mappings></div>
       </details><div data-api-result aria-live="polite"></div>`;
     const select = container.querySelector('[data-api-scope]');
@@ -120,6 +121,9 @@
         status.textContent = plan.errors.length ? plan.errors.join(' ') :
           `${mapped}/${plan.rows.length} structures mapped. ${scopeHelp} Prices are not saved automatically.`;
         container.querySelector('[data-api-mappings]').innerHTML = plan.rows.map(mappingHTML).join('');
+        container.querySelector('[data-api-volatility]').textContent = plan.volatility_mapped
+          ? 'Volatility is mapped in percent. Monthly strips retain each month’s leg vols separately.'
+          : 'Volatility is not mapped. Configure a verified volatility field to retrieve it; premium retrieval is unchanged.';
       } catch (error) {
         if (current()) { plan = null; status.textContent = error.message; }
       } finally { loading = false; if (current()) controls(); }

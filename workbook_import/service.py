@@ -17,18 +17,24 @@ class WorkbookImportService:
     def upload(self, stream, filename):
         return self.store.ingest(stream, filename)
 
+    def manual_worksheets(self, source_id):
+        from .extractor import Package
+        return [sheet.get('name') for sheet in Package(self.store.ready_path(source_id), self.store.limits).sheets]
+
     def register_current(self, path):
         if not path.exists():
             raise ImportFailure("SOURCE_NOT_FOUND", "The configured master workbook does not exist.", 404)
         with path.open("rb") as stream:
             return self.upload(stream, path.name)
 
-    def create_preview(self, source_id, adapter_id=None):
-        if adapter_id not in (None, ADAPTER_VERSION):
+    def create_preview(self, source_id, adapter_id=None, *, sheet_name=None):
+        from .manual_extract import ADAPTER_VERSION as MANUAL_ADAPTER, extract_manual_workbook
+        if adapter_id not in (None, ADAPTER_VERSION, MANUAL_ADAPTER):
             raise ImportFailure("UNKNOWN_ADAPTER", "Only the GCEM known-layout adapter is available.")
         path = self.store.ready_path(source_id)
         try:
-            extraction = extract_workbook(path, self.store.limits)
+            extraction = (extract_manual_workbook(path, self.store.limits, sheet_name)
+                          if adapter_id == MANUAL_ADAPTER else extract_workbook(path, self.store.limits))
         except ImportFailure as exc:
             with self.store.connection() as db:
                 self.store.audit(db, "workbook_extraction_failed", source_id, {"code": exc.code})
@@ -42,6 +48,9 @@ class WorkbookImportService:
                    "can_commit": False,
                    **extraction}
         preview["corrections"] = []
+        if adapter_id == MANUAL_ADAPTER:
+            source = self.store.source(source_id)
+            preview.update(source_sha256=source['sha256'], source_name=source['original_filename'], confirm_manual_terms=False)
         evaluate_review(preview, load_catalogue(self.store.db_path.resolve()))
         with self.store.connection() as db:
             db.execute("INSERT INTO import_previews(preview_id,source_id,version,adapter_version,contract_version,state,payload_json,created_at,expires_at,updated_at) VALUES(?,?,1,?,?,'review',?,?,?,?)",
@@ -81,13 +90,29 @@ class WorkbookImportService:
         self.store.ready_path(preview["source_id"])
         if not refresh and preview["catalogue_token"] != token([(e["session_id"], e["target_token"]) for e in catalogue]):
             raise ImportFailure("TARGETS_CHANGED", "Existing RFQs changed. Refresh matches and review decisions again.", 409)
-        corrections = validate_corrections(body.get("corrections", preview.get("corrections", [])), preview)
+        manual = preview.get('mode') == 'manual_log'
+        if manual:
+            if body.get('corrections'):
+                raise ImportFailure('INVALID_REQUEST', 'Correct the source worksheet and upload it again.', 400)
+            confirmation = body.get('confirm_manual_terms', preview.get('confirm_manual_terms', False))
+            if type(confirmation) is not bool:
+                raise ImportFailure('INVALID_REQUEST', 'Confirm the source prices and session-date policy explicitly.', 400)
+            preview['confirm_manual_terms'] = False if refresh else confirmation
+            preview['reviewed_at'] = now()
+        corrections = [] if manual else validate_corrections(body.get("corrections", preview.get("corrections", [])), preview)
         changed = corrections != preview.get("corrections", [])
         if changed:
             path = self.store.ready_path(preview["source_id"])
             preview.update(extract_workbook(path, self.store.limits, corrections))
             self.store.ready_path(preview["source_id"])
-        decisions = [] if changed or refresh else validate_decisions(body.get("decisions", preview.get("decisions", [])), preview)
+        from .manual_review import automatic_manual_plan, validate_manual_decisions
+        validator = validate_manual_decisions if manual else validate_decisions
+        automatic = body.get('automatic', False)
+        if type(automatic) is not bool or automatic and (not manual or body.get('decisions') or refresh):
+            raise ImportFailure('INVALID_REQUEST', 'Automatic import accepts only a current manual preview, without replacement decisions.', 400)
+        proposed = automatic_manual_plan(preview, catalogue)['decisions'] if automatic else body.get('decisions', preview.get('decisions', []))
+        decisions = [] if changed or refresh else validator(proposed, preview)
+        preview['automatic'] = automatic if manual else False
         excluded = body.get("excluded_sheets", preview.get("excluded_sheets", []))
         unknown = {s["sheet_name"] for s in preview["sheets"] if s["type"] == "unknown"}
         if not isinstance(excluded, list) or any(not isinstance(s, str) or s not in unknown for s in excluded):

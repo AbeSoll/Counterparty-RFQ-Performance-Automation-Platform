@@ -50,11 +50,11 @@ def upload_part(handler, maximum):
     return io.BytesIO(data), part.get_filename()
 
 
-def json_body(handler):
+def json_body(handler, maximum=64 * 1024):
     if handler.headers.get("Content-Type", "").split(";", 1)[0].strip().lower() != "application/json":
         raise ImportFailure("INVALID_REQUEST", "Content-Type must be application/json.", 400)
     try:
-        body = json.loads(read_bytes(handler, 64 * 1024))
+        body = json.loads(read_bytes(handler, maximum))
     except (ValueError, UnicodeError) as exc:
         raise ImportFailure("INVALID_REQUEST", "The request must contain valid JSON.", 400) from exc
     if not isinstance(body, dict):

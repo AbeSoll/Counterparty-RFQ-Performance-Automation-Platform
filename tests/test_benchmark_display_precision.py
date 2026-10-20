@@ -11,7 +11,7 @@ const assert = require('assert');
 const fs = require('fs');
 const vm = require('vm');
 const fields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref',
-  'upper_volume_pct', 'lower_volume_pct', 'valuation_at'];
+  'upper_avg_vol', 'lower_avg_vol', 'upper_volume_pct', 'lower_volume_pct', 'valuation_at'];
 const exact = {structure_id:'s1', net_premium:'0.680027195923481',
   buy_leg_premium:'1.186364243027526', sell_leg_premium:'0.506337047104045',
   swap_ref:'93.871', valuation_at:'2026-10-05T20:50:00+08:00', source:'BOP_API'};
@@ -106,6 +106,28 @@ assert.equal(input('buy_leg_premium').value, '1.19');
 assert.equal(input('sell_leg_premium').value, '0.51');
 await save();
 assert.equal(sent.benchmarks[0].net_premium, exact.net_premium);
+""")
+
+    def test_volatility_is_separate_from_allocation_and_preserves_exact_evidence(self):
+        self.run_js(r"""
+mount([{...exact, upper_volume_pct:'45', lower_volume_pct:'55'}]);
+exact.upper_avg_vol = '32.1234567890123456789'; exact.lower_avg_vol = '104.876543210987654321';
+capture();
+assert.equal(input('upper_avg_vol').value, exact.upper_avg_vol);
+assert.equal(input('lower_avg_vol').value, exact.lower_avg_vol);
+assert.equal(input('upper_volume_pct').value, '45');
+assert.equal(input('lower_volume_pct').value, '55');
+assert(root.html.includes('BUY VOL (%)') && root.html.includes('SELL VOL (%)'));
+assert(!root.html.includes('UPPER PUT VOL %'));
+await save();
+for (const f of ['upper_avg_vol','lower_avg_vol']) assert.equal(sent.benchmarks[0][f], exact[f]);
+assert.equal(sent.benchmarks[0].upper_volume_pct, '45');
+mount(session.benchmarks);
+assert.equal(input('upper_avg_vol').value, exact.upper_avg_vol);
+assert.equal(input('lower_volume_pct').value, '55');
+edit('upper_avg_vol', '31.123456789'); await save();
+assert.equal(sent.benchmarks[0].upper_avg_vol, '31.123456789');
+assert.equal(sent.benchmarks[0].upper_volume_pct, '45');
 """)
 
     def test_focus_and_blur_without_edit_do_not_change_exact_prices_or_invalidate_ticket(self):

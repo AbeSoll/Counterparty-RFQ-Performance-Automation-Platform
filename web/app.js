@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.18.2';
+const FRONTEND_VERSION = '2026.10.20.1';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -1262,6 +1262,8 @@ function applyRuntimeRole(versionData) {
 
   const isViewer = versionData.runtime_role === 'viewer' || versionData.is_read_only;
   state.isViewer = Boolean(isViewer);
+  const manualImportEntry = $('#manualImportEntry');
+  if (manualImportEntry) manualImportEntry.hidden = Boolean(isViewer);
   if (isViewer) {
     if (roleDot) roleDot.style.background = '#0093D0';
     if (roleText) roleText.textContent = 'Viewer (Read-Only)';

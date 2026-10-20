@@ -1022,12 +1022,15 @@ def _process_exact_structure(structure, job, coords, controller):
                 row['raw_values']['strip_period_count'].strip() != str(structure['strip_period_count'])):
             raise CaptureError('Delivery schedule readback differs from requested strip')
         for field, target in (('upper_strike', 'upper_strike'), ('lower_strike', 'lower_strike'),
+                              ('upper_avg_vol', 'upper_avg_vol'), ('lower_avg_vol', 'lower_avg_vol'),
                               ('avg_price_premium', 'premium'), ('swap_price_value', 'swap_ref')):
             raw = controller.copy_field(_coord(coords, field))
             row['raw_values'][field] = raw
             value = clipboard_decimal(raw, field)
             if target != 'swap_ref' and value < 0:
                 raise CaptureError(f'{target}: negative value')
+            if target in ('upper_avg_vol', 'lower_avg_vol') and value <= 0:
+                raise CaptureError(f'{target}: volatility must be positive')
             row[target] = decimal_text(value)
         for field in ('upper_strike', 'lower_strike'):
             if decimal_value(row[field], field) != decimal_value(structure[field], field):

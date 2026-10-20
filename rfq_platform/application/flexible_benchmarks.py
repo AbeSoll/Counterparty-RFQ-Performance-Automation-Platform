@@ -12,13 +12,14 @@ from uuid import uuid4
 from rfq_platform.domain.structures import (DeliveryPeriod, PutSpreadStructure, QuoteValues,
     decimal_value, decimal_text, validate_request, requested_structure, structure_quote_values, OUTRIGHT_PUT)
 from rfq_platform.domain.time import infer_response_datetime, normalize_valuation_timestamp
+from rfq_platform.domain.benchmark import OPTIONAL_VALUE_FIELDS, benchmark_volatilities
 from rfq_platform.application.screen_automation import (
     SOURCE, ScreenAutomationValidationError, _revision_context, _aware_timestamp, _freeze)
 
 MAX_BATCH = 100  # transport/attended-capture bound, not a session business limit
 PRICE_FIELDS = tuple(QuoteValues.__dataclass_fields__)
 ALLOWED_BENCHMARK_FIELDS = {
-    'structure_id', *PRICE_FIELDS,
+    'structure_id', *PRICE_FIELDS, *OPTIONAL_VALUE_FIELDS,
     'upper_volume_allocation_pct', 'lower_volume_allocation_pct',
     'upper_put_volume_pct', 'lower_put_volume_pct', 'valuation_at'
 }
@@ -174,11 +175,15 @@ def validate_exact_result(job, payload):
             for field, value in (('avg_price_premium', values.net_premium), ('swap_price_value', values.swap_ref)):
                 if clipboard_decimal(raw.get(field), field) != value:
                     raise ValueError(f'{key}: numeric value differs from raw clipboard evidence')
+            vols = benchmark_volatilities(row)
+            for field in OPTIONAL_VALUE_FIELDS:
+                if vols[field] is None or clipboard_decimal(raw.get(field), field) != decimal_value(vols[field], field):
+                    raise ValueError(f'{key}: {field} requires matching positive volatility clipboard evidence')
             stamp = valuation_timestamp(row.get('valuation_time'), expected['context']['rfq_date'])
             if valuation_timestamp(raw.get('valuation_time'), expected['context']['rfq_date']) != stamp:
                 raise ValueError('Valuation time differs from raw source evidence')
             _aware_timestamp(row.get('captured_at'), 'captured_at')
-            benchmarks[key] = dict(structure_id=key, **values.to_dict(), **values.price_summary(),
+            benchmarks[key] = dict(structure_id=key, **values.to_dict(), **values.price_summary(), **vols,
                 valuation_at=stamp, source=SOURCE, validation_status='ready',
                 provenance=dict(job_id=expected['job_id'], economic_key=s['economic_key'],
                     period=deepcopy(s['period']), terms=deepcopy(s['terms']), captured_at=row['captured_at'],
@@ -230,11 +235,18 @@ def reviewed_exact_benchmarks(session, body, preview, *, reviewer, reviewed_at):
         original = (preview or {}).get('benchmarks', {}).get(key)
         prior_api = prior.get(key) if prior.get(key, {}).get('source') == 'BOP_API' else None
         original = original or prior_api
+        baseline = original or prior.get(key, {})
+        # Older clients may omit volatility fields. Preserve source evidence;
+        # an explicit blank still clears a reviewed value.
+        vols = benchmark_volatilities({f: row.get(f, baseline.get(f)) for f in OPTIONAL_VALUE_FIELDS})
+        if structures[key].get('product') == OUTRIGHT_PUT and vols['lower_avg_vol'] is not None:
+            raise ValueError('An outright put cannot have sell-leg volatility')
         if original and original.get('source') == 'BOP_API' and original.get('validation_status') != 'ready':
             raise ValueError('Direct Bloomberg preview must have verified fields and complete values')
-        unchanged = original and all(values.to_dict()[f] == original.get(f) for f in PRICE_FIELDS) and stamp == original['valuation_at']
+        unchanged = (original and all(values.to_dict()[f] == original.get(f) for f in PRICE_FIELDS)
+                     and vols == benchmark_volatilities(original) and stamp == original['valuation_at'])
         s = requested_structure(structures[key]); p = DeliveryPeriod.from_dict(periods[s.period_id])
-        prior[key] = dict(structure_id=key, **values.to_dict(), **values.price_summary(), valuation_at=stamp,
+        prior[key] = dict(structure_id=key, **values.to_dict(), **values.price_summary(), **vols, valuation_at=stamp,
             source=original.get('source', SOURCE) if unchanged else 'MANUAL', terms_confirmed=True, review_status='approved',
             validation_status='ready' if unchanged else 'manual_reviewed',
             reviewed_by=reviewer, reviewed_at=reviewed_at, review_note=note.strip(),

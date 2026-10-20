@@ -4,12 +4,14 @@
   "verification_note": "",
   "premium_unit": "",
   "valuation_timezone": "",
+  "volatility_unit": "percent",
   "fields": {
     "premium": "FXOPT_PREMIUM",
     "strike": "FXOPT_STRIKE",
     "swap_ref": "FXOPT_FORWARD",
     "valuation_at": "OPT_TRADE_TIME",
-    "valuation_date": "FXOPT_TRADE_DATE"
+    "valuation_date": "FXOPT_TRADE_DATE",
+    "volatility": ""
   },
   "mappings": [
     {
@@ -17,12 +19,14 @@
       "quote_unit": "USD/bbl",
       "delivery_months": ["2027-01"],
       "monthly_quantities_bbl": ["500000"],
+      "monthly_settlement_verified": false,
+      "standard_atm_verified": false,
       "quote_basis": null,
       "settlement_convention": null,
       "buy_put_strike": "72",
       "sell_put_strike": "65",
-      "buy_bop_id": "BOP002G7S2R Comdty",
-      "sell_bop_id": "BOP002G7S2S Comdty",
+      "buy_bop_id": "BOPDEMO202701BUY Comdty",
+      "sell_bop_id": "BOPDEMO202701SELL Comdty",
       "buy_premium_multiplier": 1,
       "sell_premium_multiplier": -1
     },

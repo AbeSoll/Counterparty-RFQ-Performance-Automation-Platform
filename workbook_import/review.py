@@ -105,6 +105,7 @@ def inherited_insights(catalogue, day):
     scores, dependencies = {}, {}
     for entry in reversed(catalogue):
         if entry["deleted"] or entry["date"] > day: continue
+        if not isinstance(entry['snapshot'].get('insights'), list): continue
         for rating in entry["snapshot"]["insights"]:
             cp = rating["cp"]
             if cp in scores: continue
@@ -114,6 +115,9 @@ def inherited_insights(catalogue, day):
 
 
 def evaluate_review(preview, catalogue, decisions=None, excluded_sheets=None):
+    if preview.get('mode') == 'manual_log':
+        from .manual_review import evaluate_manual_review
+        return evaluate_manual_review(preview, catalogue, decisions, excluded_sheets)
     decision_map = {d["candidate_id"]: d for d in decisions or []}
     by_id = {entry["session_id"]: entry for entry in catalogue}
     targets_used = {}
@@ -123,7 +127,7 @@ def evaluate_review(preview, catalogue, decisions=None, excluded_sheets=None):
     for candidate in preview["candidates"]:
         cid = candidate["candidate_id"]
         day = candidate["snapshot"]["date"]
-        options = [entry for entry in catalogue if entry["date"] == day]
+        options = [entry for entry in catalogue if entry["date"] == day and 'session' not in entry['snapshot']]
         candidate["target_options"] = [{k: entry[k] for k in ("session_id", "date", "exercise_sequence", "deleted", "target_token")} for entry in options]
         for option, entry in zip(candidate['target_options'],options):
             option.update(active_revision_id=entry.get('active_revision_id'),row_version=entry.get('row_version'))
@@ -158,7 +162,7 @@ def evaluate_review(preview, catalogue, decisions=None, excluded_sheets=None):
                 candidate["insight_policy"] = "latest_prior_snapshot" if scores else "no_prior_scores"
                 candidate["insight_dependencies"] = deps
                 dependencies.update(deps)
-            elif not target or target["deleted"]:
+            elif not target or target["deleted"] or 'session' in target['snapshot']:
                 counts[decision["action"]] += 1
                 candidate["review_errors"].append("Select an existing active RFQ; deleted RFQs are not automatically restored.")
             else:

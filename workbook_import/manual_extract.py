@@ -1,0 +1,196 @@
+"""Bounded, read-only extraction of literal A:R manual quote logs."""
+from __future__ import annotations
+
+from datetime import date, datetime
+from decimal import DecimalException
+import hashlib
+import json
+import re
+
+import openpyxl
+
+from rfq_platform.application.manual_price_import import FIELDS, group_records, parse_manual_records
+from rfq_platform.domain.rules import CANONICAL_CPS
+from rfq_platform.infrastructure.manual_workbook_sync import _source_text
+from .extractor import Package
+from .models import CONTRACT_VERSION, ImportFailure, Limits
+
+
+ADAPTER_VERSION = 'manual-quote-log-v1'
+MAX_ROWS = 10_000
+HEADER_SCAN_ROWS = 100
+_HEADERS = {'A': 'Clip', 'E': 'Tenor', 'L': 'CP', 'Q': 'RFQ.T', 'R': 'RFQ.A'}
+_SEPARATORS = re.compile(r'[\t\n\r\v\f\x1c-\x1e\x85\u2028\u2029]')
+
+
+def _invalid_row(row):
+    # Parser errors can contain supplied business values. Never chain them.
+    return ImportFailure('INVALID_MANUAL_RECORD', f'Manual record requires confirmed literal inputs (row {row}).')
+
+
+def _present(value):
+    return value is not None and (not isinstance(value, str) or bool(value.strip()))
+
+
+def _literal(cell, row):
+    value = cell.value
+    if (cell.data_type in ('f', 'e') or isinstance(value, str)
+            and (value.lstrip().startswith('=') or _SEPARATORS.search(value))):
+        raise _invalid_row(row) from None
+    return value
+
+
+def _confirmed_day(value):
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        if re.fullmatch(r'\d{4}-\d{2}-\d{2}', value):
+            return date.fromisoformat(value)
+        if re.fullmatch(r'\d{2}/\d{2}/\d{4}', value):
+            return datetime.strptime(value, '%d/%m/%Y').date()
+    raise ValueError('Unconfirmed date')
+
+
+def _record(raw, row_number):
+    try:
+        day = _confirmed_day(raw[2])
+        raw[2] = day.isoformat()
+        text = '\t'.join(_source_text(value, day) for value in raw)
+        row, = parse_manual_records(text, year=day.year)
+        if row['cp'] not in CANONICAL_CPS:
+            raise ValueError('Unknown counterparty')
+    except (ValueError, TypeError, OverflowError, DecimalException):
+        raise _invalid_row(row_number) from None
+    row.update(workbook_row=row_number, source_line=row_number)
+    return row
+
+
+def _reject_records_before_header(worksheet, header):
+    if header <= 1:
+        return
+    for n, cells in enumerate(worksheet.iter_rows(min_row=1, max_row=header - 1,
+                                                max_col=len(FIELDS)), 1):
+        # CP labels and summary metrics are common above the raw table. Only a
+        # complete literal record proves that selecting this header hides data.
+        if not all(_present(cells[i].value) for i in (0, 2, 4, 7, 11, 16, 17)):
+            continue
+        try:
+            _record([_literal(cell, n) for cell in cells], n)
+        except ImportFailure:
+            continue
+        raise _invalid_row(n) from None
+
+
+def _records(worksheet, header, last_row):
+    context, records = None, []
+    # Do not trust a saved worksheet dimension to hide rows after a footer.
+    worksheet.reset_dimensions()
+    for n, cells in enumerate(worksheet.iter_rows(min_row=header + 1, max_row=last_row,
+                                                max_col=len(FIELDS)), header + 1):
+        if not any(_present(c.value) or c.data_type == 'f' for c in cells[11:]):
+            if _present(cells[0].value):
+                context = cells[:11]
+            continue
+        values = [_literal(cell, n) for cell in cells]
+        if _present(values[0]):
+            context = cells[:11]
+        elif any(_present(v) for v in values[:11]):
+            raise _invalid_row(n) from None
+        if context is None:
+            raise _invalid_row(n) from None
+        raw = [_literal(cell, n) for cell in context] + values[11:]
+        records.append(_record(raw, n))
+    if not records:
+        raise ImportFailure('INVALID_MANUAL_RECORD', 'No confirmed manual records were found.') from None
+    return records
+
+
+def _candidate(sheet_name, rows):
+    identity = json.dumps({'adapter_version': ADAPTER_VERSION, 'sheet_name': sheet_name,
+                           'manual_records': rows}, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
+    return {
+        'candidate_id': hashlib.sha256(identity.encode('utf-8')).hexdigest(),
+        'sheet_name': sheet_name, 'status': 'ready',
+        # Header bridge only; downstream review owns structures and performance.
+        'snapshot': {'date': rows[0]['business_date'], 'context': {'commodity': 'Brent (CO1)'},
+                     'sent_at': {'value': min(r['requested_at'] for r in rows)},
+                     'structures': [], 'responses': [], 'benchmarks': [], 'insights': []},
+        'manual_records': rows, 'records': len(rows),
+        'source_rows': [r['workbook_row'] for r in rows],
+        'findings': [], 'provenance': {}, 'field_sources': {},
+    }
+
+
+def _deduplicate_records(records):
+    """Skip exact source duplicates only; keep their physical row references."""
+    seen, unique, duplicates = {}, [], []
+    for row in records:
+        semantic = {k: v for k, v in row.items() if k not in ('workbook_row', 'source_line', 'original_record', 'clip')}
+        semantic['mandate_strike'] = row['original_record'].get('mandate_strike')
+        signature = json.dumps(semantic, sort_keys=True, separators=(',', ':'))
+        if signature in seen:
+            duplicates.append(dict(workbook_row=row['workbook_row'], duplicate_of_row=seen[signature]))
+        else:
+            seen[signature] = row['workbook_row']
+            unique.append(row)
+    return unique, duplicates
+
+
+def extract_manual_workbook(path, limits=Limits(), sheet_name=None):
+    """Extract the explicitly selected manual sheet without executing or importing it.
+
+    A sole worksheet can be selected automatically. Every package member and
+    every sheet's cell budget is checked before openpyxl opens the source.
+    """
+    package = Package(path, limits)
+    grids = {}
+    for sheet in package.sheets:
+        grid = package.grid(sheet)
+        if sheet_name is None or sheet.get('name') == sheet_name:
+            grids[sheet.get('name')] = grid
+    names = [sheet.get('name') for sheet in package.sheets]
+    if sheet_name is None:
+        if len(names) != 1:
+            raise ImportFailure('SHEET_SELECTION_REQUIRED', 'Choose one manual worksheet explicitly.')
+        sheet_name = names[0]
+    if sheet_name not in names:
+        raise ImportFailure('INVALID_SHEET_SELECTION', 'The selected worksheet is unavailable.')
+    grid = grids[sheet_name]
+    last_row = max((int(re.search(r'\d+$', ref)[0]) for ref in grid), default=0)
+    if last_row > MAX_ROWS:
+        raise ImportFailure('LIMIT_EXCEEDED', 'The manual worksheet exceeds the row limit.')
+    header = next((n for n in range(1, min(HEADER_SCAN_ROWS, last_row) + 1)
+                   if all(grid.get(f'{col}{n}', {}).get('value') == label
+                          and grid[f'{col}{n}']['formula'] is None
+                          for col, label in _HEADERS.items())), None)
+    if header is None:
+        raise ImportFailure('INVALID_MANUAL_LAYOUT', 'The selected worksheet has no supported manual header.')
+    try:
+        workbook = openpyxl.load_workbook(path, read_only=True, data_only=False,
+                                          keep_links=False, keep_vba=False)
+        try:
+            if sheet_name not in [ws.title for ws in workbook.worksheets]:
+                raise ImportFailure('INVALID_SHEET_SELECTION', 'The selected worksheet is unavailable.')
+            _reject_records_before_header(workbook[sheet_name], header)
+            records = _records(workbook[sheet_name], header, last_row)
+        finally:
+            workbook.close()
+    except ImportFailure:
+        raise
+    except (ValueError, TypeError, KeyError, IndexError, OverflowError, DecimalException):
+        raise ImportFailure('INVALID_PACKAGE', 'The workbook could not be read safely.') from None
+    records, duplicate_rows = _deduplicate_records(records)
+    try:
+        groups = group_records(records)
+    except (ValueError, TypeError, OverflowError, DecimalException):
+        raise _invalid_row(records[-1]['workbook_row']) from None
+    return {
+        'contract_version': CONTRACT_VERSION, 'adapter_version': ADAPTER_VERSION,
+        'mode': 'manual_log',
+        'sheets': [{'name': name, 'type': 'manual_log' if name == sheet_name else 'reference'} for name in names],
+        'candidates': [_candidate(sheet_name, rows) for rows in groups],
+        'duplicate_source_rows': duplicate_rows,
+        'can_commit': False,
+    }

@@ -53,7 +53,7 @@ PACKAGES = {
     ),
     'workbook_import': (
         '__init__', 'classification', 'commit', 'extractor', 'fingerprint',
-        'http', 'models', 'review', 'rollback', 'service', 'storage',
+        'http', 'models', 'review', 'rollback', 'service', 'storage', 'manual_extract', 'manual_review',
     ),
 }
 WEB_FILES = (
@@ -63,7 +63,7 @@ WEB_FILES = (
     'bbg_capture_panel.js', 'bbg_fields.js', 'bloomberg.js', 'bop_benchmarks.js',
     'counterparties.js', 'date_format.js', 'flexible_benchmarks.js',
     'flexible_comparison.js', 'flexible_quotes.js', 'import.css', 'import.html',
-    'import.js', 'index.html', 'manifest.webmanifest', 'ranking.js',
+    'import.js', 'manual_import.html', 'manual_import.js', 'index.html', 'manifest.webmanifest', 'ranking.js',
     'session_dropdown.js', 'structure_sorting.js', 'styles.css',
     'tenor_presets.js', 'treasury_dashboard.js', 'vendor/chart.umd.min.js',
 )

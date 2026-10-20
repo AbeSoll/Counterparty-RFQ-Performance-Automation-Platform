@@ -467,3 +467,66 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
     transition: none;
   }
 }
+
+/* Manual-log variant: reuse treasury tokens; keep detail overflow local. */
+.manual-import-page .import-page { width: 100%; min-width: 0; }
+.manual-import-page .import-heading { margin-top: 24px; }
+.manual-import-page .import-heading h1 { font-size: clamp(25px, 4vw, 34px); }
+.manual-import-page .import-panel { background: var(--bg-card); box-shadow: var(--shadow-soft); }
+.manual-import-page .source-option { background: var(--bg-secondary); }
+.manual-import-page .review-control { align-items: flex-start; }
+.manual-import-page .review-control input:not([type=checkbox]),
+.manual-import-page .review-control select {
+  min-width: 0; width: min(100%, 24rem); background: var(--bg-input);
+  color: var(--text-primary); border-color: var(--border-strong);
+}
+.manual-import-page .comparison-table { max-width: 100%; max-height: 32rem; scrollbar-gutter: stable; }
+.manual-import-page .comparison-table th { background: var(--bg-elevated); color: var(--text-secondary); }
+.manual-import-page .import-table-wrap td { max-width: 28rem; overflow-wrap: anywhere; }
+.manual-import-page .import-table-wrap caption { text-align: left; color: var(--text-secondary); margin: 8px 0; }
+.manual-import-page #candidateResults fieldset { min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 16px; }
+.manual-import-page .review-error,
+.manual-import-page .rollback-conflicts-list { color: var(--red); }
+.manual-import-page #importError { margin: 12px 0; }
+.manual-import-page #importStatus { min-height: 2.8em; }
+.manual-import-page .import-footer { position: static; margin-top: 24px; }
+.manual-import-page #rollbackPanel { border-top: 1px solid var(--border-strong); margin-top: 24px; padding-top: 20px; }
+.manual-import-page #discardPanel { display: block; }
+@media (max-width: 600px) {
+  .manual-import-page .import-actions > span { width: 100%; }
+  .manual-import-page .review-control { flex-direction: column; }
+  .manual-import-page .review-control:has(input[type=checkbox]) { flex-direction: row; }
+}
+
+/* Everyday manual import: summary first; exception tools stay disclosed. */
+.manual-import-page .import-page { max-width: 980px; padding-top: 24px; }
+.manual-import-page .import-heading { margin: 20px 0 12px; }
+.manual-import-page .import-heading h1 { font-size: 28px; margin-bottom: 8px; }
+.manual-import-page .import-panel { padding: 20px; margin: 16px 0; }
+.manual-import-page #sourcePanel > summary { font-size: 14px; overflow-wrap: anywhere; }
+.manual-import-page #sourcePanel[open] > summary { display: none; }
+.manual-import-page .source-option { padding: 0; border: 0; background: transparent; }
+.manual-import-page #importStatus { min-height: 1.5em; }
+.manual-import-page .import-counts { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 20px 0; }
+.manual-import-page .import-counts > div { min-width: 120px; }
+.manual-import-page .import-counts dt { font-size: 12px; color: var(--text-secondary); }
+.manual-import-page .import-counts dd { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.manual-import-page .import-warning { padding: 10px 12px; border-left: 3px solid var(--amber); background: var(--amber-bg); color: var(--text-primary); }
+.manual-import-page .import-primary-actions { margin: 16px 0 8px; }
+.manual-import-page #quickImport { min-width: 190px; }
+.manual-import-page #attentionResults { color: var(--text-secondary); font-size: 13px; }
+.manual-import-page #attentionResults .import-actions { margin: 8px 0; }
+.manual-import-page #advancedReview { margin-top: 20px; }
+.manual-import-page #advancedReview > summary { color: var(--text-secondary); font-size: 13px; }
+.manual-import-page #batchResults > p:first-child { font-weight: 600; }
+.manual-import-page #batchTools { margin-top: 20px; }
+html:has(body.manual-import-page), .manual-import-page, .manual-import-page * {
+  scrollbar-color: var(--text-muted) var(--bg-secondary); scrollbar-width: thin;
+}
+.manual-import-page ::-webkit-scrollbar { width: 10px; height: 10px; }
+.manual-import-page ::-webkit-scrollbar-track { background: var(--bg-secondary); }
+.manual-import-page ::-webkit-scrollbar-thumb { background: var(--text-muted); border-radius: var(--radius-sm); }
+.manual-import-page ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+@media (forced-colors: active) {
+  html:has(body.manual-import-page), .manual-import-page, .manual-import-page * { scrollbar-color: auto; }
+}

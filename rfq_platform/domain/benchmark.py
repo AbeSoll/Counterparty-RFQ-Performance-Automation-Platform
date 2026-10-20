@@ -7,12 +7,27 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 
 from .time import infer_response_datetime, normalize_valuation_timestamp
-from .structures import decimal_value
+from .structures import decimal_value, decimal_text
 
 VALUE_FIELDS = ("premium", "atm_strike", "lower_strike", "swap_ref")
 OPTIONAL_VALUE_FIELDS = ("upper_avg_vol", "lower_avg_vol")
 TEXT_FIELDS = ("timestamp", "bop_id")
 EVIDENCE_FIELDS = ("source", "provenance", "validation_status", "validation_errors", "retrieved_at", "valuation_at")
+
+
+def benchmark_volatilities(row):
+    """Displayed volatility percentage points, never leg volume allocations.
+
+    Missing is not zero; values above 100% are valid. Keep exact decimals.
+    """
+    result = {}
+    for field in OPTIONAL_VALUE_FIELDS:
+        raw = row.get(field)
+        if isinstance(raw, str):
+            raw = raw.strip().removesuffix('%').strip()
+            raw = raw or None
+        result[field] = decimal_text(decimal_value(raw, field, optional=True, positive=True))
+    return result
 
 
 def _number(value, label, *, exact=False):

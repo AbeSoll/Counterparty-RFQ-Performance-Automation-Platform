@@ -6,9 +6,10 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from .rules import session_tenor_band_pairs
+from .benchmark import OPTIONAL_VALUE_FIELDS, benchmark_volatilities
 from .structures import (
     QuoteValues, canonical_json, decimal_text, fingerprint, identifier,
-    preset_months, validate_request, structure_quote_values,
+    preset_months, validate_request, structure_quote_values, OUTRIGHT_PUT,
 )
 
 
@@ -46,6 +47,10 @@ def _normalise_quote(row, structure_ids, *, benchmark=False):
     })
     result.update(values.to_dict())
     result.update(values.price_summary())
+    if benchmark and any(f in row for f in OPTIONAL_VALUE_FIELDS):
+        result.update(benchmark_volatilities(row))
+        if structure_ids[row['structure_id']].product == OUTRIGHT_PUT and result['lower_avg_vol'] is not None:
+            raise ValueError('An outright put cannot have sell-leg volatility')
     if (values.net_premium is not None and row.get('source_evidence')
             and row.get('net_basis') in (None, 'legacy_recorded')):
         # Older parser revisions did not distinguish supplied/derived values.

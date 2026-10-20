@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Import Excel · RFQ Platform</title>
+  <script>
+    try { document.documentElement.dataset.theme = localStorage.getItem('rfq_theme') === 'light' ? 'light' : 'dark'; } catch (_) {}
+  </script>
+  <link rel="icon" href="assets/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="styles.css?v=20261020simple1">
+  <link rel="stylesheet" href="import.css?v=20261020simple1">
+</head>
+<body class="manual-import-page">
+  <main class="import-page" id="manualImport">
+    <a class="back-link" href="/">← Back to RFQ dashboard</a>
+    <header class="import-heading">
+      <h1>Import Excel</h1>
+      <p>Add Flexible RFQs from your usual worksheet. Exact duplicates are skipped.</p>
+    </header>
+    <p id="importStatus" role="status" aria-live="polite" aria-atomic="true">Choose a workbook to start.</p>
+    <p id="importError" role="alert" tabindex="-1" hidden></p>
+    <section id="discardPanel" class="process-note" aria-labelledby="discardTitle" hidden>
+      <h2 id="discardTitle">Discard unsaved choices?</h2>
+      <p>These choices have not been saved.</p>
+      <div class="import-actions">
+        <button id="keepEditing" type="button" class="btn btn-secondary">Keep editing</button>
+        <button id="discardChanges" type="button" class="btn btn-secondary">Discard choices</button>
+      </div>
+    </section>
+    <details class="import-panel" id="sourcePanel" open>
+      <summary>Workbook</summary>
+      <h2 id="uploadTitle">Choose your Excel file</h2>
+      <p id="fileHelp" class="import-note">.xlsx · up to 25 MiB · your existing A:R layout.</p>
+      <form id="uploadForm" class="source-option" novalidate>
+        <input id="workbookFile" class="file-input" name="file" type="file" accept=".xlsx" aria-describedby="fileHelp fileError" required>
+        <label class="file-picker" for="workbookFile">
+          <span class="file-picker__action">Choose file</span>
+          <span id="selectedFileName" class="file-picker__name">No workbook selected</span>
+        </label>
+        <p id="fileError" class="review-error" hidden></p>
+        <label class="review-control" id="sheetControl" for="sheetName" hidden>Worksheet
+          <select id="sheetName" name="sheet_name" aria-describedby="sheetHelp sheetError"><option value="">Choose a worksheet</option></select>
+        </label>
+        <p id="sheetHelp" class="import-note" hidden>This file has several worksheets. Choose the one containing your manual records.</p>
+        <p id="sheetError" class="review-error" hidden></p>
+        <div class="source-option__actions">
+          <button id="previewButton" class="btn btn-primary" type="submit">Check file</button>
+          <button id="cancelUpload" class="btn btn-secondary" type="button">Cancel</button>
+          <button id="resetButton" class="btn btn-secondary" type="button" hidden>Start again</button>
+        </div>
+      </form>
+    </details>
+    <section id="previewPanel" class="import-panel" aria-labelledby="previewTitle" hidden>
+      <h2 id="previewTitle" tabindex="-1">Ready to import</h2>
+      <p id="previewSummary" class="panel-summary"></p>
+      <dl id="automaticSummary" class="import-counts" aria-label="Import summary"></dl>
+      <p id="automaticWarning" class="import-warning" hidden></p>
+      <p id="orderNotice" class="import-note" hidden></p>
+      <div class="import-actions import-primary-actions">
+        <button id="quickImport" type="button" class="btn btn-primary">Import new data</button>
+        <button id="chooseAnother" type="button" class="btn btn-secondary">Choose another file</button>
+      </div>
+      <p id="quickImportHelp" class="import-note">Saved prices stay unchanged. Only new RFQs and missing records will be added.</p>
+      <div id="attentionResults"></div>
+      <details id="advancedReview">
+      <summary id="advancedTitle">Details &amp; corrections</summary>
+      <p class="import-note">Optional. Use this only to inspect records, approve an Order price, or make a reasoned correction.</p>
+      <details>
+        <summary>Review tools</summary>
+        <p><a id="previewRecovery" class="back-link">Reopen saved preview</a></p>
+        <p class="import-note">Repeat uploads preserve existing approvals. Prices display to 2 decimals with exact source values underneath. All timestamps retain their actual dates in MYT.</p>
+        <div class="import-actions">
+        <button id="reloadPreview" type="button" class="btn btn-secondary">Reload saved preview</button>
+        <button id="refreshMatches" type="button" class="btn btn-secondary">Refresh matches and clear decisions</button>
+        </div>
+      </details>
+      <p id="staleNotice" class="review-error" hidden>Saved RFQs changed. Recheck matches before importing.</p>
+      <form id="reviewForm" novalidate>
+        <nav class="import-actions" aria-label="Round pages">
+          <button id="previousRounds" type="button" class="btn btn-secondary">Previous rounds</button>
+          <span id="roundRange"></span>
+          <button id="nextRounds" type="button" class="btn btn-secondary">Next rounds</button>
+        </nav>
+        <div id="candidateResults"></div>
+        <label class="review-control" for="manualTerms">
+          <input id="manualTerms" type="checkbox" data-review="true" aria-describedby="termsHelp termsError">
+          I reviewed the prices and date policy.
+        </label>
+        <p class="import-note">Only CP prices belong in comparisons—not FO targets or executed trades.</p>
+        <details><summary>Date policy</summary><p id="termsHelp" class="import-note">Column C is the session date. Clock-only times before 05:00 MYT fall on the following calendar day. Explicit dates are kept. Order confirmation is separate for each row. An all-skip review does not need this confirmation.</p></details>
+        <p id="termsError" class="review-error" hidden></p>
+        <div class="import-actions">
+          <button id="saveReview" type="submit" class="btn btn-secondary">Check reviewed changes</button>
+        </div>
+      </form>
+      <div id="confirmationResults">
+        <h3>Saved comparison</h3>
+        <p id="decisionCounts"></p>
+        <div id="reviewErrors"></div>
+        <p id="commitHelp">Save your choices, then review the comparison before importing.</p>
+        <div class="import-actions">
+          <button id="commitButton" type="button" class="btn btn-secondary" disabled>Import reviewed changes</button>
+          <button id="checkPreview" type="button" class="btn btn-secondary">Check saved preview</button>
+        </div>
+        <p id="commitRecovery" class="review-error" hidden></p>
+      </div>
+      </details>
+    </section>
+    <section id="batchPanel" class="import-panel" aria-labelledby="batchTitle" hidden>
+      <h2 id="batchTitle" tabindex="-1">Import complete</h2>
+      <div id="batchResults"></div>
+      <div class="import-actions">
+        <a class="btn btn-primary" href="/">Back to dashboard</a>
+        <button id="importAnother" type="button" class="btn btn-secondary">Import another file</button>
+      </div>
+      <details id="batchTools"><summary>Import details &amp; undo</summary>
+      <p id="batchIdentity" class="import-note"></p>
+      <p><a id="batchRecovery" class="back-link">Reopen this import</a></p>
+      <div class="import-actions">
+        <button id="reloadBatch" type="button" class="btn btn-secondary">Refresh batch</button>
+        <button id="inspectRollback" type="button" class="btn btn-secondary">Undo this import…</button>
+      </div>
+      <section id="rollbackPanel" aria-labelledby="rollbackTitle" hidden>
+        <h3 id="rollbackTitle" tabindex="-1">Review batch rollback</h3>
+        <div id="rollbackResults"></div>
+        <form id="rollbackForm" novalidate hidden>
+          <label class="review-control" for="rollbackReason">Reason
+            <input id="rollbackReason" type="text" minlength="3" maxlength="2000" autocomplete="off" aria-describedby="rollbackReasonError" required>
+          </label>
+          <p id="rollbackReasonError" class="review-error" hidden></p>
+          <label class="review-control" for="rollbackConfirm">
+            <input id="rollbackConfirm" type="checkbox" aria-describedby="rollbackConfirmError">
+            Roll back this batch: restore its revised RFQs and deactivate its created RFQs.
+          </label>
+          <p id="rollbackConfirmError" class="review-error" hidden></p>
+          <div class="import-actions">
+            <button id="cancelRollback" type="button" class="btn btn-secondary">Cancel rollback</button>
+            <button id="rollbackButton" type="submit" class="btn btn-danger">Roll back batch</button>
+          </div>
+        </form>
+      </section>
+      </details>
+    </section>
+    <footer class="app-footer import-footer">
+      <span>GCEM Treasury Tools · Internal use only</span>
+    </footer>
+  </main>
+  <script src="date_format.js?v=20261019manual1"></script>
+  <script src="manual_import.js?v=20261020simple1"></script>
+</body>
+</html>

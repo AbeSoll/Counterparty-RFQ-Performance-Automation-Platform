@@ -57,6 +57,9 @@ def validate_config(config):
             raise ValueError(f'Configure a live-verified Bloomberg {field} field.')
     if fields.get('valuation_date') and not re.fullmatch(r'[A-Za-z0-9_]+', fields['valuation_date']):
         raise ValueError('Invalid source valuation date field.')
+    if fields.get('volatility'):
+        if not re.fullmatch(r'[A-Za-z0-9_]+', str(fields['volatility'])) or config.get('volatility_unit') != 'percent':
+            raise ValueError('Configure a verified volatility field in percent (not a decimal fraction).')
     if fields['valuation_at'].upper() == 'OPT_TRADE_TIME' and not fields.get('valuation_date'):
         raise ValueError('OPT_TRADE_TIME is HHMM and requires an explicit source valuation date field.')
     mappings = config.get('mappings')
@@ -106,10 +109,14 @@ def validate_config(config):
                 if type(sign) is not int or sign not in (-1, 1):
                     raise ValueError('Each leg needs its verified premium sign (+1 or -1).')
                 security = _security(leg[side + '_bop_id'])
+                basis, settlement = mapping.get('quote_basis'), mapping.get('settlement_convention')
+                if (method == 'direct' and len(months) == 1 and mapping.get('monthly_settlement_verified') is True
+                        and basis in (None, MONTHLY_STRIP) and settlement in (None, MONTHLY_SETTLEMENT)):
+                    basis, settlement = MONTHLY_STRIP, MONTHLY_SETTLEMENT
                 terms = (tuple(months) if method == 'direct' else (leg['month'],), strike, sign,
                          tuple(decimal_value(q, 'quantity') for q in quantities) if quantities is not None and method == 'direct'
-                         else decimal_value(quantities[index], 'quantity') if quantities is not None else None,
-                         mapping.get('quote_basis'), mapping.get('settlement_convention'))
+                         else (decimal_value(quantities[index], 'quantity'),) if quantities is not None else None,
+                         basis, settlement)
                 if security in security_terms and security_terms[security] != terms:
                     raise ValueError(f'{security}: one BOP ID cannot represent different months, strikes, quantities or conventions.')
                 security_terms[security] = terms
@@ -118,7 +125,13 @@ def validate_config(config):
 
 
 def _matches(terms, mapping):
-    for field in ('product', 'quote_unit', 'delivery_months', 'quote_basis', 'settlement_convention'):
+    standard_monthly = 'width' in terms and mapping.get('valuation_method') == 'monthly_strip'
+    if standard_monthly and mapping.get('standard_atm_verified') is not True:
+        return False
+    fields = ('product', 'quote_unit', 'delivery_months')
+    if not standard_monthly:
+        fields += ('quote_basis', 'settlement_convention')
+    for field in fields:
         if terms.get(field) != mapping.get(field):
             return False
     quantities = terms.get('monthly_quantities_bbl')
@@ -132,6 +145,61 @@ def _matches(terms, mapping):
                for f in ('buy_put_strike', 'sell_put_strike'))
 
 
+def _monthly_mapping_candidates(terms, mappings):
+    """Build a period only from a complete, unique set of verified monthly IDs.
+
+    Explicit period mappings retain priority. No year rollover, missing-month
+    substitution, strike averaging, or whole-period payoff conversion.
+    """
+    if terms.get('product') != PRODUCT or terms.get('quote_unit') != QUOTE_UNIT:
+        return []
+    standard = 'width' in terms
+    if not standard and (terms.get('quote_basis') != MONTHLY_STRIP
+                         or terms.get('settlement_convention') != MONTHLY_SETTLEMENT):
+        return []
+    months, groups = terms['delivery_months'], {}
+    quantities = terms.get('monthly_quantities_bbl')
+    for mapping in mappings:
+        if (mapping.get('valuation_method', 'direct') != 'direct'
+                or len(mapping['delivery_months']) != 1
+                or mapping.get('monthly_settlement_verified') is not True
+                or mapping.get('quote_basis') not in (None, MONTHLY_STRIP)
+                or mapping.get('settlement_convention') not in (None, MONTHLY_SETTLEMENT)
+                or not mapping.get('monthly_quantities_bbl')
+                or standard and mapping.get('standard_atm_verified') is not True):
+            continue
+        month = mapping['delivery_months'][0]
+        if month not in months:
+            continue
+        upper, lower = (decimal_value(mapping[f], f) for f in ('buy_put_strike', 'sell_put_strike'))
+        if standard:
+            if exact_difference(upper, lower) != decimal_value(terms['width'], 'width'):
+                continue
+        elif (upper != decimal_value(terms['buy_put_strike'], 'strike')
+              or lower != decimal_value(terms['sell_put_strike'], 'strike')):
+            continue
+        if quantities and decimal_value(mapping['monthly_quantities_bbl'][0], 'quantity') != decimal_value(quantities[months.index(month)], 'quantity'):
+            continue
+        groups.setdefault((upper, lower), {}).setdefault(month, []).append(mapping)
+    candidates = []
+    for (upper, lower), by_month in groups.items():
+        if any(len(by_month.get(month, [])) != 1 for month in months):
+            continue
+        selected = [by_month[month][0] for month in months]
+        sizes = [m['monthly_quantities_bbl'][0] for m in selected]
+        if standard and len({decimal_value(q, 'quantity') for q in sizes}) != 1:
+            continue  # Standard requests do not carry a variable monthly schedule.
+        candidates.append(dict(product=PRODUCT, quote_unit=QUOTE_UNIT, delivery_months=list(months),
+            monthly_quantities_bbl=sizes, quote_basis=MONTHLY_STRIP, settlement_convention=MONTHLY_SETTLEMENT,
+            buy_put_strike=decimal_text(upper), sell_put_strike=decimal_text(lower),
+            valuation_method='monthly_strip', monthly_settlement_verified=True,
+            standard_atm_verified=standard, derived_from_monthly_mappings=True,
+            monthly_legs=[dict(month=month, **{f:m[f] for f in (
+                'buy_bop_id', 'sell_bop_id', 'buy_premium_multiplier', 'sell_premium_multiplier')})
+                for month, m in zip(months, selected)]))
+    return candidates
+
+
 def prepare_bop_request(session, config, selected=None):
     rows = request_rows(session)
     errors = [config['configuration_error']] if isinstance(config, dict) and config.get('configuration_error') else []
@@ -142,10 +210,17 @@ def prepare_bop_request(session, config, selected=None):
             errors.append(str(exc))
     for row in rows:
         matches = [] if errors else [m for m in config['mappings'] if _matches(row['terms'], m)]
+        if not errors and not matches:
+            matches = _monthly_mapping_candidates(row['terms'], config['mappings'])
         row['mapping'] = deepcopy(matches[0]) if len(matches) == 1 else None
         row['issue'] = '' if len(matches) == 1 else 'No exact mapping' if not matches else 'Multiple mappings; resolve the ambiguity'
         if row['mapping'] and row['mapping'].get('valuation_method') == 'monthly_strip':
-            if session.get('structure_schema_version') != 2 or not row['terms'].get('monthly_quantities_bbl'):
+            if session.get('structure_schema_version') != 2:
+                sizes = row['mapping']['monthly_quantities_bbl']
+                if row['mapping'].get('standard_atm_verified') is not True or len({decimal_value(q, 'quantity') for q in sizes}) != 1:
+                    row['mapping'] = None
+                    row['issue'] = 'Standard ATM monthly averaging needs verified common strikes and equal monthly quantities.'
+            elif not row['terms'].get('monthly_quantities_bbl'):
                 row['mapping'] = None
                 row['issue'] = 'Monthly strips need explicit-strike RFQ terms and a requested monthly quantity schedule.'
         if not errors and not row['mapping'] and not matches and any(m.get('valuation_method') == 'monthly_strip' for m in config['mappings']):
@@ -158,6 +233,7 @@ def prepare_bop_request(session, config, selected=None):
             raise BenchmarkRequestError('Select 1–100 distinct requested structures.', status=422)
         rows = [row for row in rows if row['key'] in selected]
     return dict(rows=rows, errors=errors, ready=bool(rows) and not errors and all(r['mapping'] for r in rows),
+                volatility_mapped=not errors and bool(config.get('fields', {}).get('volatility')),
                 source=SOURCE, structure_schema_version=session.get('structure_schema_version', 1))
 
 
@@ -171,9 +247,12 @@ def _read_legs(session, config, mapping, leg, source_rows):
         security = _security(leg[side + '_bop_id'])
         row = source_rows.get(security.upper())
         if not row or row.get('security_error') or row.get('field_errors'):
-            raise ValueError(f'{security}: missing security or field error: {row}')
+            raise ValueError(f'{security}: missing security or field error; check Bloomberg entitlements and field mapping.')
         raw = row.get('fields', {})
         captured[side] = dict(security=security, raw_values=deepcopy(raw))
+        if fields.get('volatility'):
+            captured[side]['volatility_pct'] = decimal_text(decimal_value(
+                str(raw.get(fields['volatility'])), 'source volatility', positive=True))
         strike = decimal_value(str(raw[fields['strike']]), 'source strike', positive=True)
         expected = decimal_value(mapping['buy_put_strike' if side == 'buy' else 'sell_put_strike'], 'mapped strike')
         if strike != expected:
@@ -231,17 +310,21 @@ def fetch_bop_benchmarks(session, config, client, selected=None):
             monthly = []
             aggregation = None
             if method == 'monthly_strip':
-                for leg, quantity in zip(mapping['monthly_legs'], item['terms']['monthly_quantities_bbl']):
+                quantities = (item['terms'].get('monthly_quantities_bbl')
+                              if plan['structure_schema_version'] == 2 else mapping['monthly_quantities_bbl'])
+                for leg, quantity in zip(mapping['monthly_legs'], quantities):
                     try:
                         values, stamp, captured = _read_legs(session, config, mapping, leg, source_rows)
                     except (ValueError, KeyError, TypeError) as exc:
                         raise ValueError(f"{leg['month']}: {exc}") from exc
                     monthly.append(dict(month=leg['month'], quantity_bbl=decimal_text(decimal_value(quantity, 'quantity')),
-                                        **values.to_dict(), valuation_at=stamp, raw_legs=captured))
+                                        **values.to_dict(), valuation_at=stamp, raw_legs=captured,
+                                        upper_avg_vol=captured['buy'].get('volatility_pct'),
+                                        lower_avg_vol=captured['sell'].get('volatility_pct')))
                 if len({r['valuation_at'] for r in monthly}) != 1:
                     raise ValueError('Monthly source valuation times differ; refresh all required months together.')
                 period = dict(period_id='strip', label='Requested strip', delivery_months=item['terms']['delivery_months'],
-                              monthly_quantities_bbl=item['terms']['monthly_quantities_bbl'])
+                              monthly_quantities_bbl=quantities)
                 values, aggregation = aggregate_monthly_strip(period, monthly)
                 stamp, captured = monthly[0]['valuation_at'], None
             else:
@@ -259,7 +342,11 @@ def fetch_bop_benchmarks(session, config, client, selected=None):
                 provenance['valuation_time_precision'] = 'minute'
             if aggregation:
                 provenance.update(monthly_values=monthly, aggregation=aggregation)
-            benchmark = dict(source=SOURCE, validation_status='ready', valuation_at=stamp, provenance=provenance)
+            # Monthly volatilities are contract-specific, not additive prices.
+            # Keep each month's evidence; never invent an aggregate strip vol.
+            benchmark = dict(source=SOURCE, validation_status='ready', valuation_at=stamp, provenance=provenance,
+                             upper_avg_vol=captured['buy'].get('volatility_pct') if captured else None,
+                             lower_avg_vol=captured['sell'].get('volatility_pct') if captured else None)
             if plan['structure_schema_version'] == 2:
                 benchmark.update(structure_id=item['key'], **values.to_dict(), **values.price_summary())
             else:
@@ -267,7 +354,7 @@ def fetch_bop_benchmarks(session, config, client, selected=None):
                 benchmark.update(tenor=tenor, band=band, premium=decimal_text(values.net_premium),
                                  atm_strike=decimal_text(upper), lower_strike=decimal_text(lower),
                                  swap_ref=decimal_text(values.swap_ref), timestamp=stamp,
-                                 bop_id=_security(mapping['buy_bop_id']))
+                                 bop_id=_security(mapping['buy_bop_id']) if method == 'direct' else '')
             result['benchmarks'][item['key']] = benchmark
         except (ValueError, KeyError, TypeError) as exc:
             result['errors'].append(item['label'] + ': ' + str(exc))

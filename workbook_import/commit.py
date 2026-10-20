@@ -30,7 +30,7 @@ def commit_preview(service, preview_id, expected_version, idempotency_key):
             return {**json.loads(previous['result_json']),'replayed':True}
     preview=service.get_preview(preview_id)
     service.store.ready_path(preview['source_id'])
-    repository=SQLiteSessionRepository(service.store.db_path)
+    repository=SQLiteSessionRepository(service.store.db_path, enable_flexible_structures=preview.get('mode') == 'manual_log')
     try:
         with service.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -57,14 +57,38 @@ def commit_preview(service, preview_id, expected_version, idempotency_key):
                 prior=target['active_revision_id'] if target else None
                 rid=prior
                 if action=='create':
-                    day=candidate['proposed_snapshot']['date']
+                    day=(candidate['manual_payload']['session']['date'] if preview.get('mode') == 'manual_log'
+                         else candidate['proposed_snapshot']['date'])
                     sequence=db.execute('SELECT coalesce(max(exercise_sequence),0)+1 FROM rfq_sessions WHERE exercise_date=?',(day,)).fetchone()[0]
                     sid=day.replace('-','')+f'-{sequence:02d}'
-                    repository._new_identity(db,{'session_id':sid,'date':day,'exercise_sequence':sequence,'commodity':candidate['proposed_snapshot']['context']['commodity']})
+                    repository._new_identity(db,{'session_id':sid,'date':day,'exercise_sequence':sequence,
+                                                'commodity':candidate['snapshot']['context']['commodity']})
                 elif target:
                     sequence=target['exercise_sequence']
                 if action in ('create','revision'):
-                    payload=imported_payload(deepcopy(candidate['proposed_snapshot']),sid,sequence,preview['source_id'],candidate['sheet_name'])
+                    if preview.get('mode') == 'manual_log':
+                        from rfq_platform.domain.structure_snapshot import flexible_payload
+                        from counterparty_store import directory, frozen_directory
+                        draft = candidate['manual_payload']
+                        session = dict(draft['session'], session_id=sid, exercise_sequence=sequence)
+                        if action == 'create':
+                            panel = directory(db, session['date'], active_only=True)
+                            if set(draft['approved_cps']) - set(panel):
+                                raise ImportFailure('COUNTERPARTY_UNAVAILABLE', 'A source CP is not active on the session date. Review the counterparty directory.', 409)
+                            session['counterparty_snapshot'] = {cp: panel[cp] for cp in sorted(draft['approved_cps'])}
+                        else:
+                            panel = deepcopy(frozen_directory(db, session))
+                            additions = set(draft['approved_cps']) - set(panel)
+                            available = directory(db, session['date'], active_only=True)
+                            if additions - set(available):
+                                raise ImportFailure('COUNTERPARTY_UNAVAILABLE', 'A new source CP is not active on the session date. Review the counterparty directory.', 409)
+                            # A reasoned revision may add newly recorded CPs,
+                            # never reclassify counterparties already frozen.
+                            panel.update({cp: available[cp] for cp in sorted(additions)})
+                            session['counterparty_snapshot'] = panel
+                        payload = flexible_payload(session, draft['approved_cps'], draft['insight_ratings'])
+                    else:
+                        payload=imported_payload(deepcopy(candidate['proposed_snapshot']),sid,sequence,preview['source_id'],candidate['sheet_name'])
                     payload['source_evidence']={'source_id':preview['source_id'],'candidate_id':candidate['candidate_id'],'provenance':candidate['provenance'],'corrections':preview['corrections'],'acknowledged_findings':decision.get('acknowledged_findings',[])}
                     rid=repository._append_revision(db,sid,payload,origin='import',reason=decision.get('reason') or 'Reviewed new workbook RFQ',source_id=preview['source_id'],candidate_id=candidate['candidate_id'],batch_id=batch_id)
                 after=db.execute('SELECT row_version FROM rfq_sessions WHERE session_id=?',(sid,)).fetchone()[0] if sid else None
@@ -72,6 +96,10 @@ def commit_preview(service, preview_id, expected_version, idempotency_key):
                 db.execute('INSERT INTO import_batch_items VALUES(?,?,?,?,?,?,?,?,?)',(batch_id,*item.values()))
                 items.append(item)
             result={'batch_id':batch_id,'preview_id':preview_id,'database_status':'committed','output_status':'not_requested','counts':preview['decision_counts'],'items':items,'replayed':False}
+            if preview.get('mode') == 'manual_log':
+                result['mode'] = 'manual_log'
+                if preview.get('automatic'):
+                    result['automatic_summary'] = preview['automatic_summary']
             db.execute('UPDATE import_batches SET result_json=? WHERE batch_id=?',(encode(result),batch_id))
             preview.update(state='committed',can_commit=False,batch_id=batch_id)
             db.execute("UPDATE import_previews SET state='committed',payload_json=?,updated_at=? WHERE preview_id=?",(encode(preview),now(),preview_id))
@@ -126,6 +154,8 @@ def _export_batch(service, batch_id):
     from excel_writer import export_monthly_to_excel
     from .storage import file_hash
     result=get_batch(service,batch_id)
+    if result.get('mode') == 'manual_log':
+        raise ImportFailure('USE_DASHBOARD_EXPORT', 'Export imported Flexible RFQs from Live Comparison using the normal daily or cumulative filters.', 409)
     groups={}; selection={}
     with service.store.connection() as db:
         for item in result['items']:

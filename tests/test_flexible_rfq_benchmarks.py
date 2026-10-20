@@ -181,12 +181,13 @@ class TestExactBenchmarkHTTP(unittest.TestCase):
         result=captured_result(job,self.temp.name)
         status,preview=self.upload(result); self.assertEqual(status,200,preview)
         self.assertEqual(before,self.stored())  # capture/import is detached review only
-        rows=[{k:q.get(k) for k in ('structure_id','net_premium','buy_leg_premium','sell_leg_premium','swap_ref','valuation_at')} for q in preview['benchmarks'].values()]
+        rows=[{k:q.get(k) for k in ('structure_id','net_premium','buy_leg_premium','sell_leg_premium','swap_ref','valuation_at','upper_avg_vol','lower_avg_vol')} for q in preview['benchmarks'].values()]
         body=dict(self.context(),terms_confirmed=True,preview_id=preview['preview_id'],review_note='Synthetic capture reviewed',benchmarks=rows)
         status,saved=self.request('/api/bbg-benchmark',body); self.assertEqual(status,200,saved)
         after=self.stored(); self.assertEqual(before['approved_cps'],after['approved_cps'])
         self.assertEqual(len(after['session']['benchmarks']),16)
         self.assertTrue(all(q['source']=='SCREEN_AUTOMATION' for q in after['session']['benchmarks']))
+        self.assertTrue(all(q['upper_avg_vol']=='32.5' and q['lower_avg_vol']=='33.1' for q in after['session']['benchmarks']))
         with self.manager.repository._connection() as db:
             rows=db.execute('SELECT net_premium FROM revision_exact_benchmarks WHERE revision_id=?',(after['active_revision_id'],)).fetchall()
             self.assertEqual([r[0] for r in rows],['2.1']*16)
