@@ -26,7 +26,7 @@ for(const [timestamp,display] of [['2026-10-01T16:23:27+08:00','01-10-2026'],['2
         result = subprocess.run(['node', '-e', script, str(Path(__file__).resolve().parents[1] / 'web/flexible_quotes.js')], capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_parser_actions_preserve_approved_list_grid_row(self):
+    def test_parser_actions_and_collapsible_counterparty_drawer(self):
         class SidebarTree(HTMLParser):
             void_tags = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr'}
 
@@ -52,15 +52,16 @@ for(const [timestamp,display] of [['2026-10-01T16:23:27+08:00','01-10-2026'],['2
 
         tree = SidebarTree()
         tree.feed((Path(__file__).resolve().parents[1] / 'web/index.html').read_text(encoding='utf-8'))
-        self.assertEqual(len(tree.children), 4, 'Additional grid children must not consume the approved-list track')
-        self.assertIn('parser-actions', tree.children[2]['class'].split())
-        self.assertEqual(tree.children[3]['id'], 'historyPanel')
+        self.assertEqual(len(tree.children), 4)
+        self.assertIn('parser-actions', tree.children[3]['class'].split())
+        self.assertFalse(any(child.get('id') == 'historyPanel' for child in tree.children))
         self.assertTrue({'parseBtn', 'clearBtn', 'manualQuotesBtn'} <= tree.action_ids)
         self.assertNotIn('manualQuotesHint', tree.action_ids)
-        self.assertEqual(tree.history['tabindex'], '0')
-        self.assertIn('scroll', tree.history['aria-label'])
-        css = (Path(__file__).resolve().parents[1] / 'web/styles.css').read_text(encoding='utf-8')
-        self.assertIn('grid-template-rows: auto minmax(120px, 240px) auto minmax(150px, 1fr)', css)
+        self.assertEqual(tree.history['aria-label'], 'Saved counterparties')
+        css = (Path(__file__).resolve().parents[1] / 'web/workspace.css').read_text(encoding='utf-8')
+        self.assertIn('counterparty-drawer-open .main-grid', css)
+        self.assertIn('.counterparty-drawer.modal-backdrop', css)
+        self.assertIn('scrollbar-gutter: stable', css)
 
     def test_manual_start_and_per_quote_time_are_available_without_parsing(self):
         root = Path(__file__).resolve().parents[1]
@@ -96,7 +97,7 @@ const session={requested_structures:[{structure_id:'s1',period_id:'p1',buy_put_s
 ctx.window.RFQFlexibleQuotes.saved(record,session,{update(){},latency:'+5m 0s'});
 for(const field of ['net_premium','buy_leg_premium','sell_leg_premium','swap_ref'])
   assert(panel.innerHTML.includes(`data-price="${field}"`));
-assert(panel.innerHTML.includes('Turnaround Latency'));
+assert(panel.innerHTML.includes('Response time'));
 assert(panel.innerHTML.includes('+5m 0s'));
 assert.equal(buttons.length,1);
 assert.equal(buttons[0].disabled,true);
@@ -124,7 +125,7 @@ assert(panel.innerHTML.includes('<th>Net</th>'));
 assert(!/VOL %|Supplied net|Calculated from legs/.test(panel.innerHTML));
 assert.equal((panel.innerHTML.match(/stat-card__label/g)||[]).length,4);
 assert(panel.innerHTML.includes('Approved'));
-assert(panel.innerHTML.includes('Turnaround Latency'));
+assert(panel.innerHTML.includes('Response time'));
 assert(!panel.innerHTML.includes('Confidence'));
 assert(panel.innerHTML.includes('Net derived from reviewed leg prices'));
 assert(panel.innerHTML.includes('Saved source evidence'));

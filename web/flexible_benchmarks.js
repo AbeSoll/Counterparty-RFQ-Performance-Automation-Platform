@@ -451,7 +451,7 @@ window.RFQFlexibleBenchmarks = (() => {
         <div class="card-header bbg-benchmark-header">
           <div>
             <div class="card-title" style="display:flex; align-items:center; gap:8px;">
-              <span>📈 Bloomberg OVML Market Benchmark Entry</span>
+              <span>Bloomberg benchmark</span>
             </div>
             <div class="card-subtitle">
               Capture or enter benchmark values, review and save.
@@ -459,7 +459,7 @@ window.RFQFlexibleBenchmarks = (() => {
           </div>
           <div class="card-actions" style="display:flex; align-items:center; gap:12px;">
             <button class="btn btn-primary btn-sm" type="button" data-save style="display:inline-flex; align-items:center; gap:6px;">
-              💾 Save Benchmark
+              Save benchmark
             </button>
           </div>
         </div>
@@ -469,7 +469,7 @@ window.RFQFlexibleBenchmarks = (() => {
         <!-- ═══ Status Live Poller ═══ -->
         <div class="bbg-review-status">
           <div style="display:flex; align-items:center; gap:8px;">
-            <span style="font-size:12px; font-weight:600; color:var(--text-primary);">Status:</span>
+            <span style="font-size:12px; font-weight:500; color:var(--text-primary);">Status:</span>
             <span id="flexBenchmarkStatus" data-status style="font-size:12px; color:var(--text-secondary);" role="status" aria-live="polite">
               Enter or capture values. Review prices and source valuation time (MYT) before saving.
             </span>
@@ -529,7 +529,7 @@ window.RFQFlexibleBenchmarks = (() => {
                 return `
                   <tr data-id="${esc(s.structure_id)}" data-period-id="${esc(s.period_id)}" data-pair="${esc(strikeLabel(s))}" data-sort-index="${idx}">
                     <td>
-                      <div style="font-weight:700; color:var(--text-primary); font-size:12.5px;">${esc(rowLabel)}</div>
+                      <div style="font-weight:500; color:var(--text-primary); font-size:12.5px;">${esc(rowLabel)}</div>
                       ${schedule}
                       <details class="bbg-allocation"><summary>Allocation</summary>
                         ${allocationFields.map((f, i) => `<label>${i ? 'Sell' : 'Buy'} allocation (%)

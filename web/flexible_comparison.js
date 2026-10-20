@@ -54,7 +54,7 @@ window.RFQFlexibleComparison = (() => {
       } else if (present(buyLeg) && present(sellLeg)) {
         html += `<div class="matrix-leg-math font-mono" style="display:flex; align-items:center; justify-content:center; gap:2px; margin-top:3px; font-size:10px;" title="Buy − Sell">
           <span class="leg-pill leg-buy" title="Upper Put (Bought)">Buy ${money(buyLeg)}</span>
-          <span class="leg-minus" style="font-weight:bold; color:var(--text-muted);" title="Buy − Sell">−</span>
+          <span class="leg-minus" style="font-weight:500; color:var(--text-muted);" title="Buy − Sell">−</span>
           <span class="leg-pill leg-sell" title="Lower Put (Sold)">Sell ${money(sellLeg)}</span>
           <span style="position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0);">Buy − Sell</span>
         </div>`;

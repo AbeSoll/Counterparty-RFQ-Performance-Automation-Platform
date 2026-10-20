@@ -24,6 +24,11 @@
   const NON_ISDA_SET = new Set(["MERC", "SUMI", "ICBC", "NATIXIS", "ENGIE"]);
 
   // Active Chart.js instances (destroyed before re-render)
+  function financialFontFamily() {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue('--font-mono');
+    return raw.split(',')[0].replace(/['"]/g, '').trim() || 'sans-serif';
+  }
+
   const chartInstances = {
     leaderboard: null,
     tenorDispersion: null,
@@ -448,7 +453,7 @@
             grid: { color: colors.gridColor },
             ticks: {
               color: colors.mutedColor,
-              font: { family: 'JetBrains Mono', size: 10 },
+              font: { family: financialFontFamily(), size: 10 },
               callback: (v) => `$${Number(v).toFixed(2)}`
             }
           },
@@ -558,7 +563,7 @@
             grid: { color: colors.gridColor },
             ticks: {
               color: colors.mutedColor,
-              font: { family: 'JetBrains Mono', size: 10 },
+              font: { family: financialFontFamily(), size: 10 },
               callback: (v) => `$${Number(v).toFixed(2)}`
             }
           }
@@ -634,7 +639,7 @@
             grid: { color: colors.gridColor },
             ticks: {
               color: colors.mutedColor,
-              font: { family: 'JetBrains Mono', size: 10 },
+              font: { family: financialFontFamily(), size: 10 },
               callback: (v) => `${v}m`
             }
           },
@@ -648,7 +653,7 @@
             grid: { color: colors.gridColor },
             ticks: {
               color: colors.mutedColor,
-              font: { family: 'JetBrains Mono', size: 10 },
+              font: { family: financialFontFamily(), size: 10 },
               callback: (v) => `$${Number(v) >= 0 ? '+' : ''}${Number(v).toFixed(2)}`
             }
           }
@@ -738,7 +743,7 @@
             ticks: {
               color: colors.mutedColor,
               stepSize: 3,
-              font: { family: 'JetBrains Mono', size: 10 },
+              font: { family: financialFontFamily(), size: 10 },
               callback: (v) => `${v} CPs`
             }
           },

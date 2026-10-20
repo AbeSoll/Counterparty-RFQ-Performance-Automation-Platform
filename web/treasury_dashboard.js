@@ -18,6 +18,11 @@
     const text = num(v, digits);
     return `${text !== '—' && compareDecimals(text, '0') > 0 ? '+' : ''}${text}`;
   };
+  const financialFont = size => {
+    const raw = getComputedStyle(document.documentElement).getPropertyValue('--font-mono');
+    const first = raw.split(',')[0].replace(/['"]/g, '').trim() || 'sans-serif';
+    return `${size}px ${first}`;
+  };
   const duration = value => {
     if (value == null || String(value).trim() === '' || !Number.isFinite(Number(value))) return '—';
     const seconds = Math.round(Math.abs(Number(value)));
@@ -505,8 +510,8 @@
             <span id="tdContext" class="pbi-chip-text">RFQ Active</span>
           </div>
           <span id="tdStatus" class="pbi-status-subtle" role="status" aria-live="polite"></span>
-          <button class="btn btn-xs pbi-action-btn pbi-refresh-btn" id="tdRefresh" type="button" title="Refresh Dashboard">
-            🔄
+          <button class="btn btn-xs pbi-action-btn pbi-refresh-btn" id="tdRefresh" type="button" aria-label="Refresh dashboard" title="Refresh dashboard">
+            <svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11a9 9 0 1 1 2.6 7M3 4v7h7"/></svg>
           </button>
         </div>
       </div>
@@ -1129,7 +1134,7 @@
 
     if (!validItems.length) {
       ctx.fillStyle = textColor;
-      ctx.font = '13px JetBrains Mono, monospace';
+      ctx.font = financialFont(13);
       ctx.textAlign = 'center';
       ctx.fillText('No distribution data available for selected scope', width / 2, height / 2);
       return;
@@ -1162,7 +1167,7 @@
     ctx.strokeStyle = gridColor;
     ctx.lineWidth = 1;
     ctx.fillStyle = textColor;
-    ctx.font = '12px JetBrains Mono, monospace';
+    ctx.font = financialFont(12);
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
 
@@ -1304,7 +1309,7 @@
 
       ctx.save();
       ctx.fillStyle = textColor;
-      ctx.font = '12px JetBrains Mono, monospace';
+      ctx.font = financialFont(12);
       if (validItems.length > 8) {
         ctx.translate(cx, height - pad.bottom + 10);
         ctx.rotate(-Math.PI / 4);
@@ -1312,7 +1317,7 @@
         ctx.textBaseline = 'middle';
         ctx.fillText(r.cp, 0, 0);
 
-        ctx.font = '11px JetBrains Mono, monospace';
+        ctx.font = financialFont(11);
         ctx.fillStyle = isEligible ? '#64748b' : '#f59e0b';
         ctx.fillText(isEligible ? `n=${dist.n}` : `n=${dist.n}·Strip`, 0, 11);
       } else {
@@ -1320,7 +1325,7 @@
         ctx.textBaseline = 'alphabetic';
         ctx.fillText(r.cp, cx, height - pad.bottom + 16);
 
-        ctx.font = '11px JetBrains Mono, monospace';
+        ctx.font = financialFont(11);
         ctx.fillStyle = isEligible ? '#64748b' : '#f59e0b';
         const nText = isEligible ? `n=${dist.n}` : `n=${dist.n} (Strip)`;
         ctx.fillText(nText, cx, height - pad.bottom + 30);
@@ -1349,7 +1354,7 @@
         tooltip.style.left = Math.min(mouseX + 15, width - 240) + 'px';
         tooltip.style.top = Math.max(10, mouseY - 50) + 'px';
         tooltip.innerHTML = `
-          <div style="font-weight:700;color:${hit.color};margin-bottom:4px;display:flex;justify-content:space-between;">
+          <div style="font-weight:500;color:${hit.color};margin-bottom:4px;display:flex;justify-content:space-between;">
             <span>${esc(hit.item.cp)}</span>
             <span style="font-size:9.5px;color:#94a3b8;">${d.is_box_eligible ? 'Box Plot' : 'Strip Plot (n<5)'}</span>
           </div>
@@ -1828,13 +1833,13 @@ ${metricCardHtml}
       <!-- Sub-view Navigation Bar -->
       <div class="pbi-subview-bar" role="group" aria-label="Historical Views">
         <button type="button" class="pbi-subview-btn ${activeHistorySubView === 'rankings' ? 'is-active' : ''}" data-subview="rankings">
-          <span>📊</span> <span>Overview &amp; Rankings</span>
+          <span>Rankings</span>
         </button>
         <button type="button" class="pbi-subview-btn ${activeHistorySubView === 'distribution' ? 'is-active' : ''}" data-subview="distribution">
-          <span>📦</span> <span>Quote Distribution (Box Plot)</span>
+          <span>Distribution</span>
         </button>
         <button type="button" class="pbi-subview-btn ${activeHistorySubView === 'pairwise' ? 'is-active' : ''}" data-subview="pairwise">
-          <span>⚔️</span> <span>Head-to-Head Pairwise Matrix</span>
+          <span>Head-to-head</span>
         </button>
       </div>
 

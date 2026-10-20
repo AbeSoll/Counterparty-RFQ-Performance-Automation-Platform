@@ -14,7 +14,7 @@ class TestR2UI(unittest.TestCase):
         self.assertIn("return `${dateLabel} RFQ${sequence}`", script)
         self.assertIn("exercise_sequence = session_manager.next_exercise_sequence(date_str)", (ROOT / "web_app.py").read_text(encoding="utf-8"))
         self.assertIn('id="monthlyMetricSort"', html)
-        self.assertIn("RFQ Session:", html)
+        self.assertIn('class="session-label">RFQ session</label>', html)
 
 
 if __name__ == "__main__":

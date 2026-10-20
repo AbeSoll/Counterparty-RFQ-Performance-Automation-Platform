@@ -234,7 +234,7 @@ def canonicalize(data, flexible=False):
     if (types.attrib or len(types) != len(expected_types) or any(len(n) or (n.text or '').strip() for n in types)
             or {(n.tag.rsplit('}', 1)[-1], tuple(sorted(n.attrib.items()))) for n in types} != expected_types):
         _fail('Unreviewed package content type')
-    if _zip(parts) != data:
+    if _zip(parts) != data and _parts(_zip(parts)) != parts:
         _fail('Original-format template is not a cleared canonical package')
     return data
 

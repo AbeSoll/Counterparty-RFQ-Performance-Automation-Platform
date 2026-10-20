@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.20.1';
+const FRONTEND_VERSION = '2026.10.20.5';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -87,8 +87,8 @@ function syncAllSortGroupButtons() {
   const statusText = $('#monthlySummaryStatusText');
   if (statusText) {
     statusText.textContent = mode === 'isda-first'
-      ? '🏛️ Grouped: ISDA counterparties first, then other categories'
-      : '⚡ All CPs ranked together';
+      ? 'ISDA banks first, then other categories.'
+      : 'All counterparties ranked together.';
   }
 }
 
@@ -112,8 +112,10 @@ const approvedSidebarCount = $('#approvedSidebarCount');
 const sidebarToggleBtn = $('#sidebarToggleBtn');
 const mobileNavBtn = $('#mobileNavBtn');
 const sidebarScrim = $('#sidebarScrim');
+let navigationReturnFocus = null;
 
 function setNavigationState(open, mobile = false) {
+  if (!mobile || !open) closeMobileNavigation();
   document.body.classList.toggle('sidebar-collapsed', !mobile && !open);
   document.body.classList.toggle('sidebar-mobile-open', mobile && open);
   if (sidebarToggleBtn) {
@@ -124,11 +126,26 @@ function setNavigationState(open, mobile = false) {
     if (icon) icon.textContent = !mobile && !open ? '›' : '‹';
   }
   if (mobileNavBtn) mobileNavBtn.setAttribute('aria-expanded', String(mobile && open));
+  if (mobile && open) {
+    navigationReturnFocus = document.activeElement;
+    $('.app-shell__body').inert = true;
+    $('#appSidebar').setAttribute('role', 'dialog');
+    $('#appSidebar').setAttribute('aria-modal', 'true');
+    $('#appSidebar').querySelector('.nav-tab')?.focus();
+  }
 }
 
 function closeMobileNavigation() {
+  const wasOpen = document.body.classList.contains('sidebar-mobile-open');
   document.body.classList.remove('sidebar-mobile-open');
   if (mobileNavBtn) mobileNavBtn.setAttribute('aria-expanded', 'false');
+  $('#appSidebar')?.removeAttribute('role');
+  $('#appSidebar')?.removeAttribute('aria-modal');
+  if (wasOpen) {
+    $('.app-shell__body').inert = false;
+    if (navigationReturnFocus?.isConnected) navigationReturnFocus.focus();
+    navigationReturnFocus = null;
+  }
 }
 
 // Modal Elements
@@ -748,8 +765,16 @@ async function init() {
   });
   sidebarScrim?.addEventListener('click', closeMobileNavigation);
   document.addEventListener('keydown', (event) => {
+    if (!document.body.classList.contains('sidebar-mobile-open')) return;
     if (event.key === 'Escape') closeMobileNavigation();
+    if (event.key === 'Tab') {
+      const nodes = [...$('#appSidebar').querySelectorAll('button, a[href]')].filter(node => !node.disabled && node.getClientRects().length);
+      const first = nodes[0], last = nodes[nodes.length - 1];
+      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+    }
   });
+  window.matchMedia('(max-width: 900px)').addEventListener('change', closeMobileNavigation);
 
   // 1. Setup Tab Navigation
   navTabs.forEach(tab => {
@@ -761,6 +786,8 @@ async function init() {
       tab.setAttribute('aria-current', 'page');
       const targetId = tab.dataset.tab;
       $(`#${targetId}`)?.classList.add('active');
+      const titles = {parserTab:'Counterparty quotes', bbgTab:'Bloomberg benchmark', summaryTab:'Live comparison', analyticsTab:'Executive analytics'};
+      document.title = `${titles[targetId] || 'Workspace'} · RFQ Platform`;
 
       if (targetId === 'summaryTab') {
         loadSummaryMatrix();
@@ -820,6 +847,7 @@ async function init() {
 
   // 2. Setup Session Modal Triggers
   sessionConfigBtn.addEventListener('click', () => {
+    closeMobileNavigation();
     state.isCreatingSession = false;
     openSessionModal();
   });
@@ -1316,6 +1344,11 @@ function applyRuntimeRole(versionData) {
 }
 
 function syncCpSelectState() {
+  document.querySelectorAll('#historyList .history-item').forEach(row => {
+    const selected = row.dataset.cp === cpSelect?.value;
+    row.classList.toggle('is-selected', selected);
+    row.querySelector('.history-item__open')?.setAttribute('aria-pressed', String(selected));
+  });
   if (manualQuotesBtn) {
     const flexible = state.session?.structure_schema_version === 2;
     manualQuotesBtn.hidden = !flexible;
@@ -2085,7 +2118,7 @@ function renderFlexPeriodTags() {
     tag.className = 'tenor-tag';
     tag.title = `${(p.delivery_months || []).join(', ')} · ${(p.monthly_quantities_bbl || []).join(', ')} bbl/month`;
     tag.innerHTML = `
-      <span style="font-weight:700;">${escHtml(p.label)}</span>
+      <span style="font-weight:500;">${escHtml(p.label)}</span>
       <label class="tenor-quantity">bbl/month <input class="input-field font-mono" type="text" inputmode="decimal" data-period-quantity aria-label="Monthly quantity for ${escHtml(p.label)}" value="${escHtml(new Set(p.monthly_quantities_bbl || []).size === 1 ? p.monthly_quantities_bbl[0] : '')}" placeholder="Varied / unknown"></label>
       <button type="button" class="tenor-tag__remove" data-pid="${escHtml(p.period_id)}" aria-label="Remove ${escHtml(p.label)}">×</button>
     `;
@@ -2122,7 +2155,7 @@ function renderFlexStrikeTags() {
     tag.className = 'tenor-tag';
     tag.title = pair.product === 'BRENT_APO_PUT' ? 'Outright bought put · no sell leg' : `Spread width: ${width} USD/bbl`;
     tag.innerHTML = `
-      <span class="font-mono" style="font-weight:700;">${escHtml(RFQStructureSorting.strikeLabel(pair))}</span>
+      <span class="font-mono" style="font-weight:500;">${escHtml(RFQStructureSorting.strikeLabel(pair))}</span>
       <button type="button" class="tenor-tag__remove" data-buy="${escHtml(pair.buy_put_strike)}" data-sell="${escHtml(pair.sell_put_strike)}" aria-label="Remove ${escHtml(RFQStructureSorting.strikeLabel(pair))}">×</button>
     `;
     tag.querySelector('.tenor-tag__remove').addEventListener('click', () => {
@@ -2162,7 +2195,7 @@ function renderFlexMatrix() {
     tableHtml += `
       <tr>
         <td>
-          <div style="font-weight:700; color:var(--text-primary);">${escHtml(p.label)}</div>
+          <div style="font-weight:500; color:var(--text-primary);">${escHtml(p.label)}</div>
           ${RFQStructureSorting.isStandardPeriod(p) ? '' : `<details class="composer-schedule"><summary>Custom schedule</summary><small>${escHtml(mos)}</small></details>`}
         </td>
     `;
@@ -2280,11 +2313,11 @@ function renderPlanningStructuresCard(title, structures, periods) {
       <tr>
         <td style="color:var(--text-muted); font-size:11px;">#${idx + 1}</td>
         <td><code>${escHtml(s.structure_id)}</code></td>
-        <td style="font-weight:700; color:var(--text-primary);">${escHtml(pLabel)}</td>
+        <td style="font-weight:500; color:var(--text-primary);">${escHtml(pLabel)}</td>
         <td style="font-size:11px; color:var(--text-muted); max-width:200px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;" title="${escHtml(mos)}">${escHtml(mos)}</td>
-        <td class="font-mono" style="font-weight:600;">$${escHtml(s.buy_put_strike)}</td>
-        <td class="font-mono" style="font-weight:600;">${s.product === 'BRENT_APO_PUT' ? 'N/A' : '$' + escHtml(s.sell_put_strike)}</td>
-        <td class="font-mono" style="font-weight:700; color:var(--accent);">${s.product === 'BRENT_APO_PUT' ? 'Outright Buy Put' : '$' + width + '/bbl'}</td>
+        <td class="font-mono" style="font-weight:500;">$${escHtml(s.buy_put_strike)}</td>
+        <td class="font-mono" style="font-weight:500;">${s.product === 'BRENT_APO_PUT' ? 'N/A' : '$' + escHtml(s.sell_put_strike)}</td>
+        <td class="font-mono" style="font-weight:500; color:var(--accent);">${s.product === 'BRENT_APO_PUT' ? 'Outright Buy Put' : '$' + width + '/bbl'}</td>
         <td><span class="badge badge--planning">Planning</span></td>
       </tr>
     `;
@@ -2430,7 +2463,7 @@ async function handleOpenSessionHistory() {
       card.innerHTML = `
         <div class="rev-timeline-header">
           <div class="rev-timeline-title">
-            <span style="font-size:15px; font-weight:700;">Revision #${rev.revision_number || (idx + 1)}</span>
+            <span style="font-size:15px; font-weight:500;">Revision #${rev.revision_number || (idx + 1)}</span>
             <code style="font-size:12px; color:var(--text-muted); padding:2px 6px; background:rgba(255,255,255,0.05); border-radius:4px;" title="${rev.revision_id}">${shortId}…</code>
             <span class="rev-badge-origin ${originClass}">${rev.origin || 'baseline'}</span>
             ${isActive ? '<span class="rev-badge-active">Active Now</span>' : ''}
@@ -2526,25 +2559,25 @@ async function inspectSessionSnapshot(sessionId, revisionId) {
       <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; margin-bottom:12px;">
         <div style="background:rgba(255,255,255,0.03); padding:8px 12px; border-radius:6px;">
           <div style="font-size:11px; color:var(--text-muted);">Commodity & Sent Time</div>
-          <div style="font-weight:600;">${escHtml(commodity)} @ ${escHtml(sentAt)}</div>
+          <div style="font-weight:500;">${escHtml(commodity)} @ ${escHtml(sentAt)}</div>
         </div>
         <div style="background:rgba(255,255,255,0.03); padding:8px 12px; border-radius:6px;">
           <div style="font-size:11px; color:var(--text-muted);">Configured Tenors</div>
-          <div style="font-weight:600;">${escHtml(tenors)}</div>
+          <div style="font-weight:500;">${escHtml(tenors)}</div>
         </div>
         <div style="background:rgba(255,255,255,0.03); padding:8px 12px; border-radius:6px;">
           <div style="font-size:11px; color:var(--text-muted);">BBG Benchmarks</div>
-          <div style="font-weight:600;">${bbgCount} benchmark quote(s)</div>
+          <div style="font-weight:500;">${bbgCount} benchmark quote(s)</div>
         </div>
         <div style="background:rgba(255,255,255,0.03); padding:8px 12px; border-radius:6px;">
           <div style="font-size:11px; color:var(--text-muted);">Responding CPs</div>
-          <div style="font-weight:600;">${cpCount} approved CP(s)</div>
+          <div style="font-weight:500;">${cpCount} approved CP(s)</div>
         </div>
       </div>
 
       ${bbgRowsHtml ? `
         <details style="margin:10px 0;">
-          <summary style="cursor:pointer; font-weight:600; color:#38bdf8;">Bloomberg Benchmark Rates (${bbgCount})</summary>
+          <summary style="cursor:pointer; font-weight:500; color:#38bdf8;">Bloomberg Benchmark Rates (${bbgCount})</summary>
           <div class="table-wrap" style="max-height:200px; overflow-y:auto; margin-top:6px;">
             <table class="table" style="font-size:12px;">
               <thead><tr><th>Tenor</th><th>Band</th><th>Premium</th><th>ATM Strike</th><th>Lower Strike</th><th>Swap Ref</th></tr></thead>
@@ -2556,7 +2589,7 @@ async function inspectSessionSnapshot(sessionId, revisionId) {
 
       ${cpRowsHtml ? `
         <details style="margin:10px 0;">
-          <summary style="cursor:pointer; font-weight:600; color:#38bdf8;">Approved CP Responses (${cpCount})</summary>
+          <summary style="cursor:pointer; font-weight:500; color:#38bdf8;">Approved CP Responses (${cpCount})</summary>
           <div class="table-wrap" style="max-height:200px; overflow-y:auto; margin-top:6px;">
             <table class="table" style="font-size:12px;">
               <thead><tr><th>Counterparty</th><th>RFQ Arrival Time (RFQ.A)</th><th>Quotes</th><th>Status</th></tr></thead>
@@ -3302,13 +3335,13 @@ function renderBbgTable() {
       || (rawTs && /^\d{1,2}:\d{2}$/.test(String(rawTs).trim()) ? `${String(rawTs).trim().padStart(5, '0')}:00` : '')
       || (rawTs ? RFQDates.time(rawTs, '') : '');
     tr.innerHTML = `
-      <td style="font-weight:700; color:var(--text-primary); text-align:center;">${escHtml(t)}</td>
+      <td style="font-weight:500; color:var(--text-primary); text-align:center;">${escHtml(t)}</td>
       <td style="text-align:center;"><span class="band-tag ${bandClass}">${escHtml(b)}</span></td>
       <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; text-align:center;" type="text" inputmode="decimal" data-field="atm_strike" value="${value('atm_strike')}" placeholder="e.g. 74.715"></td>
       <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:85px; text-align:center;" type="text" inputmode="decimal" data-field="upper_avg_vol" value="${value('upper_avg_vol')}" placeholder="e.g. 32.5%"></td>
       <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; text-align:center;" type="text" inputmode="decimal" data-field="lower_strike" value="${value('lower_strike')}" placeholder="e.g. 69.715"></td>
       <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:85px; text-align:center;" type="text" inputmode="decimal" data-field="lower_avg_vol" value="${value('lower_avg_vol')}" placeholder="e.g. 33.1%"></td>
-      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; font-weight:700; color:var(--accent); text-align:center;" type="text" inputmode="decimal" data-field="premium" value="${value('premium')}" placeholder="e.g. 2.54"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; font-weight:500; color:var(--accent); text-align:center;" type="text" inputmode="decimal" data-field="premium" value="${value('premium')}" placeholder="e.g. 2.54"></td>
       <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; text-align:center;" type="text" inputmode="decimal" data-field="swap_ref" value="${value('swap_ref')}" placeholder="e.g. 74.715"></td>
       <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:105px; text-align:center;" type="text" data-field="timestamp" value="${escHtml(clockVal)}" title="Valuation time (MYT). Enter HH:MM:SS." placeholder="HH:MM:SS"></td>
       <td style="text-align:center;"><span class="badge bbg-status-badge status-indicator ${Boolean(draft.baseline[key]?.premium && saved.source !== 'MANUAL_EDIT') ? 'bbg-status-badge--saved' : ''}">${escHtml(bbgRowStatus(saved, Boolean(draft.baseline[key]?.premium && saved.source !== 'MANUAL_EDIT')))}</span></td>
@@ -4040,7 +4073,7 @@ function updateApprovalGate() {
   const reasons = assessment.status === 'blocked'
     ? assessment.blockedReasons
     : assessment.status === 'approved'
-      ? ['This counterparty quotes have been reviewed and approved for the active RFQ.']
+      ? ['Saved in this RFQ.']
       : assessment.status === 'review'
         ? assessment.reviewReasons
         : [`All ${state.currentParseResult.quotes.length} direct quotes passed the client review checks.`];
@@ -4050,7 +4083,7 @@ function updateApprovalGate() {
   approvalStatusTitle.textContent = assessment.status === 'blocked'
     ? 'Approval blocked'
     : assessment.status === 'approved'
-      ? 'Approved & Verified'
+      ? 'Quotes saved'
       : assessment.status === 'review'
         ? (approvalAcknowledge?.checked ? 'Review required — acknowledged' : 'Review required')
         : 'Ready to approve';
@@ -4086,8 +4119,8 @@ function updateApprovalGate() {
   approveBtn.disabled = !enabled;
   approveBtn.setAttribute('aria-disabled', enabled ? 'false' : 'true');
   approveBtn.textContent = assessment.status === 'approved'
-    ? `✓ Update / Re-approve for ${state.currentParseResult.cp_name || 'CP'}`
-    : `✓ Approve & Save for ${state.currentParseResult.cp_name || 'CP'}`;
+    ? 'Save and re-approve'
+    : 'Approve and save';
   approveBtn.title = assessment.status === 'blocked'
     ? 'Resolve invalid quote data before approval.'
     : assessment.status === 'approved'
@@ -4206,11 +4239,11 @@ function renderParseResults(data) {
     row.dataset.isSynthetic = isAvg ? 'true' : 'false';
     row.dataset.strikeSource = q.strike_source || 'explicit';
     row.innerHTML = `
-      <td style="font-weight:700; color:var(--text-primary);">${escHtml(q.tenor)}${tenorBadge}</td>
+      <td style="font-weight:500; color:var(--text-primary);">${escHtml(q.tenor)}${tenorBadge}</td>
       <td><span class="band-tag ${bandClass}">${escHtml(q.band)}</span></td>
-      <td><input class="editable font-mono" style="color:var(--accent); font-weight:700;" type="number" step="0.001" data-field="premium" value="${escHtml(String(q.premium ?? ''))}"></td>
+      <td><input class="editable font-mono" style="color:var(--accent); font-weight:500;" type="number" step="0.001" data-field="premium" value="${escHtml(String(q.premium ?? ''))}"></td>
       <td><input class="editable font-mono" type="number" step="0.001" data-field="swap_ref" value="${escHtml(String(q.swap_ref ?? ''))}"></td>
-      <td style="font-family:'JetBrains Mono',monospace; font-size:12px; color:var(--text-secondary);">${bbgPrem}</td>
+      <td style="font-family:var(--font-mono); font-size:12px; color:var(--text-secondary);">${bbgPrem}</td>
       <td class="delta-cell">${deltaHtml}</td>
       <td>${quoteTypeBadge}</td>
     `;
@@ -4408,6 +4441,8 @@ function handleClearParser() {
 function renderApprovedSidebar() {
   const keys = Object.keys(state.approvedCPs);
   approvedSidebarCount.textContent = keys.length;
+  const savedCount = $('#savedCounterpartyCount');
+  if (savedCount) savedCount.textContent = keys.length;
   approvedBadge.textContent = `${keys.length} CP`;
   updateCpSelectOptions();
 
@@ -4421,15 +4456,17 @@ function renderApprovedSidebar() {
     const item = state.approvedCPs[cp];
     const div = document.createElement('div');
     div.className = 'history-item';
+    div.dataset.cp = cp;
+    div.classList.toggle('is-selected', cpSelect?.value === cp);
     const storedArrival = item.rfq_a || item.first_quoted_at || '';
     const currentTime = storedArrival ? formatTimeString(RFQDates.time(storedArrival, '')) : '';
     const actualDay = arrivalActualDate(storedArrival, item);
 
     div.innerHTML = `
-      <button type="button" class="history-item__left history-item__open" title="Approved · click to review quotes">
-        <span class="history-item__cp" style="font-weight:700;">${escHtml(cp)}</span>
-        <span class="history-item__info" style="font-size:11px; color:var(--text-muted); margin-left:6px;">
-          ${item.quotes ? item.quotes.length : 0} quotes
+      <button type="button" class="history-item__left history-item__open" aria-pressed="${cpSelect?.value === cp}" title="View ${escHtml(cp)} quotes">
+        <span class="history-item__cp">${escHtml(cp)}</span>
+        <span class="history-item__info">
+          ${item.quotes ? item.quotes.length : 0} ${item.quotes?.length === 1 ? 'quote' : 'quotes'}
         </span>
       </button>
       <div class="history-item__time-wrap" title="${escHtml(actualDay ? RFQDates.date(actualDay) + ' MYT' : 'Arrival date unavailable')}">
@@ -4820,7 +4857,7 @@ function renderInsightScoreTable(data, isGroupedMode = true) {
   insightHead.innerHTML = headHtml;
 
   // Tbody: Insight Score inputs
-  let bodyHtml = '<tr><td colspan="2" class="insight-metric-col" style="text-align:left;"><div style="font-weight:700; font-size:12px; color:var(--text-primary);">Insight Score</div><div style="font-size:10px; color:var(--text-muted); font-weight:500;">Pillar 5 · 10% Wt</div></td>';
+  let bodyHtml = '<tr><td colspan="2" class="insight-metric-col" style="text-align:left;"><div style="font-weight:500; font-size:12px; color:var(--text-primary);">Insight Score</div><div style="font-size:10px; color:var(--text-muted); font-weight:500;">Pillar 5 · 10% Wt</div></td>';
   orderedList.forEach(cp => {
     const val = (cp.insight_score !== null && cp.insight_score !== undefined) ? cp.insight_score : '';
     const sourceType = state.insightRatings[cp.cp_name]?.source_type || 'not-set';
@@ -4991,8 +5028,8 @@ function renderDailyScoringTable(data, summaries, isGroupedMode = false, firstNo
   let rBestQuote = '<tr><td class="metric-title" style="text-align:left;">Best Quote Won</td><td class="pillar-weight weight-column" style="text-align:center;">20%</td>';
   let rResp = '<tr><td class="metric-title" style="text-align:left;">Responsiveness</td><td class="pillar-weight weight-column" style="text-align:center;">30%</td>';
   let rInsight = '<tr><td class="metric-title" style="text-align:left;">Market Insight</td><td class="pillar-weight weight-column" style="text-align:center;">10%</td>';
-  let rTotal = '<tr class="total-row"><td class="metric-title" style="text-align:left; font-weight:800; color:var(--text-primary);">TOTAL</td><td class="pillar-weight weight-column" style="text-align:center; color:var(--accent); font-weight:800;">100%</td>';
-  let rRank = '<tr class="rank-row"><td class="metric-title" style="text-align:left; font-weight:900; color:var(--text-primary);">RANK</td><td class="weight-column font-mono" style="text-align:center; color:var(--text-muted); font-size:11px;">-</td>';
+  let rTotal = '<tr class="total-row"><td class="metric-title" style="text-align:left; font-weight:500; color:var(--text-primary);">TOTAL</td><td class="pillar-weight weight-column" style="text-align:center; color:var(--accent); font-weight:500;">100%</td>';
+  let rRank = '<tr class="rank-row"><td class="metric-title" style="text-align:left; font-weight:500; color:var(--text-primary);">RANK</td><td class="weight-column font-mono" style="text-align:center; color:var(--text-muted); font-size:11px;">-</td>';
 
   summaries.forEach((cp, idx) => {
     const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
@@ -5006,13 +5043,13 @@ function renderDailyScoringTable(data, summaries, isGroupedMode = false, firstNo
     const totalDisp = (cp.weighted_score !== '-' && cp.weighted_score !== null && cp.weighted_score !== undefined) ? Number(cp.weighted_score).toFixed(2) : '-';
     const selectedRank = (cp.rank !== '-' && cp.rank !== null && cp.rank !== undefined) ? cp.rank : null;
 
-    rBbg += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:700;">${rankBbgDisp}</td>`;
-    rBest += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:700;">${rankBestDisp}</td>`;
-    rBestQuote += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:700;">${rankQuoteDisp}</td>`;
-    rResp += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:700;">${rankRespDisp}</td>`;
-    rInsight += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:700;">${rankInsightDisp}</td>`;
-    rTotal += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:800; color:var(--accent); font-size:13px;">${totalDisp}</td>`;
-    rRank += `<td class="font-mono text-center ${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}" style="text-align:center; font-weight:900; font-size:14px;">${selectedRank === null ? '-' : `#${selectedRank}`}</td>`;
+    rBbg += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:500;">${rankBbgDisp}</td>`;
+    rBest += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:500;">${rankBestDisp}</td>`;
+    rBestQuote += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:500;">${rankQuoteDisp}</td>`;
+    rResp += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:500;">${rankRespDisp}</td>`;
+    rInsight += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:500;">${rankInsightDisp}</td>`;
+    rTotal += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:500; color:var(--accent); font-size:13px;">${totalDisp}</td>`;
+    rRank += `<td class="font-mono text-center ${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}" style="text-align:center; font-weight:500; font-size:14px;">${selectedRank === null ? '-' : `#${selectedRank}`}</td>`;
   });
 
   rBbg += '</tr>';
@@ -5085,8 +5122,8 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
 
   if (summaryStatusText) {
     summaryStatusText.textContent = isGroupedMode
-      ? '🏛️ Auto-sorted: ISDA counterparties first, then other categories'
-      : '⚡ Auto-sorted by Best Overall Quotes (lowest rank first)';
+      ? 'ISDA banks first, then other categories.'
+      : 'Sorted by best overall quote, lowest rank first.';
   }
 
   if (!operationalOnly) renderDailyScoringTable(data, orderedWeightedSummaries, isGroupedMode, firstNonIsdaWeightedIndex);
@@ -5140,7 +5177,7 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
       let rCoverage = '<tr><td class="metric-title">Quotes / requested structures</td>';
       let rResp = '<tr><td class="metric-title" style="text-align:left;" title="Responsiveness (RFQ.A − RFQ.T)">Responsiveness</td>';
       let rWon = '<tr><td class="metric-title" style="text-align:left;">Best Quote Won</td>';
-      let rRank = `<tr class="rank-row"><td class="metric-title" style="text-align:left; font-weight:800; color:var(--text-primary);" title="Sorted by ${metricSortLabel(state.dailyMetricSortMode)}">Rank</td>`;
+      let rRank = `<tr class="rank-row"><td class="metric-title" style="text-align:left; font-weight:500; color:var(--text-primary);" title="Sorted by ${metricSortLabel(state.dailyMetricSortMode)}">Rank</td>`;
 
       orderedFilteredSummaries.forEach((cp, idx) => {
         const boundaryClass = (isGroupedMode && idx === firstNonIsdaIndex) ? ' isda-group-boundary' : '';
@@ -5165,7 +5202,7 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
         rBbg += `<td class="font-mono text-center ${dBBGFmt.cls}${boundaryClass}" style="text-align:center;" title="Exact: ${cp.raw_avg_delta_bbg ?? cp.avg_delta_bbg}">${dBBGFmt.text}</td>`;
         rBest += `<td class="font-mono text-center ${dBestFmt.cls}${boundaryClass}" style="text-align:center;" title="Exact: ${cp.raw_avg_delta_best ?? cp.avg_delta_best}">${dBestFmt.text}</td>`;
         rResp += `<td class="text-center ${respClass}${boundaryClass}" style="text-align:center;">${cp.has_activity ? (cp.responsiveness_str || '-') : '-'}</td>`;
-        rWon += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:700; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.has_activity ? `${cp.win_count} / ${totalStructures}` : '-'}</td>`;
+        rWon += `<td class="font-mono text-center${boundaryClass}" style="text-align:center; font-weight:500; color:${cp.win_count > 0 ? '#34d399' : 'inherit'};">${cp.has_activity ? `${cp.win_count} / ${totalStructures}` : '-'}</td>`;
         rRank += `<td class="text-center ${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}" style="text-align:center;">${selectedRank === null || selectedRank === undefined ? '-' : `#${selectedRank}`}</td>`;
       });
 
@@ -5236,7 +5273,7 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
 
     let rowHtml = `
       <tr>
-        <td class="text-center" style="text-align:center; font-weight:700;">${escHtml(s.tenor)}</td>
+        <td class="text-center" style="text-align:center; font-weight:500;">${escHtml(s.tenor)}</td>
         <td class="text-center" style="text-align:center;"><span class="band-tag ${bandClass}">${escHtml(s.band)}</span></td>
         <td class="matrix-bbg-cell font-mono text-center" style="text-align:center;">${bbgVal}</td>
     `;
@@ -5759,8 +5796,8 @@ function renderMonthlyScoringTable(rankings) {
   let rBestQuote = '<tr><td class="metric-title" style="text-align:left;">Best Quote Won</td><td class="pillar-weight weight-column" style="text-align:center;">20%</td>';
   let rResp = '<tr><td class="metric-title" style="text-align:left;">Responsiveness</td><td class="pillar-weight weight-column" style="text-align:center;">30%</td>';
   let rInsight = '<tr><td class="metric-title" style="text-align:left;">Market Insight</td><td class="pillar-weight weight-column" style="text-align:center;">10%</td>';
-  let rTotal = '<tr class="total-row"><td class="metric-title" style="text-align:left; font-weight:800; color:var(--text-primary);">TOTAL</td><td class="pillar-weight weight-column" style="text-align:center; color:var(--accent); font-weight:800;">100%</td>';
-  let rRank = '<tr class="rank-row"><td class="metric-title" style="text-align:left; font-weight:900; color:var(--text-primary);">RANK</td><td class="weight-column font-mono" style="text-align:center; color:var(--text-muted); font-size:11px;">-</td>';
+  let rTotal = '<tr class="total-row"><td class="metric-title" style="text-align:left; font-weight:500; color:var(--text-primary);">TOTAL</td><td class="pillar-weight weight-column" style="text-align:center; color:var(--accent); font-weight:500;">100%</td>';
+  let rRank = '<tr class="rank-row"><td class="metric-title" style="text-align:left; font-weight:500; color:var(--text-primary);">RANK</td><td class="weight-column font-mono" style="text-align:center; color:var(--text-muted); font-size:11px;">-</td>';
 
   ordered.forEach((r, i) => {
     const isBoundary = isGrouped && i === firstNonIsdaIndex;
@@ -5775,13 +5812,13 @@ function renderMonthlyScoringTable(rankings) {
     const totalDisp = (r.weighted_score !== '-' && r.weighted_score !== null && r.weighted_score !== undefined) ? Number(r.weighted_score).toFixed(2) : '-';
     const selectedRank = (r.rank !== '-' && r.rank !== null && r.rank !== undefined) ? r.rank : null;
 
-    rBbg += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:700;">${rankBbgDisp}</td>`;
-    rBest += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:700;">${rankBestDisp}</td>`;
-    rBestQuote += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:700;">${rankQuoteDisp}</td>`;
-    rResp += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:700;">${rankRespDisp}</td>`;
-    rInsight += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:700;">${rankInsightDisp}</td>`;
-    rTotal += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:800; color:var(--accent); font-size:13px;">${totalDisp}</td>`;
-    rRank += `<td class="font-mono text-center ${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}" style="text-align:center; font-weight:900; font-size:14px;">${selectedRank === null ? '-' : `#${selectedRank}`}</td>`;
+    rBbg += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:500;">${rankBbgDisp}</td>`;
+    rBest += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:500;">${rankBestDisp}</td>`;
+    rBestQuote += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:500;">${rankQuoteDisp}</td>`;
+    rResp += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:500;">${rankRespDisp}</td>`;
+    rInsight += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:500;">${rankInsightDisp}</td>`;
+    rTotal += `<td class="font-mono text-center ${boundaryClass}" style="text-align:center; font-weight:500; color:var(--accent); font-size:13px;">${totalDisp}</td>`;
+    rRank += `<td class="font-mono text-center ${selectedRank === 1 ? 'rank-1' : ''}${boundaryClass}" style="text-align:center; font-weight:500; font-size:14px;">${selectedRank === null ? '-' : `#${selectedRank}`}</td>`;
   });
 
   rBbg += '</tr>';
@@ -6019,7 +6056,7 @@ function renderDimensionMatrixTable(data) {
 
     rowsHtml += `
       <tr>
-        <td style="font-weight:600; font-family:var(--font-mono); white-space:nowrap;">${state.matrixRowMode === 'month' ? '📊' : '📅'} ${escHtml(displayDate)}</td>
+        <td style="font-weight:500; font-family:var(--font-mono); white-space:nowrap;">${state.matrixRowMode === 'month' ? '📊' : '📅'} ${escHtml(displayDate)}</td>
         ${ordered.map((r, i) => {
       const isBoundary = isGrouped && i === firstNonIsdaIndex;
       const cpData = cpMetrics[r.cp_name] || {};
@@ -6077,7 +6114,7 @@ function renderDimensionMatrixTable(data) {
   const wAvgLabel = (dim === 'wins' || dim === 'rfqs') ? 'TOTAL' : 'WEIGHTED AVG (W.AVG)';
   rowsHtml += `
     <tr class="matrix-row-wavg">
-      <td style="font-weight:800; color:var(--accent); font-size:12px;">📊 ${wAvgLabel}</td>
+      <td style="font-weight:500; color:var(--accent); font-size:12px;">📊 ${wAvgLabel}</td>
       ${ordered.map((r, i) => {
     const isBoundary = isGrouped && i === firstNonIsdaIndex;
     let avgStr = '—';
@@ -6114,7 +6151,7 @@ function renderDimensionMatrixTable(data) {
       avgStr = `${r.total_quotes || 0}`;
       avgClass = '';
     }
-    return `<td style="text-align:center; font-family:var(--font-mono); font-weight:700;" class="${avgClass} ${isBoundary ? 'isda-group-boundary' : ''}">${avgStr}</td>`;
+    return `<td style="text-align:center; font-family:var(--font-mono); font-weight:500;" class="${avgClass} ${isBoundary ? 'isda-group-boundary' : ''}">${avgStr}</td>`;
   }).join('')}
     </tr>
   `;
@@ -6122,7 +6159,7 @@ function renderDimensionMatrixTable(data) {
   // Rank Row
   rowsHtml += `
     <tr class="matrix-row-rank">
-      <td style="font-weight:800; color:var(--amber); font-size:12px;">🏆 DIMENSION RANK</td>
+      <td style="font-weight:500; color:var(--amber); font-size:12px;">🏆 DIMENSION RANK</td>
       ${ordered.map((r, i) => {
     const isBoundary = isGrouped && i === firstNonIsdaIndex;
     const rankVal = dimensionRankByCp[r.cp_name] ?? '-';
@@ -6232,7 +6269,7 @@ function renderFlexCumulativeStructurePicker(data) {
   container.style.minWidth = '0';
   let picker = $('#flexCumulativeStructurePicker');
   if (!picker) {
-    container.innerHTML = '<label for="flexCumulativeStructurePicker" style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-right:6px;white-space:nowrap;">Structure Scope:</label>';
+    container.innerHTML = '<label for="flexCumulativeStructurePicker" style="font-size:12px;font-weight:500;color:var(--text-secondary);margin-right:6px;white-space:nowrap;">Structure Scope:</label>';
     picker = document.createElement('select');
     picker.id = 'flexCumulativeStructurePicker';
     picker.style.cssText = 'font-size:12px;padding:6px 10px;border-radius:6px;background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border-subtle);width:340px;max-width:100%;min-width:0;text-overflow:ellipsis;';
@@ -6360,7 +6397,7 @@ function formatDeltaValue(val) {
   }
   const num = Number(val);
   if (Math.abs(num) < 0.0001) {
-    return { text: '-', style: 'color:#34d399; font-weight:700;' };
+    return { text: '-', style: 'color:#34d399; font-weight:500;' };
   }
   const text = (num >= 0 ? '+' : '') + num.toFixed(2);
   const style = num <= 0 ? 'color:#34d399;' : num <= 0.1 ? 'color:#fbbf24;' : 'color:#f87171;';
@@ -6474,35 +6511,33 @@ function renderAnalyticsChartsOnly() {
 
 function showToast(message, type = 'success') {
   const container = $('#toastContainer');
+  if (!container) return;
+  if ([...container.children].some(node => node.dataset.message === message)) return;
   const toast = document.createElement('div');
   toast.className = `toast ${type}`;
-  toast.textContent = message;
+  toast.dataset.message = message;
+  toast.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  const text = document.createElement('span');
+  text.textContent = message;
+  const close = document.createElement('button');
+  close.type = 'button'; close.className = 'toast-dismiss'; close.textContent = '×';
+  close.setAttribute('aria-label', 'Dismiss notification'); close.addEventListener('click', () => toast.remove());
+  toast.append(text, close);
   container.appendChild(toast);
-  setTimeout(() => toast.remove(), 3200);
+  while (container.children.length > 3) container.firstElementChild.remove();
+  let timer;
+  const resume = () => { if (type !== 'error') timer = setTimeout(() => toast.remove(), 4500); };
+  const pause = () => clearTimeout(timer);
+  toast.addEventListener('mouseenter', pause); toast.addEventListener('mouseleave', resume);
+  toast.addEventListener('focusin', pause); toast.addEventListener('focusout', resume); resume();
 }
 
 function initTheme() {
-  const saved = localStorage.getItem('rfq_theme') || 'dark';
-  applyTheme(saved);
+  window.RFQTheme?.syncControls();
 }
 
 function applyTheme(theme) {
-  document.documentElement.setAttribute('data-theme', theme);
-  localStorage.setItem('rfq_theme', theme);
-  const btn = $('#themeToggleBtn');
-  if (theme === 'light') {
-    if (btn) {
-      btn.title = 'Switch to Night Mode';
-      btn.setAttribute('aria-label', 'Switch to Night Mode');
-      btn.textContent = '🌙';
-    }
-  } else {
-    if (btn) {
-      btn.title = 'Switch to Day Mode';
-      btn.setAttribute('aria-label', 'Switch to Day Mode');
-      btn.textContent = '☀️';
-    }
-  }
+  window.RFQTheme?.set(theme);
   if (typeof TreasuryDashboard !== 'undefined') {
     renderAnalyticsChartsOnly();
   }
@@ -6530,7 +6565,7 @@ function formatDeltaValue(val) {
     return { text: '—', style: 'color:var(--text-muted);' };
   }
   if (Math.abs(r) === 0) {
-    return { text: '-', style: 'color:#34d399; font-weight:700;' };
+    return { text: '-', style: 'color:#34d399; font-weight:500;' };
   }
   const text = (r >= 0 ? '+' : '') + r.toFixed(2);
   const style = r <= 0 ? 'color:#34d399;' : r <= 0.1 ? 'color:#fbbf24;' : 'color:#f87171;';
@@ -6598,7 +6633,7 @@ async function handleSyncMasterExcel() {
 
 
 function toggleTheme() {
-  const curr = document.documentElement.getAttribute('data-theme') || 'dark';
+  const curr = document.documentElement.getAttribute('data-theme') || 'light';
   const next = curr === 'light' ? 'dark' : 'light';
   applyTheme(next);
   showToast(`Switched to ${next === 'light' ? 'Day' : 'Night'} Mode`, 'info');

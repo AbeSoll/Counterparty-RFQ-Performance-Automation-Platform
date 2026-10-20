@@ -5,17 +5,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>RFQ Performance Automation Platform — Group Treasury & Tax (GCEM)</title>
+  <meta name="color-scheme" content="light dark">
+  <script src="theme.js?v=20261020ui2"></script>
   <link rel="icon" href="assets/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" sizes="192x192" href="assets/petronas-mark.png?v=20260909">
   <link rel="shortcut icon" type="image/png" href="assets/petronas-mark.png?v=20260909">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/petronas-mark.png?v=20260909">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap"
-    rel="stylesheet">
-    <link rel="stylesheet" href="styles.css?v=20261020simple1">
+  <link rel="stylesheet" href="styles.css?v=20261021audit1">
+  <link rel="stylesheet" href="workspace.css?v=20261020ui4">
+  <link rel="stylesheet" href="counterparties.css?v=20261020ui4">
 </head>
 
 <body class="rfq-app">
@@ -38,13 +37,13 @@
           <span class="nav-tab__icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" role="img"><path d="M6 5.5h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-6.5L7 20v-3.5H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Z"></path><path d="M15.5 3v4M13.5 5h4"></path></svg>
           </span>
-          <span class="nav-tab__label">CP Parser</span>
+          <span class="nav-tab__label">CP quotes</span>
         </button>
         <button class="nav-tab" data-tab="bbgTab" type="button" title="Bloomberg Benchmark">
           <span class="nav-tab__icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" role="img"><path d="M4 19V5m0 14h16"></path><rect x="7" y="11" width="3" height="5" rx="1"></rect><rect x="12" y="8" width="3" height="8" rx="1"></rect><rect x="17" y="6" width="3" height="10" rx="1"></rect></svg>
           </span>
-          <span class="nav-tab__label">Bloomberg Benchmark</span>
+          <span class="nav-tab__label">Bloomberg</span>
           <span class="tab-badge" id="bbgBadge">0/8</span>
         </button>
         <button class="nav-tab" data-tab="summaryTab" type="button" title="Live Comparison">
@@ -63,6 +62,10 @@
 
       </nav>
 
+      <a class="nav-tab" id="manualImportEntry" href="/manual-import" title="Import Excel">
+        <span class="nav-tab__icon" data-ui-icon="upload" aria-hidden="true"></span>
+        <span class="nav-tab__label">Import Excel</span>
+      </a>
       <div class="sidebar-section-label">Settings</div>
       <button class="nav-tab" id="sessionConfigBtn" type="button" title="Configure RFQ tenors & structures">
         <span class="nav-tab__icon" aria-hidden="true">
@@ -72,8 +75,8 @@
         <span class="tab-badge" id="sessionSummaryPill">16 Struct</span>
       </button>
       <button class="nav-tab" id="manageCounterpartiesBtn" type="button" title="Manage Counterparties">
-        <span class="nav-tab__icon" aria-hidden="true">⚙</span>
-        <span class="nav-tab__label">Manage Counterparties</span>
+        <span class="nav-tab__icon" data-ui-icon="users" aria-hidden="true"></span>
+        <span class="nav-tab__label">Counterparties</span>
       </button>
 
       <div class="sidebar-footer">
@@ -95,7 +98,7 @@
   <header class="header app-topbar">
     <div class="topbar__context">
       <button type="button" class="topbar__menu" id="mobileNavBtn" aria-controls="appSidebar"
-        aria-label="Open navigation" aria-expanded="false" title="Open navigation">☰</button>
+        aria-label="Open navigation" aria-expanded="false" title="Open navigation"><span data-ui-icon="menu" aria-hidden="true"></span></button>
       <div>
         <div class="topbar__eyebrow">RFQ WORKSPACE</div>
         <div class="topbar__title">Counterparty pricing workflow</div>
@@ -104,7 +107,7 @@
     <!-- Header Status & RFQ Date Actions -->
     <div class="header__status">
       <div class="session-selector-wrap">
-        <label for="sessionSelect" class="session-label">📅 RFQ Session:</label>
+        <label for="sessionSelect" class="session-label">RFQ session</label>
         <div class="session-picker" id="sessionPicker">
           <button type="button" class="session-picker__trigger" id="sessionPickerTrigger"
             aria-haspopup="listbox" aria-expanded="false" aria-controls="sessionPickerMenu">
@@ -124,8 +127,8 @@
             <!-- Popover Toolbar -->
             <div class="session-picker__toolbar">
               <div class="session-picker__view-tabs">
-                <button type="button" class="session-picker__tab is-active" id="sessionViewCalBtn" title="Trading Calendar Matrix">📅 Calendar</button>
-                <button type="button" class="session-picker__tab" id="sessionViewTreeBtn" title="Hierarchical Year & Month Tree">📑 Tree List</button>
+                <button type="button" class="session-picker__tab is-active" id="sessionViewCalBtn" title="Calendar"><span data-ui-icon="calendar"></span> Calendar</button>
+                <button type="button" class="session-picker__tab" id="sessionViewTreeBtn" title="List by month"><span data-ui-icon="menu"></span> List</button>
               </div>
               <button type="button" class="session-picker__jump-btn" id="sessionJumpActiveBtn" title="Jump to current active session">Active</button>
             </div>
@@ -163,10 +166,10 @@
           RFQ</button>
         <button id="btnSessionHistory" class="btn btn-xs btn-secondary"
           style="border-color:var(--brand-primary); color:var(--brand-primary);"
-          title="View RFQ Revision History & Snapshots">📜 History</button>
+          title="View RFQ history"><span data-ui-icon="history"></span> History</button>
       </div>
       <div id="runtimeRoleBadge" class="status-badge status-badge--role"
-        style="display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-weight: 600; font-size: 11px;"
+        style="display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-weight:500; font-size: 11px;"
         title="Checking runtime role...">
         <div id="runtimeRoleDot" class="dot" style="background:#00A29C;"></div>
         <span id="runtimeRoleText">Operator</span>
@@ -187,7 +190,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <div class="modal-title-block">
-          <div class="modal-title" id="sessionModalTitle">RFQ Configuration</div>
+          <div class="modal-title" id="sessionModalTitle">RFQ setup</div>
           <div class="modal-title__hint">Set the tenors and bought puts / put spreads to request.</div>
         </div>
         <button class="modal-close" id="closeSessionModal" aria-label="Close RFQ configuration">✕</button>
@@ -196,11 +199,11 @@
       <div class="modal-body">
         <div class="grid-2col">
           <div class="form-group">
-            <label class="label" for="sessionDate">Session Date (history grouping)</label>
+            <label class="label" for="sessionDate">Session date</label>
             <input type="date" id="sessionDate" class="input-field">
           </div>
           <div class="form-group">
-            <label class="label" for="sessionRfqT">RFQ Blast Time (RFQ.T)</label>
+            <label class="label" for="sessionRfqT">Request time (RFQ.T)</label>
             <div style="display:flex; flex-wrap:wrap; gap:8px;">
               <input type="date" id="sessionRfqTDate" class="input-field" aria-label="RFQ.T actual date (MYT)"
                 style="flex:1 1 140px; min-width:0;">
@@ -428,7 +431,7 @@
               <div style="display:flex; align-items:center; gap:8px;">
                 <button type="button" class="btn btn-xs btn-secondary" id="flexSelectAllBtn">Select All</button>
                 <button type="button" class="btn btn-xs btn-secondary" id="flexDeselectAllBtn">Deselect All</button>
-                <span class="accent font-mono" style="font-weight:700; font-size:12px;" id="flexMatrixCountLabel">0 / 0 structures</span>
+                <span class="accent font-mono" style="font-weight:500; font-size:12px;" id="flexMatrixCountLabel">0 / 0 structures</span>
               </div>
             </div>
             <div class="text-muted" style="font-size:11px; margin-bottom:6px;">
@@ -469,7 +472,7 @@
 
       <div class="modal-footer config-modal__footer">
         <div class="config-modal__primary-actions">
-        <button id="saveSessionConfigBtn" class="btn btn-primary">Apply &amp; Save Configuration</button>
+        <button id="saveSessionConfigBtn" class="btn btn-primary">Save RFQ</button>
         </div>
         <div class="config-modal__secondary-actions">
         <button id="resetSessionBtn" class="btn btn-secondary"
@@ -490,16 +493,22 @@
     <!-- TAB 1: COUNTERPARTY PARSER                               -->
     <!-- ======================================================== -->
     <div class="tab-pane active" id="parserTab">
-      <div id="manualImportEntry" class="manual-import-entry"><a class="btn btn-secondary" href="/manual-import">Import manual Excel</a></div>
+      <header class="workspace-heading">
+        <div><h1>Counterparty quotes</h1><p>Review saved quotes or add a response.</p></div>
+        <button type="button" class="btn btn-secondary counterparty-drawer-toggle" id="toggleCounterpartyPanel" aria-expanded="false" aria-controls="historyPanel" title="Show saved counterparties">
+          <span data-ui-icon="users"></span><span>Counterparties</span><span class="count-badge" id="savedCounterpartyCount">0</span>
+        </button>
+      </header>
       <div id="planningParserBanner" class="planning-mode-banner" style="display:none;"></div>
       <div class="main-grid">
 
         <!-- ---- Left Panel: Input ---- -->
         <aside class="panel-input">
+          <div class="composer-heading"><h2>Add a response</h2><p>Paste a chat or enter quotes manually.</p></div>
 
           <!-- CP Selector & RFQ.A Arrival Time -->
           <div class="panel-input__section">
-            <div style="display:grid; grid-template-columns: 1.4fr 1fr; gap:10px;">
+            <div class="parser-meta">
               <div>
                 <div class="label-row">
                   <label class="label" for="cpSelect" id="cpPanelLabel">Counterparty</label>
@@ -512,10 +521,10 @@
               </div>
               <div>
                 <div class="label-row">
-                  <label class="label" for="rfqAInput">RFQ.A Arrival Time</label>
-                  <span id="updateRfqABadge" aria-label="Save arrival time"
-                    style="display:none; font-size:11px; font-weight:600; color:var(--accent); cursor:pointer;"
-                    title="Click to update approved arrival time">⚡ Save Time</span>
+                  <label class="label" for="rfqAInput">Response time (RFQ.A)</label>
+                  <button type="button" id="updateRfqABadge" aria-label="Save arrival time"
+                    style="display:none; font-size:11px; font-weight:500; color:var(--accent); cursor:pointer;"
+                    title="Save response time">Save time</button>
                 </div>
                 <div style="display:flex; flex-wrap:wrap; gap:8px;">
                   <input type="date" id="rfqADateInput" class="input-field" aria-label="RFQ.A actual date (MYT)"
@@ -530,11 +539,12 @@
           <!-- Paste Area -->
           <div class="panel-input__section" style="flex:1;">
             <div class="label-row">
-              <label class="label" for="pasteArea">Bloomberg Chat Text</label>
+              <label class="label" for="pasteArea">Bloomberg chat</label>
               <span class="text-muted" id="cpFormatHint">Table or Free-text</span>
             </div>
             <textarea id="pasteArea" class="paste-area"
-              placeholder="Paste counterparty message from Bloomberg Chat here...&#10;&#10;• Tables: Click 'Copy Formatted Table' in BBG Chat&#10;• Free-text: Select all → Ctrl+C"></textarea>
+              placeholder="Paste the counterparty's Bloomberg chat response here."></textarea>
+            <p class="composer-help">Tables and free text are supported. Ctrl+Enter to parse.</p>
           </div>
 
           <!-- Keep all entry actions in one sidebar grid row. -->
@@ -542,19 +552,11 @@
             <div class="btn-group">
               <button id="parseBtn" class="btn btn-primary" style="flex:1;" disabled>
                 <span class="spinner"></span>
-                <span class="btn-text">⚡ Parse Response</span>
+                <span class="btn-text">Parse response</span>
               </button>
               <button id="clearBtn" class="btn btn-secondary">Clear</button>
             </div>
             <button id="manualQuotesBtn" type="button" class="btn btn-secondary manual-quotes-start" hidden>Enter quotes manually</button>
-          </div>
-
-          <!-- Approved List Sidebar -->
-          <div class="history-panel" id="historyPanel">
-            <div class="history-panel__title">Approved This RFQ (<span id="approvedSidebarCount">0</span>/<span id="cpPanelCount">0</span>)</div>
-            <div id="historyList" tabindex="0" role="region" aria-label="Approved counterparties; scroll for more">
-              <div class="empty-hint">No counterparties approved yet for this RFQ.</div>
-            </div>
           </div>
 
         </aside>
@@ -565,8 +567,8 @@
 
           <!-- Empty State (shown initially) -->
           <div class="empty-state" id="emptyState">
-            <div class="empty-state__icon">📊</div>
-            <div class="empty-state__title">Ready to Parse</div>
+            <div class="empty-state__icon" data-ui-icon="chat" aria-hidden="true"></div>
+            <div class="empty-state__title">Ready for a response</div>
             <div class="empty-state__desc">
               Select a counterparty, paste their Bloomberg Chat response,
               and click <strong>Parse Response</strong> (or press <strong>Ctrl+Enter</strong>).
@@ -580,19 +582,19 @@
               <div class="stat-card__value accent" id="statCP">—</div>
             </div>
             <div class="stat-card">
-              <div class="stat-card__label">Direct Coverage</div>
+              <div class="stat-card__label">Quoted structures</div>
               <div class="stat-card__value" id="statQuotes">0/8</div>
               <div class="stat-card__sub" id="statCoverageBreakdown">Synth: 0 · Miss: 0</div>
             </div>
             <div class="stat-card">
-              <div class="stat-card__label">Review Status</div>
+              <div class="stat-card__label">Review status</div>
               <div class="stat-card__value" id="statReviewStatusWrap">
                 <span class="review-badge ready" id="statReviewStatus">Ready</span>
               </div>
               <div class="stat-card__sub" id="statReviewSub">No issues</div>
             </div>
             <div class="stat-card">
-              <div class="stat-card__label">Turnaround Latency</div>
+              <div class="stat-card__label">Response time</div>
               <div class="stat-card__value green" id="statTurnaround">—</div>
             </div>
           </div>
@@ -642,13 +644,25 @@
               <span>I reviewed the warnings, synthetic quotes, and edited values shown above.</span>
             </label>
             <button id="approveBtn" class="btn btn-primary"
-              style="flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:700;">
+              style="flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:500;">
               ✓ Approve & Save for <span id="approveCpName">CP</span>
             </button>
           </div>
 
         </section>
 
+        <aside class="history-panel counterparty-drawer" id="historyPanel" aria-labelledby="counterpartyBrowserTitle" hidden>
+          <div class="counterparty-drawer__surface">
+            <div class="counterparty-drawer__header">
+              <div><h2 id="counterpartyBrowserTitle">Saved counterparties</h2><p><span id="approvedSidebarCount">0</span> / <span id="cpPanelCount">0</span> saved</p></div>
+              <button type="button" class="modal-close" id="closeCounterpartyPanel" aria-label="Close saved counterparties" title="Close (Esc)"><span data-ui-icon="close"></span></button>
+            </div>
+            <p class="counterparty-drawer__hint">Select a counterparty to view its quotes.</p>
+            <div id="historyList" role="region" tabindex="0" aria-label="Saved counterparties">
+              <div class="empty-hint">No saved responses yet.</div>
+            </div>
+          </div>
+        </aside>
       </div>
     </div>
 
@@ -661,11 +675,11 @@
       <div class="tab-card bbg-benchmark-page">
         <div class="card-header bbg-benchmark-header">
           <div>
-            <div class="card-title">📈 Bloomberg OVML Market Benchmark Entry</div>
+            <div class="card-title">Bloomberg benchmark</div>
             <div class="card-subtitle">Capture or enter benchmark values, review and save.</div>
           </div>
           <div class="card-actions" style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <button id="saveBbgBtn" class="btn btn-primary btn-sm">💾 Save Benchmark</button>
+              <button id="saveBbgBtn" class="btn btn-primary btn-sm" type="button">Save benchmark</button>
           </div>
 
           </div>
@@ -860,10 +874,8 @@
             <div class="card-subtitle" id="summaryMethodNote">Indicative RFQ pricing and counterparty performance.</div>
           </div>
           <div class="card-actions">
-            <button id="refreshSummaryBtn" class="btn btn-outline btn-sm">🔄 Refresh</button>
-            <button id="exportMonthlyExcelBtn" class="btn btn-primary btn-sm"
-              style="background: linear-gradient(135deg, #10b981, #059669); border-color: #10b981; box-shadow: 0 4px 14px rgba(16, 185, 129, 0.3);">📑
-              Export Master Workbook (.xlsx)</button>
+            <button id="refreshSummaryBtn" class="btn btn-outline btn-sm">Refresh</button>
+            <button id="exportMonthlyExcelBtn" class="btn btn-primary btn-sm"><span data-ui-icon="upload" aria-hidden="true"></span> Export Excel</button>
           </div>
         </div>
 
@@ -871,10 +883,8 @@
         <div id="summaryViewModeBar"
           style="display:flex; align-items:center; justify-content:space-between; margin:10px 0 16px 0; padding:6px 12px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border-radius:10px; border:1px solid var(--border-subtle, rgba(255,255,255,0.08)); flex-wrap:wrap; gap:10px;">
           <div class="pill-group" id="viewModeGroup">
-            <button class="pill-btn active" id="btnViewSingleDate" style="font-weight:600; padding:6px 16px;">📅 Single
-              Date Drilldown</button>
-            <button class="pill-btn" id="btnViewMonthlyCumulative" style="font-weight:600; padding:6px 16px;">📊
-              Cumulative Summary (<span id="monthlyLabel">—</span>)</button>
+            <button class="pill-btn active" id="btnViewSingleDate">Selected RFQ</button>
+            <button class="pill-btn" id="btnViewMonthlyCumulative">Cumulative summary<span id="monthlyLabel" hidden>—</span></button>
           </div>
           <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:8px;">
             <span id="viewModeSubtitle">Active RFQ Date: <strong id="activeDateBadge"
@@ -897,18 +907,18 @@
           <!-- Category Sort Switcher: All Category vs Group by ISDA -->
           <div style="display:flex; justify-content:space-between; align-items:center; margin: 12px 0 16px 0; flex-wrap:wrap; gap:12px;">
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <span style="font-size:12px; font-weight:600; color:var(--text-muted);">Category View:</span>
+              <span style="font-size:12px; color:var(--text-muted);">Category View:</span>
               <div class="pill-group" id="allCpSortGroup" style="display:inline-flex;">
                 <button class="pill-btn" id="btnSortOverall" data-sort="overall"
                   title="Sort all counterparties strictly by overall ranking score across all categories"
-                  style="font-size:11.5px; padding:5px 13px;">🏆 All Category</button>
+                  style="font-size:11.5px; padding:5px 13px;">All counterparties</button>
                 <button class="pill-btn active" id="btnSortIsdaFirst" data-sort="isda-first"
                   title="Group into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
-                  style="font-size:11.5px; padding:5px 13px;">🏛️ Group by ISDA</button>
+                  style="font-size:11.5px; padding:5px 13px;">ISDA, then other</button>
               </div>
             </div>
             <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
-              <span id="summaryStatusText">🏛️ Auto-sorted: ISDA Banks first, then Non-ISDA Merchants</span>
+              <span id="summaryStatusText">ISDA banks first, then other categories.</span>
             </div>
           </div>
 
@@ -918,7 +928,7 @@
           <div class="table-container" id="insightScoreContainer" style="margin-bottom:20px;">
             <div class="table-header table-header--responsive">
               <div>
-                <div class="table-header__title">💡 Input Counterparties Market Insight Score</div>
+                <div class="table-header__title">Market insight scores</div>
                 <div class="table-header__sub">Enter any finite number (decimals supported). Higher scores rank better.</div>
               </div>
               <div class="insight-save-controls">
@@ -1079,21 +1089,21 @@
               <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
                 Pricing Days</div>
               <div class="stat-card__value" id="statMonthlySessions"
-                style="font-size:22px; font-weight:700; color:var(--accent, #3b82f6); margin-top:4px;">—</div>
+                style="color:var(--accent, #3b82f6); margin-top:4px;">—</div>
             </div>
             <div class="stat-card"
               style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
               <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
                 Structures Evaluated</div>
               <div class="stat-card__value" id="statMonthlyStructures"
-                style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
+                style="margin-top:4px;">—</div>
             </div>
             <div class="stat-card"
               style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
               <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
                 CPs With Quotes</div>
               <div class="stat-card__value" id="statMonthlyActiveCPs"
-                style="font-size:22px; font-weight:700; color:#10b981; margin-top:4px;">—</div>
+                style="color:#10b981; margin-top:4px;">—</div>
             </div>
             <div id="marketAvgDeltaCard" class="stat-card"
               title="Average of every eligible CP premium minus its matching Bloomberg premium."
@@ -1101,7 +1111,7 @@
               <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
                 Market Avg Delta vs BBG</div>
               <div class="stat-card__value font-mono" id="statMonthlyAvgDelta"
-                style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
+                style="margin-top:4px;">—</div>
               <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Sum(CP - BBG) / eligible quotes
               </div>
             </div>
@@ -1111,7 +1121,7 @@
               <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
                 Market Avg Speed</div>
               <div class="stat-card__value font-mono" id="statMonthlyAvgSpeed"
-                style="font-size:22px; font-weight:700; margin-top:4px;">—</div>
+                style="margin-top:4px;">—</div>
               <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Average valid response time</div>
             </div>
           </div>
@@ -1119,18 +1129,18 @@
           <!-- Category Sort Switcher: All Category vs Group by ISDA -->
           <div style="display:flex; justify-content:space-between; align-items:center; margin: 12px 0 16px 0; flex-wrap:wrap; gap:12px;">
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <span style="font-size:12px; font-weight:600; color:var(--text-muted);">Category View:</span>
+              <span style="font-size:12px; color:var(--text-muted);">Category View:</span>
               <div class="pill-group" id="monthlySortGroup" style="display:inline-flex;">
                 <button class="pill-btn" id="btnMonthlySortOverall" data-sort="overall"
                   title="Sort all counterparties by cumulative overall ranking across all categories"
-                  style="font-size:11.5px; padding:5px 13px;">🏆 All Category</button>
+                  style="font-size:11.5px; padding:5px 13px;">All counterparties</button>
                 <button class="pill-btn active" id="btnMonthlySortIsdaFirst" data-sort="isda-first"
                   title="Group into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
-                  style="font-size:11.5px; padding:5px 13px;">🏛️ Group by ISDA</button>
+                  style="font-size:11.5px; padding:5px 13px;">ISDA, then other</button>
               </div>
             </div>
             <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
-              <span id="monthlySummaryStatusText">🏛️ Auto-sorted: ISDA Banks first, then Non-ISDA Merchants</span>
+              <span id="monthlySummaryStatusText">ISDA banks first, then other categories.</span>
             </div>
           </div>
 
@@ -1252,7 +1262,7 @@
         <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:10px;">
           <button id="confirmModalCancelBtn" class="btn btn-secondary">Cancel</button>
           <button id="confirmModalActionBtn" class="btn btn-danger"
-            style="background:var(--red); color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:600; cursor:pointer;">Confirm</button>
+            style="background:var(--red); color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:500; cursor:pointer;">Confirm</button>
         </div>
       </div>
     </div>
@@ -1264,7 +1274,7 @@
         <div class="modal-header">
           <div class="modal-title" id="sessionHistoryTitle" style="display:flex; align-items:center; gap:8px;">
             <span>📜</span>
-            <span>RFQ Revision History &amp; Point-in-Time Snapshots</span>
+            <span>RFQ history</span>
           </div>
           <button class="modal-close" id="closeSessionHistoryModal">✕</button>
         </div>
@@ -1302,14 +1312,15 @@
     <script src="tenor_presets.js?v=20260924p3"></script>
     <script src="date_format.js?v=20261016integrity1"></script>
     <script src="vendor/chart.umd.min.js"></script>
-<script src="analytics.js?v=20261001precision1"></script>
-    <script src="treasury_dashboard.js?v=20261016integrity1"></script>
-<script src="flexible_quotes.js?v=20261014overnight1"></script>
-  <script src="flexible_benchmarks.js?v=20261019vol2"></script>
-<script src="flexible_comparison.js?v=20261001precision1"></script>
+<script src="analytics.js?v=20261021audit1"></script>
+    <script src="treasury_dashboard.js?v=20261021audit1"></script>
+<script src="flexible_quotes.js?v=20261020ui4"></script>
+  <script src="flexible_benchmarks.js?v=20261021audit1"></script>
+<script src="flexible_comparison.js?v=20261020ui4"></script>
   <script src="atm_table_filters.js?v=20261010bbg2"></script>
-  <script src="app.js?v=20261020simple1"></script>
-  <script src="counterparties.js?v=20261006dates1"></script>
+  <script src="ui.js?v=20261020ui3"></script>
+  <script src="app.js?v=20261021audit1"></script>
+  <script src="counterparties.js?v=20261020ui2"></script>
 </body>
 
 </html>

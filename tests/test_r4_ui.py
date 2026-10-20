@@ -34,7 +34,7 @@ class TestR4UI(unittest.TestCase):
             'id="insightBody"',
             'id="btnSaveInsight"',
             'id="insightSaveStatus"',
-            '💡 Input Counterparties Market Insight Score',
+            'Market insight scores',
             'id="insightRationaleInput"',
             '⚖️ Weighted Counterparty Scoring Framework (Daily)',
             'Session Performance Summary',
@@ -170,8 +170,8 @@ class TestR4UI(unittest.TestCase):
         self.assertIn('id="allCpSortGroup"', self.html)
         self.assertIn('id="btnSortOverall"', self.html)
         self.assertIn('id="btnSortIsdaFirst"', self.html)
-        self.assertIn("All Category", self.html)
-        self.assertIn("Group by ISDA", self.html)
+        self.assertIn("All counterparties", self.html)
+        self.assertIn("ISDA, then other", self.html)
 
         # Cumulative view Category switcher
         self.assertIn('id="monthlySortGroup"', self.html)

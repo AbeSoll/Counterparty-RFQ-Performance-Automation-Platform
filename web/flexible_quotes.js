@@ -82,14 +82,14 @@ window.RFQFlexibleQuotes = (() => {
     const count = Number(data.coverage?.direct_count ?? (saved ? data.quotes.length : new Set(data.candidates.filter(c => c.mapping_status === 'matched' && !c.conflict).map(c => c.structure_id)).size));
     const total = session.requested_structures.length;
     const status = saved && data.quotes?.some(q => !eligiblePrice(q)) ? 'Review pending' : saved ? 'Approved' : 'Review Required';
-    const cells = [['Counterparty', data.cp_name], ['Direct Coverage', `${count}/${total}`],
-      ['Review Status', status], ['Turnaround Latency', session.date && session.rfq_t ? averageQuoteLatency(data, session) : options.latency || '—']];
+    const cells = [['Counterparty', data.cp_name], ['Quoted structures', `${count}/${total}`],
+      ['Review status', status], ['Response time', session.date && session.rfq_t ? averageQuoteLatency(data, session) : options.latency || '—']];
     return `<div class="stats-row flex-quote-metrics">${cells.map(([label, value]) => {
-      const valueClass = label === 'Counterparty' ? ' accent' : label === 'Turnaround Latency' ? ' green' : '';
-      const sub = label === 'Direct Coverage' ? `${Math.max(0, total - count)} without direct quote` :
-        label === 'Review Status' ? (saved ? 'Saved in active RFQ' : 'Review quotes before approval') :
-        label === 'Turnaround Latency' ? 'Mean of recorded structure quote times' : '';
-      return `<div class="stat-card"><div class="stat-card__label">${label}</div><div class="stat-card__value${valueClass}" ${label === 'Turnaround Latency' ? 'data-quote-latency' : label === 'Direct Coverage' ? 'data-quote-coverage' : ''} title="${escape(value)}">${label === 'Review Status' ? `<span class="review-badge ${status === 'Approved' ? 'ready' : 'review'}">${escape(value)}</span>` : escape(value)}</div>${sub ? `<div class="stat-card__sub" ${label === 'Direct Coverage' ? 'data-quote-missing' : ''}>${escape(sub)}</div>` : ''}</div>`;
+      const valueClass = label === 'Counterparty' ? ' accent' : '';
+      const sub = label === 'Quoted structures' ? `${Math.max(0, total - count)} without direct quote` :
+        label === 'Review status' ? (saved ? 'Saved in active RFQ' : 'Review quotes before approval') :
+        label === 'Response time' ? 'Mean of recorded structure quote times' : '';
+      return `<div class="stat-card"><div class="stat-card__label">${label}</div><div class="stat-card__value${valueClass}" ${label === 'Response time' ? 'data-quote-latency' : label === 'Quoted structures' ? 'data-quote-coverage' : ''} title="${escape(value)}">${label === 'Review status' ? `<span class="review-badge ${status === 'Approved' ? 'ready' : 'review'}">${escape(value)}</span>` : escape(value)}</div>${sub ? `<div class="stat-card__sub" ${label === 'Quoted structures' ? 'data-quote-missing' : ''}>${escape(sub)}</div>` : ''}</div>`;
     }).join('')}</div>`;
   }
 
@@ -226,27 +226,27 @@ window.RFQFlexibleQuotes = (() => {
       candidate.mapping_status !== 'matched' ? candidate.mapping_status.replaceAll('_', ' ') :
       candidate.warnings.filter(w => !w.startsWith('Net ') && !w.includes('premium')).join(' · ');
     const evidence = manualEntry ? 'User-entered quote' : manual ? `<select class="editable" data-source-line aria-label="Original source line" style="font-size:11.5px; max-width:180px;"><option value="">Source line</option>${draft.source_lines.filter(l => l.text.trim()).map(l => `<option value="${l.line}">${l.line}: ${escape(l.text.slice(0, 50))}</option>`).join('')}</select>` :
-      `<div style="font-size:12px; font-weight:600; color:var(--text-primary);">Line ${candidate.source_lines.join(', ')}</div><div style="font-size:11px; color:var(--text-muted); font-family:var(--font-mono); margin-top:2px;">${escape(candidate.quoted_at ? candidate.quoted_at.slice(11, 19) + ' MYT*' : 'Quote time not supplied')}</div>`;
+      `<div style="font-size:12px; font-weight:500; color:var(--text-primary);">Line ${candidate.source_lines.join(', ')}</div><div style="font-size:11px; color:var(--text-muted); font-family:var(--font-mono); margin-top:2px;">${escape(candidate.quoted_at ? candidate.quoted_at.slice(11, 19) + ' MYT*' : 'Quote time not supplied')}</div>`;
 
     tr.innerHTML = `
       <td style="vertical-align:top;">
-        <select class="editable" data-structure aria-label="Requested structure for ${escape(id || 'manual quote')}" style="font-weight:700; color:var(--text-primary); text-align:left; width:auto; max-width:240px; padding:4px 6px;">${structureOptions(candidate.structure_id)}</select>
+        <select class="editable" data-structure aria-label="Requested structure for ${escape(id || 'manual quote')}" style="font-weight:500; color:var(--text-primary); text-align:left; width:auto; max-width:240px; padding:4px 6px;">${structureOptions(candidate.structure_id)}</select>
         ${manual ? '' : `<div style="font-size:11px; color:var(--text-muted); margin-top:3px;">${escape(candidate.period_label + ' · ' + strikeLabel(candidate) + ' in source')}</div>`}
         ${status ? `<div class="flex-quote-status" style="font-size:11px; margin-top:2px;">${escape(status)}</div>` : ''}
-        <div data-arithmetic style="font-size:11px; color:var(--danger, #ef4444); font-weight:600; margin-top:2px;"></div>
+        <div data-arithmetic style="font-size:11px; color:var(--danger, #ef4444); font-weight:500; margin-top:2px;"></div>
       </td>
       <td style="vertical-align:top;">
-        <input class="editable font-mono" style="color:var(--accent); font-weight:700; font-size:13px;" type="text" inputmode="decimal" data-price="net_premium" aria-label="${tr.dataset.product === 'BRENT_APO_PUT' ? 'Put premium' : 'Net'} for ${escape(rowName)}" ${priceAttributes('net_premium', candidate.values?.net_premium)} placeholder="—">
+        <input class="editable font-mono" style="color:var(--accent); font-weight:500; font-size:13px;" type="text" inputmode="decimal" data-price="net_premium" aria-label="${tr.dataset.product === 'BRENT_APO_PUT' ? 'Put premium' : 'Net'} for ${escape(rowName)}" ${priceAttributes('net_premium', candidate.values?.net_premium)} placeholder="—">
         <div data-calculated style="font-size:10.5px; color:var(--text-secondary); font-family:var(--font-mono); text-align:center; margin-top:2px;"></div>
       </td>
       <td style="vertical-align:top;">
-        <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="buy_leg_premium" aria-label="Buy leg for ${escape(rowName)}" ${priceAttributes('buy_leg_premium', candidate.values?.buy_leg_premium)} placeholder="—">
+        <input class="editable font-mono" style="color:var(--text-primary); font-weight:500; font-size:12.5px;" type="text" inputmode="decimal" data-price="buy_leg_premium" aria-label="Buy leg for ${escape(rowName)}" ${priceAttributes('buy_leg_premium', candidate.values?.buy_leg_premium)} placeholder="—">
       </td>
       <td style="vertical-align:top;">
-        <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="sell_leg_premium" aria-label="Sell leg for ${escape(rowName)}" ${priceAttributes('sell_leg_premium', candidate.values?.sell_leg_premium)} placeholder="—">
+        <input class="editable font-mono" style="color:var(--text-primary); font-weight:500; font-size:12.5px;" type="text" inputmode="decimal" data-price="sell_leg_premium" aria-label="Sell leg for ${escape(rowName)}" ${priceAttributes('sell_leg_premium', candidate.values?.sell_leg_premium)} placeholder="—">
       </td>
       <td style="vertical-align:top;">
-        <input class="editable font-mono" style="color:var(--text-primary); font-weight:600; font-size:12.5px;" type="text" inputmode="decimal" data-price="swap_ref" aria-label="Swap ref for ${escape(rowName)}" ${priceAttributes('swap_ref', candidate.values?.swap_ref)} placeholder="—">
+        <input class="editable font-mono" style="color:var(--text-primary); font-weight:500; font-size:12.5px;" type="text" inputmode="decimal" data-price="swap_ref" aria-label="Swap ref for ${escape(rowName)}" ${priceAttributes('swap_ref', candidate.values?.swap_ref)} placeholder="—">
       </td>
       <td><input class="editable font-mono flex-quote-time" type="text" data-quoted-at aria-label="Quote time MYT for ${escape(rowName)}" value="${escape(displayedQuoteClock(candidate.quoted_at) || draft.rfq_a || '')}" placeholder="HH:MM:SS"><small class="flex-quote-time-note">${candidate.quoted_at ? escape(RFQDates.date(candidate.quoted_at.slice(0, 10))) + ' · source clock' : 'Arrival default — confirm or edit'} · MYT</small></td>
       <td style="vertical-align:top;">${evidence}</td>`;
@@ -583,7 +583,7 @@ window.RFQFlexibleQuotes = (() => {
           const periodLabel = period?.label || s?.period_label || q.period_label || periodId;
 
           return `<tr data-id="${escape(q.structure_id)}" data-period-id="${escape(periodId)}" data-pair="${escape(pair)}" data-sort-index="${idx}" data-saved="true" data-product="${escape(s?.product || '')}">
-            <td style="font-weight:700; color:var(--text-primary);">${escape(periodLabel)} · ${escape(s ? strikeLabel(s) : buyVal + '/' + sellVal)}</td>
+            <td style="font-weight:500; color:var(--text-primary);">${escape(periodLabel)} · ${escape(s ? strikeLabel(s) : buyVal + '/' + sellVal)}</td>
             ${fields.map((f, index) => {
               const val = index === 0 ? net : q[f];
               return `<td class="font-mono flex-net" title="${index === 0 ? basis : labels[index]}">${options.update
@@ -596,8 +596,8 @@ window.RFQFlexibleQuotes = (() => {
         }).join('')}</tbody></table></div>
       </div>
       <div class="approval-status ${record.quotes.some(q => !eligiblePrice(q)) ? 'is-review' : 'is-ready'}" style="margin-bottom:16px;">
-        <div class="approval-status__title">${record.quotes.some(q => !eligiblePrice(q)) ? 'Review pending' : 'Approved &amp; Verified'}</div>
-        <ul class="approval-status__reasons"><li>${record.quotes.some(q => !eligiblePrice(q)) ? 'Records pending confirmation are saved but excluded from CP price comparisons.' : "This counterparty's quotes have been reviewed and approved for the active RFQ."}</li></ul>
+        <div class="approval-status__title">${record.quotes.some(q => !eligiblePrice(q)) ? 'Review pending' : 'Quotes saved'}</div>
+        <ul class="approval-status__reasons"><li>${record.quotes.some(q => !eligiblePrice(q)) ? 'Records pending confirmation are saved but excluded from CP price comparisons.' : 'Saved in this RFQ.'}</li></ul>
       </div>
       <details class="flex-review-source"><summary>Saved source evidence</summary>${(record.source_messages || [{raw_text: record.raw_text}]).map(m => `<p>${m.entry_mode === 'manual' ? 'Manual entry' : 'Parsed message'}</p><pre>${escape(m.raw_text)}${m.review_note ? '\nReview note: ' + escape(m.review_note) : ''}</pre>`).join('')}</details>
       <p class="flex-review-error" data-edit-error role="alert"></p>`;
@@ -666,8 +666,8 @@ window.RFQFlexibleQuotes = (() => {
     if (options.update) {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'btn btn-primary';
-      button.style.cssText = 'flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:700;';
-      button.textContent = `✓ Update / Re-approve for ${record.cp_name}`;
+      button.style.cssText = 'flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:500;';
+      button.textContent = 'Save and re-approve';
       button.disabled = true;
       panel.appendChild(button);
       if (panel.querySelectorAll) {

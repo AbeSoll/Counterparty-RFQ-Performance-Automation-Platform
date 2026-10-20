@@ -122,6 +122,7 @@
   }
   function updateControls() {
     document.querySelectorAll('button, input, select, textarea').forEach(input => {
+      if (input.matches('[data-theme-toggle]')) return;
       input.disabled = state.busy || input.dataset.unavailable === 'true' || (input.dataset.review === 'true' && locked());
     });
     const hasPreview = Boolean(state.preview);

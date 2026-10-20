@@ -64,6 +64,7 @@ WEB_FILES = (
     'counterparties.js', 'date_format.js', 'flexible_benchmarks.js',
     'flexible_comparison.js', 'flexible_quotes.js', 'import.css', 'import.html',
     'import.js', 'manual_import.html', 'manual_import.js', 'index.html', 'manifest.webmanifest', 'ranking.js',
+    'theme.js', 'ui.js', 'workspace.css', 'counterparties.css',
     'session_dropdown.js', 'structure_sorting.js', 'styles.css',
     'tenor_presets.js', 'treasury_dashboard.js', 'vendor/chart.umd.min.js',
 )

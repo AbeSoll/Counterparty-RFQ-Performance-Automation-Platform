@@ -4,14 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Import Excel · RFQ Platform</title>
-  <script>
-    try { document.documentElement.dataset.theme = localStorage.getItem('rfq_theme') === 'light' ? 'light' : 'dark'; } catch (_) {}
-  </script>
+  <meta name="color-scheme" content="light dark">
+  <script src="theme.js?v=20261020ui2"></script>
   <link rel="icon" href="assets/favicon.ico" sizes="any">
-  <link rel="stylesheet" href="styles.css?v=20261020simple1">
-  <link rel="stylesheet" href="import.css?v=20261020simple1">
+  <link rel="stylesheet" href="styles.css?v=20261021type1">
+  <link rel="stylesheet" href="import.css?v=20261021type1">
+  <link rel="stylesheet" href="workspace.css?v=20261020ui4">
 </head>
 <body class="manual-import-page">
+  <header class="import-topbar">
+    <div class="import-topbar__brand"><img class="brand-logo--dark" src="assets/petronas-logo-dark.svg" alt="PETRONAS"><img class="brand-logo--white" src="assets/petronas-logo-white.svg" alt="PETRONAS"><span>RFQ workspace</span></div>
+    <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch colour mode"></button>
+  </header>
   <main class="import-page" id="manualImport">
     <a class="back-link" href="/">← Back to RFQ dashboard</a>
     <header class="import-heading">
@@ -147,6 +151,7 @@
     </footer>
   </main>
   <script src="date_format.js?v=20261019manual1"></script>
-  <script src="manual_import.js?v=20261020simple1"></script>
+  <script src="ui.js?v=20261020ui3"></script>
+  <script src="manual_import.js?v=20261020ui2"></script>
 </body>
 </html>

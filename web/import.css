@@ -7,7 +7,7 @@
 .import-page .eyebrow { font-size: 12px; letter-spacing: .12em; color: var(--text-secondary, #aaa); }
 .back-link { color: var(--text-primary, #eee); text-underline-offset: 4px; }
 .import-panel { border: 1px solid var(--border-color, #454952); border-radius: 12px; padding: 24px; margin: 20px 0; background: var(--bg-secondary, #1b1f27); }
-.import-panel label { display: block; font-weight: 600; margin: 18px 0 10px; }
+.import-panel label { display: block; font-weight:500; margin: 18px 0 10px; }
 .import-panel input[type=file] { display: block; max-width: 100%; padding: 12px; border: 1px solid var(--border-color, #454952); border-radius: 6px; }
 .import-actions { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin: 18px 0; }
 .import-actions h2 { margin: 0; flex: 1; }
@@ -18,7 +18,7 @@
 .import-page th, .import-page td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border-color, #454952); vertical-align: top; }
 .import-page th { white-space: nowrap; }
 .import-page details { border-top: 1px solid var(--border-color, #454952); padding: 16px 0; }
-.import-page summary { cursor: pointer; font-weight: 600; line-height: 1.5; }
+.import-page summary { cursor: pointer; font-weight:500; line-height: 1.5; }
 .import-page code { overflow-wrap: anywhere; white-space: normal; }
 .source-entry { padding: 14px 0; border-top: 1px solid var(--border-color, #454952); }
 .import-page .btn { min-height: 42px; white-space: normal; }
@@ -39,7 +39,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .batch-panel { margin-top: 1.5rem; padding: 1.25rem; border: 1px solid #38bdf8; border-radius: 8px; background: rgba(14, 165, 233, 0.05); }
 .batch-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 0.75rem; }
 .batch-header h3 { margin: 0; color: #38bdf8; font-size: 1.1rem; }
-.batch-badge { display: inline-block; padding: 3px 10px; font-size: 12px; font-weight: 600; border-radius: 9999px; text-transform: uppercase; letter-spacing: 0.05em; }
+.batch-badge { display: inline-block; padding: 3px 10px; font-size: 12px; font-weight:500; border-radius: 9999px; text-transform: uppercase; letter-spacing: 0.05em; }
 .badge-success { background: #065f46; color: #6ee7b7; border: 1px solid #059669; }
 .batch-meta { margin: 0.75rem 0 1rem; font-size: 13px; line-height: 1.6; color: #cbd5e1; }
 .batch-meta p { margin: 4px 0; }
@@ -134,7 +134,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   place-items: center;
   border: 1px solid currentColor;
   border-radius: 50%;
-  font-weight: 800;
+  font-weight:500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -177,7 +177,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .section-kicker {
   color: var(--accent-strong);
   font-size: 10px !important;
-  font-weight: 800;
+  font-weight:500;
   letter-spacing: 0.12em;
   line-height: 1.3 !important;
   margin: 0 !important;
@@ -191,7 +191,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   background: var(--green-bg);
   color: var(--green);
   font-size: 11px;
-  font-weight: 700;
+  font-weight:500;
   white-space: nowrap;
 }
 
@@ -308,14 +308,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   background: var(--accent);
   color: #fff;
   font-size: 12px;
-  font-weight: 700;
+  font-weight:500;
 }
 
 .file-picker__name {
   min-width: 0;
   overflow: hidden;
   color: var(--text-muted);
-  font-family: var(--font-mono);
+  font-family: var(--font-body);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -349,7 +349,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   margin: 16px 0;
   color: var(--text-muted);
   font-size: 10px;
-  font-weight: 800;
+  font-weight:500;
   letter-spacing: 0.14em;
 }
 
@@ -383,7 +383,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
   margin-top: 16px;
   color: var(--accent-strong);
   font-size: 13px;
-  font-weight: 600;
+  font-weight:500;
 }
 
 #importStatus:empty {
@@ -510,7 +510,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .manual-import-page .import-counts { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 20px 0; }
 .manual-import-page .import-counts > div { min-width: 120px; }
 .manual-import-page .import-counts dt { font-size: 12px; color: var(--text-secondary); }
-.manual-import-page .import-counts dd { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.manual-import-page .import-counts dd { font-size: 26px; font-weight:500; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 .manual-import-page .import-warning { padding: 10px 12px; border-left: 3px solid var(--amber); background: var(--amber-bg); color: var(--text-primary); }
 .manual-import-page .import-primary-actions { margin: 16px 0 8px; }
 .manual-import-page #quickImport { min-width: 190px; }
@@ -518,7 +518,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 .manual-import-page #attentionResults .import-actions { margin: 8px 0; }
 .manual-import-page #advancedReview { margin-top: 20px; }
 .manual-import-page #advancedReview > summary { color: var(--text-secondary); font-size: 13px; }
-.manual-import-page #batchResults > p:first-child { font-weight: 600; }
+.manual-import-page #batchResults > p:first-child { font-weight:500; }
 .manual-import-page #batchTools { margin-top: 20px; }
 html:has(body.manual-import-page), .manual-import-page, .manual-import-page * {
   scrollbar-color: var(--text-muted) var(--bg-secondary); scrollbar-width: thin;
@@ -530,3 +530,17 @@ html:has(body.manual-import-page), .manual-import-page, .manual-import-page * {
 @media (forced-colors: active) {
   html:has(body.manual-import-page), .manual-import-page, .manual-import-page * { scrollbar-color: auto; }
 }
+
+.import-page .import-heading h1 { font-size: 20px; font-weight: 500; letter-spacing: -0.01em; }
+.comparison-table th,
+.review-control input:not([type="checkbox"]),
+.review-control select,
+.rollback-reason-box textarea {
+  background: var(--bg-input);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+}
+.batch-header h3,
+.batch-entry-header h3,
+.batch-meta,
+.batch-output-row { color: var(--text-primary); }

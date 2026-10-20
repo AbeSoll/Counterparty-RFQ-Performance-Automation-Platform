@@ -26,6 +26,7 @@ from operator_identity import account_name
 from functools import wraps
 from threading import BoundedSemaphore, RLock
 from datetime import datetime
+from decimal import Decimal
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qs
@@ -91,7 +92,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.10.20.1"
+DEPLOYMENT_VERSION = "2026.10.20.5"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -658,6 +659,11 @@ def validate_review_gate(
     }
 
 
+def _audit_decimal(value: object) -> str:
+    """Exact decimal text for audit fields. Avoid binary float."""
+    return format(Decimal(str(value)), "f")
+
+
 def merge_approved_quotes(original_quotes: list[dict], edited_quotes: list[dict]) -> tuple[list[dict], int]:
     """Keep parser provenance immutable while accepting validated numeric edits."""
     original_by_key = {
@@ -686,15 +692,13 @@ def merge_approved_quotes(original_quotes: list[dict], edited_quotes: list[dict]
         item["strike_source"] = str(original.get("strike_source") or "explicit")
         item["structure_source"] = str(original.get("structure_source") or "parsed")
         item["derived_from"] = copy.deepcopy(original.get("derived_from") or [])
-        item["premium_initial"] = float(original["premium"])
-        item["premium_final"] = float(quote["premium"])
+        item["premium_initial"] = _audit_decimal(original["premium"])
+        item["premium_final"] = _audit_decimal(quote["premium"])
         item["parser_source"] = copy.deepcopy(
             original.get("provenance") or original.get("source") or {}
         )
         for field in audited_fields:
-            if not math.isclose(
-                float(original[field]), float(quote[field]), rel_tol=0.0, abs_tol=1e-9
-            ):
+            if Decimal(str(original[field])) != Decimal(str(quote[field])):
                 modifications += 1
         merged.append(item)
     return merged, modifications

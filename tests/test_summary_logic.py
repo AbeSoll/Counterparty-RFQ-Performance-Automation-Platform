@@ -33,7 +33,7 @@ class TestSummaryLogic(unittest.TestCase):
         self.assertIn('value="custom"', html)
         self.assertIn("Sum(CP - BBG) / eligible quotes", html)
         self.assertIn("market_delta_observation_count", script)
-        self.assertIn("Market Insight Score", html)
+        self.assertIn("Market insight scores", html)
         self.assertIn('id="monthlyRankingStatus"', html)
         self.assertIn("CPs With Quotes", html)
         self.assertIn("Array.isArray(data.rankings) ? data.rankings.length : 0", script)

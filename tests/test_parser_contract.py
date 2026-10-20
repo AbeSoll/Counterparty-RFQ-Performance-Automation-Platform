@@ -256,3 +256,12 @@ def test_backend_validation_and_review_gate():
     )
     assert gate["status"] == "review_required"
     assert gate["review_acknowledged"] is True
+
+    merged, modifications = merge_approved_quotes(valid_quotes, valid_quotes)
+    assert merged[0]["premium_initial"] == "2.5"
+    assert merged[0]["premium_final"] == "2.5"
+    assert modifications == 0
+    changed = [dict(quote, premium="2.5001") for quote in valid_quotes]
+    merged, modifications = merge_approved_quotes(valid_quotes, changed)
+    assert merged[0]["premium_final"] == "2.5001"
+    assert modifications == 2
