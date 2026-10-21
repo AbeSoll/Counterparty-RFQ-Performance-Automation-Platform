@@ -591,7 +591,7 @@ window.RFQFlexibleQuotes = (() => {
                 : escape(val == null ? '—' : priceDisplay(f, val))}${index === 0 ? '<div data-arithmetic class="flex-quote-edit-error"></div><div data-calculated></div>' : ''}</td>`;
             }).join('')}
             <td class="font-mono" title="${escape(q.quoted_at ? RFQDates.dateTime(q.quoted_at) : 'No quote time recorded')} · ${escape(q.timestamp_basis || 'Unknown time basis')}">${options.update ? `<input class="editable font-mono flex-quote-time" type="text" data-quoted-at aria-label="Quote time MYT for ${escape(q.structure_id)}" value="${escape(displayedQuoteClock(q.quoted_at))}" placeholder="HH:MM:SS">` : escape(q.quoted_at ? displayedQuoteClock(q.quoted_at) + ' MYT' : 'Not recorded')}<small class="flex-quote-time-note">${escape(/^\d{4}-\d{2}-\d{2}[T ]/.test(q.quoted_at || '') ? RFQDates.date(q.quoted_at.slice(0, 10)) : 'Date inferred / not recorded')} · ${escape(!q.quoted_at ? 'Time not recorded' : q.timestamp_basis === 'user_provided_arrival_MYT' ? 'Arrival supplied by user' : q.timestamp_basis === 'user_entered_quote_time_MYT' ? 'Time supplied by user' : q.timestamp_basis ? 'Source time' : 'Basis not recorded')}</small></td>
-            <td style="font-size:12px; color:var(--text-secondary);">${escape(String(q.quote_type || '').trim().toLowerCase() === 'order' ? (eligiblePrice(q) ? 'Order · confirmed CP quote' : 'Order · review pending') : q.review_status)}</td>
+            <td style="font-size:12px; color:var(--text-secondary);">${escape(String(q.quote_type || '').trim().toLowerCase() === 'order' ? (eligiblePrice(q) ? 'Order · confirmed CP quote' : 'Order · review pending') : (q.review_status ? (q.review_status.charAt(0).toUpperCase() + q.review_status.slice(1)) : 'Approved'))}</td>
           </tr>`;
         }).join('')}</tbody></table></div>
       </div>
@@ -666,7 +666,7 @@ window.RFQFlexibleQuotes = (() => {
     if (options.update) {
       const button = document.createElement('button');
       button.type = 'button'; button.className = 'btn btn-primary';
-      button.style.cssText = 'flex:1; width:100%; justify-content:center; padding:12px 20px; font-size:13.5px; font-weight:500;';
+      button.style.cssText = 'width:auto; min-width:180px; align-self:flex-end; margin-left:auto; justify-content:center; padding:10px 24px; font-size:13.5px; font-weight:500;';
       button.textContent = 'Save and re-approve';
       button.disabled = true;
       panel.appendChild(button);

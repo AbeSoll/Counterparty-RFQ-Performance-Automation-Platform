@@ -81,7 +81,7 @@
       <p data-api-status role="status" aria-live="polite">Checking exact BOP mappings for this RFQ…</p>
       <details class="bbg-capture-help"><summary>Mapping &amp; setup details</summary>
         <p>Only verified IDs matching the requested months, strikes and quantities are used. Unmapped structures stay unchanged. Review returned prices, then use Save Benchmark above.</p>
-        <p data-api-volatility></p>
+        <p data-api-volatility></p><div data-api-diagnostic></div>
         <div class="bbg-api-mappings" data-api-mappings></div>
       </details><div data-api-result aria-live="polite"></div>`;
     const select = container.querySelector('[data-api-scope]');
@@ -118,8 +118,19 @@
         const scopeHelp = !mapped ? 'No exact mappings are available. Configure verified BOP IDs before fetching.' :
           mapped < plan.rows.length ? 'All requested is unavailable. Choose All mapped structures to fetch the available rows together; unmapped rows stay unchanged.' :
           'Choose all requested structures or one mapped structure.';
-        status.textContent = plan.errors.length ? plan.errors.join(' ') :
-          `${mapped}/${plan.rows.length} structures mapped. ${scopeHelp} Prices are not saved automatically.`;
+        if (plan.errors.length) {
+          const isConfigErr = plan.errors.some(e => e.includes('No such file') || e.includes('bloomberg-bop') || e.includes('Errno 2'));
+          if (isConfigErr) {
+            status.innerHTML = `<div class="bbg-warning-callout">
+              <div class="bbg-warning-callout__title">Bloomberg Desktop API is not configured on this workstation.</div>
+              <div class="bbg-warning-callout__desc">Complete the live Excel check or switch to &lsquo;Other laptop &middot; Import&rsquo; above.</div>
+            </div>`;
+          } else {
+            status.textContent = plan.errors.join(' ');
+          }
+        } else {
+          status.textContent = `${mapped}/${plan.rows.length} structures mapped. ${scopeHelp} Prices are not saved automatically.`;
+        }
         container.querySelector('[data-api-mappings]').innerHTML = plan.rows.map(mappingHTML).join('');
         container.querySelector('[data-api-volatility]').textContent = plan.volatility_mapped
           ? 'Volatility is mapped in percent. Monthly strips retain each month’s leg vols separately.'
