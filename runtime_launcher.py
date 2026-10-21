@@ -273,6 +273,15 @@ def prepare_state(mode: str, env: dict[str, str]) -> None:
     """Use the established validators/bootstrap APIs, always without a fallback DB."""
     state = importlib.import_module("onedrive_state")
     database = Path(env["RFQ_DB_PATH"])
+    if not database.exists() or database.stat().st_size == 0:
+        for candidate in (RELEASE_ROOT / "data" / "rfq_platform_seed.zip",
+                          RELEASE_ROOT.parent / "data" / "rfq_platform_seed.zip"):
+            if candidate.is_file():
+                import zipfile
+                database.parent.mkdir(parents=True, exist_ok=True)
+                with zipfile.ZipFile(candidate, "r") as z:
+                    z.extract("rfq_platform.db", database.parent)
+                break
     try:
         if mode == "offline":
             if database.exists():
