@@ -8418,12 +8418,9 @@ dialog.cp-dialog::backdrop {
 .flex-benchmark-review .flex-review-confirm { margin: 16px 0; }
 .benchmark-schedule { margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
 .benchmark-schedule summary { cursor: pointer; }
-.bbg-allocation { margin-top: 4px; color: var(--text-secondary); font-size: 11px; }
-.bbg-allocation summary { cursor: pointer; width: fit-content; }
-.bbg-allocation summary:hover { color: var(--text-primary); }
-.bbg-allocation summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.bbg-allocation label { display: grid; gap: 4px; margin-top: 8px; }
-.bbg-allocation .bbg-cell { max-width: 120px; }
+.bbg-allocation {
+  display: none !important;
+}
 .flex-review-table input[aria-invalid="true"] { border-color: var(--red); }
 .cp-form-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg-card); border-top: 1px solid var(--border-subtle); }
 

@@ -565,7 +565,7 @@ window.RFQFlexibleBenchmarks = (() => {
           </table>
         </div>
 
-        <p class="flex-review-footnote">Vol = volatility, not volume allocation. Prices display 2 decimals; full precision is saved. Saving does not execute a trade.</p>
+        <p class="flex-review-footnote">Prices display 2 decimals; full precision is saved. Saving does not execute a trade.</p>
       </section>
     `;
 
