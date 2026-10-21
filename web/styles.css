@@ -6482,9 +6482,10 @@ body.rfq-app #parserTab #cpSelect {
     display: inline-flex !important;
     align-items: center;
     justify-content: center;
-    width: 22px;
-    min-width: 22px;
+    width: auto;
+    min-width: 0;
     height: 22px;
+    padding: 0 6px;
     overflow: hidden;
     white-space: nowrap;
     font-size: 0 !important;
@@ -6495,8 +6496,9 @@ body.rfq-app #parserTab #cpSelect {
   }
 
   body.rfq-app #updateRfqABadge::before {
-    content: '⚡';
-    font-size: 12px;
+    content: 'Save';
+    font-size: 10px;
+    font-weight: 500;
   }
 }
 
