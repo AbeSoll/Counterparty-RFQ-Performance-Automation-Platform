@@ -2244,7 +2244,11 @@ function updatePlanningModeUI() {
   const isV2 = state.session?.structure_schema_version === 2;
   const structures = state.session?.requested_structures || [];
   const periods = state.session?.delivery_periods || [];
-  if (isV2 && bbgBadge) bbgBadge.textContent = `${(state.session.benchmarks || []).length}/${structures.length}`;
+  if (isV2 && bbgBadge) {
+    const text = `${(state.session.benchmarks || []).length}/${structures.length}`;
+    bbgBadge.textContent = text;
+    bbgBadge.closest('.nav-tab')?.setAttribute('title', `Bloomberg Benchmark (${text})`);
+  }
   if (isV2) $('#updateRfqABadge').style.display = 'none';
 
   if (planningParserBanner) {
@@ -3395,7 +3399,9 @@ function renderBbgTable() {
     bbgTableBody.appendChild(tr);
   }
   window.RFQAtmTableFilters?.mount(bbgTableBody);
-  bbgBadge.textContent = `${filledCount}/${pairs.length}`;
+  const bbgText = `${filledCount}/${pairs.length}`;
+  bbgBadge.textContent = bbgText;
+  bbgBadge.closest('.nav-tab')?.setAttribute('title', `Bloomberg Benchmark (${bbgText})`);
   bbgBadge.style.color = filledCount === pairs.length ? 'var(--green)' : 'var(--text-muted)';
   const status = $('#bbgDraftStatus');
   if (status) status.textContent = draft.preview_id
@@ -4443,7 +4449,9 @@ function renderApprovedSidebar() {
   approvedSidebarCount.textContent = keys.length;
   const savedCount = $('#savedCounterpartyCount');
   if (savedCount) savedCount.textContent = keys.length;
-  approvedBadge.textContent = `${keys.length} CP`;
+  const apprText = `${keys.length} CP`;
+  approvedBadge.textContent = apprText;
+  approvedBadge.closest('.nav-tab')?.setAttribute('title', `Live Comparison (${apprText})`);
   updateCpSelectOptions();
 
   if (keys.length === 0) {
