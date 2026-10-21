@@ -12,7 +12,7 @@
   <link rel="shortcut icon" type="image/png" href="assets/petronas-mark.png?v=20260909">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/petronas-mark.png?v=20260909">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261021audit1">
+  <link rel="stylesheet" href="styles.css?v=20261021go1">
   <link rel="stylesheet" href="workspace.css?v=20261020ui4">
   <link rel="stylesheet" href="counterparties.css?v=20261020ui4">
 </head>
@@ -958,7 +958,7 @@
           <!-- 2. Weighted Counterparty Scoring Framework (Daily - Dedicated) -->
           <div class="table-container" id="dailyScoringContainer" style="margin-bottom:20px;">
             <div class="table-header" style="display:flex; align-items:center; justify-content:space-between;">
-              <div class="table-header__title">⚖️ Weighted Counterparty Scoring Framework (Daily)</div>
+              <div class="table-header__title">Weighted counterparty scoring</div>
               <div class="table-header__tag" id="dailyScoringTag">100% Weight Basis</div>
             </div>
             <div class="matrix-table-wrap">
@@ -1147,7 +1147,7 @@
           <!-- Cumulative Weighted Counterparty Scoring Framework Table (Dedicated) -->
           <div class="table-container" id="monthlyScoringContainer" style="margin-bottom:20px;">
             <div class="table-header" style="display:flex; align-items:center; justify-content:space-between;">
-              <div class="table-header__title">⚖️ Weighted Counterparty Scoring Framework (Cumulative)</div>
+              <div class="table-header__title">Weighted counterparty scoring</div>
               <div class="table-header__tag" id="monthlyScoringTag">100% Weight Basis</div>
             </div>
             <div class="matrix-table-wrap">
@@ -1166,7 +1166,7 @@
           <div class="table-container" style="margin-bottom:16px;">
             <div class="table-header table-header--responsive">
               <div>
-                <div class="table-header__title">🏆 Cumulative Cross-Counterparty Comparison (Operational Metrics)</div>
+                <div class="table-header__title">Cumulative comparison</div>
                 <div class="table-header__sub">This selection sorts this table only.</div>
               </div>
               <label class="analysis-sort-control">Sort by
@@ -1193,20 +1193,15 @@
           <div class="table-container" style="margin-bottom:16px;">
             <div class="table-header" style="flex-wrap:wrap; gap:10px;">
               <div>
-                <div class="table-header__title">📊 Historical Dimension Matrix Explorer</div>
+                <div class="table-header__title">Historical matrix</div>
                 <div class="table-header__sub">Breakdown by RFQ date or month across counterparties.</div>
               </div>
               <div class="pill-group" id="matrixDimensionGroup" style="display:inline-flex; flex-wrap:wrap;">
-                <button class="pill-btn active" data-dim="bbg" style="font-size:11.5px; padding:5px 11px;">📈 Comp vs
-                  BBG</button>
-                <button class="pill-btn" data-dim="best" style="font-size:11.5px; padding:5px 11px;">🎯 Comp vs
-                  Best</button>
-                <button class="pill-btn" data-dim="resp" style="font-size:11.5px; padding:5px 11px;">⚡
-                  Responsiveness</button>
-                <button class="pill-btn" data-dim="wins" style="font-size:11.5px; padding:5px 11px;">🏆 Best Quote
-                  Won</button>
-                <button class="pill-btn" data-dim="rfqs" style="font-size:11.5px; padding:5px 11px;">📋 # of
-                  Quotes</button>
+                <button class="pill-btn active" data-dim="bbg">Comp vs Bloomberg</button>
+                <button class="pill-btn" data-dim="best">Comp vs best</button>
+                <button class="pill-btn" data-dim="resp">Responsiveness</button>
+                <button class="pill-btn" data-dim="wins">Best quote won</button>
+                <button class="pill-btn" data-dim="rfqs">Quote count</button>
               </div>
               <label class="analysis-sort-control">Rows
                 <select id="matrixRowMode" aria-label="Historical matrix row grouping">
@@ -1319,7 +1314,7 @@
 <script src="flexible_comparison.js?v=20261020ui4"></script>
   <script src="atm_table_filters.js?v=20261010bbg2"></script>
   <script src="ui.js?v=20261020ui3"></script>
-  <script src="app.js?v=20261021audit1"></script>
+  <script src="app.js?v=20261021go1"></script>
   <script src="counterparties.js?v=20261020ui2"></script>
 </body>
 

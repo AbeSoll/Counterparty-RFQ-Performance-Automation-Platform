@@ -6064,7 +6064,7 @@ function renderDimensionMatrixTable(data) {
 
     rowsHtml += `
       <tr>
-        <td style="font-weight:500; font-family:var(--font-mono); white-space:nowrap;">${state.matrixRowMode === 'month' ? '📊' : '📅'} ${escHtml(displayDate)}</td>
+        <td style="font-weight:500; font-family:var(--font-mono); white-space:nowrap;">${escHtml(displayDate)}</td>
         ${ordered.map((r, i) => {
       const isBoundary = isGrouped && i === firstNonIsdaIndex;
       const cpData = cpMetrics[r.cp_name] || {};
@@ -6122,7 +6122,7 @@ function renderDimensionMatrixTable(data) {
   const wAvgLabel = (dim === 'wins' || dim === 'rfqs') ? 'TOTAL' : 'WEIGHTED AVG (W.AVG)';
   rowsHtml += `
     <tr class="matrix-row-wavg">
-      <td style="font-weight:500; color:var(--accent); font-size:12px;">📊 ${wAvgLabel}</td>
+      <td style="font-weight:500; color:var(--accent); font-size:12px;">${wAvgLabel}</td>
       ${ordered.map((r, i) => {
     const isBoundary = isGrouped && i === firstNonIsdaIndex;
     let avgStr = '—';
@@ -6167,7 +6167,7 @@ function renderDimensionMatrixTable(data) {
   // Rank Row
   rowsHtml += `
     <tr class="matrix-row-rank">
-      <td style="font-weight:500; color:var(--amber); font-size:12px;">🏆 DIMENSION RANK</td>
+      <td style="font-weight:500; color:var(--amber); font-size:12px;">Rank</td>
       ${ordered.map((r, i) => {
     const isBoundary = isGrouped && i === firstNonIsdaIndex;
     const rankVal = dimensionRankByCp[r.cp_name] ?? '-';
