@@ -76,6 +76,7 @@ def test_counterparty_invalid_json_shape_returns_client_error(api, raw):
     before = request(api, 'GET', '/api/counterparties')[2]['history']
     status, _, body = request(api, 'POST', '/api/counterparties', raw=raw)
     assert 400 <= status < 500
+    assert body.get('code') == 'invalid_json'
     assert isinstance(body.get('error'), str)
     assert request(api, 'GET', '/api/counterparties')[2]['history'] == before
 

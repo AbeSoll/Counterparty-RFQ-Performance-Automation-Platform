@@ -1094,6 +1094,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             try:
                 code = save_change(session_manager.repository, self._read_body(), account_name())
                 return self._json_response({'status': 'saved', 'code': code})
+            except ImportFailure:
+                raise
             except ValueError as exc:
                 return self._json_response({'error': str(exc)}, 400)
 
@@ -2793,9 +2795,15 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             length = MAX_BODY_BYTES
         raw = self.rfile.read(length)
         try:
-            return json.loads(raw)
+            parsed = json.loads(raw)
         except json.JSONDecodeError:
-            return {}
+            parsed = None
+        if isinstance(parsed, dict):
+            return parsed
+        content_type = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+        if content_type == "application/json":
+            raise ImportFailure("invalid_json", "Request body must be a JSON object.", 400)
+        return {}
 
     def _json_response(self, data: dict, status: int = 200):
         if isinstance(data, dict) and status < 400 and not urlparse(self.path).path.startswith(('/api/manual-import/', '/api/workbook-', '/api/import-', '/api/bbg-status', '/api/bbg-bop-extract', '/api/bbg-screen-')):
