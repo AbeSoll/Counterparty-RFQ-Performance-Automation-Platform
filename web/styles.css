@@ -185,7 +185,6 @@ h4,
 .font-mono,
 .editable,
 .matrix-table td,
-.stat-card__value,
 .badge-avg,
 .band-tag {
   font-family: var(--font-mono);
@@ -1698,10 +1697,12 @@ textarea:focus-visible {
 }
 
 .stat-card__value {
-  font-size: 16px;
-  font-weight: 400;
-  letter-spacing: 0;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
   line-height: 1.35;
+  font-variant-numeric: tabular-nums;
 }
 
 .stat-card__sub {
@@ -4079,10 +4080,11 @@ th.group-header-nonisda,
 }
 
 .pbi-kpi-value {
-  font-size: 16px;
-  font-weight: 400;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
-  font-family: var(--font-mono);
   color: var(--text-primary);
   line-height: 1.25;
   margin: 2px 0 2px;

@@ -85,7 +85,7 @@ body.rfq-app #parserTab .empty-state { margin: 0; width: 100%; min-height: 300px
 #parserTab .stats-row { gap: 10px; margin-bottom: 16px; }
 #parserTab .stat-card { padding: 14px; border-top: 1px solid var(--border-subtle); }
 #parserTab .stat-card__label { text-transform: none; letter-spacing: 0; font-size: 12px; font-weight: 500; }
-#parserTab .stat-card__value { font-size: 16px; }
+#parserTab .stat-card__value { font-size: 18px; font-weight: 500; font-family: var(--font-display); }
 #statTurnaround { color: var(--text-primary); }
 .counterparty-drawer-toggle { min-height: 36px; gap: 8px; white-space: nowrap; }
 body.rfq-app #parserTab .counterparty-drawer { position: sticky; top: 0; align-self: start; padding: 0; margin: 0; min-width: 0; max-height: calc(100dvh - 160px); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-card); overflow: hidden; }
