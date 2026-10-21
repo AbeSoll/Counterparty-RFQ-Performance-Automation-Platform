@@ -677,6 +677,7 @@ class OneDriveSnapshotPublisher:
                 "policy": "single-writer-local-db",
             }
             _atomic_json(manifest, self.shared_dir / "latest.json")
+            _prune_old_snapshots(self.shared_dir)
             return {"status": "published", "manifest": manifest, "path": str(destination)}
         finally:
             _unlink_sqlite_family(local_snapshot)
@@ -705,6 +706,28 @@ class OneDriveSnapshotPublisher:
             self._thread.join(timeout=5)
         if publish_final:
             self.publish_if_changed(force=True)
+
+
+def _prune_old_snapshots(shared_dir: Path, keep_count: int = 3) -> None:
+    manifest = _load_manifest(shared_dir)
+    active = manifest.get("snapshot", "").replace("snapshots/", "") if manifest else ""
+    snapshots_dir = shared_dir / "snapshots"
+    if not snapshots_dir.is_dir():
+        return
+    files = sorted(snapshots_dir.glob("*.db"), key=lambda p: p.stat().st_mtime, reverse=True)
+    kept = set()
+    if active:
+        kept.add(active)
+    for f in files:
+        if len(kept) >= keep_count:
+            break
+        kept.add(f.name)
+    for f in files:
+        if f.name not in kept:
+            try:
+                f.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def _status(local_db: Path, shared_dir: Path) -> dict[str, Any]:
