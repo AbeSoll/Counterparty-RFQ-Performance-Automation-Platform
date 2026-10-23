@@ -2250,8 +2250,9 @@ ${metricCardHtml}
       } catch(error) {
         if(isCurrent()) {
           lastData = null;
-          el('tdStatus').textContent=`Error: ${error.message}`;
-          el('tdResults').innerHTML = `<p class="deployment-warning" role="alert">${esc(error.message)}</p>`;
+          const notice = globalThis.RFQUI?.errorMessage(error) || error.message;
+          el('tdStatus').textContent = notice;
+          el('tdResults').innerHTML = `<p class="deployment-warning" role="alert">${esc(notice)}</p>`;
         }
       }
     },

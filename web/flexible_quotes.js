@@ -349,7 +349,7 @@ window.RFQFlexibleQuotes = (() => {
           </div>
         </div>
         <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0" aria-label="Exact-strike quote review table"><table><thead><tr>
-          <th style="min-width:140px; text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">Delivery Period · Strikes <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th><th>${context?.session?.requested_structures?.some(s => s.product === 'BRENT_APO_PUT') ? 'Premium' : 'Net'}</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Quote time (MYT)</th><th>Source</th></tr></thead><tbody></tbody></table></div>
+          <th style="text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">Delivery Period · Strikes <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th><th>${context?.session?.requested_structures?.some(s => s.product === 'BRENT_APO_PUT') ? 'Premium' : 'Net'}</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Quote time (MYT)</th><th>Source</th></tr></thead><tbody></tbody></table></div>
       </div>
       <details class="flex-review-source"><summary>${data.entry_mode === 'manual' ? 'Manual source note (optional)' : `Original message & unmapped text (${data.unmapped_lines.length})`}</summary>
       ${data.entry_mode === 'manual' ? '<textarea class="input-field" data-source-note maxlength="2000" aria-label="Manual quote source note" placeholder="Optional: chat reference or trade recap; keep indicative and execution prices separate"></textarea>' : ''}
@@ -570,7 +570,7 @@ window.RFQFlexibleQuotes = (() => {
             <span data-filter-count class="text-muted font-mono" style="font-size:11.5px;"></span>
           </div>
         </div>
-        <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0"><table><thead><tr><th style="min-width:140px; text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">Period · Strikes <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th><th>${session?.requested_structures?.some(s => s.product === 'BRENT_APO_PUT') ? 'Premium' : 'Net'}</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Message Time</th><th>Status</th></tr></thead><tbody>${sortedQuotes.map((q, idx) => {
+        <div class="matrix-table-wrap parser-table-scroll flex-review-table" tabindex="0"><table><thead><tr><th style="text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">Period · Strikes <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th><th>${session?.requested_structures?.some(s => s.product === 'BRENT_APO_PUT') ? 'Premium' : 'Net'}</th><th>Buy Leg</th><th>Sell Leg</th><th>Swap Ref</th><th>Message Time</th><th>Status</th></tr></thead><tbody>${sortedQuotes.map((q, idx) => {
           const s = structures.get(q.structure_id);
           const calculated = q.net_basis === 'derived_from_legs';
           const net = q.effective_net ?? q.net_premium;

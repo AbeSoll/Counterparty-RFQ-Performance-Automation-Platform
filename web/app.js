@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.23.3';
+const FRONTEND_VERSION = '2026.10.23.4';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -2180,7 +2180,7 @@ function renderFlexMatrix() {
     <table class="flex-matrix-table">
       <thead>
         <tr>
-          <th style="min-width:140px;">Delivery Period</th>
+          <th>Delivery Period</th>
           ${pairs.map(pair => {
             const width = (parseFloat(pair.buy_put_strike) - parseFloat(pair.sell_put_strike)).toFixed(2);
             return `<th style="text-align:center;"><span class="font-mono">${escHtml(RFQStructureSorting.strikeLabel(pair))}</span><div style="font-size:10px; color:var(--text-muted);">${pair.product === 'BRENT_APO_PUT' ? 'Outright bought put' : '$' + width + 'w'}</div></th>`;
@@ -3341,13 +3341,13 @@ function renderBbgTable() {
     tr.innerHTML = `
       <td style="font-weight:500; color:var(--text-primary); text-align:center;">${escHtml(t)}</td>
       <td style="text-align:center;"><span class="band-tag ${bandClass}">${escHtml(b)}</span></td>
-      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; text-align:center;" type="text" inputmode="decimal" data-field="atm_strike" value="${value('atm_strike')}" placeholder="e.g. 74.715"></td>
-      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:85px; text-align:center;" type="text" inputmode="decimal" data-field="upper_avg_vol" value="${value('upper_avg_vol')}" placeholder="e.g. 32.5%"></td>
-      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; text-align:center;" type="text" inputmode="decimal" data-field="lower_strike" value="${value('lower_strike')}" placeholder="e.g. 69.715"></td>
-      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:85px; text-align:center;" type="text" inputmode="decimal" data-field="lower_avg_vol" value="${value('lower_avg_vol')}" placeholder="e.g. 33.1%"></td>
-      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; font-weight:500; color:var(--accent); text-align:center;" type="text" inputmode="decimal" data-field="premium" value="${value('premium')}" placeholder="e.g. 2.54"></td>
-      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:95px; text-align:center;" type="text" inputmode="decimal" data-field="swap_ref" value="${value('swap_ref')}" placeholder="e.g. 74.715"></td>
-      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:105px; text-align:center;" type="text" data-field="timestamp" value="${escHtml(clockVal)}" title="Valuation time (MYT). Enter HH:MM:SS." placeholder="HH:MM:SS"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:100%; text-align:center;" type="text" inputmode="decimal" data-field="atm_strike" value="${value('atm_strike')}" placeholder="e.g. 74.715"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:100%; text-align:center;" type="text" inputmode="decimal" data-field="upper_avg_vol" value="${value('upper_avg_vol')}" placeholder="e.g. 32.5%"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:100%; text-align:center;" type="text" inputmode="decimal" data-field="lower_strike" value="${value('lower_strike')}" placeholder="e.g. 69.715"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:100%; text-align:center;" type="text" inputmode="decimal" data-field="lower_avg_vol" value="${value('lower_avg_vol')}" placeholder="e.g. 33.1%"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:100%; font-weight:500; color:var(--accent); text-align:center;" type="text" inputmode="decimal" data-field="premium" value="${value('premium')}" placeholder="e.g. 2.54"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:100%; text-align:center;" type="text" inputmode="decimal" data-field="swap_ref" value="${value('swap_ref')}" placeholder="e.g. 74.715"></td>
+      <td style="text-align:center;"><input class="input-field bbg-cell font-mono" style="width:100%; text-align:center;" type="text" data-field="timestamp" value="${escHtml(clockVal)}" title="Valuation time (MYT). Enter HH:MM:SS." placeholder="HH:MM:SS"></td>
       <td style="text-align:center;"><span class="badge bbg-status-badge status-indicator ${Boolean(draft.baseline[key]?.premium && saved.source !== 'MANUAL_EDIT') ? 'bbg-status-badge--saved' : ''}">${escHtml(bbgRowStatus(saved, Boolean(draft.baseline[key]?.premium && saved.source !== 'MANUAL_EDIT')))}</span></td>
     `;
     tr.querySelectorAll('input').forEach(input => {
@@ -3676,7 +3676,7 @@ function initLocalBloombergCapture() {
       paintLocalCapture(run);
       pollLocalCapture();
     } catch (error) {
-      $('#bbgLocalCaptureStatus').textContent = error.message;
+      $('#bbgLocalCaptureStatus').textContent = globalThis.RFQUI.errorMessage(error);
     } finally {
       localBbgStarting = false;
       if (!localBbgPolling) setBbgMethodBusy('capture', false);
@@ -3694,7 +3694,7 @@ function initLocalBloombergCapture() {
         setBbgMethodBusy('capture', false);
       } else if (!localBbgPolling && !localBbgPollInFlight) pollLocalCapture();
     }
-    catch (error) { $('#bbgLocalCaptureStatus').textContent = error.message + ' Press Esc on the Bloomberg desktop to stop.'; }
+    catch (error) { $('#bbgLocalCaptureStatus').textContent = globalThis.RFQUI.errorMessage(error) + ' Press Esc on the Bloomberg desktop to stop.'; }
   });
   $('#reviewBbgCaptureBtn')?.addEventListener('click', reviewLocalCapture);
 }
@@ -3742,7 +3742,7 @@ async function pollLocalCapture() {
     if (run.state === 'completed') await reviewLocalCapture();
     setBbgMethodBusy('capture', false);
   } catch (error) {
-    $('#bbgLocalCaptureStatus').textContent = error.message + (active ? ' Retrying status. Stop capture or press Esc if needed.' : ' No values saved.');
+    $('#bbgLocalCaptureStatus').textContent = globalThis.RFQUI.errorMessage(error) + (active ? ' Retrying status. Stop capture or press Esc if needed.' : ' No values saved.');
     $('#stopBbgCaptureBtn').disabled = !active;
   } finally {
     localBbgPollInFlight = false;
@@ -3767,7 +3767,7 @@ async function reviewLocalCapture() {
     bbgPreview = { ...data, context, tableVersion };
     renderBbgPreview();
     $('#bbgLocalCaptureStatus').textContent = 'Values loaded into review. Check every row, apply to draft, then Save Benchmark.';
-  } catch (error) { $('#bbgLocalCaptureStatus').textContent = error.message; }
+  } catch (error) { $('#bbgLocalCaptureStatus').textContent = globalThis.RFQUI.errorMessage(error); }
   finally { button.disabled = false; }
 }
 
@@ -4991,6 +4991,15 @@ async function saveInsightScoresNow() {
   }
 }
 
+function comparisonColumns(table, count, withWeight, compactName) {
+  if (!table) return;
+  table.querySelector('colgroup')?.remove();
+  const values = '<col class="cp-value-col">'.repeat(Math.max(0, count));
+  const weight = withWeight ? '<col class="weight-col">' : '';
+  const name = compactName ? 'metric-name-col metric-name-col--compact' : 'metric-name-col';
+  table.insertAdjacentHTML('afterbegin', `<colgroup><col class="${name}">${weight}${values}</colgroup>`);
+}
+
 function renderDailyScoringTable(data, summaries, isGroupedMode = false, firstNonIsdaIndex = -1) {
   if (!dailyScoringHead || !dailyScoringBody) return;
   if (!dailyScoringContainer) return;
@@ -5029,6 +5038,7 @@ function renderDailyScoringTable(data, summaries, isGroupedMode = false, firstNo
   });
   headHtml += '</tr>';
   dailyScoringHead.innerHTML = headHtml;
+  comparisonColumns(dailyScoringHead.closest('table'), summaries.length, true);
 
   // 5-Pillar Rows (Matching Image 2 exactly with full names)
   let rBbg = '<tr><td class="metric-title" style="text-align:left;">Comp vs Bloomberg Benchmark</td><td class="pillar-weight weight-column" style="text-align:center;">20%</td>';
@@ -5140,6 +5150,7 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
   if (perfHead && perfBody) {
     if (orderedFilteredSummaries.length === 0) {
       perfHead.innerHTML = '<tr><th class="metric-col-head" style="text-align:left;">PERFORMANCE METRIC</th><th style="text-align:center;">Status</th></tr>';
+      comparisonColumns(perfSummaryTable, 1, false);
       perfBody.innerHTML = '<tr><td class="metric-title" style="text-align:left;">No Data</td><td class="empty-hint" style="text-align:center;">No approved counterparties match the selected filter.</td></tr>';
       perfSummaryTable.classList.remove('perf-summary-table--many-cps');
     } else {
@@ -5178,6 +5189,7 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
       });
       headHtml += '</tr>';
       perfHead.innerHTML = headHtml;
+      comparisonColumns(perfSummaryTable, orderedFilteredSummaries.length, false);
 
       // Metric Rows (Aligned with Cumulative framework naming)
       let rBbg = '<tr><td class="metric-title" style="text-align:left;" title="Average Δ vs BBG (USD/bbl)">Comp vs Bloomberg Benchmark</td>';
@@ -5781,7 +5793,7 @@ function renderMonthlyScoringTable(rankings) {
   }
 
   // Header Row: Columns
-  headHtml += '<tr><th class="metric-col-head" style="min-width:180px; text-align:left;">CUMULATIVE METRIC</th><th class="weight-column" style="text-align:center;">Wt%</th>';
+  headHtml += '<tr><th class="metric-col-head" style="text-align:left;">CUMULATIVE METRIC</th><th class="weight-column" style="text-align:center;">Wt%</th>';
   ordered.forEach((r, i) => {
     const classification = classificationMeta(r.isda_category);
     const isBoundary = isGrouped && i === firstNonIsdaIndex;
@@ -5789,7 +5801,7 @@ function renderMonthlyScoringTable(rankings) {
       ? `<div style="margin-top:3px;"><span class="${classification.className}" style="font-size:9px;">${classification.label}</span></div>`
       : '';
     headHtml += `
-      <th style="text-align:center; min-width:86px;" class="${isBoundary ? 'isda-group-boundary' : ''}">
+      <th style="text-align:center;" class="${isBoundary ? 'isda-group-boundary' : ''}">
         <div class="cp-header-name">${escHtml(r.cp_name)}</div>
         ${badgeHtml}
       </th>
@@ -5797,6 +5809,7 @@ function renderMonthlyScoringTable(rankings) {
   });
   headHtml += '</tr>';
   head.innerHTML = headHtml;
+  comparisonColumns(head.closest('table'), ordered.length, true);
 
   // 5-Pillar Rows (Matching exact requested full names)
   let rBbg = '<tr><td class="metric-title" style="text-align:left;">Comp vs Bloomberg Benchmark</td><td class="pillar-weight weight-column" style="text-align:center;">20%</td>';
@@ -5860,19 +5873,20 @@ function renderMonthlyHorizontalComparison(rankings) {
     if (nonIsdaCount > 0) headHtml += `<th colspan="${nonIsdaCount}" class="group-header-nonisda" style="text-align:center;">NON-ISDA CP</th>`;
     headHtml += '</tr>';
   }
-  headHtml += `<tr><th style="min-width:190px;">Performance Metric</th>${ordered.map((r, i) => {
+  headHtml += `<tr><th class="metric-col-head">Performance Metric</th>${ordered.map((r, i) => {
     const classification = classificationMeta(r.isda_category);
     const isBoundary = isGrouped && i === firstNonIsdaIndex;
     const badgeHtml = !isGrouped
       ? `<div style="margin-top:3px;"><span class="${classification.className}" style="font-size:9px;">${classification.label}</span></div>`
       : '';
     return `
-      <th style="text-align:center; min-width:86px;" class="${isBoundary ? 'isda-group-boundary' : ''}">
+      <th style="text-align:center;" class="${isBoundary ? 'isda-group-boundary' : ''}">
         <div class="cp-header-name">${escHtml(r.cp_name)}</div>
         ${badgeHtml}
       </th>`;
   }).join('')}</tr>`;
   head.innerHTML = headHtml;
+  comparisonColumns(head.closest('table'), ordered.length, false);
 
   const hidden = $('#monthlyHiddenRows');
   if (hidden) {
@@ -6033,7 +6047,7 @@ function renderDimensionMatrixTable(data) {
   }
   headHtml += `
     <tr>
-      <th style="min-width:140px;">${rowLabel}</th>
+      <th class="metric-col-head">${rowLabel}</th>
       ${ordered.map((r, i) => {
     const classification = classificationMeta(r.isda_category);
     const isBoundary = isGrouped && i === firstNonIsdaIndex;
@@ -6041,7 +6055,7 @@ function renderDimensionMatrixTable(data) {
       ? `<div style="margin-top:3px;"><span class="${classification.className}" style="font-size:9px;">${classification.label}</span></div>`
       : '';
     return `
-          <th style="text-align:center; min-width:86px;" class="${isBoundary ? 'isda-group-boundary' : ''}">
+          <th style="text-align:center;" class="${isBoundary ? 'isda-group-boundary' : ''}">
             <div class="cp-header-name">${escHtml(r.cp_name)}</div>
             ${badgeHtml}
           </th>`;
@@ -6049,6 +6063,7 @@ function renderDimensionMatrixTable(data) {
     </tr>
   `;
   head.innerHTML = headHtml;
+  comparisonColumns(head.closest('table'), ordered.length, false, true);
 
   if (sessions.length === 0) {
     body.innerHTML = `<tr><td colspan="${ordered.length + 1}" style="text-align:center; padding:24px; color:var(--text-muted);">No session records available for this analysis scope.</td></tr>`;
@@ -6119,7 +6134,7 @@ function renderDimensionMatrixTable(data) {
   });
 
   // W.Avg Row
-  const wAvgLabel = (dim === 'wins' || dim === 'rfqs') ? 'TOTAL' : 'WEIGHTED AVG (W.AVG)';
+  const wAvgLabel = (dim === 'wins' || dim === 'rfqs') ? 'TOTAL' : 'W.AVG';
   rowsHtml += `
     <tr class="matrix-row-wavg">
       <td style="font-weight:500; color:var(--accent); font-size:12px;">${wAvgLabel}</td>
@@ -6518,6 +6533,7 @@ function renderAnalyticsChartsOnly() {
 }
 
 function showToast(message, type = 'success') {
+  if (type === 'error') message = globalThis.RFQUI?.errorMessage(message) || message;
   const container = $('#toastContainer');
   if (!container) return;
   if ([...container.children].some(node => node.dataset.message === message)) return;

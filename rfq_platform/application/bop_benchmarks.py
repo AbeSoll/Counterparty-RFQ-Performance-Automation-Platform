@@ -23,7 +23,7 @@ MAX_SECURITIES = 2400  # bounded transport, not an RFQ schedule/business limit
 
 
 def _leg_mappings(mapping):
-    return mapping['monthly_legs'] if mapping.get('valuation_method') == 'monthly_strip' else [mapping]
+    return mapping['monthly_legs'] if mapping.get('valuation_method') in ('monthly_strip', 'monthly_reference_average') else [mapping]
 
 
 def request_rows(session):
@@ -145,7 +145,7 @@ def _matches(terms, mapping):
                for f in ('buy_put_strike', 'sell_put_strike'))
 
 
-def _monthly_mapping_candidates(terms, mappings):
+def _monthly_mapping_candidates(terms, mappings, *, reference_average=False):
     """Build a period only from a complete, unique set of verified monthly IDs.
 
     Explicit period mappings retain priority. No year rollover, missing-month
@@ -154,7 +154,10 @@ def _monthly_mapping_candidates(terms, mappings):
     if terms.get('product') != PRODUCT or terms.get('quote_unit') != QUOTE_UNIT:
         return []
     standard = 'width' in terms
-    if not standard and (terms.get('quote_basis') != MONTHLY_STRIP
+    if reference_average and (standard or len(terms['delivery_months']) < 2
+                              or terms.get('quote_basis') or terms.get('settlement_convention')):
+        return []
+    if not standard and not reference_average and (terms.get('quote_basis') != MONTHLY_STRIP
                          or terms.get('settlement_convention') != MONTHLY_SETTLEMENT):
         return []
     months, groups = terms['delivery_months'], {}
@@ -162,7 +165,7 @@ def _monthly_mapping_candidates(terms, mappings):
     for mapping in mappings:
         if (mapping.get('valuation_method', 'direct') != 'direct'
                 or len(mapping['delivery_months']) != 1
-                or mapping.get('monthly_settlement_verified') is not True
+                or not reference_average and mapping.get('monthly_settlement_verified') is not True
                 or mapping.get('quote_basis') not in (None, MONTHLY_STRIP)
                 or mapping.get('settlement_convention') not in (None, MONTHLY_SETTLEMENT)
                 or not mapping.get('monthly_quantities_bbl')
@@ -187,16 +190,24 @@ def _monthly_mapping_candidates(terms, mappings):
             continue
         selected = [by_month[month][0] for month in months]
         sizes = [m['monthly_quantities_bbl'][0] for m in selected]
-        if standard and len({decimal_value(q, 'quantity') for q in sizes}) != 1:
+        if (standard or reference_average) and len({decimal_value(q, 'quantity') for q in sizes}) != 1:
             continue  # Standard requests do not carry a variable monthly schedule.
-        candidates.append(dict(product=PRODUCT, quote_unit=QUOTE_UNIT, delivery_months=list(months),
+        candidate = dict(product=PRODUCT, quote_unit=QUOTE_UNIT, delivery_months=list(months),
             monthly_quantities_bbl=sizes, quote_basis=MONTHLY_STRIP, settlement_convention=MONTHLY_SETTLEMENT,
             buy_put_strike=decimal_text(upper), sell_put_strike=decimal_text(lower),
             valuation_method='monthly_strip', monthly_settlement_verified=True,
             standard_atm_verified=standard, derived_from_monthly_mappings=True,
             monthly_legs=[dict(month=month, **{f:m[f] for f in (
                 'buy_bop_id', 'sell_bop_id', 'buy_premium_multiplier', 'sell_premium_multiplier')})
-                for month, m in zip(months, selected)]))
+                for month, m in zip(months, selected)])
+        if reference_average:
+            # A desk comparison average does not assert a period-option payoff
+            # or certify settlement terms. Preserve that distinction in evidence.
+            candidate.update(valuation_method='monthly_reference_average',
+                             quote_basis=None, settlement_convention=None)
+            candidate.pop('monthly_settlement_verified')
+            candidate.pop('standard_atm_verified')
+        candidates.append(candidate)
     return candidates
 
 
@@ -206,7 +217,8 @@ def _unmapped_monthly_issue(terms, mappings):
     if len(months) < 2 or terms.get('product') != PRODUCT:
         return 'No exact mapping'
     problems = []
-    if 'width' not in terms and (terms.get('quote_basis') != MONTHLY_STRIP
+    reference = 'width' not in terms and not terms.get('quote_basis') and not terms.get('settlement_convention')
+    if not reference and 'width' not in terms and (terms.get('quote_basis') != MONTHLY_STRIP
                                  or terms.get('settlement_convention') != MONTHLY_SETTLEMENT):
         problems.append('confirm MONTHLY_STRIP / INDEPENDENT_MONTHLY RFQ terms')
     monthly = []
@@ -226,15 +238,20 @@ def _unmapped_monthly_issue(terms, mappings):
     missing = [month for month in months if month not in covered]
     if missing:
         problems.append('missing monthly mappings: ' + ', '.join(missing))
-    if any(m.get('monthly_settlement_verified') is not True for m in monthly):
+    if not reference and any(m.get('monthly_settlement_verified') is not True for m in monthly):
         problems.append('monthly settlement is not verified in the BOP setup')
     if 'width' in terms and any(m.get('standard_atm_verified') is not True for m in monthly):
         problems.append('common strikes for standard ATM averaging are not verified')
     quantities = terms.get('monthly_quantities_bbl')
-    if 'width' not in terms and not quantities:
+    if not reference and 'width' not in terms and not quantities:
         problems.append('RFQ monthly quantities are required')
     if any(not m.get('monthly_quantities_bbl') for m in monthly):
         problems.append('BOP monthly quantities are required')
+    if reference and len({decimal_value(m['monthly_quantities_bbl'][0], 'quantity')
+                          for m in monthly if m.get('monthly_quantities_bbl')}) > 1:
+        problems.append('monthly quantities must match for an equal-month comparison average')
+    if len(covered) < len(monthly):
+        problems.append('more than one mapping exists for the same month and strikes')
     if quantities and any(m.get('monthly_quantities_bbl') and
             decimal_value(m['monthly_quantities_bbl'][0], 'quantity') !=
             decimal_value(quantities[months.index(m['delivery_months'][0])], 'quantity') for m in monthly):
@@ -254,6 +271,8 @@ def prepare_bop_request(session, config, selected=None):
         matches = [] if errors else [m for m in config['mappings'] if _matches(row['terms'], m)]
         if not errors and not matches:
             matches = _monthly_mapping_candidates(row['terms'], config['mappings'])
+        if not errors and not matches:
+            matches = _monthly_mapping_candidates(row['terms'], config['mappings'], reference_average=True)
         row['mapping'] = deepcopy(matches[0]) if len(matches) == 1 else None
         row['issue'] = '' if len(matches) == 1 else 'No exact mapping' if not matches else 'Multiple mappings; resolve the ambiguity'
         if row['mapping'] and row['mapping'].get('valuation_method') == 'monthly_strip':
@@ -351,8 +370,9 @@ def fetch_bop_benchmarks(session, config, client, selected=None):
             method = mapping.get('valuation_method', 'direct')
             monthly = []
             aggregation = None
-            if method == 'monthly_strip':
-                quantities = (item['terms'].get('monthly_quantities_bbl')
+            if method in ('monthly_strip', 'monthly_reference_average'):
+                quantities = (mapping['monthly_quantities_bbl'] if method == 'monthly_reference_average' else
+                              item['terms'].get('monthly_quantities_bbl')
                               if plan['structure_schema_version'] == 2 else mapping['monthly_quantities_bbl'])
                 for leg, quantity in zip(mapping['monthly_legs'], quantities):
                     try:
@@ -368,6 +388,10 @@ def fetch_bop_benchmarks(session, config, client, selected=None):
                 period = dict(period_id='strip', label='Requested strip', delivery_months=item['terms']['delivery_months'],
                               monthly_quantities_bbl=quantities)
                 values, aggregation = aggregate_monthly_strip(period, monthly)
+                if method == 'monthly_reference_average':
+                    aggregation.update(method='equal_monthly_reference_average',
+                                       formula='sum(monthly_value) / number_of_months',
+                                       purpose='comparison_benchmark; not a directly valued period option')
                 stamp, captured = monthly[0]['valuation_at'], None
             else:
                 values, stamp, captured = _read_legs(session, config, mapping, mapping, source_rows)

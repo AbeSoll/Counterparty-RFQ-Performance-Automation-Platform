@@ -69,7 +69,7 @@
     if (busy) return;
     setBusy(true); byId('importError').hidden = true;
     try { await work(); }
-    catch (error) { byId('importError').textContent = error.message; byId('importError').hidden = false; byId('importStatus').textContent = 'No RFQ records were imported.'; }
+    catch (error) { byId('importError').textContent = globalThis.RFQUI?.errorMessage(error) || error.message; byId('importError').hidden = false; byId('importStatus').textContent = 'Check the batch status before retrying an import.'; }
     finally { setBusy(false); }
   }
   async function renderPreview(preview) {
@@ -485,17 +485,24 @@
       reasonBox.append(reasonInput);
       body.append(reasonBox);
 
-      const confirmBtn = element('button', 'Confirm Atomic Rollback', 'btn btn-danger');
+      const reasonError = element('p', '', 'text-danger');
+      reasonError.id = 'rollbackReasonError';
+      reasonError.setAttribute('role', 'alert');
+      reasonInput.setAttribute('aria-describedby', reasonError.id);
+      reasonBox.append(reasonError);
+      body.append(element('p', 'Undoing this import restores the previous versions of changed RFQs and deactivates RFQs created by this batch. Review the affected RFQs above before confirming.'));
+      const confirmBtn = element('button', 'Undo this import', 'btn btn-danger');
       confirmBtn.type = 'button';
       confirmBtn.addEventListener('click', async () => {
         const reason = reasonInput.value.trim();
         if (!reason || reason.length < 3) {
-          alert('Please enter an operator reason of at least 3 characters.');
+          reasonError.textContent = 'Enter a reason with at least 3 characters.';
+          reasonInput.setAttribute('aria-invalid', 'true');
+          reasonInput.focus();
           return;
         }
-        if (!confirm(`Are you sure you want to roll back batch ${batchId}? This will atomically revert modified RFQs and tombstone created RFQs.`)) {
-          return;
-        }
+        reasonError.textContent = '';
+        reasonInput.removeAttribute('aria-invalid');
         await perform(async () => {
           const idempotencyKey = `rollback-${batchId}-${Date.now()}`;
           const res = await request(`/api/import-batches/${batchId}/rollback`, {

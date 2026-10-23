@@ -91,14 +91,16 @@ window.RFQFlexibleBenchmarks = (() => {
     }
 
     const confirmMsg = `Delete saved Bloomberg benchmark for ${structLabel}?\n\nThis will remove the benchmark reading from the database so this structure can be modified or unchecked in RFQ Configuration.`;
-    const ok = typeof options.confirm === 'function'
-      ? await options.confirm({
+    if (typeof options.confirm !== 'function') {
+      message('The confirmation dialog is unavailable. Reload the page before deleting a benchmark.');
+      return;
+    }
+    const ok = await options.confirm({
           title: 'Delete Benchmark',
           message: confirmMsg,
           actionText: 'Delete Benchmark',
           isDanger: true,
-        })
-      : window.confirm(confirmMsg);
+        });
     if (!ok) return;
 
     busy = true; counts();
@@ -150,6 +152,7 @@ window.RFQFlexibleBenchmarks = (() => {
     return values.net_premium !== null && values.valuation_at !== null;
   });
   const message = (text, target = 'capture') => {
+    if (text) text = globalThis.RFQUI?.errorMessage(text) || text;
     if (root) {
       const el = root.querySelector('[data-status]');
       if (el) el.textContent = text;
@@ -507,15 +510,15 @@ window.RFQFlexibleBenchmarks = (() => {
           <table class="perf-summary-table" style="width:100%;">
             <thead>
               <tr>
-                <th style="min-width:140px; text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">TENOR · STRIKES <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th>
-                <th style="min-width:110px; text-align:center;">BBG PREMIUM ($/BBL)</th>
-                <th style="min-width:110px; text-align:center;">BUY LEG (OPTIONAL)</th>
-                <th style="min-width:110px; text-align:center;">SELL LEG (OPTIONAL)</th>
-                <th style="min-width:110px; text-align:center;">SWAP REF ($/BBL)</th>
-                <th style="min-width:110px; text-align:center;">BUY VOL (%)</th>
-                <th style="min-width:110px; text-align:center;">SELL VOL (%)</th>
-                <th style="min-width:110px; text-align:center;">VALUATION TIME (MYT)</th>
-                <th style="min-width:130px; text-align:center;">STATUS</th>
+                <th style="text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">TENOR · STRIKES <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th>
+                <th style="text-align:center;">BBG PREMIUM ($/BBL)</th>
+                <th style="text-align:center;">BUY LEG (OPTIONAL)</th>
+                <th style="text-align:center;">SELL LEG (OPTIONAL)</th>
+                <th style="text-align:center;">SWAP REF ($/BBL)</th>
+                <th style="text-align:center;">BUY VOL (%)</th>
+                <th style="text-align:center;">SELL VOL (%)</th>
+                <th style="text-align:center;">VALUATION TIME (MYT)</th>
+                <th style="text-align:center;">STATUS</th>
               </tr>
             </thead>
             <tbody>

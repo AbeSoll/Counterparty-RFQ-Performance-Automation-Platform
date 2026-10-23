@@ -94,6 +94,7 @@
   const blocked = () => saving || confirming || loading;
 
   function showMessage(text, type = 'info') {
+    if (type === 'error') text = globalThis.RFQUI?.errorMessage(text) || text;
     clearTimeout(messageTimeout);
     message.hidden = !text;
     message.className = 'cp-alert cp-alert--' + type;

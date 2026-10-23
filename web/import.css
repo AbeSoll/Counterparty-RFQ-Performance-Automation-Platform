@@ -14,9 +14,9 @@
 .import-note { color: var(--text-secondary, #c2c5cb); font-size: 13px; }
 #importError { color: #ffb3b3; border-left: 3px solid #ffb3b3; padding: 8px 12px; }
 .import-table-wrap { overflow-x: auto; margin: 14px 0; }
-.import-page table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.import-page th, .import-page td { text-align: left; padding: 10px; border-bottom: 1px solid var(--border-color, #454952); vertical-align: top; }
-.import-page th { white-space: nowrap; }
+.import-page table { width: 100%; min-width: 0; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.import-page th, .import-page td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--border-color, #454952); vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+.import-page th { line-height: 1.25; }
 .import-page details { border-top: 1px solid var(--border-color, #454952); padding: 16px 0; }
 .import-page summary { cursor: pointer; font-weight:500; line-height: 1.5; }
 .import-page code { overflow-wrap: anywhere; white-space: normal; }

@@ -54,7 +54,7 @@ class MonthlyBenchmarkPathTests(unittest.TestCase):
         plan = prepare_bop_request(session, config)
         self.assertFalse(plan['ready'])
         self.assertIn('missing monthly mappings: 2027-07, 2027-08', plan['rows'][0]['issue'])
-        self.assertIn('MONTHLY_STRIP / INDEPENDENT_MONTHLY', plan['rows'][0]['issue'])
+        self.assertNotIn('MONTHLY_STRIP / INDEPENDENT_MONTHLY', plan['rows'][0]['issue'])
         self.assertEqual(client.calls, [])
 
     def test_standard_monthly_issue_identifies_atm_verification(self):
@@ -124,12 +124,89 @@ class MonthlyBenchmarkPathTests(unittest.TestCase):
                 self.assertEqual(client.calls,[])
 
     def test_flexible_does_not_infer_monthly_settlement_or_substitute_a_whole_period(self):
-        for basis, settlement in ((None,None),('WHOLE_PERIOD_APO','SINGLE_PERIOD')):
+        for basis, settlement in (('WHOLE_PERIOD_APO','SINGLE_PERIOD'),):
             session, config, client = monthly_catalogue("Q1'27")
             session['requested_structures'][0].update(quote_basis=basis, settlement_convention=settlement)
             self.assertFalse(prepare_bop_request(session,config)['ready'])
             with self.assertRaises(BenchmarkRequestError): fetch_bop_benchmarks(session,config,client)
             self.assertEqual(client.calls,[])
+
+    def test_reference_average_uses_all_months_without_claiming_settlement_verification(self):
+        from test_bop_benchmarks import BopMappingTests
+        for label in ('Q1','Q2','Q3','Q4','1H','2H','Cal'):
+            with self.subTest(label=label):
+                session, config, client = monthly_catalogue(f"{label}'27")
+                session['requested_structures'][0].update(quote_basis=None, settlement_convention=None)
+                session['delivery_periods'][0].pop('monthly_quantities_bbl')
+                for mapping in config['mappings']:
+                    for field in ('monthly_settlement_verified', 'standard_atm_verified', 'quote_basis', 'settlement_convention'):
+                        mapping.pop(field, None)
+                before = deepcopy((session, config))
+                plan = prepare_bop_request(session, config)
+                self.assertTrue(plan['ready'], plan)
+                result = fetch_bop_benchmarks(session, config, client)
+                self.assertTrue(result['complete'], result)
+                row = result['benchmarks']['s1']
+                self.assertEqual(row['net_premium'], '1.12')
+                self.assertEqual(row['provenance']['valuation_method'], 'monthly_reference_average')
+                self.assertNotIn('monthly_settlement_verified', row['provenance']['mapping'])
+                self.assertEqual(row['provenance']['aggregation']['method'], 'equal_monthly_reference_average')
+                self.assertEqual(len(client.calls), 1)
+                self.assertEqual(len(client.calls[0][0]), len(config['mappings']) * 2)
+                self.assertEqual((session, config), before)
+                saved = BopMappingTests.save_flexible(session, result)[0]
+                self.assertEqual(saved['net_premium'], '1.12')
+                self.assertEqual(saved['provenance']['original_capture']['provenance']['valuation_method'], 'monthly_reference_average')
+
+    def test_reference_average_rejects_missing_duplicate_quantity_and_time_mismatch(self):
+        for problem in ('missing', 'duplicate', 'quantity', 'time'):
+            session, config, client = monthly_catalogue("Q1'27")
+            session['requested_structures'][0].update(quote_basis=None, settlement_convention=None)
+            if problem == 'missing': config['mappings'].pop()
+            if problem == 'duplicate': config['mappings'].append(deepcopy(config['mappings'][0]))
+            if problem == 'quantity': config['mappings'][0]['monthly_quantities_bbl'] = ['1']
+            if problem == 'time':
+                next(iter(client.response['securities'].values()))['fields']['TEST_TIME'] = '2026-10-04T16:35:00+08:00'
+                self.assertFalse(fetch_bop_benchmarks(session, config, client)['complete'])
+            else:
+                self.assertFalse(prepare_bop_request(session, config)['ready'])
+
+    def test_four_pairs_cover_48_months_and_28_period_averages_in_one_fetch(self):
+        from rfq_platform.domain.structures import preset_months
+        session, config, client = monthly_catalogue()
+        original = deepcopy(config['mappings'])
+        source = deepcopy(client.response['securities'])
+        session['delivery_periods'], session['requested_structures'] = [], []
+        config['mappings'], client.response['securities'] = [], {}
+        labels = [f"{month}'27" for month in ('Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Q1','Q2','Q3','Q4','1H','2H','Cal')]
+        for label in labels:
+            session['delivery_periods'].append(dict(period_id=label.replace("'", ''),label=label,delivery_months=list(preset_months(label))))
+        for pair in range(4):
+            upper, lower = str(80 + pair), str(70 + pair)
+            for mapping in original:
+                item = deepcopy(mapping)
+                item.update(buy_put_strike=upper, sell_put_strike=lower, quote_basis=None, settlement_convention=None)
+                item.pop('monthly_settlement_verified')
+                for side, strike in (('buy',upper),('sell',lower)):
+                    old = item[side+'_bop_id']
+                    item[side+'_bop_id'] = old + str(pair)
+                    row = deepcopy(source[old+' Comdty'])
+                    row['fields']['TEST_STRIKE'] = strike
+                    client.response['securities'][item[side+'_bop_id']+' Comdty'] = row
+                config['mappings'].append(item)
+            for label in labels:
+                key = label.replace("'", '')
+                session['requested_structures'].append(dict(structure_id=key+str(pair),period_id=key,
+                    buy_put_strike=upper,sell_put_strike=lower))
+        plan = prepare_bop_request(session, config)
+        self.assertTrue(plan['ready'], plan)
+        self.assertEqual(len(plan['rows']), 76)
+        self.assertEqual(sum(r['mapping'].get('valuation_method') == 'monthly_reference_average' for r in plan['rows']), 28)
+        result = fetch_bop_benchmarks(session, config, client)
+        self.assertTrue(result['complete'], result)
+        self.assertEqual(result['count'], 76)
+        self.assertEqual(len(client.calls), 1)
+        self.assertEqual(len(client.calls[0][0]), 96)
 
     def test_outright_put_never_becomes_a_monthly_put_spread(self):
         session,config,client=monthly_catalogue("Q1'27")

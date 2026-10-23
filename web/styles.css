@@ -2049,7 +2049,9 @@ tbody tr.stagger-enter {
 
 /* ---- Metric Table & Matrix Specific Highlights ---- */
 .metric-col-head {
-  min-width: 240px;
+  width: auto;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .metric-title {
@@ -2208,8 +2210,8 @@ tbody tr.stagger-enter {
 
 .perf-summary-table--many-cps td,
 .perf-summary-table--many-cps th {
-  padding: 8px 10px;
-  font-size: 11.5px;
+  padding: 6px 2px;
+  font-size: 12px;
 }
 
 /* ================================================================
@@ -2868,23 +2870,24 @@ tbody tr.stagger-enter {
 
 .insight-score-table {
   table-layout: fixed;
-  min-width: 1350px;
+  width: 100%;
+  min-width: 0;
 }
 
 .insight-score-table th.insight-metric-col,
 .insight-score-table td.insight-metric-col {
-  width: 250px;
-  min-width: 220px;
-  max-width: 260px;
+  width: 168px;
+  min-width: 0;
+  max-width: none;
   text-align: left !important;
-  padding: 8px 12px;
+  padding: 8px 10px;
   background: var(--bg-card);
 }
 
 .insight-score-table th.insight-cp-col,
 .insight-score-table td.insight-cp-col {
-  width: calc((100% - 250px) / 15);
-  min-width: 65px;
+  width: auto;
+  min-width: 0;
   text-align: center !important;
   padding: 5px 2px;
 }
@@ -2934,8 +2937,10 @@ th.group-header-nonisda,
 
 .insight-input {
   display: block;
-  width: 50px;
-  max-width: 90%;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   height: 32px;
   margin: 0 auto;
   padding: 3px 4px;
@@ -3158,15 +3163,17 @@ th.group-header-nonisda,
 }
 
 .weight-column {
-  width: 58px;
-  min-width: 58px;
+  width: 44px;
+  min-width: 0;
   text-align: left !important;
   color: var(--text-muted);
   font-size: 11px;
 }
 
 .weighted-scoring-table {
-  min-width: 1350px;
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
 }
 
 .weighted-scoring-table th:first-child,
@@ -3270,7 +3277,9 @@ th.group-header-nonisda,
 }
 
 .insight-ratings-table {
-  min-width: 980px;
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
 }
 
 .insight-ratings-table td {
@@ -3341,8 +3350,9 @@ th.group-header-nonisda,
 }
 
 .insight-rationale-input {
-  width: min(360px, 28vw);
-  min-width: 220px;
+  width: 100%;
+  min-width: 0;
+  max-width: 360px;
   padding: 6px 9px;
 }
 
@@ -4197,12 +4207,13 @@ th.group-header-nonisda,
   font-size: 11px;
   font-weight:500;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0;
   color: var(--text-muted);
   border-bottom: 1.5px solid var(--border-strong);
-  padding: 6px 10px;
+  padding: 6px 8px;
   text-align: right;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.25;
 }
 
 .pbi-table thead th:first-child,
@@ -4352,40 +4363,36 @@ th.group-header-nonisda,
 /* 5. RFQ Comparison 2-Column Cockpit Layout (Image 2) */
 .pbi-cockpit-layout {
   display: grid;
-  grid-template-columns: 1.02fr 1fr;
+  grid-template-columns: 1fr 1fr;
   gap: 12px;
   align-items: stretch;
   margin-bottom: 12px;
 }
 
+.pbi-cockpit-table {
+  grid-column: 1 / -1;
+}
+
 .pbi-cockpit-charts {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: stretch;
+  min-width: 0;
 }
 
 .pbi-cockpit-charts .pbi-visual-card {
   margin-bottom: 0;
   display: flex;
   flex-direction: column;
-}
-
-.pbi-cockpit-charts .pbi-visual-card:first-child {
-  flex: none;
-}
-
-.pbi-cockpit-charts .pbi-visual-card:first-child .pbi-chart-container {
-  height: 420px;
-  min-height: 420px;
-}
-
-.pbi-cockpit-charts .pbi-visual-card:last-child {
-  flex: 1;
+  min-width: 0;
+  height: 100%;
 }
 
 .pbi-cockpit-charts .pbi-chart-container {
-  height: 220px;
-  min-height: 220px;
+  height: 300px;
+  min-height: 300px;
 }
 
 .pbi-cockpit-table {
@@ -4402,15 +4409,24 @@ th.group-header-nonisda,
   position: relative;
 }
 
+.pbi-cockpit-table .pbi-table {
+  table-layout: fixed;
+  width: 100%;
+  min-width: 0;
+}
+
 .pbi-cockpit-table .pbi-table thead th,
 .pbi-cockpit-table .pbi-table tbody th,
 .pbi-cockpit-table .pbi-table tbody td {
   padding: 4.5px 6px;
-  font-size: 11px;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 1200px) {
-  .pbi-cockpit-layout {
+  .pbi-cockpit-layout,
+  .pbi-cockpit-charts {
     grid-template-columns: 1fr;
   }
   .pbi-cockpit-table .pbi-table-wrap {
@@ -5164,32 +5180,40 @@ table.td-table-dimmed tbody tr:not(.td-row-highlight) { opacity: 0.38; }
 
 .pbi-pairwise-table {
   width: 100%;
+  min-width: 0;
+  table-layout: fixed;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 10px;
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
 
 .pbi-pairwise-table thead th {
   background: var(--bg-card, #0f172a);
   z-index: 4;
-  padding: 5px 6px;
+  padding: 5px 2px;
   border-bottom: 2px solid var(--border-medium, #334155);
   border-right: 1px solid var(--border-subtle, #1e293b);
-  font-size: 12px;
+  font-size: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
 }
 
 .pbi-pairwise-table th.pbi-th-sticky {
   position: sticky;
   left: 0;
+  width: 84px;
   background: var(--bg-card, #0f172a);
   z-index: 3;
   text-align: left;
   font-weight:500;
   border-right: 2px solid var(--border-medium, #334155);
   border-bottom: 1px solid var(--border-subtle, #1e293b);
-  padding: 4px 8px;
-  white-space: nowrap;
+  padding: 4px 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
 }
 
 .pbi-pairwise-table thead th.pbi-th-sticky {
@@ -5199,7 +5223,7 @@ table.td-table-dimmed tbody tr:not(.td-row-highlight) { opacity: 0.38; }
 }
 
 .pbi-pairwise-table td {
-  padding: 3px 6px;
+  padding: 3px 2px;
   text-align: center;
   border-right: 1px solid var(--border-subtle, #1e293b);
   border-bottom: 1px solid var(--border-subtle, #1e293b);
@@ -6808,9 +6832,22 @@ button[disabled][title*="Viewer Mode"] {
 }
 
 .pbi-evidence-wrap {
-  overflow-x: hidden;
+  overflow-x: auto;
   max-height: none;
   overflow-y: visible;
+}
+
+.pbi-evidence-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.pbi-table.pbi-evidence-table th,
+.pbi-table.pbi-evidence-table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.3;
 }
 
 .pbi-evidence-heading h3 { margin: 0; }
@@ -6957,7 +6994,7 @@ button[disabled][title*="Viewer Mode"] {
 }
 
 @media (max-width: 760px) {
-  .pbi-distribution-layout canvas { min-width: 640px; }
+  .pbi-distribution-layout canvas { min-width: 0; width: 100%; }
   .pbi-kpi-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
@@ -8016,7 +8053,10 @@ dialog.cp-dialog::backdrop {
 
 .flex-matrix-table {
   width: 100%;
-  border-collapse: collapse;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 12px;
   text-align: left;
 }
@@ -8238,8 +8278,8 @@ dialog.cp-dialog::backdrop {
 .flex-review-heading h3 { margin: 0; font-size: 15px; }
 .flex-review-heading p, .flex-review-footnote { color: var(--text-muted); font-size: 12px; margin: 6px 0; }
 .flex-review-table { overflow: auto; max-height: 58vh; border-radius: 0 0 8px 8px; }
-.flex-review-table table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 12.5px; }
-.flex-review-table th { position: sticky; top: 0; background: var(--bg-secondary); z-index: 10; text-transform: uppercase; font-size: 11px; font-weight:500; letter-spacing: 0.04em; color: var(--text-muted); box-shadow: 0 1px 0 var(--border-subtle); }
+.flex-review-table table { width: 100%; min-width: 0; border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; font-size: 12.5px; }
+.flex-review-table th { position: sticky; top: 0; background: var(--bg-secondary); z-index: 10; text-transform: uppercase; font-size: 11px; font-weight:500; letter-spacing: 0; color: var(--text-muted); box-shadow: 0 1px 0 var(--border-subtle); white-space: normal; line-height: 1.25; overflow-wrap: anywhere; }
 .flex-review-table th[data-sort-header] { cursor: pointer; user-select: none; transition: color var(--duration-fast, 150ms) ease; }
 .flex-review-table th[data-sort-header]:hover { color: var(--accent, #00a3e0); }
 .flex-quote-filter-bar { background: var(--bg-card); }
@@ -8357,16 +8397,20 @@ dialog.cp-dialog::backdrop {
 .flex-benchmark-review .bbg-pathway-section { padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-radius: 8px; }
 .flex-benchmark-review .card-header, .flex-benchmark-review .card-actions { flex-wrap: wrap; gap: 12px; }
 .exact-price-scroll { max-height: 560px; overflow: auto; }
-#matrixTable.exact-price-matrix { width: max-content; min-width: 100%; table-layout: auto; }
-#matrixTable.exact-price-matrix th, #matrixTable.exact-price-matrix td { min-width: 110px; text-align: right; vertical-align: top; padding: 12px; font-variant-numeric: tabular-nums; }
-#matrixTable.exact-price-matrix th:first-child { position: sticky; left: 0; z-index: 1; text-align: left; background: var(--bg-card); }
+#matrixTable.exact-price-matrix { width: 100%; min-width: 0; table-layout: fixed; }
+#matrixTable.exact-price-matrix th, #matrixTable.exact-price-matrix td { min-width: 0; text-align: right; vertical-align: top; padding: 8px 3px; font-variant-numeric: tabular-nums; }
+#matrixTable.exact-price-matrix th:first-child,
+#matrixTable.exact-price-matrix td:first-child { position: sticky; left: 0; z-index: 2; text-align: left; background: var(--bg-card); }
 #matrixTable.exact-price-matrix thead { position: sticky; top: 0; z-index: 3; background: var(--bg-card); }
-#matrixTable.exact-price-matrix thead th { vertical-align: bottom; }
-#matrixTable.exact-price-matrix--legs td { min-width: 190px; }
+#matrixTable.exact-price-matrix thead th { vertical-align: bottom; white-space: normal; line-height: 1.2; }
+#matrixTable.exact-price-matrix--legs td { min-width: 0; white-space: normal; }
+#matrixTable .matrix-leg-math { flex-direction: column; gap: 1px; align-items: center; }
+#matrixTable .leg-pill { padding: 0 2px; border: none; background: transparent; font-size: 10px; line-height: 1.25; }
+#matrixTable .matrix-vol-alloc, #matrixTable .quote-legs, #matrixTable .quote-basis { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
 .quote-net { font-size: 13px; font-variant-numeric: tabular-nums; }
 .quote-net--warning { color: var(--warning, #b45309); }
 .quote-basis.quote-net--warning { color: var(--amber); }
-.analytics-legs { min-width: 150px; margin-top: 5px; font-weight: 400; }
+.analytics-legs { min-width: 0; max-width: 100%; margin-top: 5px; font-weight: 400; }
 .analytics-legs summary { cursor: pointer; color: var(--accent); font-size: 11px; }
 .analytics-legs summary:focus-visible { outline: 2px solid var(--accent); }
 .quote-basis { display: block; font-size: 11px; font-weight: 400; color: var(--text-muted); margin-top: 4px; }
@@ -8413,10 +8457,10 @@ dialog.cp-dialog::backdrop {
 .flex-benchmark-review .flex-review-toolbar { justify-content: flex-start; gap: 12px; }
 .flex-benchmark-review [data-restore] { margin-left: auto; }
 .flex-benchmark-review [data-status] { margin: 12px 0; font-size: 13px; color: var(--text-secondary); }
-.flex-benchmark-review .flex-review-table table { min-width: 1000px; }
-.flex-benchmark-review .flex-review-table td { padding: 14px 10px; }
-.flex-benchmark-review .flex-review-table input[data-field] { width: 100%; min-width: 85px; max-width: 150px; }
-.flex-benchmark-review .flex-review-table input[data-field="valuation_at"] { min-width: 195px; max-width: 240px; }
+.flex-benchmark-review .flex-review-table table { min-width: 0; width: 100%; table-layout: fixed; }
+.flex-benchmark-review .flex-review-table td { padding: 8px 4px; }
+.flex-benchmark-review .flex-review-table input[data-field],
+.bbg-input-table .bbg-cell { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px 2px; }
 .flex-benchmark-review .flex-review-confirm { margin: 16px 0; }
 .benchmark-schedule { margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
 .benchmark-schedule summary { cursor: pointer; }
@@ -8662,4 +8706,142 @@ dialog.cp-dialog::backdrop {
   white-space: pre-wrap;
   word-break: break-all;
   margin-top: 8px;
+}
+
+/* Panel matrices use the page width. Metric names wrap. Prices stay on one line.
+   The label column stays put if the viewport is still narrower than the row. */
+.perf-summary-table,
+#matrixTable,
+.bbg-input-table,
+.flex-comp-matrix,
+.flex-leaderboard-table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.perf-summary-table thead th,
+#matrixTable thead th,
+.bbg-input-table thead th,
+.flex-comp-matrix thead th,
+.flex-leaderboard-table thead th,
+.flex-matrix-table thead th {
+  white-space: normal;
+  letter-spacing: 0;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.perf-summary-table .cp-header-name,
+.insight-score-table .cp-header-name,
+#matrixTable .cp-header-name {
+  font-size: 11px;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.perf-summary-table th:first-child,
+.perf-summary-table td:first-child,
+.insight-score-table th.insight-metric-col,
+.insight-score-table td.insight-metric-col,
+#matrixTable th:first-child,
+#matrixTable td:first-child,
+.flex-matrix-table th:first-child,
+.flex-matrix-table td:first-child,
+.flex-review-table th:first-child,
+.flex-review-table td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: var(--bg-card);
+  box-shadow: 1px 0 0 var(--border-subtle);
+}
+
+.perf-summary-table thead th:first-child,
+.insight-score-table thead th.insight-metric-col,
+#matrixTable thead th:first-child,
+.flex-matrix-table thead th:first-child,
+.flex-review-table thead th:first-child {
+  z-index: 12;
+}
+
+.perf-summary-table tbody td,
+#matrixTable tbody td,
+#matrixTable tbody th {
+  padding: 6px 3px;
+}
+
+.insight-score-table td.insight-metric-col,
+#matrixTable tbody td:first-child,
+#matrixTable tbody th:first-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.perf-summary-table col.metric-name-col { width: 228px; }
+.perf-summary-table col.metric-name-col--compact { width: 108px; }
+
+#dimensionMatrixTable th:first-child,
+#dimensionMatrixTable td:first-child {
+  text-align: center !important;
+}
+.perf-summary-table col.weight-col { width: 42px; }
+
+.perf-summary-table .metric-col-head,
+.perf-summary-table .metric-title,
+.perf-summary-table thead th:not(.metric-col-head),
+.perf-summary-table .cp-header-name {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.perf-summary-table tbody td:not(:first-child),
+.perf-summary-table thead th:not(:first-child) {
+  padding: 5px 1px;
+  font-size: 12px;
+}
+
+.perf-summary-table tbody tr:hover td:first-child,
+.insight-score-table tbody tr:hover td.insight-metric-col,
+#matrixTable tbody tr:hover td:first-child,
+#matrixTable tbody tr:hover th:first-child,
+.flex-matrix-table tbody tr:hover td:first-child,
+.flex-review-table tbody tr:hover td:first-child {
+  background: var(--bg-hover);
+}
+
+#matrixTable thead tr:last-child th:nth-child(1) { width: 68px; }
+#matrixTable thead tr:last-child th:nth-child(2) { width: 96px; }
+#matrixTable thead tr:last-child th:nth-child(3) { width: 78px; }
+
+.flex-matrix-table th:first-child,
+.flex-matrix-table td:first-child {
+  width: 128px;
+}
+
+.bbg-input-table .bbg-cell,
+.flex-benchmark-review .bbg-cell {
+  font-size: 12px;
+}
+
+#tableContainer table {
+  width: 100%;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+#tableContainer thead th {
+  white-space: normal;
+  letter-spacing: 0;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+#tableContainer .editable {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }

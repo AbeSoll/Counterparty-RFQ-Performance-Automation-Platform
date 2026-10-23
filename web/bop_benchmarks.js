@@ -6,6 +6,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
   const mounts = new WeakMap();
+  const errorText = error => globalThis.RFQUI?.errorMessage(error) || error.message || String(error);
   const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
   const sameContext = (a, b) => Boolean(a && b && a.session_id &&
     ['session_id', 'expected_revision_id', 'expected_row_version'].every(k => a[k] === b[k]));
@@ -28,11 +29,11 @@
   function mappingHTML(row) {
     const mapping = row.mapping;
     if (!mapping) return `<div><strong>${esc(row.label)}</strong><span>${esc(row.issue)}</span></div>`;
-    if (mapping.valuation_method !== 'monthly_strip') {
+    if (!['monthly_strip', 'monthly_reference_average'].includes(mapping.valuation_method)) {
       return `<div><strong>${esc(row.label)}</strong><span>Direct BOP · Buy: ${esc(mapping.buy_bop_id)} · Sell: ${esc(mapping.sell_bop_id)}</span></div>`;
     }
-    return `<details><summary>${esc(row.label)} · Monthly strip · ${mapping.monthly_legs.length} months</summary>
-      <p>Independently settled months, weighted by requested barrels. Every month is required.</p>
+    return `<details><summary>${esc(row.label)} · ${mapping.valuation_method === 'monthly_reference_average' ? 'Monthly average' : 'Monthly strip'} · ${mapping.monthly_legs.length} months</summary>
+      <p>${mapping.valuation_method === 'monthly_reference_average' ? 'Comparison benchmark: average of matching monthly prices. This is not a directly priced period option.' : 'Independently settled months, weighted by requested barrels.'} Every month is required.</p>
       ${mapping.monthly_legs.map(leg => `<div>${esc(leg.month)} · Buy: ${esc(leg.buy_bop_id)} · Sell: ${esc(leg.sell_bop_id)}</div>`).join('')}</details>`;
   }
 
@@ -40,9 +41,9 @@
     const money = v => Number(v).toFixed(2); // presentation only; no payload changes
     return Object.values(data.benchmarks || {}).filter(q => q.source === 'BOP_API' || q.provenance?.valuation_method === 'monthly_strip').map(q => {
       const evidence = q.provenance?.original_capture?.provenance || q.provenance;
-      if (evidence?.valuation_method !== 'monthly_strip') return '';
+      if (!['monthly_strip', 'monthly_reference_average'].includes(evidence?.valuation_method)) return '';
       return `<details class="bbg-strip-evidence"><summary>Monthly calculation · ${esc(evidence.requested_label || q.structure_id)} · ${evidence.monthly_values.length} months</summary>
-        <p>Each month settles independently. Net = Buy − Sell. Strip price = Σ(barrels × monthly price) ÷ Σ(barrels). Zero premiums are included.</p>
+        <p>${evidence.valuation_method === 'monthly_reference_average' ? 'Comparison benchmark = sum of monthly prices ÷ number of months. This is not a directly priced period option.' : 'Each month settles independently. Strip price = Σ(barrels × monthly price) ÷ Σ(barrels).'} Net = Buy − Sell. Zero premiums are included.</p>
         <div class="bbg-strip-table"><table><thead><tr><th>Month</th><th>Barrels</th><th>Buy ($/bbl)</th><th>Sell ($/bbl)</th><th>Net ($/bbl)</th><th>Swap ($/bbl)</th><th>Buy vol (%)</th><th>Sell vol (%)</th></tr></thead><tbody>
           ${evidence.monthly_values.map(r => `<tr><td>${esc(r.month)}</td><td>${esc(r.quantity_bbl)}</td><td>${money(r.buy_leg_premium)}</td><td>${money(r.sell_leg_premium)}</td><td>${money(r.net_premium)}</td><td>${money(r.swap_ref)}</td><td>${r.upper_avg_vol == null ? '—' : esc(r.upper_avg_vol)}</td><td>${r.lower_avg_vol == null ? '—' : esc(r.lower_avg_vol)}</td></tr>`).join('')}
         </tbody></table></div><p>Total: ${esc(evidence.aggregation.total_quantity_bbl)} bbl · Weighted net: ${money(q.net_premium ?? q.premium)} USD/bbl · Source: ${esc(RFQDates.dateTime(q.valuation_at))}. Display: 2 decimals. ${evidence.aggregation.decimal_projection ? 'Calculated from original monthly values; up to 28 significant digits and 28 decimal places are stored. Exact fractions are retained.' : 'Finite averages retain their original precision.'} Volatility is retained per month, not averaged into a strip volatility.</p></details>`;
@@ -79,9 +80,10 @@
         <button class="btn btn-sm btn-primary" data-api-fetch type="button" disabled>Fetch Bloomberg</button>
         <button class="btn btn-sm btn-secondary" data-api-refresh type="button">Check setup</button></div>
       <p data-api-status role="status" aria-live="polite">Checking exact BOP mappings for this RFQ…</p>
+      <p data-api-volatility></p>
       <details class="bbg-capture-help"><summary>Mapping &amp; setup details</summary>
         <p>Only verified IDs matching the requested months, strikes and quantities are used. Unmapped structures stay unchanged. Review returned prices, then use Save Benchmark above.</p>
-        <p data-api-volatility></p><div data-api-diagnostic></div>
+        <div data-api-diagnostic></div>
         <div class="bbg-api-mappings" data-api-mappings></div>
       </details><div data-api-result aria-live="polite"></div>`;
     const select = container.querySelector('[data-api-scope]');
@@ -115,28 +117,28 @@
         plan = data;
         select.innerHTML = scopeOptionsHTML(plan);
         const mapped = plan.rows.filter(r => r.mapping).length;
-        const scopeHelp = !mapped ? 'No exact mappings are available. Configure verified BOP IDs before fetching.' :
-          mapped < plan.rows.length ? 'All requested is unavailable. Choose All mapped structures to fetch the available rows together; unmapped rows stay unchanged.' :
-          'Choose all requested structures or one mapped structure.';
+        const scopeHelp = !mapped ? 'Bloomberg setup is required. Review the mapping details below.' :
+          mapped < plan.rows.length ? 'Choose All mapped structures to fetch the available prices. See details below for the remaining structures.' :
+          'Ready to fetch. Review the returned values before saving.';
         if (plan.errors.length) {
           const isConfigErr = plan.errors.some(e => e.includes('No such file') || e.includes('bloomberg-bop') || e.includes('Errno 2'));
           if (isConfigErr) {
             status.innerHTML = `<div class="bbg-warning-callout">
               <div class="bbg-warning-callout__title">Bloomberg Desktop API is not configured on this workstation.</div>
-              <div class="bbg-warning-callout__desc">Complete the live Excel check or switch to &lsquo;Other laptop &middot; Import&rsquo; above.</div>
+              <div class="bbg-warning-callout__desc">Install the approved Bloomberg configuration on this workstation, then select Check setup.</div>
             </div>`;
           } else {
-            status.textContent = plan.errors.join(' ');
+            status.textContent = errorText(plan.errors.join(' '));
           }
         } else {
-          status.textContent = `${mapped}/${plan.rows.length} structures mapped. ${scopeHelp} Prices are not saved automatically.`;
+          status.textContent = `${mapped} of ${plan.rows.length} structures available. ${scopeHelp}`;
         }
         container.querySelector('[data-api-mappings]').innerHTML = plan.rows.map(mappingHTML).join('');
         container.querySelector('[data-api-volatility]').textContent = plan.volatility_mapped
           ? 'Volatility is mapped in percent. Monthly strips retain each month’s leg vols separately.'
-          : 'Volatility is not mapped. Configure a verified volatility field to retrieve it; premium retrieval is unchanged.';
+          : 'Buy and Sell Avg Vol are not configured. On the Bloomberg workstation, run start.bat --setup-avg-vol to verify the field against OVML. Prices can still be fetched.';
       } catch (error) {
-        if (current()) { plan = null; status.textContent = error.message; }
+        if (current()) { plan = null; status.textContent = errorText(error); }
       } finally { loading = false; if (current()) controls(); }
     }
     select.onchange = controls;
@@ -151,7 +153,7 @@
       loading = true; controls();
       options.onBusy?.(true);
       const selectedKeys = keys();
-      status.textContent = `Fetching ${selectedKeys.length}/${plan.rows.length} requested structures. The mouse remains available; nothing is being saved.`;
+      status.textContent = `Fetching ${selectedKeys.length} structures from Bloomberg…`;
       try {
         const data = await fetchPreview({...options, valid:t => current() && options.valid(t)}, selectedKeys, ticket);
         if (current()) {
@@ -159,7 +161,7 @@
           status.textContent = `${data.count} structures returned for review.${remaining ? ` ${remaining} requested structures were outside this fetch and stay unchanged.` : ''} Use Save Benchmark only after checking values and source time.`;
           container.querySelector('[data-api-result]').innerHTML = reviewHTML(data);
         }
-      } catch (error) { if (current()) status.textContent = error.message; options.toast?.(error.message, 'error'); }
+      } catch (error) { if (current()) status.textContent = errorText(error); options.toast?.(errorText(error), 'error'); }
       finally { loading = false; options.onBusy?.(false); if (current()) controls(); }
     };
     check();

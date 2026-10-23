@@ -555,6 +555,28 @@ class BopHTTPTests(unittest.TestCase):
             self.assertEqual(row['source'], 'BOP_API')
             self.assertNotEqual(before['expected_revision_id'], self.context()['expected_revision_id'])
 
+    def test_reference_average_preview_save_reload_preserves_method_and_original_values(self):
+        from test_monthly_benchmark_path import monthly_catalogue
+        session, self.config, self.client = monthly_catalogue("Q1'27")
+        session['requested_structures'][0].update(quote_basis=None, settlement_convention=None)
+        for mapping in self.config['mappings']:
+            mapping.pop('monthly_settlement_verified', None)
+        self.activate(session)
+        before = self.context()
+        status, preview = self.request(action='fetch')
+        self.assertEqual(status, 200, preview)
+        self.assertEqual(before, self.context())
+        values = [dict(structure_id=k, valuation_at=q['valuation_at'], **{f:q[f] for f in PRICE_FIELDS})
+                  for k,q in preview['benchmarks'].items()]
+        status, saved = self.request('/api/bbg-benchmark', preview_id=preview['preview_id'], benchmarks=values)
+        self.assertEqual(status, 200, saved)
+        stored = self.manager.load_session(session['session_id'])['session']['benchmarks'][0]
+        evidence = stored['provenance']['original_capture']['provenance']
+        self.assertEqual(evidence['valuation_method'], 'monthly_reference_average')
+        self.assertEqual(len(evidence['monthly_values']), 3)
+        self.assertEqual(stored['net_premium'], '1.12')
+        self.assertEqual(stored['source'], 'BOP_API')
+
     def test_monthly_strip_preview_save_reload_retains_complete_evidence(self):
         session, self.config, self.client = monthly_fixture(quantities=['100000','200000','100000'])
         self.activate(session)
@@ -697,6 +719,24 @@ class BopHTTPTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('node'), 'Node required for presentation contracts')
 class BopFrontendTests(unittest.TestCase):
+    def test_shared_errors_are_actionable_and_preserve_validation(self):
+        self.run_js("""
+require('./web/ui.js');
+const format=globalThis.RFQUI.errorMessage;
+assert(format(new Error('Bloomberg SessionStarted timed out.')).includes('Sign in to Terminal'));
+assert(format('Bloomberg ServiceOpened timed out.').includes('data service'));
+assert(format('Failed to fetch').includes('check whether it completed'));
+assert(!format('Traceback sqlite3.OperationalError: private path').includes('private path'));
+assert.equal(format('Buy volatility must be a positive percentage.'),'Buy volatility must be a positive percentage.');
+assert(format('Unexpected token < in JSON').includes('unreadable response'));
+assert(!format('Failed to fetch').includes('No values saved'));
+const mapping={valuation_method:'monthly_reference_average',monthly_legs:[{month:'2027-01',buy_bop_id:'BOPTEST1',sell_bop_id:'BOPTEST2'}]};
+const html=api.mappingHTML({label:'Q1',mapping});
+assert(html.includes('Monthly average'));
+assert(html.includes('not a directly priced period option'));
+assert(!html.includes('Independently settled'));
+""")
+
     def run_js(self, script):
         result = subprocess.run([shutil.which('node'), '-e', "const assert = require('assert'); require('./web/date_format.js'); const b = require('./web/bloomberg.js'); const api = require('./web/bop_benchmarks.js');\n" + script], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)

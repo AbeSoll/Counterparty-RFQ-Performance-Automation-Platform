@@ -33,7 +33,7 @@
   function showStatus(message) { byId('importStatus').textContent = message; }
   function showError(error) {
     const box = byId('importError');
-    box.textContent = error.message || String(error); box.hidden = false; box.focus();
+    box.textContent = globalThis.RFQUI?.errorMessage(error) || error.message || String(error); box.hidden = false; box.focus();
   }
   function clearError() { byId('importError').hidden = true; }
   function text(value) {
