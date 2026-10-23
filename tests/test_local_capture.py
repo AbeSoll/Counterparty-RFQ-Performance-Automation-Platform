@@ -55,6 +55,24 @@ class LocalCaptureTests(unittest.TestCase):
         state = runner.start(self.job)
         runner.worker.join(3)
         with self.assertRaises(ValueError): runner.completed_result(state['run_id'])
+
+    def test_failure_detail_is_visible_in_status_and_cannot_be_reviewed(self):
+        class FailedReadBot(Bot):
+            def execute_job(self, job, **kwargs):
+                kwargs['progress'](dict(completed=0, total=2, stage='reading_strip_date_start',
+                                       message='Retrying strip_date_start (2/3).'))
+                return dict(status='partial', result_path='result.json',
+                            errors=['strip_date_start: read failed after 3 attempts. Remaining structures were not started.'])
+        runner = self.runner(FailedReadBot())
+        state = runner.start(self.job)
+        runner.worker.join(3)
+        status = runner.snapshot()
+        self.assertEqual(status['state'], 'partial')
+        self.assertEqual(status['completed'], 0)
+        self.assertIn('strip_date_start', status['message'])
+        self.assertIn('not started', status['message'])
+        self.assertIn('unchanged', status['message'])
+        with self.assertRaises(ValueError): runner.completed_result(state['run_id'])
     def test_stop_active_controller(self):
         event = threading.Event()
         runner = self.runner(Bot(hold=event))

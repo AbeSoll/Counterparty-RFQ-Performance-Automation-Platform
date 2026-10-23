@@ -824,19 +824,54 @@ def _coord(coords: Mapping[str, Any], name: str, *, required: bool = True) -> Op
 
 
 
+def _capture_field(controller, coords, field, row, *, parse=None, progress=None):
+    """Bounded fresh reads on the current structure; never recalculate/advance.
+
+    The desktop adapter clears the clipboard with a unique sentinel on each
+    attempt. Unavailable or invalid output may settle; ESC/failsafe must escape.
+    """
+    row['stage'] = 'reading_' + field
+    for attempt in range(3):
+        _check_stop()
+        if progress:
+            progress(dict(stage=row['stage'], message=(
+                f'Retrying {field} ({attempt + 1}/3). Keep Bloomberg in front.' if attempt
+                else f'Reading {field}. Keep Bloomberg in front.')))
+        try:
+            raw = controller.copy_field(_coord(coords, field))
+            if not isinstance(raw, str) or not raw.strip():
+                raise CaptureError('Clipboard did not receive a fresh value from Bloomberg')
+            row['raw_values'][field] = raw
+            return parse(raw) if parse else raw
+        except (CaptureError, ValueError) as exc:
+            if attempt == 2:
+                raise CaptureError(f'{field}: read failed after 3 attempts ({exc})') from exc
+            controller.wait(1.0)
+
+
+def _calculate(controller, coords, job, row, progress):
+    row['stage'] = 'calculating'
+    if progress:
+        progress(dict(stage=row['stage'], message='Calculating current structure. Waiting before copying results.'))
+    controller.click(_coord(coords, 'calc_button'))
+    controller.wait(job['calc_wait_seconds'])
+
+
 def _read_numeric(
-    controller: Any, coords: Mapping[str, Any], field: str, row: Dict[str, Any]
+    controller: Any, coords: Mapping[str, Any], field: str, row: Dict[str, Any], *, progress=None,
 ) -> Optional[float]:
+    def parse(raw):
+        value = extract_number(raw)
+        if value is None:
+            raise ValueError('clipboard value was not numeric')
+        return value
     try:
-        raw = controller.copy_field(_coord(coords, field))
+        return _capture_field(controller, coords, field, row, parse=parse, progress=progress)
     except Exception as exc:
+        if exc.__class__.__name__ == 'FailSafeException':
+            raise
         row["errors"].append(f"{field}: {exc}")
         return None
-    row["raw_values"][field] = raw
-    value = extract_number(raw)
-    if value is None:
-        row["errors"].append(f"{field}: clipboard value was not numeric")
-    return value
 
 
 def _format_input(value: float) -> str:
@@ -867,13 +902,14 @@ def _empty_row(structure: Mapping[str, Any], *, dry_run: bool = False) -> Dict[s
 def _process_structure(
     structure: Mapping[str, Any], index: int, job: Mapping[str, Any],
     coords: Mapping[str, Any], controller: Any, output_dir: Path,
-    previous_tenor: Optional[str] = None,
+    previous_tenor: Optional[str] = None, progress=None,
 ) -> Dict[str, Any]:
     if job.get('schema_version') == 2:
-        return _process_exact_structure(structure, job, coords, controller)
+        return _process_exact_structure(structure, job, coords, controller, progress=progress)
     row = _empty_row(structure)
     same_tenor = bool(previous_tenor and structure.get("tenor") == previous_tenor)
     try:
+        row['stage'] = 'entering_terms'
         if not same_tenor:
             controller.type_field(_coord(coords, "strip_date_start"), structure["date_start"])
             controller.type_field(
@@ -892,17 +928,23 @@ def _process_structure(
         if upper_input is None:
             if same_tenor:
                 try:
-                    initial_swap_raw = controller.copy_field(_coord(coords, "swap_price_value"))
+                    initial_swap_raw = _capture_field(controller, coords, "swap_price_value", row, progress=progress)
                     row["raw_values"]["initial_swap_price_value"] = initial_swap_raw
                     upper_input = extract_number(initial_swap_raw)
-                except Exception:
+                except Exception as exc:
+                    if exc.__class__.__name__ == 'FailSafeException':
+                        raise
                     upper_input = None
             if upper_input is None or upper_input <= 0:
-                controller.click(_coord(coords, "calc_button"))
-                controller.wait(job["calc_wait_seconds"])
-                initial_swap_raw = controller.copy_field(_coord(coords, "swap_price_value"))
-                row["raw_values"]["initial_swap_price_value"] = initial_swap_raw
-                upper_input = extract_number(initial_swap_raw)
+                _calculate(controller, coords, job, row, progress)
+                def initial_swap(raw):
+                    value = extract_number(raw)
+                    if value is None or value <= 0:
+                        raise ValueError('Wtd Swap Price is not a positive number')
+                    return value
+                upper_input = _capture_field(controller, coords, "swap_price_value", row,
+                                             parse=initial_swap, progress=progress)
+                row["raw_values"]["initial_swap_price_value"] = row["raw_values"]["swap_price_value"]
             if upper_input is None or upper_input <= 0:
                 swap_coord = _coord(coords, "swap_price_value")
                 raise CaptureError(
@@ -920,24 +962,27 @@ def _process_structure(
         row["input"]["lower_strike"] = lower_input
         controller.type_field(_coord(coords, "upper_strike"), _format_input(upper_input))
         controller.type_field(_coord(coords, "lower_strike"), _format_input(lower_input))
-        controller.click(_coord(coords, "calc_button"))
-        controller.wait(job["calc_wait_seconds"])
+        _calculate(controller, coords, job, row, progress)
 
-        row["upper_strike"] = _read_numeric(controller, coords, "upper_strike", row)
-        row["upper_avg_vol"] = _read_numeric(controller, coords, "upper_avg_vol", row)
-        row["lower_strike"] = _read_numeric(controller, coords, "lower_strike", row)
-        row["lower_avg_vol"] = _read_numeric(controller, coords, "lower_avg_vol", row)
-        row["premium"] = _read_numeric(controller, coords, "avg_price_premium", row)
-        row["swap_ref"] = _read_numeric(controller, coords, "swap_price_value", row)
+        for field, target in (("upper_strike", "upper_strike"), ("upper_avg_vol", "upper_avg_vol"),
+                              ("lower_strike", "lower_strike"), ("lower_avg_vol", "lower_avg_vol"),
+                              ("avg_price_premium", "premium"), ("swap_price_value", "swap_ref")):
+            row[target] = _read_numeric(controller, coords, field, row, progress=progress)
+            if row[target] is None:
+                raise CaptureError(f'{field}: capture incomplete; remaining structures were not started')
         valuation_coord = _coord(coords, "valuation_time", required=False)
         if valuation_coord is not None:
             try:
-                valuation_raw = controller.copy_field(valuation_coord)
-                row["raw_values"]["valuation_time"] = valuation_raw
-                row["valuation_time"] = extract_valuation_time(valuation_raw)
-                if not row["valuation_time"]:
-                    row["errors"].append("valuation_time: screen value was not a supported time")
+                def parse_time(raw):
+                    value = extract_valuation_time(raw)
+                    if not value:
+                        raise ValueError('screen value was not a supported time')
+                    return value
+                row["valuation_time"] = _capture_field(controller, coords, "valuation_time", row,
+                                                      parse=parse_time, progress=progress)
             except Exception as exc:
+                if exc.__class__.__name__ == 'FailSafeException':
+                    raise
                 row["errors"].append(f"valuation_time: {exc}")
 
         numeric_fields = (
@@ -997,47 +1042,49 @@ def _process_structure(
         row["errors"].append("Stopped by user")
     except Exception as exc:
         row["captured_at"] = utc_now()
-        row["status"] = "stopped" if exc.__class__.__name__ == "FailSafeException" else "error"
+        row["status"] = "stopped" if exc.__class__.__name__ == "FailSafeException" else "partial" if any(
+            row.get(field) is not None for field in ("upper_strike", "premium", "swap_ref")
+        ) else "error"
         row["errors"].append(str(exc))
+        if job["save_deal"]:
+            row["errors"].append("save_deal skipped because captured evidence was incomplete or inconsistent")
     return row
 
 
-def _process_exact_structure(structure, job, coords, controller):
+def _process_exact_structure(structure, job, coords, controller, *, progress=None):
     """Exact strikes are never replaced by ATM. Read back schedule and prices."""
-    from rfq_platform.application.flexible_benchmarks import clipboard_decimal, valuation_timestamp
+    from rfq_platform.application.flexible_benchmarks import clipboard_decimal, valuation_timestamp, validate_strip_readback
     from rfq_platform.domain.structures import decimal_text, decimal_value
     row = _empty_row(structure)
     row.update(structure_id=structure['structure_id'], economic_key=structure['economic_key'],
                delivery_months=structure['period']['delivery_months'])
     try:
+        row['stage'] = 'entering_terms'
         for field, value in (('strip_date_start', structure['date_start']),
                              ('strip_period_count', str(structure['strip_period_count'])),
                              ('upper_strike', structure['upper_strike']), ('lower_strike', structure['lower_strike'])):
             controller.type_field(_coord(coords, field), value)
-        controller.click(_coord(coords, 'calc_button'))
-        controller.wait(job['calc_wait_seconds'])
+        _calculate(controller, coords, job, row, progress)
         for field in ('strip_date_start', 'strip_period_count'):
-            row['raw_values'][field] = controller.copy_field(_coord(coords, field))
-        if (row['raw_values']['strip_date_start'].strip() != structure['date_start'] or
-                row['raw_values']['strip_period_count'].strip() != str(structure['strip_period_count'])):
-            raise CaptureError('Delivery schedule readback differs from requested strip')
+            _capture_field(controller, coords, field, row, progress=progress)
+        validate_strip_readback(row['raw_values'], structure)
         for field, target in (('upper_strike', 'upper_strike'), ('lower_strike', 'lower_strike'),
                               ('upper_avg_vol', 'upper_avg_vol'), ('lower_avg_vol', 'lower_avg_vol'),
                               ('avg_price_premium', 'premium'), ('swap_price_value', 'swap_ref')):
-            raw = controller.copy_field(_coord(coords, field))
-            row['raw_values'][field] = raw
-            value = clipboard_decimal(raw, field)
-            if target != 'swap_ref' and value < 0:
-                raise CaptureError(f'{target}: negative value')
-            if target in ('upper_avg_vol', 'lower_avg_vol') and value <= 0:
-                raise CaptureError(f'{target}: volatility must be positive')
+            def parse(raw):
+                value = clipboard_decimal(raw, field)
+                if target != 'swap_ref' and value < 0:
+                    raise ValueError(f'{target}: negative value')
+                if target in ('upper_avg_vol', 'lower_avg_vol') and value <= 0:
+                    raise ValueError(f'{target}: volatility must be positive')
+                return value
+            value = _capture_field(controller, coords, field, row, parse=parse, progress=progress)
             row[target] = decimal_text(value)
         for field in ('upper_strike', 'lower_strike'):
             if decimal_value(row[field], field) != decimal_value(structure[field], field):
-                raise CaptureError('Exact strike readback differs from requested strike')
-        raw = controller.copy_field(_coord(coords, 'valuation_time'))
-        row['raw_values']['valuation_time'] = raw
-        row['valuation_time'] = valuation_timestamp(raw, job['context']['rfq_date'])
+                raise CaptureError(f'{field}: exact strike readback differs from requested strike')
+        row['valuation_time'] = _capture_field(controller, coords, 'valuation_time', row,
+            parse=lambda raw: valuation_timestamp(raw, job['context']['rfq_date']), progress=progress)
         row['status'] = 'ok'
     except KeyboardInterrupt:
         row['status'] = 'stopped'; row['errors'].append('Stopped by user')
@@ -1103,14 +1150,20 @@ def execute_job(
                           'structure': structure['key']})
             row = _process_structure(
                 structure, index, normalized, coords, controller, output_dir,
-                previous_tenor=previous_tenor,
+                previous_tenor=previous_tenor, progress=progress,
             )
             result["rows"].append(row)
             _atomic_write_json(result_path, result)
+            if row['status'] not in ('ok', 'stopped'):
+                result['errors'].append(
+                    f"Capture halted at {structure['key']}: {'; '.join(row['errors'])}. "
+                    "Remaining structures were not started. Check Bloomberg and calibration, then retry.")
             if progress:
-                progress({'completed': index + 1, 'total': len(normalized['structures']),
-                          'structure': structure['key'], 'row_status': row['status']})
-            if row["status"] == "stopped":
+                progress({'completed': index + (row['status'] == 'ok'), 'total': len(normalized['structures']),
+                          'structure': structure['key'], 'row_status': row['status'],
+                          'message': result['errors'][-1] if result['errors'] else
+                          'Capture stopped.' if row['status'] == 'stopped' else 'Structure captured.'})
+            if row["status"] != "ok":
                 break
             previous_tenor = structure.get("tenor") if row["status"] in ("ok", "partial") else None
     finally:
@@ -1129,7 +1182,7 @@ def execute_job(
     )
     if "stopped" in statuses:
         result["status"] = "stopped"
-    elif statuses and all(status == "ok" for status in statuses) and not result["errors"]:
+    elif len(statuses) == len(normalized['structures']) and all(status == "ok" for status in statuses) and not result["errors"]:
         result["status"] = "completed"
     else:
         result["status"] = "partial"
@@ -1178,6 +1231,8 @@ def run_job_file(
             current = p.get('structure', '')
             status = f" -> {p['row_status']}" if 'row_status' in p else "..."
             print(f"  [{p['completed']}/{p['total']}] {current}{status}", flush=True)
+        if p.get('message'):
+            print(f"    {p['message']}", flush=True)
 
     result = execute_job(
         job, job_path=path, coords=coords, dry_run=dry_run, output_root=output_root,

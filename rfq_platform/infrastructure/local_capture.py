@@ -131,7 +131,9 @@ class LocalCaptureRunner:
                 status = 'stopped' if event.is_set() else result['status']
                 self.state.update(state=status, result_path=result.get('result_path'),
                                   message='Capture complete. Review values before saving.' if status == 'completed'
-                                  else 'Capture incomplete. Existing benchmarks are unchanged.',
+                                  else ('Capture stopped.' if status == 'stopped' else
+                                        ' '.join(result.get('errors', [])) or 'Capture incomplete.')
+                                  + ' Existing benchmarks are unchanged.',
                                   errors=result.get('errors', []))
         except (KeyboardInterrupt, InterruptedError):
             self._update(state='stopped', message='Capture stopped. Existing benchmarks are unchanged.')

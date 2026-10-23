@@ -42,6 +42,34 @@ def period_screen_inputs(period):
                 date_end=last.replace(day=calendar.monthrange(last.year, last.month)[1]).strftime('%m%d%y'))
 
 
+def validate_strip_readback(raw, structure):
+    """Compare calendar terms, not display formatting; preserve original evidence.
+
+    Slash dates follow the adapter's explicit US Bloomberg input convention.
+    Never guess a day/month swap or accept fractional striplet counts.
+    """
+    if not all(isinstance(raw.get(field), str) for field in ('strip_date_start', 'strip_period_count')):
+        raise ValueError('Delivery schedule requires original clipboard text')
+    text = raw['strip_date_start'].strip()
+    if re.fullmatch(r'\d{6}', text):
+        month, day, year = int(text[:2]), int(text[2:4]), 2000 + int(text[4:])
+    elif re.fullmatch(r'\d{1,2}/\d{1,2}/(?:\d{2}|\d{4})', text):
+        m, d, y = text.split('/')
+        month, day, year = int(m), int(d), int(y) + (2000 if len(y) == 2 else 0)
+    elif re.fullmatch(r'\d{4}-\d{2}-\d{2}', text):
+        year, month, day = map(int, text.split('-'))
+    else:
+        raise ValueError('strip_date_start: unsupported delivery date readback')
+    observed = date(year, month, day)
+    expected = structure['date_start']
+    wanted = date(2000 + int(expected[4:]), int(expected[:2]), int(expected[2:4]))
+    if observed != wanted:
+        raise ValueError('strip_date_start: delivery date differs from requested strip')
+    count = raw['strip_period_count'].strip()
+    if not re.fullmatch(r'\d+(?:\.0+)?', count) or decimal_value(count, 'strip_period_count') != structure['strip_period_count']:
+        raise ValueError('strip_period_count: delivery count differs from requested strip')
+
+
 def _job_rows(session, selected):
     periods, structures = validate_request(session['delivery_periods'], session['requested_structures'])
     by_id = {s.structure_id: s for s in structures}
@@ -163,8 +191,7 @@ def validate_exact_result(job, payload):
             raw = row.get('raw_values')
             if not isinstance(raw, dict):
                 raise ValueError('Raw clipboard evidence is required')
-            if raw.get('strip_date_start', '').strip() != s['date_start'] or raw.get('strip_period_count', '').strip() != str(s['strip_period_count']):
-                raise ValueError(f'{key}: strip readback does not match job')
+            validate_strip_readback(raw, s)
             for field in ('upper_strike', 'lower_strike'):
                 number = decimal_value(row.get(field), field, positive=True)
                 if number != decimal_value(s[field], field) or clipboard_decimal(raw.get(field), field) != number:
