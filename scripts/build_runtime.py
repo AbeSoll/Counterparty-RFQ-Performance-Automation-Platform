@@ -19,7 +19,7 @@ if not __package__:
 
 
 ROOT_MODULES = (
-    'analytics_engine', 'bbg_bop_api', 'bbg_client', 'bbg_diagnostics',
+    'analytics_engine', 'bbg_avg_vol_setup', 'bbg_bop_api', 'bbg_client', 'bbg_diagnostics',
     'bbg_excel_check', 'bbg_extractor', 'bbg_ovml_bot', 'bbg_review', 'bbg_time',
     'business_rules', 'counterparty_store', 'dashboard_metrics', 'database',
     'excel_reader', 'excel_writer', 'onedrive_state', 'operator_identity',
@@ -223,9 +223,10 @@ def _configuration_examples():
         'config/bloomberg-bop.example.json': {
             'schema_version': 1, 'verified': False, 'verification_note': '',
             'premium_unit': '', 'valuation_timezone': '',
+            'volatility_unit': 'percent',
             'fields': {'premium': 'FXOPT_PREMIUM', 'strike': 'FXOPT_STRIKE',
                        'swap_ref': 'FXOPT_FORWARD', 'valuation_at': 'OPT_TRADE_TIME',
-                       'valuation_date': 'FXOPT_TRADE_DATE'},
+                       'valuation_date': 'FXOPT_TRADE_DATE', 'volatility': ''},
             'mappings': [],
         },
     }
@@ -254,6 +255,23 @@ Live Summary shows a backend-calculated export snapshot. Update RFQs in the
 application and export again; editing Excel quotes does not rerun system ranks.
 Use python -B for any support command so no bytecode is written into this
 application folder. Never use another workstation's calibration without review.
+
+Keep config/bloomberg.example.json and config/bloomberg-bop.example.json unchanged.
+Actual settings belong in the local RFQ data config folder as bloomberg.json and
+bloomberg-bop.json. Use RFQ_LOCAL_DATA_DIR if your approved local data location
+differs from the default above. Never rename release examples into actual settings.
+If integrity checks report missing, extra or changed files, extract a fresh complete
+release into a new local folder and run python -B runtime_launcher.py --check there.
+Retain existing local data/settings. Do not bypass runtime_launcher.py in start.bat.
+Quarter/half/calendar BOP averaging needs every month, matching strikes/quantities,
+verified monthly settlement and matching RFQ terms. Standard ATM averaging also
+needs verified common strikes and equal monthly quantities. Verify repeated BOP IDs
+on the Terminal; never substitute a neighbouring month's ID.
+For blank Buy/Sell Avg Vol columns, run start.bat --setup-avg-vol once on the
+logged-in Bloomberg workstation. Use full-precision OVML Avg Vol values for one
+configured Buy/Sell BOP pair. The setup searches field definitions, compares both
+legs, and saves the mapping only after confirmation, with a local config backup.
+Then click Check setup and Fetch Bloomberg. Setup never changes RFQ records.
 
 Do not copy a development checkout, .git, datasets, old reports, private notes
 or machine settings into this folder. Update by using a new complete release,

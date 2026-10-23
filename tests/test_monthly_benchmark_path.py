@@ -34,6 +34,43 @@ def monthly_catalogue(label="Cal'27", *, standard=False):
 
 
 class MonthlyBenchmarkPathTests(unittest.TestCase):
+    def test_unverified_months_explain_the_block_without_enabling_aggregation(self):
+        session, config, client = monthly_catalogue("Q1'27")
+        for mapping in config['mappings']:
+            mapping.pop('monthly_settlement_verified')
+        before = deepcopy(config)
+        plan = prepare_bop_request(session, config)
+        self.assertFalse(plan['ready'])
+        self.assertIn('monthly settlement is not verified', plan['rows'][0]['issue'])
+        self.assertEqual(config, before)
+        with self.assertRaises(BenchmarkRequestError):
+            fetch_bop_benchmarks(session, config, client)
+        self.assertEqual(client.calls, [])
+
+    def test_missing_months_and_rfq_terms_are_identified_together(self):
+        session, config, client = monthly_catalogue("Q3'27")
+        config['mappings'] = config['mappings'][2:]
+        session['requested_structures'][0].update(quote_basis=None, settlement_convention=None)
+        plan = prepare_bop_request(session, config)
+        self.assertFalse(plan['ready'])
+        self.assertIn('missing monthly mappings: 2027-07, 2027-08', plan['rows'][0]['issue'])
+        self.assertIn('MONTHLY_STRIP / INDEPENDENT_MONTHLY', plan['rows'][0]['issue'])
+        self.assertEqual(client.calls, [])
+
+    def test_standard_monthly_issue_identifies_atm_verification(self):
+        session, config, client = monthly_catalogue("Q1'27", standard=True)
+        config['mappings'][0]['standard_atm_verified'] = False
+        plan = prepare_bop_request(session, config)
+        self.assertFalse(plan['ready'])
+        self.assertIn('common strikes for standard ATM averaging are not verified', plan['rows'][0]['issue'])
+
+    def test_monthly_quantity_mismatch_is_reported(self):
+        session, config, client = monthly_catalogue("Q1'27")
+        config['mappings'][0]['monthly_quantities_bbl'] = ['100000']
+        plan = prepare_bop_request(session, config)
+        self.assertFalse(plan['ready'])
+        self.assertIn('BOP monthly quantities differ from this RFQ', plan['rows'][0]['issue'])
+
     def test_monthly_catalogue_covers_every_quarter_half_calendar_in_both_modes(self):
         for standard in (False, True):
             for year in (27,28):

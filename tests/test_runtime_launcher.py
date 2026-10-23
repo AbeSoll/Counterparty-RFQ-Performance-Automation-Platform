@@ -138,6 +138,30 @@ class TestRuntimeLauncher(unittest.TestCase):
         with self.assertRaisesRegex(launcher.LauncherError, "checksum"):
             launcher.verify_release(self.release)
 
+    def test_recovery_explains_missing_examples_extra_caches_and_misplaced_config(self):
+        example = 'config/bloomberg-bop.example.json'
+        self.marker['files'][example] = hashlib.sha256(b'synthetic example').hexdigest()
+        self.write_marker()
+        (self.release / 'config').mkdir()
+        (self.release / 'config/bloomberg-bop.json').write_bytes(b'synthetic private settings')
+        (self.release / '__pycache__').mkdir()
+        (self.release / '__pycache__/web_app.cpython-314.pyc').write_bytes(b'synthetic cache')
+        result, service, app, browser = self.invoke(['--check'])
+        self.assertEqual(result, 2)
+        message = self.errors.getvalue()
+        for text in ('1 missing file(s), 2 extra file(s)', '.example.json', 'Python cache',
+                     'outside this release', 'fresh complete release', 'python -B runtime_launcher.py --check'):
+            self.assertIn(text, message)
+        self.assertNotIn('synthetic private settings', message)
+        self.assertFalse(self.local.exists())
+        app.main.assert_not_called()
+        browser.assert_not_called()
+
+    def test_checksum_recovery_names_the_changed_release_file(self):
+        (self.release / 'web/index.html').write_bytes(b'changed synthetic source')
+        with self.assertRaisesRegex(launcher.LauncherError, 'checksum verification failed for web/index.html'):
+            launcher.verify_release(self.release)
+
     def test_schema_checks_and_required_entry_points(self):
         original = json.loads(json.dumps(self.marker))
         for key, value in (("schema_version", True), ("schema_version", 2),

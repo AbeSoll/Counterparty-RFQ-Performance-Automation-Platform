@@ -200,6 +200,48 @@ def _monthly_mapping_candidates(terms, mappings):
     return candidates
 
 
+def _unmapped_monthly_issue(terms, mappings):
+    """Explain failed monthly assembly without changing matching or verification."""
+    months = terms['delivery_months']
+    if len(months) < 2 or terms.get('product') != PRODUCT:
+        return 'No exact mapping'
+    problems = []
+    if 'width' not in terms and (terms.get('quote_basis') != MONTHLY_STRIP
+                                 or terms.get('settlement_convention') != MONTHLY_SETTLEMENT):
+        problems.append('confirm MONTHLY_STRIP / INDEPENDENT_MONTHLY RFQ terms')
+    monthly = []
+    for mapping in mappings:
+        if (mapping.get('valuation_method', 'direct') != 'direct'
+                or len(mapping['delivery_months']) != 1 or mapping['delivery_months'][0] not in months):
+            continue
+        upper, lower = (decimal_value(mapping[f], f) for f in ('buy_put_strike', 'sell_put_strike'))
+        if 'width' in terms:
+            matches = exact_difference(upper, lower) == decimal_value(terms['width'], 'width')
+        else:
+            matches = all(decimal_value(terms[f], f) == decimal_value(mapping[f], f)
+                          for f in ('buy_put_strike', 'sell_put_strike'))
+        if matches:
+            monthly.append(mapping)
+    covered = {m['delivery_months'][0] for m in monthly}
+    missing = [month for month in months if month not in covered]
+    if missing:
+        problems.append('missing monthly mappings: ' + ', '.join(missing))
+    if any(m.get('monthly_settlement_verified') is not True for m in monthly):
+        problems.append('monthly settlement is not verified in the BOP setup')
+    if 'width' in terms and any(m.get('standard_atm_verified') is not True for m in monthly):
+        problems.append('common strikes for standard ATM averaging are not verified')
+    quantities = terms.get('monthly_quantities_bbl')
+    if 'width' not in terms and not quantities:
+        problems.append('RFQ monthly quantities are required')
+    if any(not m.get('monthly_quantities_bbl') for m in monthly):
+        problems.append('BOP monthly quantities are required')
+    if quantities and any(m.get('monthly_quantities_bbl') and
+            decimal_value(m['monthly_quantities_bbl'][0], 'quantity') !=
+            decimal_value(quantities[months.index(m['delivery_months'][0])], 'quantity') for m in monthly):
+        problems.append('BOP monthly quantities differ from this RFQ')
+    return 'No exact mapping. Monthly averaging unavailable: ' + '; '.join(problems) if problems else 'No exact mapping'
+
+
 def prepare_bop_request(session, config, selected=None):
     rows = request_rows(session)
     errors = [config['configuration_error']] if isinstance(config, dict) and config.get('configuration_error') else []
@@ -223,8 +265,8 @@ def prepare_bop_request(session, config, selected=None):
             elif not row['terms'].get('monthly_quantities_bbl'):
                 row['mapping'] = None
                 row['issue'] = 'Monthly strips need explicit-strike RFQ terms and a requested monthly quantity schedule.'
-        if not errors and not row['mapping'] and not matches and any(m.get('valuation_method') == 'monthly_strip' for m in config['mappings']):
-            row['issue'] += '; monthly strips require a confirmed MONTHLY_STRIP / INDEPENDENT_MONTHLY RFQ basis and quantities'
+        if not errors and not row['mapping'] and not matches:
+            row['issue'] = _unmapped_monthly_issue(row['terms'], config['mappings'])
     if selected is not None:
         keys = {row['key'] for row in rows}
         if (not isinstance(selected, list) or not 1 <= len(selected) <= MAX_BATCH

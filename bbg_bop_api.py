@@ -9,8 +9,12 @@ from bbg_client import BloombergClient, load_bloomberg_config
 from runtime_paths import runtime_default
 
 
+def bop_config_path():
+    return Path(os.environ['RFQ_BOP_API_CONFIG']) if os.environ.get('RFQ_BOP_API_CONFIG') else runtime_default('config/bloomberg-bop.json', Path(__file__).parent / 'config' / 'bloomberg-bop.json')
+
+
 def bop_api_resources():
-    path = Path(os.environ['RFQ_BOP_API_CONFIG']) if os.environ.get('RFQ_BOP_API_CONFIG') else runtime_default('config/bloomberg-bop.json', Path(__file__).parent / 'config' / 'bloomberg-bop.json')
+    path = bop_config_path()
     try:
         mapping = json.loads(path.read_text(encoding='utf-8-sig'))
     except (OSError, ValueError) as exc:

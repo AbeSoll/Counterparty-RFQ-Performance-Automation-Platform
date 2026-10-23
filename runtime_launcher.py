@@ -142,7 +142,20 @@ def verify_release(root: Path) -> dict:
     }
     actual, directories, stamps = _release_inventory(root)
     if actual != set(files) | {MARKER_NAME} or directories != expected_directories:
-        raise LauncherError("Release file membership differs from the marker; rebuild the release.")
+        missing = set(files) - actual
+        extra = actual - set(files) - {MARKER_NAME}
+        details = [f"{len(missing)} missing file(s), {len(extra)} extra file(s)"]
+        if directories != expected_directories:
+            details.append("folder layout differs")
+        if any(name.endswith('.example.json') for name in missing):
+            details.append("keep the original .example.json files in the release")
+        if any('__pycache__' in Path(name).parts or name.endswith(('.pyc', '.pyo')) for name in extra):
+            details.append("Python cache files were found; use python -B for support commands")
+        if extra & {'config/bloomberg.json', 'config/bloomberg-bop.json'}:
+            details.append("put actual Bloomberg settings in the local RFQ data config folder, outside this release")
+        raise LauncherError("Release file membership differs from the marker: " + "; ".join(details) +
+                            ". Extract a fresh complete release into a new local folder; retain your existing local RFQ data. "
+                            "Then run python -B runtime_launcher.py --check.")
     for name, expected in files.items():
         _reject_links(root / name)
         digest = hashlib.sha256()
@@ -150,7 +163,9 @@ def verify_release(root: Path) -> dict:
             for chunk in iter(lambda: handle.read(1024 * 1024), b""):
                 digest.update(chunk)
         if digest.hexdigest() != expected.lower():
-            raise LauncherError("Release checksum verification failed; rebuild the release.")
+            raise LauncherError(f"Release checksum verification failed for {name}. "
+                                "Extract a fresh complete release into a new local folder; retain your existing local RFQ data. "
+                                "Then run python -B runtime_launcher.py --check.")
     if _release_inventory(root) != (actual, directories, stamps):
         raise LauncherError("The release changed during verification; close other tools and rebuild it.")
     return marker
