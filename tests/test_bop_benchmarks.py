@@ -347,13 +347,20 @@ class BopMappingTests(unittest.TestCase):
         self.assertEqual(self.session['benchmarks'], [])
 
     def test_unverified_units_fields_signs_and_ambiguous_mappings_block_request(self):
-        for change in [dict(verified=False), dict(verification_note=''), dict(schema_version=True), dict(premium_unit='USD'),
+        for change in [dict(verified=False), dict(schema_version=True), dict(premium_unit='USD'),
                        dict(fields={}), dict(mappings=[]), dict(mappings=self.config['mappings'] * 2)]:
             with self.subTest(change=change):
                 config = dict(self.config, **change)
                 with self.assertRaises(BenchmarkRequestError):
                     fetch_bop_benchmarks(self.session, config, self.client)
         self.assertEqual(self.client.calls, [])
+
+    def test_config_without_note_or_review_metadata_retains_exact_prices(self):
+        self.config.pop('verification_note')
+        result = self.fetch()
+        self.assertTrue(result['complete'], result)
+        self.assertEqual(result['benchmarks']['s1']['net_premium'], NET)
+        self.assertNotIn('verification_note', result['benchmarks']['s1']['provenance'])
 
     def test_economic_matching_uses_months_quantities_basis_not_labels(self):
         for field, value in [('delivery_months', ['2027-02']), ('monthly_quantities_bbl', ['1']),

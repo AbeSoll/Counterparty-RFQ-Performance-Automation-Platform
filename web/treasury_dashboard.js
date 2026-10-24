@@ -1,6 +1,6 @@
 /* Presentation only: financial aggregates are supplied by /api/dashboard. */
 (function () {
-  let charts = [], sequence = 0, mounted = false, lastData = null, lastView = 'daily', activeMetric = 'bbg', activeHighlightedCp = null, initialParamsApplied = false, activeHistorySubView = 'rankings', activePairwiseMode = 'winrate';
+  let charts = [], sequence = 0, mounted = false, lastData = null, lastView = 'daily', activeMetric = 'bbg', activeHighlightedCp = null, initialParamsApplied = false, activeHistorySubView = 'rankings', activePairwiseMode = 'winrate', activePairSelection = null;
   // null follows every RFQ in the period; an empty Set is an explicit empty selection.
   let historySessionIds = null, historySessions = [], historySessionsReady = false, historyMode = null, historySelectionKey = null, legacyHistoryRange = false;
   const esc = v => String(v ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -502,6 +502,42 @@
             </div>
             <span id="tdMetricHint" class="pbi-metric-hint" hidden></span>
           </div>
+          <section id="tdPeriodPanel" class="td-history-period" aria-labelledby="tdPeriodTitle" hidden>
+            <div class="td-history-period__fields">
+              <span id="tdPeriodTitle" class="pbi-slicer-label">Period</span>
+              <div class="pbi-slicer-field">
+                <label for="tdPeriodScope" class="pbi-slicer-label">Scope</label>
+                <select id="tdPeriodScope" class="pbi-select">
+                  <option value="monthly">Monthly</option><option value="mtd">MTD</option>
+                  <option value="ytd">YTD</option><option value="custom">Date range</option>
+                </select>
+              </div>
+              <div id="tdPeriodMonthField" class="pbi-slicer-field">
+                <label for="tdPeriodMonth" class="pbi-slicer-label">Month</label>
+                <input type="month" id="tdPeriodMonth" class="pbi-input">
+              </div>
+              <div id="tdPeriodAsOfField" class="pbi-slicer-field" hidden>
+                <label for="tdPeriodAsOf" class="pbi-slicer-label">As of (MYT)</label>
+                <input type="date" id="tdPeriodAsOf" class="pbi-input">
+              </div>
+              <div id="tdFromField" class="pbi-slicer-field" hidden>
+                <label for="tdFrom" class="pbi-slicer-label">From</label>
+                <input type="date" id="tdFrom" class="pbi-input">
+              </div>
+              <div id="tdToField" class="pbi-slicer-field" hidden>
+                <label for="tdTo" class="pbi-slicer-label">To</label>
+                <input type="date" id="tdTo" class="pbi-input">
+              </div>
+              <span id="tdPeriodLabel" class="td-history-period__label" aria-live="polite"></span>
+            </div>
+            <details id="tdMoreFilters" class="rfq-selection td-history-rfqs">
+              <summary><span>Choose RFQs</span><span id="tdHistorySelectionLabel" class="rfq-selection__hint">Choose a period</span></summary>
+              <div class="td-history-rfqs__panel">
+                <div class="rfq-selection__actions"><button id="tdHistorySelectAll" type="button" class="btn btn-xs btn-secondary" disabled>Select all</button></div>
+                <div id="tdHistoryRfqList" class="rfq-selection__list"></div>
+              </div>
+            </details>
+          </section>
         </div>
 
         <div class="pbi-slicer-right">
@@ -515,41 +551,6 @@
           </button>
         </div>
       </div>
-
-      <section id="tdPeriodPanel" class="td-history-period" aria-labelledby="tdPeriodTitle" hidden>
-        <div class="td-history-period__fields">
-          <span id="tdPeriodTitle" class="pbi-slicer-label">Period</span>
-          <div class="pbi-slicer-field">
-            <label for="tdPeriodScope" class="pbi-slicer-label">Scope</label>
-            <select id="tdPeriodScope" class="pbi-select">
-              <option value="monthly">Monthly</option><option value="mtd">MTD</option>
-              <option value="ytd">YTD</option><option value="custom">Date range</option>
-            </select>
-          </div>
-          <div id="tdPeriodMonthField" class="pbi-slicer-field">
-            <label for="tdPeriodMonth" class="pbi-slicer-label">Month</label>
-            <input type="month" id="tdPeriodMonth" class="pbi-input">
-          </div>
-          <div id="tdPeriodAsOfField" class="pbi-slicer-field" hidden>
-            <label for="tdPeriodAsOf" class="pbi-slicer-label">As of (MYT)</label>
-            <input type="date" id="tdPeriodAsOf" class="pbi-input">
-          </div>
-          <div id="tdFromField" class="pbi-slicer-field" hidden>
-            <label for="tdFrom" class="pbi-slicer-label">From</label>
-            <input type="date" id="tdFrom" class="pbi-input">
-          </div>
-          <div id="tdToField" class="pbi-slicer-field" hidden>
-            <label for="tdTo" class="pbi-slicer-label">To</label>
-            <input type="date" id="tdTo" class="pbi-input">
-          </div>
-          <span id="tdPeriodLabel" class="td-history-period__label" aria-live="polite"></span>
-        </div>
-        <details id="tdMoreFilters" class="rfq-selection td-history-rfqs">
-          <summary><span>Choose RFQs</span><span id="tdHistorySelectionLabel" class="rfq-selection__hint">Choose a period</span></summary>
-          <div class="rfq-selection__actions"><button id="tdHistorySelectAll" type="button" class="btn btn-xs btn-secondary" disabled>Select all</button></div>
-          <div id="tdHistoryRfqList" class="rfq-selection__list"></div>
-        </details>
-      </section>
 
       <!-- Audit Governance Modal (Clean & Out of Way) -->
       <div id="tdMethodModal" class="pbi-modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="tdAuditModalTitle">
@@ -1491,7 +1492,7 @@
         if (value == null || !Number.isFinite(Number(value))) return `<td class="pbi-matrix-cell pbi-cell--empty" title="${pair?.shared_sessions ? 'Price difference unavailable: backend update required' : 'No common exact structure within a shared RFQ'}">—</td>`;
         const text = pairMetricText(value, mode);
         const title = `${a} versus ${b}: ${metric.title} ${text} ${metric.unit}; ${pair.shared_sessions} shared RFQs; ${pair.matched_quote_count ?? pair.structure_wins + pair.structure_losses + pair.structure_ties} matched structure comparisons. ${pair.shared_sessions < 5 ? 'Early sample. ' : ''}Open quote evidence.`;
-        return `<td class="pbi-matrix-cell pbi-win-heat" style="${pairMetricColour(value, mode, limit)}" title="${esc(title)}"><button type="button" class="pbi-pair-detail" data-pair-a="${esc(a)}" data-pair-b="${esc(b)}" aria-label="${esc(title)}"><span class="pbi-matrix-win-val">${esc(text)}</span></button></td>`;
+        return `<td class="pbi-matrix-cell pbi-win-heat" style="${pairMetricColour(value, mode, limit)}" title="${esc(title)}"><button type="button" class="pbi-pair-detail" data-pair-a="${esc(a)}" data-pair-b="${esc(b)}" aria-pressed="false" aria-label="${esc(title)}"><span class="pbi-matrix-win-val">${esc(text)}</span></button></td>`;
       }).join('')}</tr>`).join('')}</tbody></table></div>`;
   }
 
@@ -1523,15 +1524,15 @@
       const label = `${a} − ${b}: ${finitePrice(value) ? signed(value) : 'Unavailable'} USD/bbl; ${state}`;
       return `class="pbi-price-difference" data-tone="${tone}" title="${esc(label)}" aria-label="${esc(label)}"`;
     };
-    const quoteValue = (cp, value, tone, peer) => {
+    const quoteCells = (cp, value, tone, peer, peerStart) => {
       const state = tone === 'cheaper' ? `${cp} has a lower premium than ${peer}` : tone === 'dearer' ? `${cp} has a higher premium than ${peer}`
         : tone === 'tie' ? `${cp} and ${peer} are within 0.001 USD/bbl` : 'Comparison unavailable';
       const premium = value?.raw_premium ?? value?.premium;
       const label = `${cp}: ${finitePrice(premium) ? num(premium) + ' USD/bbl' : 'Price unavailable in USD/bbl'}; ${state}`;
-      return `<div class="pbi-quote-cp"><strong>${esc(cp)}</strong><span class="pbi-quote-price"${tone ? ` data-tone="${tone}"` : ''} title="${esc(label)}" aria-label="${esc(label)}">${finitePrice(premium) ? num(premium) + ' USD/bbl' : 'Price unavailable'}</span>
-        ${value?.rfq_t ? `<span>RFQ.T: ${esc(RFQDates.dateTime(value.rfq_t))}</span>` : ''}
-        ${value?.quoted_at ? `<span>RFQ.A: ${esc(RFQDates.dateTime(value.quoted_at))}</span>` : '<span class="pbi-evidence-unavailable">Quote time unavailable</span>'}
-        </div>`;
+      const price = `<span class="pbi-quote-price"${tone ? ` data-tone="${tone}"` : ''} title="${esc(label)}" aria-label="${esc(label)}">${finitePrice(premium) ? num(premium) + ' USD/bbl' : 'Price unavailable'}</span>`;
+      const arrival = value?.quoted_at ? RFQDates.dateTime(value.quoted_at) : '';
+      const time = arrival ? `<span>RFQ.A: ${esc(arrival)}</span>` : '<span class="pbi-evidence-unavailable">Quote time unavailable</span>';
+      return `<td class="pbi-quote-premium${peerStart ? ' pbi-quote-peer' : ''}">${price}</td><td class="pbi-quote-time">${time}</td>`;
     };
     const rows = evidence.map(r => {
       const structures = r.structure_labels || r.structure_keys || [];
@@ -1545,15 +1546,15 @@
       const timing = timingReady && finiteTime(r.quote_time_difference_seconds) ? `<p class="pbi-evidence-note">Timed structures: ${r.timestamp_coverage?.matched ?? '—'} / ${r.shared_count ?? r.timestamp_coverage?.total ?? '—'} · Largest arrival gap: ${formatGapMinSec(r.max_abs_gap_seconds)}. Timing is an average over matched structures; individual quote orders may differ.</p>` : '<p class="pbi-evidence-note">No matched arrival gap: both counterparties’ quote times and the updated timing formula are required.</p>';
       const details = hasPrices ? `<details class="pbi-quote-observations"><summary>View prices &amp; quote times · ${esc(RFQDates.sessionId(r.session_id))}</summary>
         ${blast ? `<p class="pbi-evidence-note">RFQ.T: ${esc(blast)}</p>` : ''}${timing}
-        <div class="pbi-quote-grid">${quotes.map(q => {
+        <div class="pbi-table-wrap pbi-quote-table-wrap"><table class="pbi-quote-table"><thead><tr><th scope="col">Structure</th><th scope="col">${esc(a)} (USD/bbl)</th><th scope="col">${esc(a)} RFQ.A</th><th scope="col" class="pbi-quote-peer">${esc(b)} (USD/bbl)</th><th scope="col">${esc(b)} RFQ.A</th><th scope="col" title="Premium difference A − B in USD/bbl. Negative means A is cheaper.">A − B</th></tr></thead><tbody>${quotes.map(q => {
           // Use the backend's exact Decimal difference. Subtracting JavaScript
           // floats again can turn a 0.001 boundary tie into a coloured win/loss.
           const difference = q.raw_advantage ?? q.advantage;
           const comparable = finitePrice(q.a?.raw_premium ?? q.a?.premium) && finitePrice(q.b?.raw_premium ?? q.b?.premium) && finitePrice(difference);
           const aTone = !comparable ? null : compareDecimals(difference, '-0.001') < 0 ? 'cheaper' : compareDecimals(difference, '0.001') > 0 ? 'dearer' : 'tie';
           const bTone = aTone === 'cheaper' ? 'dearer' : aTone === 'dearer' ? 'cheaper' : aTone;
-          return `<article class="pbi-quote-observation"><header><strong class="pbi-quote-structure">${esc(q.label)}</strong><span ${differenceAttributes(difference)}>A − B: ${differenceText(difference)} USD/bbl</span></header><div class="pbi-quote-cps">${quoteValue(a, q.a, aTone, b)}${quoteValue(b, q.b, bTone, a)}</div></article>`;
-        }).join('')}</div></details>`
+          return `<tr class="pbi-quote-observation"><th scope="row"><strong class="pbi-quote-structure">${esc(q.label)}</strong></th>${quoteCells(a, q.a, aTone, b, false)}${quoteCells(b, q.b, bTone, a, true)}<td class="pbi-quote-diff"><span ${differenceAttributes(difference)}>${differenceText(difference)}</span></td></tr>`;
+        }).join('')}</tbody></table></div></details>`
         : '<p class="pbi-evidence-note">Underlying prices were not supplied by this server. Refresh after restarting the updated backend.</p>';
       return `<tr><td data-label="RFQ session">${esc(RFQDates.sessionId(r.session_id))}</td><td data-label="Common structures"><div class="pbi-evidence-structures">${structureRows || '—'}</div></td><td data-label="Matched quotes">${r.shared_count ?? '—'}</td><td data-label="Price difference: A − B"><span ${differenceAttributes(r.raw_advantage ?? r.advantage)}>${differenceText(r.raw_advantage ?? r.advantage)}</span></td>${hasTiming ? `<td data-label="Quote timing">${esc(quoteTimingText(r.quote_time_difference_seconds))}</td>` : ''}</tr>
         <tr class="pbi-evidence-detail-row"><td colspan="${columns}">${details}</td></tr>`;
@@ -1799,6 +1800,7 @@
           ${Object.entries(pairMetrics).map(([key, value]) => `<button type="button" class="pbi-mode-btn ${activePairwiseMode === key ? 'is-active' : ''}" data-pwmode="${key}" aria-pressed="${activePairwiseMode === key}">${esc(value.title)}</button>`).join('')}
         </div>
         <div class="pbi-pairwise-toolbar-right">
+          <p class="pbi-pairwise-selection" data-pair-selection hidden></p>
           <span class="pbi-badge">${activeCpsList.length} CPs with quotes · Includes CPs with no overlap</span>
         </div>
       </div>
@@ -1878,15 +1880,44 @@ ${metricCardHtml}
     }
 
     if (activeHistorySubView === 'pairwise') {
-      el('tdResults').querySelectorAll('[data-pair-a]').forEach(button => {
-        button.addEventListener('click', () => {
-          const a = button.dataset.pairA, b = button.dataset.pairB;
-          const pair = data.pairwise[a][b];
-          const target = el('tdPairEvidence');
-          target.innerHTML = pairwiseEvidenceHtml(pair, a, b);
-          target.focus();
+      const markPair = (a, b, scrollEvidence) => {
+        const pair = data.pairwise?.[a]?.[b];
+        const buttons = [...el('tdResults').querySelectorAll('[data-pair-a]')];
+        const chosen = buttons.find(node => node.dataset.pairA === a && node.dataset.pairB === b);
+        buttons.forEach(node => {
+          const on = node === chosen && !!pair;
+          node.classList.toggle('is-selected', on);
+          node.setAttribute('aria-pressed', String(on));
+          node.closest('td')?.classList.toggle('is-selected', on);
         });
+        el('tdResults').querySelectorAll('.is-selected-axis').forEach(node => node.classList.remove('is-selected-axis'));
+        const chip = el('tdResults').querySelector('[data-pair-selection]');
+        if (!pair || !chosen) {
+          activePairSelection = null;
+          if (chip) { chip.hidden = true; chip.textContent = ''; }
+          return;
+        }
+        activePairSelection = {a, b};
+        const cell = chosen.closest('td');
+        chosen.closest('tr')?.querySelector('th')?.classList.add('is-selected-axis');
+        const headers = chosen.closest('table')?.querySelectorAll('thead th');
+        if (headers && cell) headers[cell.cellIndex]?.classList.add('is-selected-axis');
+        const value = chosen.querySelector('.pbi-matrix-win-val')?.textContent || '';
+        if (chip) {
+          chip.hidden = false;
+          chip.textContent = `Selected ${a} vs ${b}${value ? ' · ' + value : ''}`;
+        }
+        const target = el('tdPairEvidence');
+        target.innerHTML = pairwiseEvidenceHtml(pair, a, b);
+        if (scrollEvidence) {
+          target.focus({preventScroll: true});
+          target.scrollIntoView({block: 'nearest'});
+        }
+      };
+      el('tdResults').querySelectorAll('[data-pair-a]').forEach(button => {
+        button.addEventListener('click', () => markPair(button.dataset.pairA, button.dataset.pairB, true));
       });
+      if (activePairSelection) markPair(activePairSelection.a, activePairSelection.b, false);
       el('tdResults').querySelectorAll('.pbi-mode-btn').forEach(btn => {
         btn.addEventListener('click', () => {
           const mode = btn.dataset.pwmode;

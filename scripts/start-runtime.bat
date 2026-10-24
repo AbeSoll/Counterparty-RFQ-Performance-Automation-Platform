@@ -24,7 +24,7 @@ python -B runtime_launcher.py
 :outcome
 if errorlevel 1 (
     echo.
-    echo The RFQ system did not start. Review the message above.
+    echo The command did not complete. Review the message above.
     pause
     exit /b 1
 )

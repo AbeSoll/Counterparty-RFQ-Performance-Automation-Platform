@@ -112,8 +112,6 @@ class BloombergBOPExtractor:
                 resolve_timezone(config["valuation_timezone"])
             except ValueError as exc:
                 issues.append(str(exc))
-        if not isinstance(config["verification_note"], str) or not config["verification_note"].strip():
-            issues.append("Record the Terminal comparison in verification_note before using API benchmarks.")
         return {
             "configuration_valid": not self.config_errors,
             "configuration_errors": list(self.config_errors),
@@ -122,7 +120,7 @@ class BloombergBOPExtractor:
             "mapping_issues": issues,
             "configuration": {key: json_value(config[key]) for key in (
                 "field_map", "security_suffix", "overrides", "premium_unit", "valuation_timezone",
-                "verified", "verification_note", "config_source")},
+                "verified", "config_source")},
         }
 
     def check_connection(self) -> Dict[str, Any]:
@@ -226,9 +224,11 @@ class BloombergBOPExtractor:
                 "valuation_date": json_value(valuation_date), "normalized_valuation_at": row["valuation_at"],
                 "valuation_timezone": self.config["valuation_timezone"], "premium_unit": self.config["premium_unit"],
                 "mapping_verified": readiness["mapping_verified"], "mapping_ready": readiness["mapping_ready"],
-                "verification_note": self.config["verification_note"], "config_source": self.config["config_source"],
+                "config_source": self.config["config_source"],
                 "request_id": response.get("request_id"), "request_complete": response["complete"],
             }
+            if self.config.get('verification_note'):
+                row['provenance']['verification_note'] = self.config['verification_note']
             result["benchmarks"][key] = row
         missing = [key for key in expected if key not in result["benchmarks"]]
         if missing:

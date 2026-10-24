@@ -47,7 +47,7 @@ def request_rows(session):
 def validate_config(config):
     if not isinstance(config, dict) or type(config.get('schema_version')) is not int or config['schema_version'] != 1:
         raise ValueError('BOP mapping configuration requires schema_version 1.')
-    if config.get('verified') is not True or not str(config.get('verification_note') or '').strip():
+    if config.get('verified') is not True:
         raise ValueError('Complete the live Excel comparison and verify BOP terms, units, signs and source time before enabling direct prices.')
     if config.get('premium_unit') != QUOTE_UNIT or not config.get('valuation_timezone'):
         raise ValueError('Verified BOP premiums must be USD/bbl and retain a source timezone.')
@@ -398,12 +398,14 @@ def fetch_bop_benchmarks(session, config, client, selected=None):
             if plan['structure_schema_version'] == 1 and abs(exact_difference(upper, values.swap_ref)) > decimal_value('0.001', 'tolerance'):
                 raise ValueError('Standard ATM mode requires the bought strike to match this valuation’s swap reference.')
             provenance = dict(mapping=deepcopy(mapping), field_map=deepcopy(fields), raw_legs=captured,
-                              mapping_verified=True, verification_note=config['verification_note'],
+                              mapping_verified=True,
                               mapping_fingerprint=fingerprint(mapping, 'bop-mapping-v1'),
                               premium_unit=config['premium_unit'], valuation_timezone=config['valuation_timezone'],
                               retrieved_at=response.get('retrieved_at'), valuation_at=stamp,
                               request_id=response.get('request_id'), net_method='bought_put_minus_sold_put',
                               valuation_method=method, requested_label=item['label'])
+            if config.get('verification_note'):
+                provenance['verification_note'] = config['verification_note']
             if fields['valuation_at'].upper() == 'OPT_TRADE_TIME':
                 provenance['valuation_time_precision'] = 'minute'
             if aggregation:

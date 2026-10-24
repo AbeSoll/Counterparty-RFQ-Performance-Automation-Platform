@@ -218,10 +218,10 @@ def _configuration_examples():
     return {
         'config/bloomberg.example.json': {
             'host': '127.0.0.1', 'port': 8194, 'verified': False,
-            'premium_unit': '', 'valuation_timezone': '', 'verification_note': '',
+            'premium_unit': '', 'valuation_timezone': '',
         },
         'config/bloomberg-bop.example.json': {
-            'schema_version': 1, 'verified': False, 'verification_note': '',
+            'schema_version': 1, 'verified': False,
             'premium_unit': '', 'valuation_timezone': '',
             'volatility_unit': 'percent',
             'fields': {'premium': 'FXOPT_PREMIUM', 'strike': 'FXOPT_STRIKE',

@@ -549,7 +549,7 @@ const html = render(pair);
 assert.match(html, /Median price difference<\/span><strong class="pbi-price-difference" data-tone="cheaper"/);
 assert.match(html, /Mean price difference<\/span><strong class="pbi-price-difference" data-tone="dearer"/);
 assert.match(html, /data-label="Price difference: A − B"><span class="pbi-price-difference" data-tone="dearer"/);
-const cards = [...html.matchAll(/<article class="pbi-quote-observation">(.*?)<\/article>/gs)].map(m => m[1]);
+const cards = [...html.matchAll(/<tr class="pbi-quote-observation">(.*?)<\/tr>/gs)].map(m => m[1]);
 assert.equal(cards.length, 4);
 for (const card of cards) assert.match(card, /<strong class="pbi-quote-structure">/);
 assert.match(cards[0], /pbi-price-difference" data-tone="cheaper"/);
@@ -574,11 +574,11 @@ assert.match(html, /<span>RFQ.A: 11-10-2026 16:05:00 MYT<\/span>/);
 // 1.002 - 1.001 in binary floats is above 0.001; the exact backend tie wins.
 const boundary = quote('Apr27 · 72/62', '0.001', '1.002', '1.001');
 const boundaryHtml = render({...pair, evidence: [{...row, matched_quotes: [boundary]}]});
-const boundaryCard = [...boundaryHtml.matchAll(/<article class="pbi-quote-observation">(.*?)<\/article>/gs)][0][1];
+const boundaryCard = [...boundaryHtml.matchAll(/<tr class="pbi-quote-observation">(.*?)<\/tr>/gs)][0][1];
 assert(prices(boundaryCard).every(attrs => attrs.includes('data-tone="tie"')));
 const missingDifference = render({...pair, evidence: [{...row,
   matched_quotes: [quote('May27 · 72/62', null, '1.0', '1.2')]}]});
-const missingCard = [...missingDifference.matchAll(/<article class="pbi-quote-observation">(.*?)<\/article>/gs)][0][1];
+const missingCard = [...missingDifference.matchAll(/<tr class="pbi-quote-observation">(.*?)<\/tr>/gs)][0][1];
 assert(prices(missingCard).every(attrs => !attrs.includes('data-tone=')));
 for (const [value, tone] of [[-.001, 'tie'], [.001, 'tie'], [-.0009, 'tie'], [.0009, 'tie'],
   [-.0011, 'cheaper'], [.0011, 'dearer'], [null, 'unavailable'], ['', 'unavailable']]) {

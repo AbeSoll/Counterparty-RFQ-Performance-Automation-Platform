@@ -1,4 +1,9 @@
 @echo off
+setlocal
+cd /d "%~dp0"
+set "PYTHONDONTWRITEBYTECODE=1"
+if /i "%~1"=="--setup-avg-vol" goto setup_avg_vol
+if /i "%~1"=="--check" goto check_only
 if /i "%~1"=="--create-shortcut" (
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\desktop-launcher.ps1" -Install
     pause
@@ -29,9 +34,11 @@ if errorlevel 1 (
 
 :: 2. Verify Python dependencies
 echo [1/3] Checking system dependencies...
-pip install -r "%~dp0requirements.txt" --quiet
+call :check_dependencies
 if errorlevel 1 (
-    echo [WARNING] Pip dependency check reported warnings. Launching server anyway...
+    echo [ERROR] Required packages are missing. Ask support to install requirements.txt.
+    pause
+    exit /b 1
 ) else (
     echo [OK] All dependencies verified.
 )
@@ -202,12 +209,13 @@ echo.
 start "" cmd /c "timeout /t 2 /nobreak >nul & start http://localhost:8080"
 
 cd /d "%~dp0"
-python web_app.py
+python -B web_app.py
 
 if errorlevel 1 (
     echo.
     echo [ERROR] The server stopped unexpectedly.
     pause
+    exit /b 1
 )
 exit /b 0
 
@@ -222,3 +230,15 @@ echo.
 echo [ERROR] Failed to validate Operator role or publish OneDrive snapshot.
 pause
 exit /b 1
+
+:check_dependencies
+python -B -c "import sys; from runtime_launcher import check_dependencies; failures, warnings = check_dependencies(); [print('Warning: ' + item) for item in warnings]; [print('Error: ' + item) for item in failures]; print('Required dependencies verified.' if not failures else 'Setup check failed.'); sys.exit(2 if failures else 0)"
+exit /b %errorlevel%
+
+:check_only
+call :check_dependencies
+exit /b %errorlevel%
+
+:setup_avg_vol
+python -B "%~dp0bbg_avg_vol_setup.py"
+exit /b %errorlevel%

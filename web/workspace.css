@@ -43,7 +43,7 @@ body.rfq-app .sidebar-brand__copy { text-align: left; }
 .app-topbar { box-shadow: none; padding: 14px 24px; }
 .topbar__eyebrow { font-size: 10px; letter-spacing: .08em; font-weight:500; }
 .topbar__title { font-size: 14px; font-weight:500; }
-.app-shell .main-content { padding: 24px; }
+.app-shell .main-content { padding: 24px; --shell-pad: 24px; }
 .app-footer { font-size: 10px; }
 .workspace-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
 .workspace-heading h1 { font-size: 20px; font-weight: 500; line-height: 1.3; letter-spacing: -.01em; }

@@ -280,8 +280,8 @@ class TestBloombergMapping(unittest.TestCase):
         self.assertFalse(result["complete"])
         self.assertEqual(result["benchmarks"]["Jan27|-5"]["lower_strike"], "")
 
-    def test_verification_requires_units_timezone_and_note(self):
-        for key, value in (("verified", False), ("premium_unit", "percent"), ("valuation_timezone", ""), ("verification_note", "")):
+    def test_verification_requires_units_and_timezone(self):
+        for key, value in (("verified", False), ("premium_unit", "percent"), ("valuation_timezone", "")):
             with self.subTest(key=key):
                 config = verified_config()
                 config[key] = value
@@ -289,6 +289,13 @@ class TestBloombergMapping(unittest.TestCase):
                 self.assertFalse(result["complete"])
                 self.assertFalse(result["mapping_ready"])
                 self.assertEqual(result["benchmarks"]["Jan27|-5"]["validation_status"], "unverified")
+
+    def test_config_without_descriptive_note_can_fetch_verified_values(self):
+        config = verified_config()
+        config.pop('verification_note')
+        result = self.fetch(self.valid_fields(), config=config)
+        self.assertTrue(result['complete'], result)
+        self.assertNotIn('verification_note', result['benchmarks']['Jan27|-5']['provenance'])
 
     def test_nonfinite_values_wrong_width_and_bad_clock_are_incomplete(self):
         for key, value in (("TEST_PREMIUM", float("nan")), ("TEST_SWAP", float("inf")),
