@@ -8576,7 +8576,7 @@ dialog.cp-dialog::backdrop {
 .pbi-quote-observations { text-align: left; min-width: 0; }
 .pbi-quote-table-wrap { overflow-x: auto; margin-top: 8px; }
 .pbi-quote-table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 12px; }
-.pbi-quote-table th, .pbi-quote-table td { padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); text-align: right; vertical-align: middle; white-space: nowrap; }
+.pbi-evidence-table .pbi-quote-table th, .pbi-evidence-table .pbi-quote-table td, .pbi-quote-table th, .pbi-quote-table td { padding: 8px 12px; border-bottom: 1px solid var(--border-subtle); text-align: right; vertical-align: middle; white-space: nowrap; overflow-wrap: normal; word-break: normal; }
 .pbi-quote-table thead th { background: var(--bg-card); color: var(--text-secondary); font-size: 11px; font-weight: 500; text-align: right; white-space: nowrap; }
 .pbi-quote-table th:first-child, .pbi-quote-table td:first-child { text-align: left; }
 .pbi-quote-table .pbi-quote-peer { border-left: 2px solid var(--border-medium); }
@@ -8599,7 +8599,7 @@ dialog.cp-dialog::backdrop {
 .pbi-quote-cp .pbi-quote-price[data-tone] { padding: 5px 7px; border-radius: 5px; align-self: flex-start; }
 .pbi-quote-price[data-tone="tie"] { color: var(--text-secondary); background: var(--bg-secondary); }
 #tdContextChip:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.pbi-quote-observation .pbi-quote-structure { color: var(--text-primary); background: var(--accent-soft); padding: 3px 6px; border-radius: 4px; }
+.pbi-quote-observation .pbi-quote-structure { display: inline-block; color: var(--text-primary); background: var(--accent-soft); padding: 3px 6px; border-radius: 4px; white-space: nowrap; }
 .pbi-quote-observation header { align-items: center; }
 .composer-settlement { display: grid; gap: 8px; border-top: 1px solid var(--border-subtle); padding-top: 16px; }
 .composer-settlement-hint, .composer-settlement-scope { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-secondary); }
@@ -8701,6 +8701,9 @@ dialog.cp-dialog::backdrop {
 .td-history-rfqs input[type="checkbox"] { flex-shrink: 0; accent-color: var(--accent); }
 .td-history-rfqs .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .pbi-dashboard .pbi-slicer-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; position: relative; z-index: 20; }
+/* Open Choose RFQs must sit above the sticky pairwise toolbar (z-index 40) without covering the audit modal (z-index 2000). */
+.pbi-dashboard .pbi-slicer-bar:has(.td-history-rfqs[open]) { z-index: 50; }
+.pbi-dashboard .pbi-slicer-bar:has(.td-history-rfqs[open]) .td-history-rfqs__panel { left: 0; right: 0; background: var(--bg-card); }
 .pbi-dashboard .pbi-slicer-right { justify-content: flex-end; align-self: start; }
 .pbi-slicer-bar .td-history-period { display: contents; }
 .pbi-slicer-bar .td-history-period[hidden] { display: none; }
