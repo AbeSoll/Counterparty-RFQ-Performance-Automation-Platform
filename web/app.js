@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.23.4';
+const FRONTEND_VERSION = '2026.10.24.2';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -3676,7 +3676,7 @@ function initLocalBloombergCapture() {
       paintLocalCapture(run);
       pollLocalCapture();
     } catch (error) {
-      $('#bbgLocalCaptureStatus').textContent = globalThis.RFQUI.errorMessage(error);
+      $('#bbgLocalCaptureStatus').textContent = globalThis.RFQUI?.errorMessage(error) || error.message;
     } finally {
       localBbgStarting = false;
       if (!localBbgPolling) setBbgMethodBusy('capture', false);
@@ -3694,7 +3694,7 @@ function initLocalBloombergCapture() {
         setBbgMethodBusy('capture', false);
       } else if (!localBbgPolling && !localBbgPollInFlight) pollLocalCapture();
     }
-    catch (error) { $('#bbgLocalCaptureStatus').textContent = globalThis.RFQUI.errorMessage(error) + ' Press Esc on the Bloomberg desktop to stop.'; }
+    catch (error) { $('#bbgLocalCaptureStatus').textContent = (globalThis.RFQUI?.errorMessage(error) || error.message) + ' Press Esc on the Bloomberg desktop to stop.'; }
   });
   $('#reviewBbgCaptureBtn')?.addEventListener('click', reviewLocalCapture);
 }
@@ -3742,7 +3742,7 @@ async function pollLocalCapture() {
     if (run.state === 'completed') await reviewLocalCapture();
     setBbgMethodBusy('capture', false);
   } catch (error) {
-    $('#bbgLocalCaptureStatus').textContent = globalThis.RFQUI.errorMessage(error) + (active ? ' Retrying status. Stop capture or press Esc if needed.' : ' No values saved.');
+    $('#bbgLocalCaptureStatus').textContent = (globalThis.RFQUI?.errorMessage(error) || error.message) + (active ? ' Retrying status. Stop capture or press Esc if needed.' : ' No values saved.');
     $('#stopBbgCaptureBtn').disabled = !active;
   } finally {
     localBbgPollInFlight = false;
@@ -3767,7 +3767,7 @@ async function reviewLocalCapture() {
     bbgPreview = { ...data, context, tableVersion };
     renderBbgPreview();
     $('#bbgLocalCaptureStatus').textContent = 'Values loaded into review. Check every row, apply to draft, then Save Benchmark.';
-  } catch (error) { $('#bbgLocalCaptureStatus').textContent = globalThis.RFQUI.errorMessage(error); }
+  } catch (error) { $('#bbgLocalCaptureStatus').textContent = globalThis.RFQUI?.errorMessage(error) || error.message; }
   finally { button.disabled = false; }
 }
 

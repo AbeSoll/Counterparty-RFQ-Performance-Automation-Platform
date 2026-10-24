@@ -2251,7 +2251,7 @@ ${metricCardHtml}
         if(isCurrent()) {
           lastData = null;
           const notice = globalThis.RFQUI?.errorMessage(error) || error.message;
-          el('tdStatus').textContent = notice;
+          el('tdStatus').textContent = `Error: ${notice}`;
           el('tdResults').innerHTML = `<p class="deployment-warning" role="alert">${esc(notice)}</p>`;
         }
       }
