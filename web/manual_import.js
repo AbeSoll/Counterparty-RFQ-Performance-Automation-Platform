@@ -1,4 +1,4 @@
-/* Manual A:R upload. Workbook content is text only; drafts stay in memory. */
+/* ATM worksheets and Flexible logs. Source text is never executable markup. */
 (() => {
   'use strict';
   const byId = id => document.getElementById(id);
@@ -116,6 +116,7 @@
     return (candidate.target_options || []).some(target => Number(target.match_count) >= 1);
   }
   function committed() { return Boolean(state.batchId || state.preview?.batch_id || state.preview?.state === 'committed'); }
+  function isAtm() { return state.preview?.mode === 'atm_sheet'; }
   function locked() { return !state.preview || committed() || state.stale || Boolean(state.commitAttempt); }
   function needsTerms() {
     return !state.preview || state.preview.candidates.some(candidate => state.decisions.get(candidate.candidate_id)?.action !== 'skip');
@@ -142,7 +143,9 @@
     byId('commitButton').disabled = state.busy || (!state.commitAttempt && !canCommit);
     byId('commitButton').textContent = state.commitAttempt ? 'Retry same import' : 'Import reviewed changes';
     const count = state.preview?.automatic_summary?.importable || 0;
-    byId('quickImport').disabled = state.busy || committed() || (!state.commitAttempt && !state.stale && (state.dirty || !count));
+    const formulaPending = isAtm() && state.preview?.automatic_summary?.formula_results > 0 && !byId('confirmFormulaResults').checked;
+    byId('quickImport').disabled = state.busy || committed() || (!state.commitAttempt && !state.stale && (state.dirty || !count || formulaPending));
+    byId('confirmFormulaResults').disabled = state.busy || committed() || Boolean(state.commitAttempt);
     byId('quickImport').textContent = state.commitAttempt ? 'Retry same import' : state.stale ? 'Recheck matches'
       : state.dirty ? 'Use reviewed changes below' : count ? `Import new data (${count} ${count === 1 ? 'RFQ' : 'RFQs'})` : 'No new data to import';
     ['chooseAnother', 'importAnother'].forEach(id => { byId(id).disabled = state.busy || Boolean(state.commitAttempt || state.rollbackAttempt); });
@@ -235,14 +238,20 @@
       confirmed_order_rows: new Set((saved.confirmed_order_rows || []).filter(Number.isInteger)) };
   }
   function acceptPreview(preview, fromSave = false) {
-    if (preview.mode !== 'manual_log' || !Array.isArray(preview.candidates) || !preview.preview_id || !Number.isInteger(preview.version))
-      throw new Error('This is not a supported manual log preview.');
+    if (!['manual_log', 'atm_sheet'].includes(preview.mode) || !Array.isArray(preview.candidates) || !preview.preview_id || !Number.isInteger(preview.version))
+      throw new Error('This upload preview is not supported. Check the file again.');
     state.preview = preview; state.page = 0; state.stale = !preview.automatic_summary; state.dirty = false;
     byId('sourcePanel').open = false;
     byId('sourcePanel').querySelector('summary').textContent = preview.source_name || 'Workbook';
     state.saved = fromSave || (preview.ready_for_import === true && preview.can_commit === true);
     state.decisions = new Map(preview.candidates.map(candidate => [candidate.candidate_id, newDecision(candidate)]));
     byId('manualTerms').checked = fromSave ? byId('manualTerms').checked : preview.confirm_manual_terms === true;
+    byId('confirmFormulaResults').checked = preview.confirm_formula_results === true;
+    byId('manualReviewControls').hidden = isAtm();
+    byId('confirmationResults').hidden = isAtm();
+    byId('advancedTitle').textContent = isAtm() ? 'View RFQ details' : 'Details & corrections';
+    byId('advancedHelp').textContent = isAtm() ? 'Saved prices stay unchanged. Correct a flagged value in Excel and upload the worksheet again.'
+      : 'Optional. Use this only to inspect records, approve an Order price, or make a reasoned correction.';
     if (preview.batch_id) rememberBatch(preview.batch_id);
     byId('previewPanel').hidden = committed();
     renderAutomaticSummary();
@@ -254,7 +263,10 @@
     const summary = state.preview.automatic_summary || {};
     const count = summary.importable || 0;
     byId('previewTitle').textContent = count ? 'Ready to import' : summary.attention ? 'Some RFQs need attention' : 'Already up to date';
-    byId('previewSummary').textContent = `${state.preview.candidates.length} RFQs · ${summary.records || 0} records checked`;
+    const countRfqs = state.preview.candidates.length;
+    byId('previewSummary').textContent = `${isAtm() ? 'ATM' : 'Flexible'} · ${countRfqs} ${countRfqs === 1 ? 'RFQ' : 'RFQs'} · ${summary.records || 0} records checked`;
+    byId('formulaConfirmation').hidden = !isAtm() || !summary.formula_results;
+    byId('formulaHelp').textContent = `${summary.formula_results || 0} saved formula results will be used. ${summary.synthetic_quotes || 0} calculated quotes remain labelled synthetic. Excel formulas are not recalculated during upload.`;
     const root = byId('automaticSummary'); root.replaceChildren();
     for (const [label, value] of [['New RFQs', summary.create], ['Add to existing', summary.append], ['Already saved', summary.duplicate]]) {
       const item = el('div'); item.append(el('dt', label), el('dd', value || 0)); root.append(item);
@@ -289,13 +301,25 @@
       const decision = state.decisions.get(candidate.candidate_id);
       const details = el('details');
       const status = {new:'New', append:'Add missing records', duplicate:'Already saved', attention:'Needs attention'}[candidate.automatic_import?.status] || 'Review';
-      details.append(el('summary', `${date(candidate.snapshot?.date)} · ${candidate.manual_records?.length || 0} records · ${status}`));
+      details.append(el('summary', `${date(candidate.snapshot?.date)} · ${candidate.records ?? candidate.manual_records?.length ?? 0} records · ${status}`));
       let built = false;
       details.addEventListener('toggle', () => {
-        if (details.open && !built) { built = true; renderRound(candidate, decision, details, start + index); updateControls(); }
+        if (details.open && !built) { built = true; (isAtm() ? renderAtmRound : renderRound)(candidate, decision, details, start + index); updateControls(); }
       });
       root.append(details);
     });
+  }
+  function renderAtmRound(candidate, decision, parent) {
+    parent.classList.add('atm-import-details');
+    const snapshot = candidate.snapshot;
+    parent.append(el('p', candidate.automatic_import?.reason || 'Review the source worksheet.'));
+    parent.append(el('p', `${candidate.sheet_name} · Request: ${instant(snapshot.sent_at)} · ${snapshot.structures.length} structures`, 'import-note'));
+    parent.append(el('p', 'ATM strikes use each counterparty’s swap reference and the quoted protection width.', 'import-note'));
+    const issues = candidate.findings.filter(f => !['TWO_DIGIT_YEAR', 'ASSUMED_CONTEXT', 'CP_STRIKES_DERIVED_FROM_ATM', 'PARTIAL_COVERAGE', 'SYNTHETIC_QUOTE', 'FORMULA_CACHE_UNVERIFIED'].includes(f.code));
+    list(parent, issues.map(f => `${f.range || 'Worksheet'}: ${f.message}`));
+    const rows = snapshot.responses.flatMap(r => r.quotes.map(q => ({cp:r.cp, arrival:r.arrival_at, ...q})));
+    pagedTable(parent, rows, ['Counterparty', 'Tenor', 'Upper / lower strike', 'Premium (USD/bbl)', 'Response time', 'Source'],
+      row => [row.cp, row.tenor, `${row.atm_strike ?? '—'} / ${row.lower_strike ?? '—'}`, price(row.premium), instant(row.arrival), row.is_synthetic ? 'Calculated / synthetic' : 'CP quote'], 'ATM quote records');
   }
   function renderRound(candidate, decision, parent, index) {
     const prefix = `round-${index}`;
@@ -493,7 +517,7 @@
         showStatus('Checking new records and skipping duplicates…');
         try {
           const preview = await post(`${previewUrl()}/decisions`, {expected_version:state.preview.version,
-            automatic:true, confirm_manual_terms:true});
+            automatic:true, confirm_manual_terms:true, confirm_formula_results:byId('confirmFormulaResults').checked});
           acceptPreview(preview, true);
           if (!preview.can_commit || !preview.ready_for_import) throw new Error('The new records could not pass validation. No RFQs were imported.');
         } catch (error) {
@@ -603,7 +627,7 @@
         if (names.length > 1) { showStatus('Choose the worksheet containing your RFQs.'); byId('sheetName').focus(); return; }
       }
       if (state.cancelled) return;
-      showStatus('Preparing manual log preview…');
+      showStatus('Checking worksheet format and saved RFQs…');
       const payload = { source_id: state.sourceId };
       if (byId('sheetName').value !== '') payload.sheet_name = byId('sheetName').value;
       try {
@@ -620,7 +644,7 @@
     state.preview = null; state.batch = null; state.batchId = null; state.sourceId = null;
     state.decisions.clear(); state.dirty = false; state.saved = false; state.stale = false;
     state.rollbackPreview = null; state.page = 0;
-    byId('uploadForm').reset(); byId('manualTerms').checked = false;
+    byId('uploadForm').reset(); byId('manualTerms').checked = false; byId('confirmFormulaResults').checked = false;
     byId('sourcePanel').open = true;
     byId('advancedReview').open = false; byId('sheetControl').hidden = true; byId('sheetHelp').hidden = true;
     byId('sheetName').replaceChildren(); option(byId('sheetName'), '', 'Choose a worksheet');
@@ -653,6 +677,7 @@
   });
   byId('reviewForm').addEventListener('submit', event => { event.preventDefault(); if (!event.isComposing) saveReview(); });
   byId('manualTerms').addEventListener('change', markDirty);
+  byId('confirmFormulaResults').addEventListener('change', updateControls);
   function changePage(delta) { state.page += delta; renderRounds(); updateControls(); byId('previewTitle').focus(); }
   byId('previousRounds').addEventListener('click', () => changePage(-1));
   byId('nextRounds').addEventListener('click', () => changePage(1));
@@ -693,13 +718,13 @@
       const version = Number(params.get('commit_version'));
       if (params.has('commit_version') && Number.isSafeInteger(version) && version > 0) state.commitAttempt = makeAttempt(id, version);
       const preview = await request(`${API}/previews/${encodeURIComponent(id)}`); acceptPreview(preview);
-      showStatus(state.commitAttempt ? 'Import outcome is not yet confirmed. Check the preview or retry the same import.' : 'Saved manual preview loaded.');
+      showStatus(state.commitAttempt ? 'Import outcome is not yet confirmed. Check the preview or retry the same import.' : 'Saved upload preview loaded.');
       if (state.batchId) await loadBatch();
     } else if (batchId) { rememberBatch(batchId); await loadBatch(); }
     else {
       const sourceInfo = await request(`${API}/sources`);
       if (Number.isSafeInteger(sourceInfo.max_upload_bytes) && sourceInfo.max_upload_bytes > 0) state.maxBytes = Math.min(state.maxBytes, sourceInfo.max_upload_bytes);
-      byId('fileHelp').textContent = `.xlsx only · maximum ${state.maxBytes / 1024 / 1024} MiB · original A:R layout.`;
+      byId('fileHelp').textContent = `.xlsx · up to ${state.maxBytes / 1024 / 1024} MiB · original ATM worksheet or Flexible quote log.`;
     }
   });
 })();

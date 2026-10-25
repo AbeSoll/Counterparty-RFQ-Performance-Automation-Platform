@@ -482,6 +482,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 }
 .manual-import-page .comparison-table { max-width: 100%; max-height: 32rem; scrollbar-gutter: stable; }
 .manual-import-page .comparison-table th { background: var(--bg-elevated); color: var(--text-secondary); }
+.manual-import-page .atm-import-details table { min-width: 760px; table-layout: auto; }
 .manual-import-page .import-table-wrap td { max-width: 28rem; overflow-wrap: anywhere; }
 .manual-import-page .import-table-wrap caption { text-align: left; color: var(--text-secondary); margin: 8px 0; }
 .manual-import-page #candidateResults fieldset { min-width: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 16px; }

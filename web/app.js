@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.25.3';
+const FRONTEND_VERSION = '2026.10.25.5';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;

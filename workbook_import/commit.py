@@ -30,7 +30,7 @@ def commit_preview(service, preview_id, expected_version, idempotency_key):
             return {**json.loads(previous['result_json']),'replayed':True}
     preview=service.get_preview(preview_id)
     service.store.ready_path(preview['source_id'])
-    repository=SQLiteSessionRepository(service.store.db_path, enable_flexible_structures=preview.get('mode') == 'manual_log')
+    repository=SQLiteSessionRepository(service.store.db_path, enable_flexible_structures=preview.get('mode') in ('manual_log', 'atm_sheet'))
     try:
         with service.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -96,6 +96,25 @@ def commit_preview(service, preview_id, expected_version, idempotency_key):
                         payload = flexible_payload(session, draft['approved_cps'], ratings)
                     else:
                         payload=imported_payload(deepcopy(candidate['proposed_snapshot']),sid,sequence,preview['source_id'],candidate['sheet_name'])
+                        if preview.get('mode') == 'atm_sheet':
+                            from counterparty_store import directory, frozen_directory
+                            if action == 'revision':
+                                from .atm_review import append_payload
+                                previous = json.loads(db.execute('SELECT snapshot_json FROM rfq_revisions WHERE revision_id=?', (prior,)).fetchone()[0])
+                                payload = append_payload(previous, payload)
+                                panel = deepcopy(frozen_directory(db, previous['session']))
+                            else:
+                                from revision_store import business_payload
+                                panel = directory(db, payload['session']['date'], active_only=True)
+                                sources = {e['session_id']:e['active_revision_id'] for e in catalogue if not e['deleted'] and e.get('active_revision_id')}
+                                payload['insight_ratings'] = repository._inherit_ratings(db, payload['session'], revision_selection=sources)
+                                payload['business']['insights'] = business_payload(payload['session'], payload['approved_cps'], payload['insight_ratings'])['insights']
+                            additions = set(payload['approved_cps']) - set(panel)
+                            available = directory(db, payload['session']['date'], active_only=True)
+                            if additions - set(available):
+                                raise ImportFailure('COUNTERPARTY_UNAVAILABLE', 'A source counterparty is not active on the RFQ date. Review the counterparty directory.', 409)
+                            panel.update({cp: available[cp] for cp in sorted(additions)})
+                            payload['session']['counterparty_snapshot'] = panel
                     payload['source_evidence']={'source_id':preview['source_id'],'candidate_id':candidate['candidate_id'],'provenance':candidate['provenance'],'corrections':preview['corrections'],'acknowledged_findings':decision.get('acknowledged_findings',[])}
                     rid=repository._append_revision(db,sid,payload,origin='import',reason=decision.get('reason') or 'Reviewed new workbook RFQ',source_id=preview['source_id'],candidate_id=candidate['candidate_id'],batch_id=batch_id)
                 after=db.execute('SELECT row_version FROM rfq_sessions WHERE session_id=?',(sid,)).fetchone()[0] if sid else None
@@ -103,8 +122,8 @@ def commit_preview(service, preview_id, expected_version, idempotency_key):
                 db.execute('INSERT INTO import_batch_items VALUES(?,?,?,?,?,?,?,?,?)',(batch_id,*item.values()))
                 items.append(item)
             result={'batch_id':batch_id,'preview_id':preview_id,'database_status':'committed','output_status':'not_requested','counts':preview['decision_counts'],'items':items,'replayed':False}
-            if preview.get('mode') == 'manual_log':
-                result['mode'] = 'manual_log'
+            if preview.get('mode') in ('manual_log', 'atm_sheet'):
+                result['mode'] = preview['mode']
                 if preview.get('automatic'):
                     result['automatic_summary'] = preview['automatic_summary']
             db.execute('UPDATE import_batches SET result_json=? WHERE batch_id=?',(encode(result),batch_id))

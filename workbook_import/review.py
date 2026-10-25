@@ -179,6 +179,9 @@ def evaluate_review(preview, catalogue, decisions=None, excluded_sheets=None):
                 snapshot["insights"] = deepcopy(target["snapshot"]["insights"])
                 candidate["insight_policy"] = "carry_forward_target_snapshot"
                 try:
+                    if preview.get('mode') == 'atm_sheet':
+                        from .atm_review import merge_missing
+                        snapshot, _ = merge_missing(target['snapshot'], snapshot)
                     differences = field_diff(target["snapshot"], snapshot)
                     candidate["diff"] = differences
                     action = "no_change" if not differences else decision["action"]
@@ -224,6 +227,9 @@ def evaluate_review(preview, catalogue, decisions=None, excluded_sheets=None):
                    catalogue_token=token([(e["session_id"], e["target_token"]) for e in catalogue]),
                    ready_for_import=bool(preview["candidates"] or excluded) and not problems and all(not c["review_errors"] for c in preview["candidates"]),
                    can_commit=False)
+    if preview.get('mode') == 'atm_sheet':
+        from .atm_review import automatic_atm_plan
+        preview['automatic_summary'] = automatic_atm_plan(preview, catalogue)['summary']
     return preview
 
 

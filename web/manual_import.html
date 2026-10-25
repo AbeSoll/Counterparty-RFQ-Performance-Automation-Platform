@@ -8,7 +8,7 @@
   <script src="theme.js?v=20261020ui2"></script>
   <link rel="icon" href="assets/favicon.ico" sizes="any">
   <link rel="stylesheet" href="styles.css?v=20261021type1">
-  <link rel="stylesheet" href="import.css?v=20261023fit1">
+  <link rel="stylesheet" href="import.css?v=20261025atm5">
   <link rel="stylesheet" href="workspace.css?v=20261020ui4">
 </head>
 <body class="manual-import-page">
@@ -20,7 +20,7 @@
     <a class="back-link" href="/">← Back to RFQ dashboard</a>
     <header class="import-heading">
       <h1>Import Excel</h1>
-      <p>Add Flexible RFQs from your usual worksheet. Exact duplicates are skipped.</p>
+      <p>Add ATM or Flexible RFQs from your usual worksheet. Exact duplicates are skipped.</p>
     </header>
     <p id="importStatus" role="status" aria-live="polite" aria-atomic="true">Choose a workbook to start.</p>
     <p id="importError" role="alert" tabindex="-1" hidden></p>
@@ -35,7 +35,7 @@
     <details class="import-panel" id="sourcePanel" open>
       <summary>Workbook</summary>
       <h2 id="uploadTitle">Choose your Excel file</h2>
-      <p id="fileHelp" class="import-note">.xlsx · up to 25 MiB · your existing A:R layout.</p>
+      <p id="fileHelp" class="import-note">.xlsx · up to 25 MiB · original ATM worksheet or Flexible quote log.</p>
       <form id="uploadForm" class="source-option" novalidate>
         <input id="workbookFile" class="file-input" name="file" type="file" accept=".xlsx" aria-describedby="fileHelp fileError" required>
         <label class="file-picker" for="workbookFile">
@@ -46,7 +46,7 @@
         <label class="review-control" id="sheetControl" for="sheetName" hidden>Worksheet
           <select id="sheetName" name="sheet_name" aria-describedby="sheetHelp sheetError"><option value="">Choose a worksheet</option></select>
         </label>
-        <p id="sheetHelp" class="import-note" hidden>This file has several worksheets. Choose the one containing your manual records.</p>
+        <p id="sheetHelp" class="import-note" hidden>Choose an individual ATM RFQ worksheet or a Flexible quote log.</p>
         <p id="sheetError" class="review-error" hidden></p>
         <div class="source-option__actions">
           <button id="previewButton" class="btn btn-primary" type="submit">Check file</button>
@@ -61,6 +61,13 @@
       <dl id="automaticSummary" class="import-counts" aria-label="Import summary"></dl>
       <p id="automaticWarning" class="import-warning" hidden></p>
       <p id="orderNotice" class="import-note" hidden></p>
+      <div id="formulaConfirmation" class="process-note" hidden>
+        <label class="review-control" for="confirmFormulaResults">
+          <input id="confirmFormulaResults" type="checkbox" aria-describedby="formulaHelp">
+          I recalculated and saved this workbook in Excel and checked its formula results.
+        </label>
+        <p id="formulaHelp" class="import-note"></p>
+      </div>
       <div class="import-actions import-primary-actions">
         <button id="quickImport" type="button" class="btn btn-primary">Import new data</button>
         <button id="chooseAnother" type="button" class="btn btn-secondary">Choose another file</button>
@@ -69,7 +76,7 @@
       <div id="attentionResults"></div>
       <details id="advancedReview">
       <summary id="advancedTitle">Details &amp; corrections</summary>
-      <p class="import-note">Optional. Use this only to inspect records, approve an Order price, or make a reasoned correction.</p>
+      <p id="advancedHelp" class="import-note">Optional. Use this only to inspect records, approve an Order price, or make a reasoned correction.</p>
       <details>
         <summary>Review tools</summary>
         <p><a id="previewRecovery" class="back-link">Reopen saved preview</a></p>
@@ -87,6 +94,7 @@
           <button id="nextRounds" type="button" class="btn btn-secondary">Next rounds</button>
         </nav>
         <div id="candidateResults"></div>
+        <div id="manualReviewControls">
         <label class="review-control" for="manualTerms">
           <input id="manualTerms" type="checkbox" data-review="true" aria-describedby="termsHelp termsError">
           I reviewed the prices and date policy.
@@ -96,6 +104,7 @@
         <p id="termsError" class="review-error" hidden></p>
         <div class="import-actions">
           <button id="saveReview" type="submit" class="btn btn-secondary">Check reviewed changes</button>
+        </div>
         </div>
       </form>
       <div id="confirmationResults">
@@ -152,6 +161,6 @@
   </main>
   <script src="date_format.js?v=20261019manual1"></script>
   <script src="ui.js?v=20261023period1"></script>
-  <script src="manual_import.js?v=20261023period1"></script>
+  <script src="manual_import.js?v=20261025atm5"></script>
 </body>
 </html>

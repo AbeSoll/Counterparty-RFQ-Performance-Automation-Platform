@@ -69,8 +69,8 @@ class ManualLogHTTPTests(unittest.TestCase):
     def post(self, path, body, **headers):
         return self.request('POST', path, json.dumps(body), {'Content-Type': 'application/json', **headers})
 
-    def upload(self):
-        data = log_bytes()
+    def upload(self, data=None):
+        data = log_bytes() if data is None else data
         body = (b'--manual-test\r\nContent-Disposition: form-data; name="file"; filename="SYNTHETIC.xlsx"\r\n'
                 b'Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet\r\n\r\n'
                 + data + b'\r\n--manual-test--\r\n')
@@ -95,6 +95,37 @@ class ManualLogHTTPTests(unittest.TestCase):
         status, html = self.request('GET', '/manual-import')
         self.assertEqual(status, 200)
         self.assertIn(b'manual_import.js', html)
+
+    def test_atm_uses_normal_upload_commit_retry_and_rollback_endpoints(self):
+        from test_atm_upload import atm_cells
+        from test_workbook_import import workbook_bytes
+        source = self.upload(workbook_bytes(atm_cells(), sheet_name='SYNTHETIC'))
+        status, preview = self.post('/api/manual-import/previews', {'source_id': source['source_id']})
+        self.assertEqual(status, 201)
+        self.assertEqual(preview['mode'], 'atm_sheet')
+        self.assertEqual(self.web.session_manager.list_sessions(), [])
+        url = '/api/manual-import/previews/' + preview['preview_id']
+        status, reviewed = self.post(url+'/decisions', {'expected_version':preview['version'], 'automatic':True})
+        self.assertEqual(status, 200)
+        self.assertTrue(reviewed['can_commit'])
+        body = {'preview_id':preview['preview_id'], 'expected_version':reviewed['version']}
+        status, result = self.post('/api/manual-import/batches', body, **{'Idempotency-Key':'synthetic-atm-http'})
+        self.assertEqual(status, 201)
+        self.assertEqual(result['mode'], 'atm_sheet')
+        self.assertEqual(len(self.web.session_manager.list_sessions()), 1)
+        status, retry = self.post('/api/manual-import/batches', body, **{'Idempotency-Key':'synthetic-atm-http'})
+        self.assertEqual(status, 200)
+        self.assertTrue(retry['replayed'])
+        batch_url = '/api/manual-import/batches/' + result['batch_id']
+        self.assertEqual(self.request('GET', batch_url)[0], 200)
+        status, rollback = self.post(batch_url+'/rollback-preview', {})
+        self.assertEqual(status, 200)
+        self.assertTrue(rollback['can_rollback'])
+        status, undone = self.post(batch_url+'/rollback', {'rollback_token':rollback['rollback_token'], 'reason':'Synthetic ATM undo'},
+                                  **{'Idempotency-Key':'synthetic-atm-http-undo'})
+        self.assertEqual(status, 200)
+        self.assertEqual(undone['state'], 'rolled_back')
+        self.assertEqual(self.web.session_manager.list_sessions(), [])
 
     def test_full_manual_commit_retry_and_rollback(self):
         preview = self.preview()

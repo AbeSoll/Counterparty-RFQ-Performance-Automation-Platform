@@ -92,7 +92,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.10.25.3"
+DEPLOYMENT_VERSION = "2026.10.25.5"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -1211,6 +1211,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         return self._handle_workbook_staging(mapped, method, manual_only=True)
 
     def _handle_workbook_staging(self, path, method, manual_only=False):
+        from workbook_import.operator_excel import FRONT_OFFICE_MODES
         request_id = secrets.token_hex(8)
         try:
             origin = self.headers.get("Origin")
@@ -1226,7 +1227,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     row = (db.execute('SELECT payload_json FROM import_previews WHERE preview_id=?', (preview_match[1],)).fetchone()
                            if preview_match else db.execute('SELECT result_json FROM import_batches WHERE batch_id=?', (batch_match[1],)).fetchone()
                            if batch_match else None)
-                if (preview_match or batch_match) and (not row or json.loads(row[0]).get('mode') != 'manual_log'):
+                if (preview_match or batch_match) and (not row or json.loads(row[0]).get('mode') not in FRONT_OFFICE_MODES):
                     raise ImportFailure('NOT_FOUND', 'Manual import review not found.', 404)
             if method == "GET":
                 if path == "/api/import-batches":
@@ -1260,7 +1261,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                     raise ImportFailure('INVALID_REQUEST', 'Choose a valid saved manual preview.', 400)
                 with service.store.connection() as db:
                     row = db.execute('SELECT payload_json FROM import_previews WHERE preview_id=?', (body.get('preview_id'),)).fetchone()
-                if not row or json.loads(row[0]).get('mode') != 'manual_log':
+                if not row or json.loads(row[0]).get('mode') not in FRONT_OFFICE_MODES:
                     raise ImportFailure('NOT_FOUND', 'Manual import review not found.', 404)
             if path.endswith('/rollback-preview') and path.startswith('/api/import-batches/'):
                 from workbook_import.rollback import preview_rollback
@@ -1289,11 +1290,11 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             if adapter is not None and not isinstance(adapter, str):
                 raise ImportFailure("INVALID_REQUEST", "adapter_id must be text.", 400)
             if manual_only:
-                from workbook_import.manual_extract import ADAPTER_VERSION as MANUAL_ADAPTER
+                from workbook_import.operator_excel import ADAPTER_VERSION as OPERATOR_ADAPTER
                 sheet_name = body.get('sheet_name')
                 if sheet_name is not None and (not isinstance(sheet_name, str) or len(sheet_name) > 31):
                     raise ImportFailure('INVALID_SHEET_SELECTION', 'Enter an exact worksheet name of at most 31 characters.', 400)
-                return self._json_response(service.create_preview(source_id, MANUAL_ADAPTER, sheet_name=sheet_name or None), 201)
+                return self._json_response(service.create_preview(source_id, OPERATOR_ADAPTER, sheet_name=sheet_name or None), 201)
             return self._json_response(service.create_preview(source_id, adapter), 201)
         except ImportFailure as exc:
             self.close_connection = True

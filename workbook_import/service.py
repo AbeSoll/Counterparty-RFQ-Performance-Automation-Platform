@@ -29,11 +29,13 @@ class WorkbookImportService:
 
     def create_preview(self, source_id, adapter_id=None, *, sheet_name=None):
         from .manual_extract import ADAPTER_VERSION as MANUAL_ADAPTER, extract_manual_workbook
-        if adapter_id not in (None, ADAPTER_VERSION, MANUAL_ADAPTER):
+        from .operator_excel import ADAPTER_VERSION as OPERATOR_ADAPTER, extract_operator_workbook
+        if adapter_id not in (None, ADAPTER_VERSION, MANUAL_ADAPTER, OPERATOR_ADAPTER):
             raise ImportFailure("UNKNOWN_ADAPTER", "Only the GCEM known-layout adapter is available.")
         path = self.store.ready_path(source_id)
         try:
-            extraction = (extract_manual_workbook(path, self.store.limits, sheet_name)
+            extraction = (extract_operator_workbook(path, self.store.limits, sheet_name)
+                          if adapter_id == OPERATOR_ADAPTER else extract_manual_workbook(path, self.store.limits, sheet_name)
                           if adapter_id == MANUAL_ADAPTER else extract_workbook(path, self.store.limits))
         except ImportFailure as exc:
             with self.store.connection() as db:
@@ -48,7 +50,7 @@ class WorkbookImportService:
                    "can_commit": False,
                    **extraction}
         preview["corrections"] = []
-        if adapter_id == MANUAL_ADAPTER:
+        if adapter_id in (MANUAL_ADAPTER, OPERATOR_ADAPTER):
             source = self.store.source(source_id)
             preview.update(source_sha256=source['sha256'], source_name=source['original_filename'], confirm_manual_terms=False)
         evaluate_review(preview, load_catalogue(self.store.db_path.resolve()))
@@ -91,6 +93,14 @@ class WorkbookImportService:
         if not refresh and preview["catalogue_token"] != token([(e["session_id"], e["target_token"]) for e in catalogue]):
             raise ImportFailure("TARGETS_CHANGED", "Existing RFQs changed. Refresh matches and review decisions again.", 409)
         manual = preview.get('mode') == 'manual_log'
+        atm = preview.get('mode') == 'atm_sheet'
+        if atm:
+            if body.get('corrections') or body.get('decisions') or body.get('excluded_sheets'):
+                raise ImportFailure('INVALID_REQUEST', 'Correct the ATM worksheet and upload it again. Saved prices cannot be replaced here.', 400)
+            confirmation = body.get('confirm_formula_results', preview.get('confirm_formula_results', False))
+            if type(confirmation) is not bool:
+                raise ImportFailure('INVALID_REQUEST', 'Confirm that the Excel formula results were checked.', 400)
+            preview['confirm_formula_results'] = False if refresh else confirmation
         if manual:
             if body.get('corrections'):
                 raise ImportFailure('INVALID_REQUEST', 'Correct the source worksheet and upload it again.', 400)
@@ -108,11 +118,15 @@ class WorkbookImportService:
         from .manual_review import automatic_manual_plan, validate_manual_decisions
         validator = validate_manual_decisions if manual else validate_decisions
         automatic = body.get('automatic', False)
-        if type(automatic) is not bool or automatic and (not manual or body.get('decisions') or refresh):
+        if type(automatic) is not bool or automatic and (not (manual or atm) or body.get('decisions') or refresh):
             raise ImportFailure('INVALID_REQUEST', 'Automatic import accepts only a current manual preview, without replacement decisions.', 400)
-        proposed = automatic_manual_plan(preview, catalogue)['decisions'] if automatic else body.get('decisions', preview.get('decisions', []))
+        if atm and not (automatic or refresh):
+            raise ImportFailure('INVALID_REQUEST', 'Use Import new data to check and add ATM records.', 400)
+        from .atm_review import automatic_atm_plan
+        planner = automatic_atm_plan if atm else automatic_manual_plan
+        proposed = planner(preview, catalogue)['decisions'] if automatic else body.get('decisions', preview.get('decisions', []))
         decisions = [] if changed or refresh else validator(proposed, preview)
-        preview['automatic'] = automatic if manual else False
+        preview['automatic'] = automatic if manual or atm else False
         excluded = body.get("excluded_sheets", preview.get("excluded_sheets", []))
         unknown = {s["sheet_name"] for s in preview["sheets"] if s["type"] == "unknown"}
         if not isinstance(excluded, list) or any(not isinstance(s, str) or s not in unknown for s in excluded):

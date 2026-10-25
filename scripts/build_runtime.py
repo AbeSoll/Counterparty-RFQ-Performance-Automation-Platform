@@ -54,6 +54,7 @@ PACKAGES = {
     'workbook_import': (
         '__init__', 'classification', 'commit', 'extractor', 'fingerprint',
         'http', 'models', 'review', 'rollback', 'service', 'storage', 'manual_extract', 'manual_review',
+        'operator_excel', 'atm_review',
     ),
 }
 WEB_FILES = (
