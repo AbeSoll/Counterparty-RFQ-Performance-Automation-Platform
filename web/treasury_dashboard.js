@@ -849,6 +849,18 @@
     document.body.appendChild(anchor); anchor.click(); anchor.remove(); setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
 
+  function honestAxis(values, floor) {
+    const nums = values.map(Number).filter(Number.isFinite);
+    if (!nums.length) return {};
+    const lo = Math.min(...nums);
+    const hi = Math.max(...nums);
+    const span = hi - lo;
+    const padFloor = Math.max(floor, Math.max(Math.abs(lo), Math.abs(hi)) * 0.2);
+    if (span >= padFloor) return { grace: '12%' };
+    const pad = (padFloor - span) / 2;
+    return { min: lo - pad, max: hi + pad };
+  }
+
   function chart(id,type,labels,datasets,options={}) {
     const canvas = el(id);
     if (!canvas) return;
@@ -1099,7 +1111,8 @@
 
     chart('tdPrices','bar',plotted.map(r=>r.cp),[{label:isPremiumMetric?'Quoted Premium (USD/bbl)':isBestMetric?'Spread to Best (USD/bbl)':'Δ vs BBG (USD/bbl)',data:barData,backgroundColor:barColors,borderColor:barColors,borderWidth:1,borderRadius:3}],barOptions(activeMetric));
     const points=plotted.filter(r=>r.seconds!=null).map(r=>({x:r.seconds/60,y:metricValue(r, activeMetric),cp:r.cp}));
-    chart('tdLatency','scatter',[],[{label:`Response minutes / ${metricColHeader}`,data:points,backgroundColor:points.map(p=>cpColor(p.cp)),pointRadius:5,pointHoverRadius:7}],{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.cp}: ${num(c.raw.x,1)} min · ${isPremiumMetric?num(c.raw.y):isBestMetric?'+'+num(c.raw.y):signed(c.raw.y)} USD/bbl`}}},scales:{x:{title:{display:true,text:'Response duration (minutes)', font:{size:11, weight:'600'}},beginAtZero:true},y:{title:{display:true,text:`${metricColHeader} (USD/bbl)`, font:{size:11, weight:'600'}}}}});
+    const latencyY = honestAxis(points.map(p => p.y), isPremiumMetric ? 0.2 : 0.05);
+    chart('tdLatency','scatter',[],[{label:`Response minutes / ${metricColHeader}`,data:points,backgroundColor:points.map(p=>cpColor(p.cp)),pointRadius:5,pointHoverRadius:7}],{plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`${c.raw.cp}: ${num(c.raw.x,1)} min · ${isPremiumMetric?num(c.raw.y):isBestMetric?'+'+num(c.raw.y):signed(c.raw.y)} USD/bbl`}}},scales:{x:{title:{display:true,text:'Response duration (minutes)', font:{size:11, weight:'600'}},beginAtZero:true},y:{...latencyY,title:{display:true,text:`${metricColHeader} (USD/bbl)`, font:{size:11, weight:'600'}}}}});
     if(!plotted.length) el('tdPrices').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">${isPremiumMetric?'No direct premiums were imported.':isBestMetric?'No quotes available for spread to best.':'No comparable quotes available.'}</p>`);
     if(!points.length) el('tdLatency').parentElement.insertAdjacentHTML('beforeend',`<p class="td-empty">No ${isPremiumMetric||isBestMetric?'direct':'comparable'} quotes with valid response times.</p>`);
     el('tdResults').querySelector('[data-switch-metric="premium"]')?.addEventListener('click',()=>el('tdMetricPremium')?.click());
@@ -2254,8 +2267,9 @@ ${metricCardHtml}
             || Number(b.exercise_sequence || 1) - Number(a.exercise_sequence || 1));
           historySessionsReady = true;
           renderHistorySessions();
-          if (data.report_period) {
-            el('tdPeriodLabel').textContent = data.report_period.period_label || '';
+            if (data.report_period) {
+            const periodLabel = data.report_period.period_label || '';
+            el('tdPeriodLabel').textContent = el('tdPeriodScope')?.value === 'monthly' ? '' : periodLabel;
             if (el('tdPeriodScope').value !== 'custom') {
               el('tdFrom').value = data.report_period.date_from || '';
               el('tdTo').value = data.report_period.date_to || '';

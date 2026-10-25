@@ -90,9 +90,13 @@ window.RFQFlexibleComparison = (() => {
     if (grouped && summaries.length) headers = `<tr><th colspan="3"></th>${isda ? `<th colspan="${isda}" class="group-header-isda">ISDA CP</th>` : ''}${non ? `<th colspan="${non}" class="group-header-nonisda">NON-ISDA CP</th>` : ''}</tr>`;
     head.innerHTML = headers + `<tr><th scope="col">Tenor</th><th scope="col">Product / strikes</th><th scope="col" class="matrix-bbg-cell">BBG premium</th>${summaries.map((c, i) => `<th scope="col" class="${boundary(i)}">${esc(c.cp_name)}${!grouped ? `<span class="quote-basis">${esc(c.isda_category)}</span>` : ''}</th>`).join('')}</tr>`;
     body.innerHTML = rows.map(s => `<tr data-structure-id="${esc(s.structure_id)}"><th scope="row" title="${esc(s.delivery_months.join(', '))}">${esc(s.period_label)}</th>
-      <td class="quote-strikes">${esc(strikeLabel(s))}${s.default_monthly_quantity_bbl ? `<br><small class="text-muted font-mono" style="font-size:9.5px;">${Number(s.default_monthly_quantity_bbl).toLocaleString()} bbl/m</small>` : ''}</td>
+      <td class="quote-strikes"><span class="quote-strike">${esc(strikeLabel(s))}</span>${s.default_monthly_quantity_bbl ? `<span class="quote-qty">${Number(s.default_monthly_quantity_bbl).toLocaleString()} bbl/m</span>` : ''}</td>
       <td class="matrix-bbg-cell">${s.bbg_benchmark?.available ? priceCell(s.bbg_benchmark, true, s.product) : '<span class="text-muted">—</span>'}</td>
       ${summaries.map((cp, i) => { const q = s.leaderboard.find(r => r.cp_name === cp.cp_name); return `<td class="${q?.is_best ? 'matrix-best-cell' : ''}${boundary(i)}">${priceCell(q, false, s.product)}</td>`; }).join('')}</tr>`).join('') || `<tr><td colspan="${3 + summaries.length}" class="empty-hint">No requested structures match these filters.</td></tr>`;
+    if (typeof table.querySelector === 'function' && typeof table.insertAdjacentHTML === 'function') {
+      table.querySelector('colgroup')?.remove();
+      table.insertAdjacentHTML('afterbegin', `<colgroup><col class="matrix-col-tenor"><col class="matrix-col-strikes"><col class="matrix-col-bbg">${summaries.map(() => '<col class="matrix-col-cp">').join('')}</colgroup>`);
+    }
     table.classList.add('exact-price-matrix');
     table.classList.toggle('exact-price-matrix--legs', showLegs);
     const countEl = controls.querySelector('[data-count]');

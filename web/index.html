@@ -12,7 +12,7 @@
   <link rel="shortcut icon" type="image/png" href="assets/petronas-mark.png?v=20260909">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/petronas-mark.png?v=20260909">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261025atm5">
+  <link rel="stylesheet" href="styles.css?v=20261025desk3">
   <link rel="stylesheet" href="workspace.css?v=20261024pair3">
   <link rel="stylesheet" href="counterparties.css?v=20261020ui4">
 </head>
@@ -526,7 +526,7 @@
                     style="display:none; font-size:11px; font-weight:500; color:var(--accent); cursor:pointer;"
                     title="Save response time">Save time</button>
                 </div>
-                <div style="display:flex; flex-wrap:wrap; gap:8px;">
+                <div class="arrival-inputs">
                   <input type="date" id="rfqADateInput" class="input-field" aria-label="RFQ.A actual date (MYT)"
                     style="height:42px; font-size:13px; flex:1 1 140px; min-width:0;" />
                   <input type="text" id="rfqAInput" class="input-field font-mono" placeholder="HH:MM:SS (e.g. 00:00:00)"
@@ -573,6 +573,7 @@
               Select a counterparty, paste their Bloomberg Chat response,
               and click <strong>Parse Response</strong> (or press <strong>Ctrl+Enter</strong>).
             </div>
+            <div id="savedQuoteShortcuts" class="saved-quote-shortcuts" hidden></div>
           </div>
 
           <!-- Stats Row -->
@@ -1004,7 +1005,6 @@
             </div>
           </div>
 
-          <!-- Full Cross-Matrix Table -->
           <div class="table-container">
             <div class="table-header table-header--responsive">
               <div>
@@ -1308,13 +1308,13 @@
     <script src="date_format.js?v=20261016integrity1"></script>
     <script src="vendor/chart.umd.min.js"></script>
 <script src="analytics.js?v=20261021audit1"></script>
-    <script src="treasury_dashboard.js?v=20261024pair6"></script>
+    <script src="treasury_dashboard.js?v=20261025desk1"></script>
 <script src="flexible_quotes.js?v=20261023fit1"></script>
   <script src="flexible_benchmarks.js?v=20261023fit1"></script>
-<script src="flexible_comparison.js?v=20261023fit1"></script>
+<script src="flexible_comparison.js?v=20261025desk3"></script>
   <script src="atm_table_filters.js?v=20261010bbg2"></script>
   <script src="ui.js?v=20261023period1"></script>
-  <script src="app.js?v=20261025atm5"></script>
+  <script src="app.js?v=20261025desk1"></script>
   <script src="counterparties.js?v=20261023period1"></script>
 </body>
 

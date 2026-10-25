@@ -5195,8 +5195,9 @@ table.td-table-dimmed tbody tr:not(.td-row-highlight) { opacity: 0.38; }
   font-size: 12px;
 }
 .pbi-pairwise-wrap {
-  max-height: min(560px, calc(100dvh - 220px));
-  overflow: auto;
+  max-height: none;
+  overflow-x: auto;
+  overflow-y: visible;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm, 6px);
 }
@@ -6162,12 +6163,16 @@ body.sidebar-collapsed .sidebar-collapse {
 
 #sessionModal .config-modal__primary-actions {
   min-width: 0;
-  flex: 1 1 auto;
+  flex: 0 1 auto;
 }
 
 #sessionModal #saveSessionConfigBtn {
-  min-width: 210px;
-  flex: 1 1 auto;
+  min-width: 160px;
+  flex: 0 0 auto;
+}
+
+#sessionModal .config-modal__secondary-actions {
+  margin-left: auto;
 }
 
 #sessionModal #btnIngestExcel {
@@ -6789,8 +6794,8 @@ button[disabled][title*="Viewer Mode"] {
 .pbi-pairwise-table td.pbi-win-heat .pbi-pair-detail {
   width: 100%;
   height: 100%;
-  min-height: 44px;
-  padding: 3px 4px;
+  min-height: 28px;
+  padding: 2px 2px;
   background: transparent;
   border: 0;
   color: inherit;
@@ -8446,7 +8451,7 @@ dialog.cp-dialog::backdrop {
 .flex-benchmark-review code { font-size: 11px; overflow-wrap: anywhere; }
 .flex-benchmark-review .bbg-pathway-section { padding: 16px; background: var(--bg-secondary); border: 1px solid var(--border-subtle); border-radius: 8px; }
 .flex-benchmark-review .card-header, .flex-benchmark-review .card-actions { flex-wrap: wrap; gap: 12px; }
-.exact-price-scroll { max-height: 560px; overflow: auto; }
+.exact-price-scroll { max-height: none; overflow-x: auto; overflow-y: visible; }
 #matrixTable.exact-price-matrix { width: 100%; min-width: 0; table-layout: fixed; }
 #matrixTable.exact-price-matrix th, #matrixTable.exact-price-matrix td { min-width: 0; text-align: right; vertical-align: top; padding: 8px 3px; font-variant-numeric: tabular-nums; }
 #matrixTable.exact-price-matrix th:first-child,
@@ -8454,6 +8459,13 @@ dialog.cp-dialog::backdrop {
 #matrixTable.exact-price-matrix thead { position: sticky; top: 0; z-index: 3; background: var(--bg-card); }
 #matrixTable.exact-price-matrix thead th { vertical-align: bottom; white-space: normal; line-height: 1.2; }
 #matrixTable.exact-price-matrix--legs td { min-width: 0; white-space: normal; }
+#matrixTable.exact-price-matrix col.matrix-col-tenor { width: 4.2rem; }
+#matrixTable.exact-price-matrix col.matrix-col-strikes { width: 6.8rem; }
+#matrixTable.exact-price-matrix col.matrix-col-bbg { width: 4.6rem; }
+#matrixTable.exact-price-matrix td.quote-strikes { white-space: normal; min-width: 0; overflow: hidden; text-align: left; vertical-align: middle; }
+#matrixTable .quote-strike, #matrixTable .quote-qty { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#matrixTable .quote-qty { margin-left: 0; color: var(--text-muted); font-family: var(--font-mono); font-size: 10px; line-height: 1.2; }
+#matrixTable.exact-price-matrix th.matrix-bbg-cell, #matrixTable.exact-price-matrix td.matrix-bbg-cell { overflow: hidden; white-space: nowrap; }
 #matrixTable .matrix-leg-math { flex-direction: column; gap: 1px; align-items: center; }
 #matrixTable .leg-pill { padding: 0 2px; border: none; background: transparent; font-size: 10px; line-height: 1.25; }
 #matrixTable .matrix-vol-alloc, #matrixTable .quote-legs, #matrixTable .quote-basis { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
@@ -8572,7 +8584,7 @@ dialog.cp-dialog::backdrop {
 .pbi-mode-btn { min-height: 32px; height: 32px; padding: 0 12px; font-size: 11.5px; border-radius: var(--radius-xs, 6px); }
 .pbi-mode-btn:focus-visible, .pbi-pair-evidence summary:focus-visible,
 .pbi-pairwise-wrap:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.pbi-pairwise-table td.pbi-win-heat .pbi-pair-detail { min-height: 44px; }
+.pbi-pairwise-table td.pbi-win-heat .pbi-pair-detail { min-height: 28px; }
 .pbi-quote-observations { text-align: left; min-width: 0; }
 .pbi-quote-table-wrap { overflow-x: auto; margin-top: 8px; }
 .pbi-quote-table { width: max-content; min-width: 100%; border-collapse: collapse; font-size: 12px; }
@@ -8694,6 +8706,11 @@ dialog.cp-dialog::backdrop {
 .td-history-period__fields .pbi-slicer-field { min-width: 0; max-width: 100%; }
 .td-history-period__fields .pbi-input, .td-history-period__fields .pbi-select { min-width: 0; max-width: 100%; font-variant-numeric: tabular-nums; }
 .td-history-period__label { color: var(--text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+.td-history-period__label:empty { display: none; }
+.arrival-inputs { display: flex; flex-wrap: nowrap; gap: 8px; }
+.saved-quote-shortcuts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 520px; margin-top: 16px; }
+.saved-quote-shortcuts[hidden] { display: none; }
+.saved-quote-shortcuts__label { flex-basis: 100%; margin: 0; color: var(--text-muted); font-size: 12px; }
 .td-history-rfqs { margin: 0 12px 10px; }
 .td-history-rfqs > summary { gap: 12px; flex-wrap: wrap; }
 .td-history-rfqs .rfq-selection__list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }

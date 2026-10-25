@@ -4454,6 +4454,34 @@ function renderApprovedSidebar() {
   approvedBadge.closest('.nav-tab')?.setAttribute('title', `Live Comparison (${apprText})`);
   updateCpSelectOptions();
 
+  const shortcuts = $('#savedQuoteShortcuts');
+  const emptyTitle = emptyState?.querySelector('.empty-state__title');
+  const emptyDesc = emptyState?.querySelector('.empty-state__desc');
+  if (shortcuts) {
+    shortcuts.replaceChildren();
+    if (!keys.length) {
+      shortcuts.hidden = true;
+      if (emptyTitle) emptyTitle.textContent = 'Ready for a response';
+      if (emptyDesc) emptyDesc.innerHTML = 'Select a counterparty, paste their Bloomberg Chat response, and click <strong>Parse Response</strong> (or press <strong>Ctrl+Enter</strong>).';
+    } else {
+      shortcuts.hidden = false;
+      const label = document.createElement('p');
+      label.className = 'saved-quote-shortcuts__label';
+      label.textContent = 'Saved on this RFQ';
+      shortcuts.appendChild(label);
+      keys.forEach(cp => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-secondary btn-xs';
+        button.textContent = cp;
+        button.addEventListener('click', () => handleLoadApprovedCP(cp));
+        shortcuts.appendChild(button);
+      });
+      if (emptyTitle) emptyTitle.textContent = 'Saved quotes';
+      if (emptyDesc) emptyDesc.textContent = 'Open a counterparty to review, or paste a new response on the left.';
+    }
+  }
+
   if (keys.length === 0) {
     historyList.innerHTML = '<div class="empty-hint">No counterparties approved yet for this RFQ.</div>';
     return;
