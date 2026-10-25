@@ -349,10 +349,16 @@ class RevisionRepositoryMixin:
             db.execute("INSERT INTO audit_events(event_type,entity_type,entity_id,payload_json,created_at) VALUES('session_deleted','rfq_session',?,?,?)",(session_id,encode({'prior_revision_id':row['active_revision_id']}),utcnow()))
             return True
 
-    def _inherit_ratings(self, db, session, cp_codes=None):
+    def _inherit_ratings(self, db, session, cp_codes=None, *, revision_selection=None):
         cp_codes = cp_codes if cp_codes is not None else frozen_directory(db, session)
         result={}
         for row in db.execute('SELECT * FROM rfq_sessions WHERE deleted_at IS NULL AND (exercise_date<? OR (exercise_date=? AND exercise_sequence<?)) ORDER BY exercise_date DESC,exercise_sequence DESC',(session['date'],session['date'],session['exercise_sequence'])).fetchall():
+            if revision_selection is not None:
+                if row['session_id'] not in revision_selection:
+                    continue
+                # A batch inherits the coherent source snapshots reviewed
+                # before it began, not transient siblings within that batch.
+                row = dict(row, active_revision_id=revision_selection[row['session_id']])
             payload=revision_payload(db,row, allow_flexible=self.enable_flexible_structures)
             for cp,r in (payload or {}).get('insight_ratings',{}).items():
                 if cp in cp_codes and cp not in result:

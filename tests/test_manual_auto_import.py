@@ -35,6 +35,36 @@ class ManualAutoImportTests(unittest.TestCase):
         request.update(overrides)
         return self.service.save_decisions(preview['preview_id'], request)
 
+    def test_new_manual_flexible_rfq_inherits_same_insights_as_new_atm(self):
+        prior = dict(session_id='20300930-01', date='2030-09-30', exercise_sequence=1,
+                     commodity='Brent (CO1)', rfq_t='10:00:00', tenor_band_pairs=[dict(tenor='Jan31', band='-5')])
+        self.repo.save(prior, {})
+        self.repo.save_insight_scores(prior['session_id'], {'ANZ': dict(score='3.5', rationale='Synthetic source')})
+        batch = self.commit(self.automatic_review(self.preview([support.synthetic_row()])))
+        imported_id = batch['items'][0]['session_id']
+        ratings = self.repo.load_insight_scores(imported_id)
+        self.assertIn('ANZ', ratings)
+        self.assertEqual(ratings['ANZ']['score'], 3.5)
+        self.assertEqual(ratings['ANZ']['source_session_id'], prior['session_id'])
+        self.repo.save_insight_scores(imported_id, {'ANZ': dict(score='4.5', rationale='Synthetic flexible update')})
+        atm = dict(prior, session_id='20301002-01', date='2030-10-02')
+        self.repo.save(atm, {}, inherit_insights=True)
+        self.assertEqual(self.repo.load_insight_scores(atm['session_id'])['ANZ']['score'], 4.5)
+        self.assertEqual(self.repo.load_insight_scores(prior['session_id'])['ANZ']['score'], 3.5)
+
+    def test_multi_round_import_freezes_prior_scores_and_remains_reversible(self):
+        prior = dict(session_id='20300930-01', date='2030-09-30', exercise_sequence=1,
+                     commodity='Brent (CO1)', rfq_t='10:00:00', tenor_band_pairs=[dict(tenor='Jan31',band='-5')])
+        self.repo.save(prior,{})
+        self.repo.save_insight_scores(prior['session_id'],{'ANZ':4})
+        preview = self.preview([support.synthetic_row(),support.synthetic_row(A='2',Q=time(1,10),R=time(1,12))])
+        batch = self.commit(self.automatic_review(preview))
+        for item in batch['items']:
+            rating = self.repo.load_insight_scores(item['session_id'])['ANZ']
+            self.assertEqual(rating['score'],4)
+            self.assertEqual(rating['source_session_id'],prior['session_id'])
+        self.assertEqual(self.rollback(batch)['state'],'rolled_back')
+
     def assert_plan(self, preview, statuses, **counts):
         self.assertEqual(set(preview['automatic_summary']), {
             'create', 'append', 'duplicate', 'attention', 'importable',

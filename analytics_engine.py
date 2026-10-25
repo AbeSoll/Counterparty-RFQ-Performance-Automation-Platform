@@ -456,6 +456,17 @@ def _insight_score(value: Any) -> Optional[Decimal]:
     return _decimal(value)
 
 
+def average_insight_scores(sessions: Mapping[str, Any]) -> dict:
+    """One saved score per RFQ, independent of quote coverage or RFQ mode."""
+    scores = {}
+    for payload in sessions.values():
+        for cp, rating in payload.get('insight_ratings', {}).items():
+            value = _insight_score(rating)
+            if value is not None:
+                scores.setdefault(cp, []).append(value)
+    return {cp: _average(values) for cp, values in scores.items()}
+
+
 _PILLAR_CONFIG = (
     ("bbg", "_metric_bbg", "rank_bbg", True),
     ("best", "_metric_best", "rank_best", True),

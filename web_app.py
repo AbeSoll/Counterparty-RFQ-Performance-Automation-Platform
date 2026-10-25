@@ -92,7 +92,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.10.24.3"
+DEPLOYMENT_VERSION = "2026.10.25.3"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -274,7 +274,12 @@ def insight_ratings_payload(manager: SessionManager, session_id: str) -> dict | 
     if not stored:
         return None
     ratings = manager.load_insight_scores(str(session_id))
-    summary = calculate_session_summary(
+    if stored.get('session', {}).get('structure_schema_version') == 2:
+        from rfq_platform.application.flexible_comparison import calculate_flexible_summary
+        summary_calculator = calculate_flexible_summary
+    else:
+        summary_calculator = calculate_session_summary
+    summary = summary_calculator(
         stored.get("session", {}),
         stored.get("approved_cps", {}),
         insight_scores=ratings,

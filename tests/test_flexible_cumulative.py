@@ -204,6 +204,18 @@ class TestFlexibleCumulativeParity(unittest.TestCase):
         self.assertEqual(data['structure_schema_version'], 2)
         self.assertEqual(data['session_count'], 0)
 
+    def test_insight_average_uses_saved_rfq_scores_even_without_a_quote(self):
+        self.manager.save_insight_scores(self.session1['session_id'], {'ANZ': 4})
+        self.manager.save_insight_scores(self.session2['session_id'], {'ANZ': 2})
+        remaining = {cp: response for cp, response in self.approved2.items() if cp != 'ANZ'}
+        self.manager.save_session(self.session2, remaining)
+        result = self.manager.get_cumulative_metrics(month_str='2026-09', analysis_mode='flexible')
+        row = next(r for r in result['rankings'] if r['cp_name'] == 'ANZ')
+        self.assertEqual(row['insight_score'], 3)
+        selected = self.manager.get_cumulative_metrics(month_str='2026-09', analysis_mode='flexible',
+                                                       selected_session_ids=[self.session1['session_id']])
+        self.assertEqual(next(r for r in selected['rankings'] if r['cp_name'] == 'ANZ')['insight_score'], 4)
+
     def test_pooled_quote_weighting_preserves_official_five_pillars(self):
         first, cps1 = flexible_example(net_only=True)
         second, cps2 = copy.deepcopy(first), copy.deepcopy(cps1)

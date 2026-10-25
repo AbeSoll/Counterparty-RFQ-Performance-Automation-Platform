@@ -8,7 +8,7 @@ from collections import defaultdict
 from decimal import Decimal, localcontext
 from statistics import median
 
-from analytics_engine import (_apply_weighted_ranking, _average, _float, _insight_score,
+from analytics_engine import (_apply_weighted_ranking, _average, _float, _insight_score, average_insight_scores,
                               exact_response_seconds)
 from dashboard_metrics import _compute_pairwise_matrix, _distribution_stats
 from rfq_platform.application.analysis_scope import project_payload, scope_metadata
@@ -24,7 +24,7 @@ NOTE = ('Mean performance pools original eligible quote deltas using each metric
         'Trend points, distributions, median/P90 response times and Pairwise retain RFQ-level samples. '
         'Coverage and RFQ baskets can differ. This is indicative performance, not a package price. '
         'R4 weights and the best-quote-count pillar are unchanged.')
-CUMULATIVE_VERSION = '2026.10.15.flex-cumulative-pooled1'
+CUMULATIVE_VERSION = '2026.10.25.flex-cumulative-insight1'
 CUMULATIVE_NOTE = ('Original eligible quote deltas and timed observations are pooled across the selected RFQs. '
                    'Each metric uses its own eligible observation count. This is indicative performance, not a package price. '
                    'R4 weights and the best-quote-count pillar are unchanged.')
@@ -157,7 +157,7 @@ def _records(sessions, structure_key='', excluded_cps=()):
                 raw_premium=decimal_text(premium), seconds=float(seconds) if seconds is not None else None,
                 raw_seconds=decimal_text(seconds), is_best=wins > 0,
                 quoted_count=len(details), matched_count=len(bbg), requested_count=len(scoped), win_count=wins,
-                competitive_count=len(best), insight_score=_insight_score(original.get('insight_ratings', {}).get(cp)) if details else None,
+                competitive_count=len(best), insight_score=_insight_score(original.get('insight_ratings', {}).get(cp)),
                 quote_details=details,
                 # Pairwise compares only common exact structures within ONE RFQ;
                 # using exact economic key ensures zero collision across custom periods.
@@ -202,6 +202,7 @@ def _records(sessions, structure_key='', excluded_cps=()):
 def calculate_flexible_cumulative(sessions, *, structure_key='', excluded_cps=(), **scope):
     excluded_cps = tuple(excluded_cps)
     records, session_rows, used, choices, entries = _records(sessions, structure_key, excluded_cps)
+    insights = average_insight_scores(used)
     rows = []
     for cp in sorted({r['cp'] for r in records}):
         group = [r for r in records if r['cp'] == cp]
@@ -209,7 +210,7 @@ def calculate_flexible_cumulative(sessions, *, structure_key='', excluded_cps=()
         avg_bbg, _, bbg_count = _pooled_metric(metrics, 'raw_delta_bbg_sum', 'bbg_quote_count')
         avg_best, _, best_count = _pooled_metric(metrics, 'raw_delta_best_sum', 'competitive_quote_count')
         avg_speed, _, response_count = _pooled_metric(metrics, 'raw_response_seconds_sum', 'response_observation_count', Decimal(60))
-        insight = _average([r['insight_score'] for r in group if r['insight_score'] is not None])
+        insight = insights.get(cp)
         quotes, requested = sum(r['quoted_count'] for r in group), sum(r['requested_count'] for r in group)
         wins = sum(r['win_count'] for r in group)
         row = dict(cp_name=cp, isda_category=combined_category(r['isda_category'] for r in group), has_activity=quotes > 0,

@@ -86,7 +86,14 @@ def commit_preview(service, preview_id, expected_version, idempotency_key):
                             # never reclassify counterparties already frozen.
                             panel.update({cp: available[cp] for cp in sorted(additions)})
                             session['counterparty_snapshot'] = panel
-                        payload = flexible_payload(session, draft['approved_cps'], draft['insight_ratings'])
+                        ratings = draft['insight_ratings']
+                        if action == 'create':
+                            # Use the same frozen, prior-RFQ inheritance as
+                            # dashboard creation for both ATM and Flexible.
+                            sources = {e['session_id']:e['active_revision_id'] for e in catalogue
+                                       if not e['deleted'] and e.get('active_revision_id')}
+                            ratings = {**repository._inherit_ratings(db, session, revision_selection=sources), **ratings}
+                        payload = flexible_payload(session, draft['approved_cps'], ratings)
                     else:
                         payload=imported_payload(deepcopy(candidate['proposed_snapshot']),sid,sequence,preview['source_id'],candidate['sheet_name'])
                     payload['source_evidence']={'source_id':preview['source_id'],'candidate_id':candidate['candidate_id'],'provenance':candidate['provenance'],'corrections':preview['corrections'],'acknowledged_findings':decision.get('acknowledged_findings',[])}

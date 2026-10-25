@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
-from analytics_engine import calculate_monthly_summary
+from analytics_engine import average_insight_scores, calculate_monthly_summary
 from rfq_platform.domain.rules import CANONICAL_CPS, canonical_cp_name
 from database import SQLiteSessionRepository
 from rfq_platform.domain.counterparties import session_directory
@@ -328,11 +328,7 @@ class SessionManager:
             raise ValueError('structure_key requires flexible analysis_mode')
         require_legacy_scope(active_scope)
         insight_ids = selected or list(sessions)
-        totals = {}
-        for sid in dict.fromkeys(insight_ids):
-            for cp, rating in sessions.get(sid, {}).get('insight_ratings', {}).items():
-                totals.setdefault(cp, []).append(float(rating['score']))
-        insights = {cp:sum(scores)/len(scores) for cp,scores in totals.items()}
+        insights = average_insight_scores({sid:sessions[sid] for sid in dict.fromkeys(insight_ids) if sid in sessions})
         result = calculate_monthly_summary(
             anchor_month,
             sessions,

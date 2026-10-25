@@ -192,6 +192,43 @@ class TestInsightAPI(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("non-empty array", payload["error"])
 
+    def test_flexible_and_atm_share_inheritance_edits_and_activity_metadata(self):
+        def create_flexible(day):
+            status, created = self.request('POST', '/api/sessions/new', dict(
+                structure_schema_version=2, date=day, rfq_t='10:00:00',
+                delivery_periods=[dict(period_id='jan', label='Jan27', delivery_months=['2027-01'])],
+                requested_structures=[dict(structure_id='s1', period_id='jan', buy_put_strike='72', sell_put_strike='62')]))
+            self.assertEqual(status, 200, created)
+            return created
+
+        flexible = create_flexible('2026-08-22')
+        sid = flexible['session']['session_id']
+        self.assertEqual(flexible['insight']['ratings']['CITI']['score'], 4)
+        quotes = {'CITI': dict(cp_name='CITI', quotes=[dict(structure_id='s1', net_premium='1',
+            review_status='approved', terms_confirmed=True, quoted_at='2026-08-22T10:01:00+08:00',
+            reviewed_by='synthetic reviewer', reviewed_at='2026-08-22T10:02:00+08:00')])}
+        self.manager.save_session(flexible['session'], quotes)
+        web_app.current_session = SessionConfig.from_dict(flexible['session'])
+        web_app.approved_cps = quotes
+        status, detail = self.request('GET', '/api/insight-ratings?session_id=' + sid)
+        self.assertEqual(status, 200, detail)
+        self.assertEqual(detail['active_cp_codes'], ['CITI'])
+        self.assertEqual(detail['insight_completion']['complete'], True)
+        status, summary = self.request('GET', '/api/summary')
+        self.assertEqual(status, 200, summary)
+        citi = next(r for r in summary['cp_summaries'] if r['cp_name'] == 'CITI')
+        self.assertEqual((citi['insight_score'], citi['rank_insight']), (4, 1))
+        status, changed = self.request('POST', '/api/insight-ratings', dict(
+            session_id=sid, ratings={'CITI': dict(score=2.5, rationale='Synthetic updated view')}))
+        self.assertEqual(status, 200, changed)
+        status, atm = self.request('POST', '/api/sessions/new', dict(date='2026-08-23', rfq_t='10:00:00',
+            tenor_band_pairs=[dict(tenor='Jan27', band='-5')]))
+        self.assertEqual(status, 200, atm)
+        future_flex = create_flexible('2026-08-23')
+        self.assertEqual(atm['insight']['ratings']['CITI']['score'], 2.5)
+        self.assertEqual(future_flex['insight']['ratings']['CITI']['score'], 2.5)
+        self.assertEqual(self.manager.load_insight_scores('20260821-01')['CITI']['score'], 4)
+
 
 if __name__ == "__main__":
     unittest.main()
