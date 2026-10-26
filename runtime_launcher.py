@@ -155,10 +155,20 @@ def verify_release(root: Path, *, allow_source_caches: bool = False) -> dict:
     if (actual - cache_files != set(files) | {MARKER_NAME}
             or directories - cache_directories != expected_directories):
         missing = set(files) - actual
-        extra = actual - set(files) - {MARKER_NAME}
-        details = [f"{len(missing)} missing file(s), {len(extra)} extra file(s)"]
-        if directories != expected_directories:
+        extra = actual - set(files) - {MARKER_NAME} - cache_files
+        extra_directories = directories - expected_directories - cache_directories
+        details = [f"build {marker['build_version']}", f"{len(missing)} missing file(s), {len(extra)} extra file(s)"]
+        def names(label, entries):
+            if entries:
+                shown = ', '.join(json.dumps(name, ensure_ascii=True) for name in sorted(entries)[:5])
+                details.append(label + ': ' + shown + (f' (+{len(entries)-5} more)' if len(entries)>5 else ''))
+        names('missing files', missing)
+        names('unexpected files', extra)
+        names('unexpected folders', extra_directories)
+        if directories - cache_directories != expected_directories:
             details.append("folder layout differs")
+        if cache_files:
+            details.append(f"{len(cache_files)} recognized Python cache file(s) ignored")
         if any(name.endswith('.example.json') for name in missing):
             details.append("keep the original .example.json files in the release")
         if any('__pycache__' in Path(name).parts or name.endswith(('.pyc', '.pyo')) for name in extra):

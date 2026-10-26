@@ -154,6 +154,36 @@ class TestRuntimeLauncher(unittest.TestCase):
         with self.assertRaises(launcher.LauncherError):
             launcher.verify_release(self.release, allow_source_caches=True)
 
+    def test_diagnostic_names_only_actual_blockers_and_counts_accepted_caches_separately(self):
+        caches = self.release/'__pycache__'
+        caches.mkdir()
+        for name in ('web_app', 'onedrive_state'):
+            (caches/f'{name}.cpython-314.pyc').write_bytes(b'SYNTHETIC accepted cache')
+        (self.release/'unexpected-settings.json').write_bytes(b'SYNTHETIC contents must not appear')
+        result, _, app, _ = self.invoke(['--check'])
+        self.assertEqual(result, 2)
+        message = self.errors.getvalue()
+        self.assertIn('0 missing file(s), 1 extra file(s)', message)
+        self.assertIn('unexpected-settings.json', message)
+        self.assertIn('2 recognized Python cache file(s) ignored', message)
+        self.assertNotIn('folder layout differs', message)
+        self.assertNotIn('SYNTHETIC contents', message)
+        app.main.assert_not_called()
+
+    def test_nested_duplicate_release_is_identified_as_unexpected_files_and_folder(self):
+        nested = self.release/'RFQ-System-2026.10.26.2'
+        for name, content in self.files.items():
+            target = nested/name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        (nested/launcher.MARKER_NAME).write_text(json.dumps(self.marker), encoding='utf-8')
+        with self.assertRaises(launcher.LauncherError) as error:
+            launcher.verify_release(self.release, allow_source_caches=True)
+        message = str(error.exception)
+        self.assertIn('unexpected files: "RFQ-System-2026.10.26.2/', message)
+        self.assertIn('unexpected folders: "RFQ-System-2026.10.26.2"', message)
+        self.assertEqual(launcher.verify_release(nested), self.marker)
+
     def test_runtime_reads_source_instead_of_valid_poisoned_bytecode_and_restores_state(self):
         source = self.release/'synthetic_cache_probe.py'
         source.write_bytes(b"VALUE = 'cached'\n")
@@ -233,7 +263,7 @@ class TestRuntimeLauncher(unittest.TestCase):
         result, service, app, browser = self.invoke(['--check'])
         self.assertEqual(result, 2)
         message = self.errors.getvalue()
-        for text in ('1 missing file(s), 2 extra file(s)', '.example.json', 'Python cache',
+        for text in ('1 missing file(s), 1 extra file(s)', '.example.json', '1 recognized Python cache file(s) ignored',
                      'outside this release', 'fresh complete release', 'python -B runtime_launcher.py --check'):
             self.assertIn(text, message)
         self.assertNotIn('synthetic private settings', message)
