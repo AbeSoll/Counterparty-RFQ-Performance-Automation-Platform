@@ -256,6 +256,8 @@ Live Summary shows a backend-calculated export snapshot. Update RFQs in the
 application and export again; editing Excel quotes does not rerun system ranks.
 Use python -B for any support command so no bytecode is written into this
 application folder. Never use another workstation's calibration without review.
+The launcher ignores recognized Python caches and loads verified source files.
+Missing or changed program files and other unexpected files still block startup.
 
 Keep config/bloomberg.example.json and config/bloomberg-bop.example.json unchanged.
 Actual settings belong in the local RFQ data config folder as bloomberg.json and

@@ -7,6 +7,7 @@ import importlib.util
 import io
 import json
 import os
+import py_compile
 from pathlib import Path
 import socket
 import sqlite3
@@ -101,6 +102,89 @@ class TestRuntimeLauncher(unittest.TestCase):
 
     def test_valid_exact_inventory_and_hashes(self):
         self.assertEqual(launcher.verify_release(self.release), self.marker)
+
+    def test_check_accepts_known_python_cache_without_reading_or_changing_it(self):
+        cache = self.release / '__pycache__/web_app.cpython-314.pyc'
+        cache.parent.mkdir()
+        cache.write_bytes(b'SYNTHETIC cache must never be executed')
+        original = Path.open
+
+        def guarded(path, *args, **kwargs):
+            if path == cache:
+                raise AssertionError('Generated cache contents were read')
+            return original(path, *args, **kwargs)
+
+        before = {p.relative_to(self.release).as_posix(): p.stat().st_size
+                  for p in self.release.rglob('*') if p.is_file()}
+        with patch.object(Path, 'open', guarded), patch.object(Path, 'mkdir', side_effect=AssertionError('No check-mode writes')):
+            result, _, app, _ = self.invoke(['--check'])
+        self.assertEqual(result, 0)
+        self.assertFalse(self.local.exists())
+        self.assertTrue(cache.exists())
+        self.assertEqual(before, {p.relative_to(self.release).as_posix(): p.stat().st_size
+                                for p in self.release.rglob('*') if p.is_file()})
+        app.main.assert_not_called()
+
+    def test_source_cache_tolerance_keeps_other_files_and_checksums_strict(self):
+        cache = self.release / '__pycache__/web_app.cpython-314.opt-2.pyc'
+        cache.parent.mkdir()
+        cache.write_bytes(b'SYNTHETIC ignored cache')
+        with self.assertRaises(launcher.LauncherError):
+            launcher.verify_release(self.release)  # Package verification remains exact.
+        self.assertEqual(launcher.verify_release(self.release, allow_source_caches=True), self.marker)
+        for name in ('__pycache__/unknown.cpython-314.pyc', '__pycache__/web_app.pyc',
+                     '__pycache__/web_app.cpython-314.py', 'unexpected.json', 'web/__pycache__/unknown.cpython-314.pyc'):
+            with self.subTest(name=name):
+                extra = self.release / name
+                extra.parent.mkdir(exist_ok=True)
+                extra.write_bytes(b'SYNTHETIC unexpected file')
+                with self.assertRaises(launcher.LauncherError):
+                    launcher.verify_release(self.release, allow_source_caches=True)
+                extra.unlink()
+                if extra.parent != cache.parent and extra.parent.name == '__pycache__':
+                    extra.parent.rmdir()
+        (self.release/'web_app.py').write_bytes(b'SYNTHETIC changed source')
+        with self.assertRaisesRegex(launcher.LauncherError, 'checksum verification failed for web_app.py'):
+            launcher.verify_release(self.release, allow_source_caches=True)
+
+    def test_empty_cache_directory_is_allowed_only_beside_manifest_python_sources(self):
+        (self.release/'__pycache__').mkdir()
+        self.assertEqual(launcher.verify_release(self.release, allow_source_caches=True), self.marker)
+        (self.release/'web/__pycache__').mkdir()
+        with self.assertRaises(launcher.LauncherError):
+            launcher.verify_release(self.release, allow_source_caches=True)
+
+    def test_runtime_reads_source_instead_of_valid_poisoned_bytecode_and_restores_state(self):
+        source = self.release/'synthetic_cache_probe.py'
+        source.write_bytes(b"VALUE = 'cached'\n")
+        stamp = source.stat()
+        cache = self.release/'__pycache__'/f'synthetic_cache_probe.{sys.implementation.cache_tag}.pyc'
+        py_compile.compile(str(source), cfile=str(cache), doraise=True)
+        source.write_bytes(b"VALUE = 'source'\n")  # Same size and timestamp: stale cache would otherwise look valid.
+        os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+        self.marker['files'][source.name] = hashlib.sha256(source.read_bytes()).hexdigest()
+        self.write_marker()
+        original = cache.read_bytes()
+        self.assertEqual(launcher.verify_release(self.release, allow_source_caches=True), self.marker)
+        before = sys.pycache_prefix, sys.dont_write_bytecode, dict(os.environ), list(sys.path)
+        try:
+            with launcher._runtime_environment({}, self.release):
+                prefix = Path(sys.pycache_prefix)
+                self.assertFalse(prefix.is_relative_to(self.release))
+                self.assertEqual(os.environ['PYTHONPYCACHEPREFIX'], str(prefix))
+                self.assertTrue(sys.dont_write_bytecode)
+                module = launcher.importlib.import_module('synthetic_cache_probe')
+                self.assertEqual(module.VALUE, 'source')
+                self.assertEqual(list(prefix.iterdir()), [])
+                raise SnapshotFailure('Synthetic cleanup check')
+        except SnapshotFailure:
+            pass
+        finally:
+            sys.modules.pop('synthetic_cache_probe', None)
+        self.assertEqual((sys.pycache_prefix, sys.dont_write_bytecode, dict(os.environ), sys.path), before)
+        self.assertFalse(prefix.exists())
+        self.assertEqual(cache.read_bytes(), original)
+        self.assertFalse(self.local.exists())
 
     def test_unlisted_file_is_rejected_before_reading_its_contents(self):
         private = self.release / "unexpected-private-config.json"

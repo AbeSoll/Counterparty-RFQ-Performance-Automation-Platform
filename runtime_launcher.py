@@ -23,6 +23,7 @@ from pathlib import Path, PureWindowsPath
 import re
 import socket
 import stat
+import tempfile
 import threading
 import webbrowser
 
@@ -106,8 +107,15 @@ def _release_inventory(root: Path) -> tuple[set[str], set[str], dict]:
     return files, directories, stamps
 
 
-def verify_release(root: Path) -> dict:
-    """Check exact file membership and SHA-256 hashes; never import release code."""
+def _source_cache(name: str, files) -> bool:
+    path = Path(name)
+    match = re.fullmatch(r'(.+)\.cpython-\d{2,3}t?(?:\.opt-[012])?\.pyc', path.name)
+    return bool(path.parent.name == '__pycache__' and match
+                and (path.parent.parent / (match[1] + '.py')).as_posix() in files)
+
+
+def verify_release(root: Path, *, allow_source_caches: bool = False) -> dict:
+    """Verify source hashes; cache tolerance requires isolated runtime imports."""
     root = Path(root).absolute()
     _reject_links(root)
     root = root.resolve()
@@ -141,7 +149,11 @@ def verify_release(root: Path) -> dict:
         if parent != Path(".")
     }
     actual, directories, stamps = _release_inventory(root)
-    if actual != set(files) | {MARKER_NAME} or directories != expected_directories:
+    cache_files = {name for name in actual if _source_cache(name, files)} if allow_source_caches else set()
+    cache_directories = {(Path(name).parent / '__pycache__').as_posix()
+                         for name in files if name.endswith('.py')} if allow_source_caches else set()
+    if (actual - cache_files != set(files) | {MARKER_NAME}
+            or directories - cache_directories != expected_directories):
         missing = set(files) - actual
         extra = actual - set(files) - {MARKER_NAME}
         details = [f"{len(missing)} missing file(s), {len(extra)} extra file(s)"]
@@ -257,6 +269,27 @@ def plan_environment(release: Path, mode: str, environ, *, takeover: bool = Fals
 
 
 @contextmanager
+def _source_imports():
+    """Never load pre-existing bytecode, including timestamp-valid cache files."""
+    old_prefix, old_write = sys.pycache_prefix, sys.dont_write_bytecode
+    keys = ('PYTHONPYCACHEPREFIX', 'PYTHONDONTWRITEBYTECODE')
+    before = {key: os.environ.get(key) for key in keys}
+    with tempfile.TemporaryDirectory(prefix='rfq-source-imports-') as cache:
+        try:
+            sys.pycache_prefix = cache
+            sys.dont_write_bytecode = True
+            os.environ.update(PYTHONPYCACHEPREFIX=cache, PYTHONDONTWRITEBYTECODE='1')
+            yield
+        finally:
+            sys.pycache_prefix, sys.dont_write_bytecode = old_prefix, old_write
+            for key, value in before.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+
+@contextmanager
 def _runtime_environment(values, release):
     before = {key: os.environ.get(key) for key in values}
     old_path = sys.path[:]
@@ -267,7 +300,8 @@ def _runtime_environment(values, release):
             else:
                 os.environ.pop(key, None)
         sys.path.insert(0, str(release))
-        yield
+        with _source_imports():
+            yield
     finally:
         sys.path[:] = old_path
         for key, value in before.items():
@@ -436,7 +470,7 @@ def main(argv=None) -> int:
         parser.error("--takeover requires --mode operator")
     try:
         release = RELEASE_ROOT
-        verify_release(release)
+        verify_release(release, allow_source_caches=True)
         failures, warnings = check_dependencies()
         for warning in warnings:
             print(f"Warning: {warning}")
