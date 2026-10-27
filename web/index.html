@@ -12,7 +12,7 @@
   <link rel="shortcut icon" type="image/png" href="assets/petronas-mark.png?v=20260909">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/petronas-mark.png?v=20260909">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261027launch1">
+  <link rel="stylesheet" href="styles.css?v=20261028capture2">
   <link rel="stylesheet" href="workspace.css?v=20261024pair3">
   <link rel="stylesheet" href="counterparties.css?v=20261020ui4">
 </head>
@@ -364,6 +364,17 @@
               <button class="btn-preset flex-period-preset" type="button" data-flex-preset="standard4">Add all four: Q1 · 1H · 2H · Cal</button>
             </div>
 
+            <div class="composer-month-range" role="group" aria-label="Custom month range">
+              <label for="flexRangeStart">From month
+                <input id="flexRangeStart" class="input-field" type="month" min="2000-01" max="2099-12" aria-describedby="flexRangeError">
+              </label>
+              <label for="flexRangeEnd">To month
+                <input id="flexRangeEnd" class="input-field" type="month" min="2000-01" max="2099-12" aria-describedby="flexRangeError">
+              </label>
+              <button id="addFlexMonthRange" type="button" class="btn btn-secondary">Add range</button>
+              <p id="flexRangeError" class="composer-range-error" role="alert" hidden></p>
+            </div>
+
             <!-- Active Period Tags Container -->
             <div class="tenor-tags-container" id="flexPeriodTags" style="min-height:34px; margin-bottom:8px;"></div>
 
@@ -693,107 +704,44 @@
             <legend>Price source</legend>
             <label class="bbg-method-choice" for="bbgMethodApi">
               <input id="bbgMethodApi" name="bbg-price-method" type="radio" value="api" data-method-choice>
-              <span><strong>Bloomberg API</strong><small>Saved BOP prices · No cursor movement</small></span>
+              <span><strong>Bloomberg API</strong><small>Saved BOP prices</small></span>
             </label>
             <label class="bbg-method-choice" for="bbgMethodScreen">
               <input id="bbgMethodScreen" name="bbg-price-method" type="radio" value="screen" data-method-choice checked>
-              <span><strong>Screen capture · This laptop</strong><small>OVML automation · Uses the mouse</small></span>
-            </label>
-            <label class="bbg-method-choice" for="bbgMethodRemote">
-              <input id="bbgMethodRemote" name="bbg-price-method" type="radio" value="remote" data-method-choice>
-              <span><strong>Other laptop · Import</strong><small>Download job · Run there · Import result</small></span>
+              <span><strong>Screen capture</strong><small>This PC · Uses the mouse</small></span>
             </label>
           </fieldset>
-          <p id="bbgMethodStatus" class="bbg-method-status" data-method-status role="status" aria-live="polite">Changing method keeps your draft prices. You can also enter values directly in the table.</p>
+          <p id="bbgMethodStatus" class="bbg-method-status" data-method-status role="status" aria-live="polite">Switching source keeps your draft.</p>
 
           <div class="bbg-pathway-grid">
 
-            <!-- ═══ PATH A: Same Laptop (Primary) ═══ -->
-            <section class="bbg-pathway-card bbg-pathway-card--primary" data-method-panel="screen" aria-labelledby="bbgAutomationHeading">
-              <div class="bbg-pathway-card__header">
-                <h3 id="bbgAutomationHeading" class="bbg-pathway-card__title">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2" ry="2"></rect><line x1="8" y1="21" x2="16" y2="21"></line><line x1="12" y1="17" x2="12" y2="21"></line></svg>
-                  Capture on this laptop
-                </h3>
-              </div>
-              <p class="bbg-pathway-card__desc">Bloomberg and this platform are running on the same machine. The bot drives the OVML screen directly.</p>
-
-              <label class="bbg-capture-confirm"><input id="bbgDesktopConfirmed" type="checkbox"> Bloomberg is logged in and its calibrated OVML screen is ready. I will not use the mouse during capture.</label>
+            <!-- Local Bloomberg screen capture -->
+            <section class="bbg-pathway-card bbg-pathway-card--primary" data-method-panel="screen" aria-label="Bloomberg screen capture">
+              <label class="bbg-capture-confirm"><input id="bbgDesktopConfirmed" type="checkbox"> Bloomberg is ready. Leave the mouse and keyboard free.</label>
 
               <div class="bbg-progress-wrap" id="bbgProgressWrap">
                 <progress id="bbgCaptureProgress" max="1" value="0" hidden aria-label="Bloomberg capture progress"></progress>
               </div>
-              <p id="bbgLocalCaptureStatus" class="bbg-pathway-card__status" role="status" aria-live="polite">Not running. Confirm Bloomberg is ready to enable capture. Captured values must be reviewed and saved.</p>
+              <p id="bbgLocalCaptureStatus" class="bbg-pathway-card__status" role="status" aria-live="polite">Confirm Bloomberg is ready to start.</p>
 
               <div class="bbg-capture-controls">
                 <button id="runBbgCaptureBtn" class="btn btn-sm btn-primary" type="button" disabled>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
-                  Run Bloomberg Capture
+                  Start capture
                 </button>
                 <button id="stopBbgCaptureBtn" class="btn btn-sm btn-secondary" type="button" disabled>
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"></rect></svg>
                   Stop capture
                 </button>
-                <button id="reviewBbgCaptureBtn" class="btn btn-sm btn-secondary" type="button" hidden>Review captured values</button>
+                <button id="reviewBbgCaptureBtn" class="btn btn-sm btn-secondary" type="button" hidden>Review values</button>
               </div>
 
               <details class="bbg-capture-help">
-                <summary>First-time calibration setup</summary>
-                <p>Run this command once per user/screen layout:</p>
-                <code>python bbg_ovml_bot.py calibrate</code>
-                <p>Calibration records cursor positions for this screen layout. After that, confirm Bloomberg is ready and click Run. Capture stages values; Save Benchmark persists them.</p>
+                <summary>Setup</summary>
+                <p>Calibrate on this PC:</p>
+                <code>Open-RFQ.bat --calibrate-ovml</code>
+                <p>Recalibrate after changing the screen layout.</p>
               </details>
-            </section>
-
-            <!-- ═══ PATH B: Remote Bloomberg Laptop (Secondary) ═══ -->
-            <section class="bbg-pathway-card bbg-pathway-card--secondary" data-method-panel="remote" aria-labelledby="bbgRemoteHeading" hidden>
-              <div class="bbg-pathway-card__header">
-                <h3 id="bbgRemoteHeading" class="bbg-pathway-card__title">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
-                  Capture on a different Bloomberg machine
-                </h3>
-              </div>
-              <p class="bbg-pathway-card__desc">Bloomberg runs on a separate workstation. Transfer a job file, run it there via CMD, and import the result.</p>
-
-              <div class="bbg-step-flow">
-                <div class="bbg-step-flow__step">
-                  <span class="bbg-step-flow__number">1</span>
-                  <div class="bbg-step-flow__content">
-                    <span class="bbg-step-flow__label">Download job</span>
-                    <span class="bbg-step-flow__hint">Creates a .json file for the current RFQ</span>
-                  </div>
-                </div>
-                <span class="bbg-step-flow__arrow" aria-hidden="true">→</span>
-                <div class="bbg-step-flow__step">
-                  <span class="bbg-step-flow__number">2</span>
-                  <div class="bbg-step-flow__content">
-                    <span class="bbg-step-flow__label">Run on BBG laptop</span>
-                    <span class="bbg-step-flow__hint"><code>python bbg_ovml_bot.py run-job job.json</code></span>
-                  </div>
-                </div>
-                <span class="bbg-step-flow__arrow" aria-hidden="true">→</span>
-                <div class="bbg-step-flow__step">
-                  <span class="bbg-step-flow__number">3</span>
-                  <div class="bbg-step-flow__content">
-                    <span class="bbg-step-flow__label">Import result</span>
-                    <span class="bbg-step-flow__hint">Upload the result .json back here</span>
-                  </div>
-                </div>
-              </div>
-
-              <div class="bbg-automation__actions">
-                <button id="downloadBbgAutomationJobBtn" class="btn btn-sm btn-primary" type="button">
-                  <span class="spinner"></span>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="btn-icon" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                  <span class="btn-text">Download job</span>
-                </button>
-                <button id="importBbgAutomationResultBtn" class="btn btn-sm btn-secondary" type="button">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="btn-icon" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
-                  Import result
-                </button>
-                <input id="bbgAutomationResultFile" type="file" accept="application/json,.json" hidden>
-              </div>
-              <p id="bbgAutomationStatus" class="bbg-automation__status" role="status" aria-live="polite">No result imported. Import stages values for review; Save Benchmark persists them.</p>
             </section>
 
             <section id="bbgApiPanel" class="bbg-api-panel" data-method-panel="api" aria-label="Direct Bloomberg API prices" hidden></section>
@@ -1296,25 +1244,25 @@
   </div>
 
     <script src="bbg_fields.js?v=1"></script>
-    <script src="bbg_capture_panel.js?v=20261004method1"></script>
-    <script src="bop_benchmarks.js?v=20261027launch1"></script>
+    <script src="bbg_capture_panel.js?v=20261028capture2"></script>
+    <script src="bop_benchmarks.js?v=20261028range1"></script>
     <script src="analysis_scope.js?v=20260925ui3"></script>
     <script src="bloomberg.js?v=20261010bbg2"></script>
     <script src="band_colors.js?v=1"></script>
     <script src="structure_sorting.js?v=20261006manual2"></script>
     <script src="session_dropdown.js?v=2"></script>
     <script src="ranking.js?v=20261016integrity1"></script>
-    <script src="tenor_presets.js?v=20260924p3"></script>
+    <script src="tenor_presets.js?v=20261028range1"></script>
     <script src="date_format.js?v=20261016integrity1"></script>
     <script src="vendor/chart.umd.min.js"></script>
 <script src="analytics.js?v=20261021audit1"></script>
     <script src="treasury_dashboard.js?v=20261025desk1"></script>
 <script src="flexible_quotes.js?v=20261023fit1"></script>
-  <script src="flexible_benchmarks.js?v=20261027launch1"></script>
+  <script src="flexible_benchmarks.js?v=20261028capture2"></script>
 <script src="flexible_comparison.js?v=20261025desk3"></script>
   <script src="atm_table_filters.js?v=20261010bbg2"></script>
   <script src="ui.js?v=20261023period1"></script>
-  <script src="app.js?v=20261027upload2"></script>
+  <script src="app.js?v=20261028capture2"></script>
   <script src="counterparties.js?v=20261023period1"></script>
 </body>
 

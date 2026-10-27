@@ -209,10 +209,6 @@ window.RFQFlexibleBenchmarks = (() => {
     const stopBtn = root.querySelector('[data-stop]');
     if (stopBtn) stopBtn.disabled = !run?.active;
 
-    const dlBtn = root.querySelector('[data-download]');
-    if (dlBtn) dlBtn.disabled = options.readOnly || busy || !total || total > 100;
-    const importBtn = root.querySelector('[data-import-trigger]');
-    if (importBtn) importBtn.disabled = options.readOnly || busy || !!run?.active;
     const reviewBtn = root.querySelector('[data-review]');
     if (reviewBtn) { reviewBtn.hidden = !preview; reviewBtn.disabled = busy; }
 
@@ -241,8 +237,6 @@ window.RFQFlexibleBenchmarks = (() => {
     if (!same(ctx) || version !== startVersion) throw Error('RFQ or inputs changed. Capture again; no values were applied.');
     if (data.structure_schema_version !== 2 || !data.complete || !data.preview_id) throw Error('Complete exact-structure preview required.');
     preview = data;
-    const remoteStatus = root.querySelector('[data-remote-status]');
-    if (remoteStatus) remoteStatus.textContent = 'Result loaded for review. No values saved automatically.';
     rows().forEach(row => {
       const q = data.benchmarks[row.dataset.id];
       if (!q) return;
@@ -275,51 +269,8 @@ window.RFQFlexibleBenchmarks = (() => {
       }
     });
     version++;
-    message(`${data.count} captured values staged for review. Nothing saved yet.`);
+    message(`Captured ${data.count}. Review and save.`);
     counts();
-  }
-
-  async function download() {
-    const ctx = {...options.context}, startVersion = version;
-    busy = true; counts();
-    try {
-      const data = await request('/api/bbg-screen-job', {...ctx, structure_ids:ids()});
-      if (!same(ctx) || version !== startVersion) throw Error('Selection or RFQ changed. Download a fresh job.');
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([JSON.stringify(data.job, null, 2)], {type:'application/json'}));
-      a.download = data.filename;
-      document.body.append(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(a.href);
-      message(`Job downloaded for ${data.job.structures.length} structures. Run on Bloomberg laptop then import result.`, 'remote');
-    } catch (e) {
-      message(e.message, 'remote');
-    } finally {
-      busy = false; counts();
-    }
-  }
-
-  async function importResult(event) {
-    const file = event.target.files[0];
-    if (!file) return;
-    const ctx = {...options.context}, startVersion = version;
-    busy = true; counts();
-    try {
-      if (file.size > 1024 * 1024) throw Error('Result file exceeds 1 MB.');
-      const form = new FormData();
-      form.append('file', file, file.name);
-      const response = await fetch('/api/bbg-screen-result', {method:'POST', body:form});
-      const data = await response.json();
-      if (!response.ok || data.error) throw Error(data.error || 'Result rejected');
-      applyPreview(data, ctx, startVersion);
-    } catch (e) {
-      message(e.message, 'remote');
-    } finally {
-      event.target.value = '';
-      busy = false;
-      counts();
-    }
   }
 
   async function save() {
@@ -401,7 +352,7 @@ window.RFQFlexibleBenchmarks = (() => {
     try {
       const data = await request('/api/bbg-capture/start', {...ctx, structure_ids:ids(), desktop_confirmed:true}, true);
       run = {...data, active:true, ctx, startVersion};
-      message('Switch to Bloomberg now. Do not use the mouse or keyboard. Esc stops capture.');
+      message('Switch to Bloomberg. Leave the mouse and keyboard free. Esc stops capture.');
       poll();
     } catch (e) {
       message(e.message);
@@ -428,7 +379,7 @@ window.RFQFlexibleBenchmarks = (() => {
         progress.max = capture.total || 1;
         progress.value = capture.completed || 0;
       }
-      message(`${capture.completed || 0}/${capture.total || 0} · ${capture.state} · ${capture.message || ''}`);
+      message(RFQBloombergCapturePanel.captureStatus(capture));
       counts();
       if (run.active) {
         return;
@@ -499,7 +450,7 @@ window.RFQFlexibleBenchmarks = (() => {
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="font-size:12px; font-weight:500; color:var(--text-primary);">Status:</span>
             <span id="flexBenchmarkStatus" data-status style="font-size:12px; color:var(--text-secondary);" role="status" aria-live="polite">
-              Enter or capture values. Review prices and source valuation time (MYT) before saving.
+              Review prices and valuation time, then save.
             </span>
           </div>
           <span data-count class="font-mono text-muted" style="font-size:11.5px;" role="status"></span>
@@ -743,12 +694,6 @@ window.RFQFlexibleBenchmarks = (() => {
     if (restoreBtn) {
       restoreBtn.onclick = () => { if (!busy && !run?.active) { contextKey = null; mount(root, options); } };
     }
-    const dlBtn = root.querySelector('[data-download]');
-    if (dlBtn) dlBtn.onclick = download;
-    const importInput = root.querySelector('[data-import]');
-    if (importInput) importInput.onchange = importResult;
-    const importTrigger = root.querySelector('[data-import-trigger]');
-    if (importTrigger) importTrigger.onclick = () => importInput?.click();
     const reviewBtn = root.querySelector('[data-review]');
     if (reviewBtn) reviewBtn.onclick = () => root.querySelector('.flex-review-table')?.focus();
     root.querySelectorAll('[data-save]').forEach(btn => btn.onclick = save);
@@ -792,7 +737,7 @@ window.RFQFlexibleBenchmarks = (() => {
       onBusy: value => methodPicker.setBusy('api', value),
       ticket: () => ({context:{...options.context}, version}),
       valid: ticket => !busy && !run?.active && version === ticket.version,
-      preview: (data, ticket) => { applyPreview(data, ticket.context, ticket.version); config.toast?.('Bloomberg prices staged. Review the table, then Save Benchmark.', 'info'); }
+      preview: (data, ticket) => { applyPreview(data, ticket.context, ticket.version); config.toast?.('Prices ready. Review and save.', 'info'); }
     });
   }
 

@@ -392,12 +392,9 @@ class TestStructureEndpointsHTTP(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(data["code"], "RFQ_CONFLICT")
 
-        # 4. BBG screen job requires revision tokens
-        status, data = self.request("POST", "/api/bbg-screen-job", {
-            "session_id": "20260924-01"
-        })
-        self.assertEqual(status, 409)
-        self.assertEqual(data["code"], "RFQ_CONFLICT")
+        # 4. The retired file-transfer route is unavailable.
+        status, data = self.request("POST", "/api/bbg-screen-job", {})
+        self.assertEqual(status, 404)
 
         # 5. Summary reports comparison ready
         status, data = self.request("GET", "/api/summary")

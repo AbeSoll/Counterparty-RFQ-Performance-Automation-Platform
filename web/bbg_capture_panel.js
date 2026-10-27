@@ -9,7 +9,7 @@
   const template = typeof document === 'undefined' ? null
     : document.querySelector('#bbgCapturePanel').cloneNode(true);
   const mounts = new WeakMap();
-  const methods = ['api', 'screen', 'remote'];
+  const methods = ['api', 'screen'];
   const preferenceKey = 'rfq.benchmark-method';
   let preferred = 'screen'; // preserve the existing workflow until the user chooses
   try {
@@ -18,11 +18,19 @@
   } catch (_) { /* Preferences are optional; capture must work without storage. */ }
   const hooks = {
     bbgDesktopConfirmed: 'ready', runBbgCaptureBtn: 'run', stopBbgCaptureBtn: 'stop',
-    reviewBbgCaptureBtn: 'review', downloadBbgAutomationJobBtn: 'download',
-    importBbgAutomationResultBtn: 'import-trigger', bbgAutomationResultFile: 'import',
-    bbgLocalCaptureStatus: 'capture-status', bbgAutomationStatus: 'remote-status',
+    reviewBbgCaptureBtn: 'review', bbgLocalCaptureStatus: 'capture-status',
     bbgCaptureProgress: 'capture-progress', bbgApiPanel: 'api-panel'
   };
+  function captureStatus(run) {
+    if (!run) return 'Confirm Bloomberg is ready to start.';
+    if (run.state === 'countdown') return `Starts in ${run.seconds_remaining ?? 5}s. Switch to Bloomberg.`;
+    if (run.state === 'running') return `${run.completed || 0}/${run.total || 0} · ${run.structure || 'Capturing…'}`;
+    if (run.state === 'stopping') return 'Stopping capture…';
+    if (run.state === 'completed') return `Captured ${run.completed || 0}. Review and save.`;
+    if (run.state === 'cancelled' || run.state === 'stopped') return 'Capture stopped. Nothing saved.';
+    return globalThis.RFQUI?.errorMessage(run.message || 'Capture did not complete. Try again.')
+      || run.message || 'Capture did not complete. Try again.';
+  }
   function flexibleHTML() {
     const panel = template.cloneNode(true);
     if (panel.id) panel.id = `flex-${panel.id}`;
@@ -59,8 +67,8 @@
       radios.forEach(input => { input.checked = input.value === selected; input.disabled = locked; });
       sections.forEach(section => { section.hidden = section.dataset.methodPanel !== selected; });
       if (status) status.textContent = locked
-        ? 'Finish the current operation before changing method. Stop capture remains in this panel.'
-        : 'Changing method keeps your draft prices. You can also enter values directly in the table.';
+        ? 'Finish or stop capture before switching source.'
+        : 'Switching source keeps your draft.';
     }
     function select(method) {
       if (!methods.includes(method) || blocked()) { paint(); return false; }
@@ -85,5 +93,5 @@
     paint();
     return control;
   }
-  return { flexibleHTML, mount };
+  return { flexibleHTML, mount, captureStatus };
 });

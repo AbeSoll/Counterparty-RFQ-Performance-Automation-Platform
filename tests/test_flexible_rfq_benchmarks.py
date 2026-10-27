@@ -167,43 +167,6 @@ class TestExactBenchmarkHTTP(unittest.TestCase):
             return r.status,data
         finally: conn.close()
 
-    def job(self, ids=None):
-        status,data = self.request('/api/bbg-screen-job',dict(self.context(),structure_ids=ids))
-        self.assertEqual(status,200,data); return data['job']
-
-    def upload(self,result):
-        boundary='----exact-test'
-        body=(f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="result.json"\r\nContent-Type: application/json\r\n\r\n'+json.dumps(result)+f'\r\n--{boundary}--\r\n').encode()
-        return self.request('/api/bbg-screen-result',body,{'Content-Type':f'multipart/form-data; boundary={boundary}'})
-
-    def test_job_preview_review_save_reload_preserves_quotes_and_exact_sql(self):
-        before=self.stored(); job=self.job()
-        result=captured_result(job,self.temp.name)
-        status,preview=self.upload(result); self.assertEqual(status,200,preview)
-        self.assertEqual(before,self.stored())  # capture/import is detached review only
-        rows=[{k:q.get(k) for k in ('structure_id','net_premium','buy_leg_premium','sell_leg_premium','swap_ref','valuation_at','upper_avg_vol','lower_avg_vol')} for q in preview['benchmarks'].values()]
-        body=dict(self.context(),terms_confirmed=True,preview_id=preview['preview_id'],review_note='Synthetic capture reviewed',benchmarks=rows)
-        status,saved=self.request('/api/bbg-benchmark',body); self.assertEqual(status,200,saved)
-        after=self.stored(); self.assertEqual(before['approved_cps'],after['approved_cps'])
-        self.assertEqual(len(after['session']['benchmarks']),16)
-        self.assertTrue(all(q['source']=='SCREEN_AUTOMATION' for q in after['session']['benchmarks']))
-        self.assertTrue(all(q['upper_avg_vol']=='32.5' and q['lower_avg_vol']=='33.1' for q in after['session']['benchmarks']))
-        with self.manager.repository._connection() as db:
-            rows=db.execute('SELECT net_premium FROM revision_exact_benchmarks WHERE revision_id=?',(after['active_revision_id'],)).fetchall()
-            self.assertEqual([r[0] for r in rows],['2.1']*16)
-            self.assertFalse(db.execute('PRAGMA foreign_key_check').fetchall())
-            self.assertEqual(db.execute('PRAGMA integrity_check').fetchone()[0],'ok')
-        self.assertEqual(self.request('/api/bbg-benchmark',body)[0],409)  # stale double save
-        # Phase 6: Excel export is active
-        conn = http.client.HTTPConnection('127.0.0.1', self.server.server_port, timeout=10)
-        conn.request('POST', '/api/export-excel', json.dumps(self.context()), {'Content-Type': 'application/json'})
-        res = conn.getresponse()
-        self.assertEqual(res.status, 200)
-        self.assertIn('spreadsheetml', res.getheader('Content-Type'))
-        raw = res.read()
-        self.assertTrue(len(raw) > 1000)
-        conn.close()
-
     def test_local_cursor_start_capture_preview_for_all_exact_structures(self):
         from test_local_capture_http import FakeRunner
         runner = FakeRunner()
@@ -265,22 +228,14 @@ class TestExactBenchmarkHTTP(unittest.TestCase):
         saved=self.stored()['session']['benchmarks']
         self.assertTrue(all(q['review_note']=='' and q['terms_confirmed'] for q in saved))
 
-    def test_stale_and_partial_preview_do_not_change_db(self):
-        job=self.job([self.session['requested_structures'][0]['structure_id']]); result=captured_result(job,self.temp.name)
-        before=self.stored(); bad=deepcopy(result); bad['status']='partial'
-        self.assertEqual(self.upload(bad)[0],422); self.assertEqual(before,self.stored())
-        changed=deepcopy(before['session']); changed['rfq_t']='15:00:00'
-        self.manager.save_session(changed,before['approved_cps'])
-        self.assertEqual(self.upload(result)[0],409)
-
     def test_viewer_desktop_confirmation_and_unknown_preview_fail_closed(self):
         with patch('web_app.is_viewer_mode',return_value=True):
-            for path in ('/api/bbg-screen-job','/api/bbg-benchmark','/api/bbg-capture/start'):
+            for path in ('/api/bbg-benchmark','/api/bbg-capture/start'):
                 self.assertEqual(self.request(path,self.context())[0],403)
         self.assertEqual(self.request('/api/bbg-capture/start',self.context())[0],403)
         body=dict(self.context(),preview_id='missing',terms_confirmed=True,review_note='Checked',benchmarks=[])
         self.assertEqual(self.request('/api/bbg-benchmark',body)[0],409)
-        self.assertEqual(self.request('/api/bbg-screen-job',dict(self.context(),structure_ids=['unknown']))[0],422)
+        self.assertEqual(self.request('/api/bbg-screen-job',self.context())[0],404)
 
     def test_delete_benchmark_removes_from_database_and_unblocks_composer(self):
         # 1. Setup s0 as an empty structure without counterparty quotes (like 1H 87/80 in user report)

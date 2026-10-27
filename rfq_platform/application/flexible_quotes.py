@@ -24,11 +24,10 @@ ALLOWED_QUOTE_FIELDS = set(FIELDS) | {
 NUMBER = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)"
 PAIR = re.compile(rf"({NUMBER})p?\s*/\s*({NUMBER})p?(?:\s*ps|\s*put\s*spread)?", re.I)
 CLOCK = re.compile(r"\b([0-2]\d:[0-5]\d:[0-5]\d)\b")
-MONTHS_ABBR = ("JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC")
 
 
 def _label(text):
-    text = re.sub(r"[\s'’\-]", "", text).upper()
+    text = re.sub(r"[\s'’\-–—]", "", text).upper()
     text = re.sub(r"^([1-4])Q", r"Q\1", text)
     text = re.sub(r"^H([12])", r"\1H", text)
     return re.sub(r"^C(?=\d{2}(?:\d{2})?$)", "CAL", text)
@@ -36,20 +35,6 @@ def _label(text):
 
 def resolve_periods(label, periods):
     """Resolve full aliases by months, yearless aliases only when unique in scope."""
-    m_range = re.match(r"^([A-Za-z]{3})[\s'’\-]*(\d{2}|\d{4})\s+([A-Za-z]{3})[\s'’\-]*(\d{2}|\d{4})$", label.strip())
-    if m_range:
-        m1, y1, m2, y2 = m_range.groups()
-        if m1.upper() in MONTHS_ABBR and m2.upper() in MONTHS_ABBR:
-            m1_idx = MONTHS_ABBR.index(m1.upper()) + 1
-            m2_idx = MONTHS_ABBR.index(m2.upper()) + 1
-            y1_full = int(y1) + (2000 if len(y1) == 2 else 0)
-            y2_full = int(y2) + (2000 if len(y2) == 2 else 0)
-            if y1_full == y2_full:
-                if m1_idx == 1 and m2_idx == 3: label = f"Q1'{y1_full % 100:02d}"
-                elif m1_idx == 1 and m2_idx == 6: label = f"1H'{y1_full % 100:02d}"
-                elif m1_idx == 7 and m2_idx == 12: label = f"2H'{y1_full % 100:02d}"
-                elif m1_idx == 1 and m2_idx == 12: label = f"Cal'{y1_full % 100:02d}"
-
     token = _label(label)
     try:
         months = preset_months(token)
@@ -59,10 +44,14 @@ def resolve_periods(label, periods):
     for period in periods:
         if (_label(period.label) == token or (months and period.delivery_months == months)):
             matches.append(period.period_id)
-        elif re.fullmatch(r"Q[1-4]|[12]H|CAL|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC", token):
+        elif re.fullmatch(r"Q[1-4]|[12]H|CAL|JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|[A-Z]{6}", token):
             years = {month[:4] for month in period.delivery_months}
-            if len(years) == 1 and preset_months(token + next(iter(years))) == period.delivery_months:
-                matches.append(period.period_id)
+            if len(years) == 1:
+                try:
+                    if preset_months(token + next(iter(years))) == period.delivery_months:
+                        matches.append(period.period_id)
+                except ValueError:
+                    pass
     return list(dict.fromkeys(matches))
 
 
@@ -566,7 +555,7 @@ def extract_quotes(raw_text, session):
 
         if header_pairs:
             # Check BNP Date Range tenor e.g. "Jan-27 Mar-27 86.61 1.77 1.38 2.90 4.54"
-            m_bnp = re.match(r"^([A-Za-z]{3}[\s'’\-]*\d{2,4}\s+[A-Za-z]{3}[\s'’\-]*\d{2,4})\s+([0-9.]+.*)$", text)
+            m_bnp = re.match(r"^([A-Za-z]{3}[\s'’\-–—]*\d{2,4}\s+[A-Za-z]{3}[\s'’\-–—]*\d{2,4})\s+([0-9.]+.*)$", text)
             if m_bnp:
                 tenor_str, nums_str = m_bnp.groups()
                 expected_num_count = len(header_pairs) + (1 if swap_pos != "none" else 0)
@@ -581,7 +570,7 @@ def extract_quotes(raw_text, session):
                     continue
 
             # Standard Tenor row: e.g. "Q1'27 $1.74 $1.39 ... $87.16" or "1Q27 87.20 1.75 1.39 ..."
-            m_row = re.match(r"^([A-Za-z0-9'’\-]+)\s+(\$?" + NUMBER + r"(?:\s|$).*)$", text)
+            m_row = re.match(r"^([A-Za-z0-9'’\-–—]+)\s+(\$?" + NUMBER + r"(?:\s|$).*)$", text)
             if m_row:
                 tenor_str, nums_str = m_row.groups()
                 expected_num_count = len(header_pairs) + (1 if swap_pos != "none" else 0)

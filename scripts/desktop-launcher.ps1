@@ -5,13 +5,31 @@ $projectRoot = Split-Path -Parent $PSScriptRoot
 $launcher = Join-Path $projectRoot 'start.bat'
 $dashboard = 'http://localhost:8080'
 
+function Get-ExpectedRfqVersion {
+    $releaseMarker = Join-Path $projectRoot 'runtime-release.json'
+    if (Test-Path -LiteralPath $releaseMarker) {
+        $expectedVersion = (Get-Content -LiteralPath $releaseMarker -Raw -Encoding UTF8 | ConvertFrom-Json).build_version
+    } else {
+        $appSource = Get-Content -LiteralPath (Join-Path $projectRoot 'web_app.py') -Raw -Encoding UTF8
+        $versionMatch = [regex]::Match($appSource, '(?m)^DEPLOYMENT_VERSION\s*=\s*"([^"]+)"')
+        $expectedVersion = if ($versionMatch.Success) { $versionMatch.Groups[1].Value } else { '' }
+    }
+    if ([string]::IsNullOrWhiteSpace($expectedVersion)) { throw 'Cannot determine the RFQ version for this launcher. Use a complete release.' }
+    return [string]$expectedVersion
+}
+
 function Test-RfqServer {
     try {
         $version = Invoke-RestMethod "$dashboard/api/version" -TimeoutSec 3
-        return ($version.backend_version -and $version.api_contract_version -and
-            $version.runtime_role -in @('operator', 'viewer') -and
-            $null -ne $version.is_read_only)
     } catch { return $false }
+    if (-not ($version.backend_version -and $version.api_contract_version -and
+              $version.runtime_role -in @('operator', 'viewer') -and
+              $null -ne $version.is_read_only)) { return $false }
+    $expectedVersion = Get-ExpectedRfqVersion
+    if ($version.backend_version -ne $expectedVersion) {
+        throw "RFQ $($version.backend_version) is already running, but this launcher is for $expectedVersion. Save any drafts, stop the existing RFQ server with Ctrl+C, then open this launcher again."
+    }
+    return $true
 }
 
 try {

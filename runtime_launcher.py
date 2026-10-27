@@ -487,7 +487,7 @@ def main(argv=None) -> int:
         parser.error("--takeover requires --mode operator")
     try:
         release = RELEASE_ROOT
-        verify_release(release, allow_source_caches=True)
+        manifest = verify_release(release, allow_source_caches=True)
         failures, warnings = check_dependencies()
         for warning in warnings:
             print(f"Warning: {warning}")
@@ -508,7 +508,13 @@ def main(argv=None) -> int:
                     return importlib.import_module("bbg_avg_vol_setup").main([])
                 command = "calibrate" if args.calibrate_ovml else "status"
                 return importlib.import_module("bbg_ovml_bot").main([command])
-        if existing_server() is not None:
+        running = existing_server()
+        if running is not None:
+            if running["backend_version"] != manifest["build_version"]:
+                raise LauncherError(
+                    f"RFQ {running['backend_version']} is already running, but this launcher is for {manifest['build_version']}. "
+                    "Save any drafts, stop the existing RFQ server with Ctrl+C, then open this launcher again."
+                )
             if args.takeover:
                 raise LauncherError("Stop the running RFQ server before operator takeover; its mode and data were not changed.")
             print("Reusing the recognized RFQ server on localhost:8080; its existing mode is unchanged.")

@@ -78,15 +78,36 @@ def fingerprint(value, version):
     return hashlib.sha256((version + "\n" + canonical_json(value)).encode("utf-8")).hexdigest()
 
 
-def preset_months(label):
-    """Expand a year-bearing month/Q/H/Cal label; never infer a missing year.
+def month_range(start, end):
+    """Expand explicit YYYY-MM endpoints inclusively, without year inference."""
+    for value in (start, end):
+        if not isinstance(value, str) or not re.fullmatch(r"20\d{2}-\d{2}", value):
+            raise ValueError("Choose a start and end month between 2000 and 2099")
+        date.fromisoformat(value + "-01")
+    first = int(start[:4]) * 12 + int(start[5:]) - 1
+    last = int(end[:4]) * 12 + int(end[5:]) - 1
+    if first > last:
+        raise ValueError("End month must be on or after start month")
+    return tuple(f"{index // 12:04d}-{index % 12 + 1:02d}" for index in range(first, last + 1))
+
+
+def preset_months(label, *, allow_ranges=True):
+    """Expand a year-bearing month/Q/H/Cal/range label; never infer a year.
 
     Two-digit years explicitly follow the existing application's 2000–2099
     convention. Custom or yearless labels require supplied delivery_months.
     """
     if not isinstance(label, str):
         raise ValueError("A period label is required")
-    text = re.sub(r"[\s'’\-]", "", label).upper()
+    text = re.sub(r"[\s'’\-–—]", "", label).upper()
+    names = [name.upper() for name in MONTHS]
+    span = re.fullmatch(r"([A-Z]{3})(\d{2}|\d{4})?([A-Z]{3})(\d{2}|\d{4})", text) if allow_ranges else None
+    if span and span[1] in names and span[3] in names:
+        first_year, last_year = span[2] or span[4], span[4]
+        year1 = int(first_year) + (2000 if len(first_year) == 2 else 0)
+        year2 = int(last_year) + (2000 if len(last_year) == 2 else 0)
+        return month_range(f"{year1:04d}-{names.index(span[1])+1:02d}",
+                           f"{year2:04d}-{names.index(span[3])+1:02d}")
     match = re.fullmatch(r"([A-Z]{3}|Q[1-4]|[12]H|H[12]|CAL)(\d{2}|\d{4})", text)
     if not match:
         raise ValueError("Period needs explicit months or a supported label with a year")
@@ -94,7 +115,6 @@ def preset_months(label):
     year = int(raw_year) + (2000 if len(raw_year) == 2 else 0)
     if not 1 <= year <= 9999:
         raise ValueError("Invalid delivery year")
-    names = [name.upper() for name in MONTHS]
     if token in names:
         start, count = names.index(token) + 1, 1
     elif token.startswith("Q"):
@@ -129,9 +149,10 @@ class DeliveryPeriod:
         if months != tuple(sorted(set(months))):
             raise ValueError("Delivery months must be unique and chronological")
         object.__setattr__(self, "delivery_months", months)
-        # Recognised preset labels cannot contradict their saved schedule.
+        # Standard presets cannot contradict saved months. Existing custom
+        # labels retain their explicit schedules rather than being reinterpreted.
         try:
-            preset = preset_months(self.label)
+            preset = preset_months(self.label, allow_ranges=False)
         except ValueError:
             preset = None
         if preset is not None and preset != months:

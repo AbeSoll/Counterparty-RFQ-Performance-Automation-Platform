@@ -6,6 +6,7 @@ databases or changes configuration, and never installs Python dependencies.
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import io
 import json
@@ -19,9 +20,9 @@ import uuid
 import zipfile
 
 sys.dont_write_bytecode = True
-VERSION = '2026.10.27.2'
+VERSION = '2026.10.28.2'
 ARCHIVE_NAME = f'RFQ-System-{VERSION}.zip'
-ARCHIVE_SHA256 = '6402055d8c7bce837033864b283424be0fa54fd79b83bf4d2b5d8c7849eda841'
+ARCHIVE_SHA256 = '60d525ad976d95a1fa40edbeef506de15b633f6680bad33c418f2981cd477cec'
 
 
 class SharedLaunchError(RuntimeError):
@@ -122,6 +123,45 @@ def prepare_local_release(archive, local_appdata):
     return destination
 
 
+def _create_shared_shortcut(launcher, desktop=None):
+    """Point the shortcut at the shared entry point, never a versioned cache."""
+    if os.name != 'nt':
+        raise SharedLaunchError('Desktop shortcuts require Windows.')
+    launcher = Path(launcher).absolute()
+    if not launcher.is_file():
+        raise SharedLaunchError('Open-RFQ.bat is missing. Keep all three distribution files together.')
+    environment = dict(os.environ, RFQ_SHORTCUT_LAUNCHER=str(launcher),
+                       RFQ_SHORTCUT_DESKTOP=str(Path(desktop).absolute()) if desktop is not None else '')
+    script = r'''
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
+$desktop = $env:RFQ_SHORTCUT_DESKTOP
+if (-not $desktop) { $desktop = [Environment]::GetFolderPath('DesktopDirectory') }
+if (-not $desktop -or -not (Test-Path -LiteralPath $desktop -PathType Container)) { throw 'Desktop unavailable' }
+$shortcutPath = Join-Path $desktop 'RFQ Performance System.lnk'
+$shell = New-Object -ComObject WScript.Shell
+$shortcut = $shell.CreateShortcut($shortcutPath)
+$shortcut.TargetPath = $env:RFQ_SHORTCUT_LAUNCHER
+$shortcut.Arguments = ''
+$shortcut.WorkingDirectory = Split-Path -Parent $env:RFQ_SHORTCUT_LAUNCHER
+$shortcut.Description = 'Open the shared RFQ launcher'
+$shortcut.IconLocation = "$env:SystemRoot\System32\shell32.dll,13"
+$shortcut.WindowStyle = 1
+$shortcut.Save()
+Write-Output $shortcutPath
+'''
+    powershell = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
+    try:
+        result = subprocess.run([str(powershell), '-NoProfile', '-NonInteractive', '-EncodedCommand',
+            base64.b64encode(script.encode('utf-16-le')).decode('ascii')], env=environment,
+            capture_output=True, encoding='utf-8', timeout=30)
+    except (OSError, subprocess.TimeoutExpired):
+        raise SharedLaunchError('Windows could not create the shortcut. Try again or check Desktop permissions.') from None
+    if result.returncode:
+        raise SharedLaunchError('Windows could not create the shortcut. Check Desktop permissions.')
+    return result.stdout.strip()
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Open the approved shared RFQ release locally.')
     action = parser.add_mutually_exclusive_group()
@@ -129,12 +169,17 @@ def main(argv=None):
     action.add_argument('--setup-avg-vol', action='store_true', help='Run the existing Bloomberg Avg Vol setup on this workstation.')
     action.add_argument('--calibrate-ovml', action='store_true', help='Calibrate Bloomberg OVML screen positions on this workstation.')
     action.add_argument('--check-ovml', action='store_true', help='Show this workstation\'s OVML calibration status without moving the cursor.')
+    action.add_argument('--create-shortcut', action='store_true', help='Create or update the Desktop shortcut to this shared launcher.')
     args = parser.parse_args(argv)
     try:
+        archive = Path(__file__).absolute().parent/ARCHIVE_NAME
+        if args.create_shortcut:
+            _package(archive)
+            print('Desktop shortcut ready: '+_create_shared_shortcut(archive.parent/'Open-RFQ.bat'))
+            return 0
         local = os.environ.get('LOCALAPPDATA', '').strip()
         if not local:
             raise SharedLaunchError('Windows LOCALAPPDATA is unavailable.')
-        archive = Path(__file__).absolute().parent/ARCHIVE_NAME
         print('Checking the shared release and local application copy...', flush=True)
         release = prepare_local_release(archive, local)
         print('Verified local application: '+str(release), flush=True)
@@ -157,7 +202,7 @@ def main(argv=None):
         print('RFQ launcher stopped.')
         return 130
     except SharedLaunchError as exc:
-        print('RFQ could not start: '+str(exc), file=sys.stderr)
+        print(('Shortcut could not be created: ' if args.create_shortcut else 'RFQ could not start: ')+str(exc), file=sys.stderr)
     except (OSError, ValueError, KeyError, zipfile.BadZipFile):
         print('RFQ could not prepare the local application. Check access to the release ZIP and your local Programs folder.', file=sys.stderr)
     return 2

@@ -21,36 +21,9 @@
   function scopeOptionsHTML(plan) {
     const rows = plan.rows, mapped = rows.filter(r => r.mapping).length;
     const mappedOption = mapped > 0 && mapped < rows.length ?
-      `<option value="__mapped__">All mapped structures (${mapped}/${rows.length})</option>` : '';
-    return '<option value="__all__">All requested structures</option>' + mappedOption + rows.map(r =>
-      `<option value="${esc(r.key)}" ${r.mapping ? '' : 'disabled'}>${esc(r.label)}${r.mapping ? '' : ' — no exact mapping'}</option>`).join('');
-  }
-
-  function mappingHTML(row) {
-    const mapping = row.mapping;
-    if (!mapping) return `<div><strong>${esc(row.label)}</strong><span>${esc(row.issue)}</span></div>`;
-    if (!['monthly_strip', 'monthly_reference_average'].includes(mapping.valuation_method)) {
-      return `<div><strong>${esc(row.label)}</strong><span>Direct BOP · Buy: ${esc(mapping.buy_bop_id)} · Sell: ${esc(mapping.sell_bop_id)}</span></div>`;
-    }
-    return `<details><summary>${esc(row.label)} · ${mapping.valuation_method === 'monthly_reference_average' ? 'Monthly average' : 'Monthly strip'} · ${mapping.monthly_legs.length} months</summary>
-      <p>${mapping.valuation_method === 'monthly_reference_average' ? 'Comparison benchmark: average of matching monthly prices. This is not a directly priced period option.' : 'Independently settled months, weighted by requested barrels.'} Every month is required.</p>
-      ${mapping.monthly_legs.map(leg => `<div>${esc(leg.month)} · Buy: ${esc(leg.buy_bop_id)} · Sell: ${esc(leg.sell_bop_id)}</div>`).join('')}</details>`;
-  }
-
-  function reviewHTML(data) {
-    const money = v => Number(v).toFixed(2); // presentation only; no payload changes
-    const swap = v => Number(v).toFixed(3);
-    const vol = v => v == null || v === '' ? '—' : Number(v).toFixed(3);
-    return Object.values(data.benchmarks || {}).filter(q => q.source === 'BOP_API' || q.provenance?.valuation_method === 'monthly_strip').map(q => {
-      const evidence = q.provenance?.original_capture?.provenance || q.provenance;
-      if (!['monthly_strip', 'monthly_reference_average'].includes(evidence?.valuation_method)) return '';
-      const reference = evidence.valuation_method === 'monthly_reference_average';
-      return `<details class="bbg-strip-evidence"><summary>Monthly calculation · ${esc(evidence.requested_label || q.structure_id)} · ${evidence.monthly_values.length} months</summary>
-        <p>${evidence.valuation_method === 'monthly_reference_average' ? 'Comparison benchmark = sum of monthly prices ÷ number of months. This is not a directly priced period option.' : 'Each month settles independently. Strip price = Σ(barrels × monthly price) ÷ Σ(barrels).'} Net = Buy − Sell. Zero premiums are included.</p>
-        <div class="bbg-strip-table"><table><thead><tr><th>Month</th><th>${reference ? 'Month weight' : 'Barrels'}</th><th>Buy ($/bbl)</th><th>Sell ($/bbl)</th><th>Net ($/bbl)</th><th>Swap ($/bbl)</th><th>Buy vol (%)</th><th>Sell vol (%)</th></tr></thead><tbody>
-          ${evidence.monthly_values.map(r => `<tr><td>${esc(r.month)}</td><td>${reference ? '1' : esc(r.quantity_bbl)}</td><td>${money(r.buy_leg_premium)}</td><td>${money(r.sell_leg_premium)}</td><td>${money(r.net_premium)}</td><td>${swap(r.swap_ref)}</td><td>${vol(r.upper_avg_vol)}</td><td>${vol(r.lower_avg_vol)}</td></tr>`).join('')}
-        </tbody></table></div><p>${reference ? `Equal average: ${evidence.monthly_values.length} months · Net benchmark:` : `Total: ${esc(evidence.aggregation.total_quantity_bbl)} bbl · Weighted net:`} ${money(q.net_premium ?? q.premium)} USD/bbl · Source: ${esc(RFQDates.dateTime(q.valuation_at))}. Prices display 2 decimals. Swap ref displays 3 decimals. ${evidence.aggregation.decimal_projection ? 'Calculated from original monthly values; up to 28 significant digits and 28 decimal places are stored. Exact fractions are retained.' : 'Finite averages retain their original precision.'} Volatility is retained per month, not averaged into a strip volatility.</p></details>`;
-    }).join('');
+      `<option value="__mapped__">Available structures (${mapped}/${rows.length})</option>` : '';
+    return `<option value="__all__" ${mapped < rows.length ? 'disabled' : ''}>All requested structures</option>` + mappedOption + rows.map(r =>
+      `<option value="${esc(r.key)}" ${r.mapping ? '' : 'disabled'}>${esc(r.label)}${r.mapping ? '' : ' — unavailable'}</option>`).join('');
   }
 
   async function fetchPreview(options, keys, ticket) {
@@ -77,23 +50,15 @@
     const instance = {binding};
     mounts.set(container, instance);
     container.innerHTML = `
-      <div class="bbg-api-heading"><div><h3>Direct Bloomberg prices</h3>
-        <p>Desktop API · Saved BOP legs · No cursor automation or Excel refresh.</p></div></div>
-      <div class="bbg-api-controls"><label>Fetch scope <select class="input-field" data-api-scope aria-label="Direct Bloomberg fetch scope" disabled><option>Checking setup…</option></select></label>
+      <div class="bbg-api-controls"><label>Scope <select class="input-field" data-api-scope aria-label="Bloomberg fetch scope" disabled><option>Checking setup…</option></select></label>
         <button class="btn btn-sm btn-primary" data-api-fetch type="button" disabled>Fetch Bloomberg</button>
-        <button class="btn btn-sm btn-secondary" data-api-refresh type="button">Check setup</button></div>
-      <p data-api-status role="status" aria-live="polite">Checking exact BOP mappings for this RFQ…</p>
-      <p data-api-volatility></p>
-      <details class="bbg-capture-help"><summary>Mapping &amp; setup details</summary>
-        <p>Only verified IDs matching the requested months, strikes and quantities are used. Unmapped structures stay unchanged. Review returned prices, then use Save Benchmark above.</p>
-        <div data-api-diagnostic></div>
-        <div class="bbg-api-mappings" data-api-mappings></div>
-      </details><div data-api-result aria-live="polite"></div>`;
+        <button class="btn btn-sm btn-secondary" data-api-refresh type="button">Refresh setup</button></div>
+      <p data-api-status role="status" aria-live="polite">Checking setup…</p>
+      <p data-api-volatility></p>`;
     const select = container.querySelector('[data-api-scope]');
     const button = container.querySelector('[data-api-fetch]');
     const refresh = container.querySelector('[data-api-refresh]');
     const status = container.querySelector('[data-api-status]');
-    container.querySelector('[data-api-result]').innerHTML = reviewHTML({benchmarks:options.reviewed?.() || {}});
     let plan = null, loading = false;
     const current = () => mounts.get(container) === instance && sameContext(JSON.parse(binding), options.context());
     const keys = () => scopeKeys(plan, select.value);
@@ -101,15 +66,17 @@
       keys().every(k => plan.rows.some(r => r.key === k && r.mapping));
     function controls() {
       button.disabled = loading || options.readOnly || !eligible();
-      select.disabled = loading || options.readOnly || !plan;
+      select.disabled = loading || options.readOnly || !plan?.available || !plan.rows?.some(row => row.mapping);
       refresh.disabled = loading || options.readOnly;
     }
     async function check() {
       if (!current() || options.readOnly) {
-        status.textContent = 'Read-only view. Fetch prices on the operator’s Bloomberg laptop.';
+        status.textContent = 'Read-only. Fetch on the Operator PC.';
         controls(); return;
       }
       loading = true; controls();
+      status.dataset.tone = '';
+      status.textContent = 'Checking setup…';
       try {
         const response = await options.fetch('/api/bbg-api-prices', {
           method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({...options.context(), action:'plan'})
@@ -118,30 +85,24 @@
         if (!current()) return;
         if (!response.ok || data.error) throw Error(data.error || 'Bloomberg setup check failed.');
         plan = data;
+        const previousScope = select.value;
         select.innerHTML = scopeOptionsHTML(plan);
         const mapped = plan.rows.filter(r => r.mapping).length;
-        const scopeHelp = !mapped ? 'Bloomberg setup is required. Review the mapping details below.' :
-          mapped < plan.rows.length ? 'Choose All mapped structures to fetch the available prices. See details below for the remaining structures.' :
-          'Ready to fetch. Review the returned values before saving.';
-        if (plan.errors.length) {
+        const previousOption = [...select.options].find(option => option.value === previousScope && !option.disabled);
+        select.value = previousOption ? previousScope : mapped < plan.rows.length && mapped ? '__mapped__' : '__all__';
+        if (!plan.available) {
+          status.textContent = 'Bloomberg API is unavailable on this PC.';
+        } else if (plan.errors.length) {
           const isConfigErr = plan.errors.some(e => e.includes('No such file') || e.includes('bloomberg-bop') || e.includes('Errno 2'));
-          if (isConfigErr) {
-            status.innerHTML = `<div class="bbg-warning-callout">
-              <div class="bbg-warning-callout__title">Bloomberg Desktop API is not configured on this workstation.</div>
-              <div class="bbg-warning-callout__desc">Install the approved Bloomberg configuration on this workstation, then select Check setup.</div>
-            </div>`;
-          } else {
-            status.textContent = errorText(plan.errors.join(' '));
-          }
+          status.textContent = isConfigErr ? 'Bloomberg setup is missing on this PC.' : errorText(plan.errors[0]);
+          status.dataset.tone = 'error';
         } else {
-          status.textContent = `${mapped} of ${plan.rows.length} structures available. ${scopeHelp}`;
+          status.textContent = mapped ? `${mapped}/${plan.rows.length} structures available.` : 'No prices configured for this RFQ.';
         }
-        container.querySelector('[data-api-mappings]').innerHTML = plan.rows.map(mappingHTML).join('');
-        container.querySelector('[data-api-volatility]').textContent = plan.volatility_mapped
-          ? 'Volatility is mapped in percent. Monthly strips retain each month’s leg vols separately.'
-          : 'Buy and Sell Avg Vol are not configured. Run the launcher with --setup-avg-vol on the Bloomberg workstation to verify the field against OVML, then select Check setup. Prices can still be fetched.';
+        container.querySelector('[data-api-volatility]').textContent = plan.available && !plan.errors.length && !plan.volatility_mapped
+          ? 'Avg Vol not configured.' : '';
       } catch (error) {
-        if (current()) { plan = null; status.textContent = errorText(error); }
+        if (current()) { plan = null; status.textContent = errorText(error); status.dataset.tone = 'error'; }
       } finally { loading = false; if (current()) controls(); }
     }
     select.onchange = controls;
@@ -149,25 +110,25 @@
     button.onclick = async () => {
       if (!current() || button.disabled) return;
       if (options.canFetch?.() === false) {
-        status.textContent = 'Finish the current capture or save/restore the reviewed draft before fetching again.';
+        status.textContent = 'Save or restore the current draft first.';
         return;
       }
       const ticket = options.ticket();
       loading = true; controls();
       options.onBusy?.(true);
       const selectedKeys = keys();
-      status.textContent = `Fetching ${selectedKeys.length} structures from Bloomberg…`;
+      status.dataset.tone = '';
+      status.textContent = `Fetching ${selectedKeys.length} structures…`;
       try {
         const data = await fetchPreview({...options, valid:t => current() && options.valid(t)}, selectedKeys, ticket);
         if (current()) {
           const remaining = plan.rows.length - selectedKeys.length;
-          status.textContent = `${data.count} structures returned for review.${remaining ? ` ${remaining} requested structures were outside this fetch and stay unchanged.` : ''} Use Save Benchmark only after checking values and source time.`;
-          container.querySelector('[data-api-result]').innerHTML = reviewHTML(data);
+          status.textContent = `Fetched ${data.count}. Review and save.${remaining ? ` ${remaining} unchanged.` : ''}`;
         }
-      } catch (error) { if (current()) status.textContent = errorText(error); options.toast?.(errorText(error), 'error'); }
+      } catch (error) { if (current()) { status.textContent = errorText(error); status.dataset.tone = 'error'; } options.toast?.(errorText(error), 'error'); }
       finally { loading = false; options.onBusy?.(false); if (current()) controls(); }
     };
     check();
   }
-  return {mount, fetchPreview, sameContext, scopeKeys, scopeOptionsHTML, mappingHTML, reviewHTML};
+  return {mount, fetchPreview, sameContext, scopeKeys, scopeOptionsHTML};
 });

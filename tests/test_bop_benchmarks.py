@@ -763,11 +763,6 @@ assert(!format('Traceback sqlite3.OperationalError: private path').includes('pri
 assert.equal(format('Buy volatility must be a positive percentage.'),'Buy volatility must be a positive percentage.');
 assert(format('Unexpected token < in JSON').includes('unreadable response'));
 assert(!format('Failed to fetch').includes('No values saved'));
-const mapping={valuation_method:'monthly_reference_average',monthly_legs:[{month:'2027-01',buy_bop_id:'BOPTEST1',sell_bop_id:'BOPTEST2'}]};
-const html=api.mappingHTML({label:'Q1',mapping});
-assert(html.includes('Monthly average'));
-assert(html.includes('not a directly priced period option'));
-assert(!html.includes('Independently settled'));
 """)
 
     def run_js(self, script):
@@ -785,7 +780,7 @@ assert.deepEqual(api.scopeKeys(plan,'jan'),['jan']);
 assert.deepEqual(api.scopeKeys(null,'__mapped__'),[]);
 assert.deepEqual(api.scopeKeys(plan,''),[]);
 const html=api.scopeOptionsHTML(plan);
-assert(html.indexOf('All requested structures')<html.indexOf('All mapped structures (2/3)'));
+assert(html.indexOf('All requested structures')<html.indexOf('Available structures (2/3)'));
 assert(html.includes('value="q1" disabled')); assert(html.includes('Q1 &lt;test&gt;'));
 assert(!api.scopeOptionsHTML({rows:plan.rows.slice(0,2)}).includes('__mapped__'));
 assert(!api.scopeOptionsHTML({rows:[plan.rows[2]]}).includes('__mapped__'));
@@ -820,42 +815,14 @@ assert.equal(b.serialize({'Jan27|-7':{...row,premium:'0'}})['Jan27|-7'].premium,
 assert.throws(() => b.serialize({'Jan27|-7':{...row,premium:'NaN'}}));
 """)
 
-    def test_monthly_review_is_ordered_escaped_and_presentation_only(self):
-        self.run_js("""
-const mapping={valuation_method:'monthly_strip', buy_put_strike:'72',sell_put_strike:'65',
- monthly_legs:[{month:'2027-01',buy_bop_id:'<script>',sell_bop_id:'BOPJAN65'},{month:'2027-03',buy_bop_id:'BOPMAR72',sell_bop_id:'BOPMAR65'}]};
-const details=api.mappingHTML({label:'Winter <test>',mapping});
-assert(details.includes('Monthly strip')); assert(details.includes('&lt;script&gt;')); assert(!details.includes('<script>'));
-assert(details.indexOf('2027-01')<details.indexOf('2027-03'));
-const row={structure_id:'s1',net_premium:'1.055',valuation_at:'2026-10-04T16:30:00+08:00',
- provenance:{valuation_method:'monthly_strip',requested_label:'Winter <test> · 72/65',mapping,aggregation:{total_quantity_bbl:'400000'},
- monthly_values:[{month:'2027-01',quantity_bbl:'100000',buy_leg_premium:'1.48',sell_leg_premium:'0.62',net_premium:'0.86',swap_ref:'90'},
- {month:'2027-03',quantity_bbl:'300000',buy_leg_premium:'2.04',sell_leg_premium:'0.92',net_premium:'1.12',swap_ref:'84'}]}};
-const data={benchmarks:{s1:row}}, original=JSON.stringify(data), html=api.reviewHTML(data);
-assert(html.includes('04-10-2026 16:30:00 MYT')); assert(!html.includes('2026-10-04'));
-assert(html.includes('Σ(barrels'));assert(html.includes('Weighted net: 1.05')); // existing JS toFixed semantics
-assert(html.includes('Winter &lt;test&gt;')); assert.equal(JSON.stringify(data),original);
-assert.equal(api.reviewHTML({benchmarks:{s1:{provenance:{valuation_method:'direct'}}}}),'');
-assert(api.reviewHTML({benchmarks:{s1:{...row,source:'BOP_API',provenance:{original_capture:{provenance:row.provenance}}}}}).includes('Weighted net: 1.05'));
-const standard={...row,premium:'0.'+'3'.repeat(28),net_premium:undefined};
-standard.provenance.aggregation.decimal_projection={significant_digits:28,max_decimal_places:28};
-const standardHTML=api.reviewHTML({benchmarks:{'Q127|-7':standard}});
-assert(standardHTML.includes('Weighted net: 0.33'));
-assert(standardHTML.includes('Exact fractions are retained'));
-assert(!standardHTML.includes('NaN'));
-const reference=JSON.parse(JSON.stringify(row));
-reference.source='BOP_API';
-reference.provenance.valuation_method='monthly_reference_average';
-delete reference.provenance.aggregation.total_quantity_bbl;
-const referenceHTML=api.reviewHTML({benchmarks:{s1:reference}});
-assert(referenceHTML.includes('Month weight'));
-assert(referenceHTML.includes('Equal average: 2 months · Net benchmark: 1.05'));
-assert(!referenceHTML.includes('undefined'));
-assert(!referenceHTML.includes('Total:'));
-""")
-        css = (ROOT / 'web' / 'styles.css').read_text(encoding='utf-8')
-        self.assertRegex(css, r'\.bbg-strip-table table\s*\{[^}]*min-width:\s*960px')
-        self.assertRegex(css, r'\.bbg-strip-table td\s*\{[^}]*white-space:\s*nowrap')
+    def test_capture_panel_keeps_only_main_benchmark_output(self):
+        source = (ROOT / 'web' / 'bop_benchmarks.js').read_text(encoding='utf-8')
+        self.assertNotIn('Mapping & setup details', source)
+        self.assertNotIn('data-api-result', source)
+        self.assertNotIn('reviewHTML', source)
+        self.assertNotIn('mappingHTML', source)
+        self.assertIn('Fetched ${data.count}. Review and save.', source)
+        self.assertIn('options.preview(data, ticket)', source)
 
     def test_monthly_evidence_cannot_enter_benchmark_row_operations(self):
         source = (ROOT / 'web' / 'flexible_benchmarks.js').read_text(encoding='utf-8')

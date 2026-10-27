@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.27.2';
+const FRONTEND_VERSION = '2026.10.28.2';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -969,6 +969,13 @@ async function init() {
       } catch (error) { showToast(error.message, 'warning'); }
     });
   });
+  $('#addFlexMonthRange')?.addEventListener('click', handleAddFlexMonthRange);
+  ['#flexRangeStart', '#flexRangeEnd'].forEach(selector => {
+    $(selector)?.addEventListener('input', () => {
+      $('#flexRangeError').hidden = true;
+      $(selector).removeAttribute('aria-invalid');
+    });
+  });
 
   document.querySelectorAll('.flex-strike-preset').forEach(btn => {
     btn.addEventListener('click', () => {
@@ -1110,9 +1117,6 @@ async function init() {
 
   // 5. BBG Tab Listeners
   saveBbgBtn?.addEventListener('click', handleSaveBbgBenchmarks);
-  $('#downloadBbgAutomationJobBtn')?.addEventListener('click', handleDownloadBbgAutomationJob);
-  $('#importBbgAutomationResultBtn')?.addEventListener('click', () => $('#bbgAutomationResultFile')?.click());
-  $('#bbgAutomationResultFile')?.addEventListener('change', handleImportBbgAutomationResult);
   initLocalBloombergCapture();
   $('#applyBbgPreviewBtn')?.addEventListener('click', handleApplyBbgPreview);
   $('#dismissBbgPreviewBtn')?.addEventListener('click', () => { bbgPreview = null; renderBbgPreview(); });
@@ -1716,6 +1720,7 @@ function initDefaultFlexibleStructures() {
   const h1 = resolvePresetPeriod('1H', rfqDate);
   const h2 = resolvePresetPeriod('2H', rfqDate);
   const cal = resolvePresetPeriod('Cal', rfqDate);
+  initFlexMonthRange(q1.delivery_months);
 
   flexComposerState.periods = [q1, h1, h2, cal];
   flexComposerState.strikePairs = [
@@ -1743,6 +1748,7 @@ function loadExistingFlexibleStructures() {
       : requested.length && requested.every(s => s.quote_basis === 'WHOLE_PERIOD_APO' && s.settlement_convention === 'SINGLE_PERIOD') ? 'whole_period' : '';
   }
   $('#flexPresetYear').value = periods[0]?.delivery_months?.[0]?.slice(0, 4) || '';
+  initFlexMonthRange(periods[0]?.delivery_months || []);
   const sizes = periods.flatMap(p => p.monthly_quantities_bbl || []);
   const uniform = periods.every(p => p.monthly_quantities_bbl?.length === p.delivery_months.length)
     && sizes.length && sizes.every(q => Number(q) === Number(sizes[0]));
@@ -1774,13 +1780,19 @@ function optionalMonthlyQuantities(months, input) {
   const value = String(input ?? '').trim();
   if (!value) return null;
   if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || !Number.isFinite(Number(value)) || Number(value) <= 0) {
-    throw new Error('Enter a positive monthly quantity or leave it blank.');
+    const error = new Error('Enter a positive monthly quantity or leave it blank.');
+    error.inputId = 'flexDefaultQty';
+    throw error;
   }
   return months.map(() => value);
 }
 
 function resolvePresetPeriod(preset, rfqDate) {
   const expanded = RFQTenorPresets.exactPeriod(preset, $('#flexPresetYear')?.value);
+  return buildFlexiblePeriod(expanded);
+}
+
+function buildFlexiblePeriod(expanded) {
   const label = expanded.label;
   const months = expanded.delivery_months;
   const quantities = optionalMonthlyQuantities(months, $('#flexDefaultQty')?.value);
@@ -1794,9 +1806,33 @@ function resolvePresetPeriod(preset, rfqDate) {
   };
 }
 
+function initFlexMonthRange(months) {
+  if ($('#flexRangeStart')) $('#flexRangeStart').value = months[0] || '';
+  if ($('#flexRangeEnd')) $('#flexRangeEnd').value = months[1] || months[0] || '';
+  if ($('#flexRangeError')) $('#flexRangeError').hidden = true;
+  ['#flexRangeStart', '#flexRangeEnd'].forEach(selector => $(selector)?.removeAttribute('aria-invalid'));
+}
+
+function handleAddFlexMonthRange() {
+  const start = $('#flexRangeStart'), end = $('#flexRangeEnd'), errorBox = $('#flexRangeError');
+  errorBox.hidden = true;
+  start.removeAttribute('aria-invalid'); end.removeAttribute('aria-invalid');
+  try {
+    addFlexPeriod(buildFlexiblePeriod(RFQTenorPresets.monthRange(start.value, end.value)));
+  } catch (error) {
+    errorBox.textContent = error.message;
+    errorBox.hidden = false;
+    const input = error.inputId ? document.getElementById(error.inputId) : !start.value ? start : end;
+    input?.setAttribute('aria-invalid', 'true');
+    input?.focus();
+  }
+}
+
 function addFlexPeriod(period) {
-  if (flexComposerState.periods.some(p => p.period_id === period.period_id)) {
-    showToast(`Period '${period.label}' already exists`, 'warning');
+  const existing = flexComposerState.periods.find(p => p.period_id === period.period_id ||
+    p.delivery_months.join(',') === period.delivery_months.join(','));
+  if (existing) {
+    showToast(`${existing.label} is already included.`, 'info');
     return;
   }
   flexComposerState.periods.push(period);
@@ -3318,10 +3354,8 @@ function renderBbgTable() {
     ticket: () => { captureBbgDraft(); return {context:{...draft.context}, version:bbgTableVersion}; },
     valid: ticket => !bbgSaveInFlight && ticket.version === bbgTableVersion,
     preview: (data, ticket) => {
-      bbgPreview = {...data, context:ticket.context, tableVersion:ticket.version};
-      renderBbgPreview();
-      $('#bbgPreviewPanel')?.scrollIntoView({block:'nearest', behavior:'smooth'});
-      showToast('Bloomberg prices returned. Review and apply them before saving.', 'info');
+      stageBbgPreview({...data, context:ticket.context, tableVersion:ticket.version});
+      showToast('Prices ready. Review and save.', 'info');
     }
   });
   bbgTableBody.innerHTML = '';
@@ -3411,8 +3445,8 @@ function renderBbgTable() {
   bbgBadge.style.color = filledCount === pairs.length ? 'var(--green)' : 'var(--text-muted)';
   const status = $('#bbgDraftStatus');
   if (status) status.textContent = draft.preview_id
-    ? 'Reviewed values applied to draft. Save Benchmark will create a revision.'
-    : 'Enter or capture values. Review prices and source valuation time (MYT) before saving.';
+    ? 'Prices ready. Review and save.'
+    : 'Review prices and valuation time, then save.';
   updateBbgReadyCount();
   if (saveBbgBtn) saveBbgBtn.disabled = bbgSaveInFlight || localBbgStarting || Boolean(localBbgPolling);
   renderBbgPreview();
@@ -3523,66 +3557,25 @@ function renderBbgPreview() {
   $('#applyBbgPreviewBtn').disabled = bbgSaveInFlight || !BloombergReview.canApply(bbgPreview, bbgCurrentContext());
 }
 
-function handleApplyBbgPreview() {
-  if (bbgSaveInFlight || !bbgDraft || bbgPreview?.tableVersion !== bbgTableVersion) {
-    showToast('Benchmark inputs changed. Fetch a fresh preview before applying.', 'warning');
-    return;
+function stageBbgPreview(preview) {
+  if (bbgSaveInFlight || !bbgDraft || preview?.tableVersion !== bbgTableVersion) {
+    throw new Error('Benchmark inputs changed. Fetch again.');
   }
+  const rows = BloombergReview.applyPreview(preview, bbgCurrentContext(), bbgDraft.rows);
+  bbgDraft.rows = rows;
+  bbgDraft.baseline = BloombergReview.clone(rows);
+  bbgDraft.preview_id = preview.preview_id;
+  bbgPreview = null;
+  bbgTableVersion++;
+  renderBbgTable();
+}
+
+function handleApplyBbgPreview() {
   try {
-    const rows = BloombergReview.applyPreview(bbgPreview, bbgCurrentContext(), bbgDraft.rows);
-    bbgDraft.rows = rows;
-    bbgDraft.baseline = BloombergReview.clone(rows);
-    bbgDraft.preview_id = bbgPreview.preview_id;
-    bbgPreview = null;
-    bbgTableVersion++;
-    renderBbgTable();
+    stageBbgPreview(bbgPreview);
     showToast('Reviewed values applied to the draft. Save Benchmark to commit them.', 'info');
   } catch (error) {
     showToast(error.message, 'error');
-  }
-}
-
-async function handleDownloadBbgAutomationJob() {
-  if (bbgSaveInFlight) return;
-  const draft = ensureBbgDraft();
-  if (!BloombergReview.sameContext(draft.context, bbgCurrentContext())) {
-    showToast('The RFQ changed. Reload before creating an automation job.', 'warning');
-    return;
-  }
-  const button = $('#downloadBbgAutomationJobBtn');
-  const status = $('#bbgAutomationStatus');
-  button?.classList.add('loading');
-  if (button) button.disabled = true;
-  setBbgMethodBusy('remote', true);
-  try {
-    const context = { ...draft.context };
-    const res = await window.fetch('/api/bbg-screen-job', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(context),
-    });
-    const data = await res.json();
-    if (!res.ok || data.error) throw new Error(data.detail || data.error || `Job creation failed (${res.status})`);
-    if (!BloombergReview.sameContext(context, data.job?.context)) {
-      throw new Error('The downloaded job does not match the current RFQ revision.');
-    }
-    const blob = new Blob([JSON.stringify(data.job, null, 2) + '\n'], { type: 'application/json' });
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(blob);
-    link.download = data.filename || `bbg-screen-job-${context.session_id}.json`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(link.href);
-    if (status) status.textContent = `Job ${data.job.job_id} downloaded for ${data.job.structures.length} structures. Run it on the Bloomberg laptop.`;
-    showToast('Automation job downloaded. Run it on the logged-in Bloomberg laptop.', 'success');
-  } catch (error) {
-    if (status) status.textContent = `Job not created: ${error.message}`;
-    showToast('Failed to create automation job: ' + error.message, 'error');
-  } finally {
-    setBbgMethodBusy('remote', false);
-    button?.classList.remove('loading');
-    if (button) button.disabled = false;
   }
 }
 
@@ -3594,69 +3587,6 @@ function setBbgMethodBusy(key, value) {
     if (restore) restore.disabled = value || bbgSaveInFlight;
   }
 }
-
-async function handleImportBbgAutomationResult(event) {
-  const input = event?.currentTarget || $('#bbgAutomationResultFile');
-  const file = input?.files?.[0];
-  if (!file || bbgSaveInFlight) return;
-  const status = $('#bbgAutomationStatus');
-  const button = $('#importBbgAutomationResultBtn');
-  setBbgMethodBusy('remote', true);
-  try {
-    if (file.size > 1024 * 1024) throw new Error('Result file exceeds the 1 MB limit.');
-    let result;
-    try {
-      result = JSON.parse(await file.text());
-    } catch (_) {
-      throw new Error('Select the JSON result created by bbg_ovml_bot.py.');
-    }
-    if (!result || Array.isArray(result) || typeof result !== 'object') {
-      throw new Error('Automation result must be one JSON object.');
-    }
-    if (result.source === 'BOP_ID_LIST' || Object.values(result.benchmarks || {})
-      .some(row => row && row.source === 'BOP_ID_ASSIGNED')) {
-      throw new Error('Legacy BOP identifier results are retired. Run the current screen automation job or enter benchmark values manually.');
-    }
-    const draft = ensureBbgDraft();
-    captureBbgDraft();
-    const context = { ...draft.context };
-    const resultContext = result.revision_tokens || result.context;
-    if (!BloombergReview.sameContext(context, resultContext)) {
-      throw new Error('This result belongs to another RFQ revision. Download and run a current job.');
-    }
-    const tableVersion = bbgTableVersion;
-    const serial = ++bbgRequestSerial;
-    button?.classList.add('loading');
-    if (button) button.disabled = true;
-    if (status) status.textContent = `Validating ${file.name} against the current RFQ…`;
-    const form = new FormData();
-    form.append('file', file, file.name);
-    const res = await window.fetch('/api/bbg-screen-result', { method: 'POST', body: form });
-    const data = await res.json();
-    if (serial !== bbgRequestSerial || tableVersion !== bbgTableVersion ||
-        !BloombergReview.sameContext(context, bbgCurrentContext())) {
-      showToast('Discarded the automation result because the RFQ or benchmark inputs changed.', 'info');
-      return;
-    }
-    if (!res.ok || data.error) throw new Error(data.detail || data.error || `Result import failed (${res.status})`);
-    if (!BloombergReview.sameContext(context, BloombergReview.context(data.revision_tokens || data, data.session_id))) {
-      throw new Error('The automation result does not match this RFQ revision.');
-    }
-    bbgPreview = { ...data, context, tableVersion };
-    renderBbgPreview();
-    if (status) status.textContent = `${file.name} loaded into review preview. No benchmark has been saved.`;
-    showToast('Automation result loaded. Review every structure before applying it.', 'success');
-  } catch (error) {
-    if (status) status.textContent = `Result not loaded: ${error.message}`;
-    showToast('Failed to import automation result: ' + error.message, 'error');
-  } finally {
-    setBbgMethodBusy('remote', false);
-    button?.classList.remove('loading');
-    if (button) button.disabled = false;
-    if (input) input.value = '';
-  }
-}
-
 
 let localBbgRun = null;
 let localBbgPolling = null;
@@ -3724,9 +3654,7 @@ function paintLocalCapture(run) {
   $('#bbgCaptureProgress').max = Math.max(1, run.total || 1);
   $('#bbgCaptureProgress').value = run.completed || 0;
   $('#reviewBbgCaptureBtn').hidden = run.state !== 'completed';
-  const detail = run.state === 'countdown' ? `Starting in ${run.seconds_remaining ?? 5}s. Switch to Bloomberg now. `
-    : run.state === 'running' ? `${run.completed || 0}/${run.total} · ${run.structure || 'Preparing'} · ` : '';
-  $('#bbgLocalCaptureStatus').textContent = detail + (run.message || run.state);
+  $('#bbgLocalCaptureStatus').textContent = RFQBloombergCapturePanel.captureStatus(run);
 }
 
 async function pollLocalCapture() {
