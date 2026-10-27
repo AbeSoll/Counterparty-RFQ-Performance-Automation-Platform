@@ -391,6 +391,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-v
 }
 
 #importError {
+  color: var(--red);
   margin-top: 14px;
   border-left-color: var(--red);
   border-radius: 0 var(--radius-xs) var(--radius-xs) 0;

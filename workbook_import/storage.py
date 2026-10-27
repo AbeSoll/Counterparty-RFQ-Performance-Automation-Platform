@@ -130,6 +130,36 @@ class SourceStore:
                        (encode({"code": code, "message": message}), source_id))
             self.audit(db, "workbook_validation_failed", source_id, {"code": code, "message": message})
 
+    def _restore_duplicate(self, db, source, pending, checksum, size, attempt_id):
+        """Restore identical re-uploaded bytes without changing source identity."""
+        if source["state"] == "archived":
+            raise ImportFailure("SOURCE_UNAVAILABLE", "This workbook was archived. Ask the RFQ administrator to restore it before uploading again.", 409)
+        target = self.path(source["storage_key"])
+        if (self.root / source["storage_key"]).is_symlink() or target.exists() and not target.is_file():
+            raise ImportFailure("SOURCE_UNAVAILABLE", "The saved workbook location is unavailable. Contact support before retrying.", 409)
+        intact = target.is_file() and target.stat().st_size == size and file_hash(target) == checksum
+        quarantine_key = None
+        if not intact:
+            # Only the exact, newly validated original may restore old evidence.
+            if pending.stat().st_size != size or file_hash(pending) != checksum:
+                raise ImportFailure("SOURCE_INTEGRITY", "The upload changed while it was being checked. Select the original workbook and try again.", 409)
+            if target.exists():
+                quarantine = self.root / "quarantine"
+                if quarantine.is_symlink() or quarantine.resolve().parent != self.root.resolve():
+                    raise ImportFailure("SOURCE_UNAVAILABLE", "The local workbook recovery folder is unavailable. Contact support before retrying.", 409)
+                quarantine.mkdir(exist_ok=True)
+                quarantine_key = uuid.uuid4().hex + ".xlsx"
+                target.rename(quarantine / quarantine_key)
+            pending.rename(target)
+        if not intact or source["state"] != "ready":
+            db.execute("UPDATE workbook_sources SET state='ready',error_json=NULL WHERE source_id=?", (source["source_id"],))
+            previous_error = json.loads(source["error_json"]) if source["error_json"] else {}
+            self.audit(db, "workbook_source_restored", source["source_id"], {
+                "attempt_id": attempt_id, "previous_state": source["state"],
+                "previous_error_code": previous_error.get("code"),
+                "file_restored": not intact, "quarantine_file": quarantine_key,
+            })
+
     def ingest(self, stream, filename):
         # Filename is display metadata only; client paths are never used for storage.
         filename = str(filename or "").replace("\\", "/").rsplit("/", 1)[-1]
@@ -160,14 +190,10 @@ class SourceStore:
                     db.execute("BEGIN IMMEDIATE")
                     existing = db.execute("SELECT * FROM workbook_sources WHERE sha256=? AND size_bytes=?", (checksum, size)).fetchone()
                     if existing:
-                        if existing["state"] != "ready":
-                            raise ImportFailure("SOURCE_UNAVAILABLE", "Identical source evidence exists but is unavailable; inspect source history before retrying.", 409)
-                        existing_path = self.path(existing["storage_key"])
-                        if not existing_path.exists() or file_hash(existing_path) != checksum:
-                            raise ImportFailure("SOURCE_UNAVAILABLE", "Existing source evidence failed integrity verification.", 409)
+                        self._restore_duplicate(db, existing, pending, checksum, size, source_id)
                         self.audit(db, "workbook_upload_duplicate", existing["source_id"], {"filename": filename, "attempt_id": source_id})
                         db.execute("DELETE FROM workbook_sources WHERE source_id=? AND state='receiving'", (source_id,))
-                        pending.unlink()
+                        pending.unlink(missing_ok=True)
                         source_id = existing["source_id"]
                         duplicate = True
                     else:
