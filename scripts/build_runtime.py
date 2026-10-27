@@ -250,8 +250,14 @@ sharing requires an approved Shared State directory and permissions.
 Databases, exports and local settings stay under
 %LOCALAPPDATA%\\PETRONAS\\RFQPlatform, outside this application folder.
 Existing databases are not replaced. Configure Bloomberg locally; the example
-configuration contains no real instrument mappings. Calibrate the mouse on the
-Bloomberg workstation: python -B bbg_ovml_bot.py calibrate
+configuration contains no real instrument mappings.
+Bloomberg workstation setup:
+  start.bat --calibrate-ovml   Capture this workstation's OVML screen positions.
+  start.bat --check-ovml       Show the local calibration status; no cursor movement.
+  start.bat --setup-avg-vol    Verify the API field against OVML Buy/Sell Avg Vol.
+With the three-file shared distribution, use Open-RFQ.bat with the same option.
+These commands use the same local settings as the dashboard. They do not start
+the server, import RFQs or publish snapshots. Keep calibration local to each PC.
 Live Summary shows a backend-calculated export snapshot. Update RFQs in the
 application and export again; editing Excel quotes does not rerun system ranks.
 Use python -B for any support command so no bytecode is written into this
@@ -266,10 +272,12 @@ differs from the default above. Never rename release examples into actual settin
 If integrity checks report missing, extra or changed files, extract a fresh complete
 release into a new local folder and run python -B runtime_launcher.py --check there.
 Retain existing local data/settings. Do not bypass runtime_launcher.py in start.bat.
-Quarter/half/calendar BOP averaging needs every month, matching strikes/quantities,
-verified monthly settlement and matching RFQ terms. Standard ATM averaging also
-needs verified common strikes and equal monthly quantities. Verify repeated BOP IDs
-on the Terminal; never substitute a neighbouring month's ID.
+Unit-price BOP catalogues use monthly USD/bbl prices independently of optional
+RFQ volume. Flexible quarter/half/calendar comparisons average all matching months
+equally, preserving exact values. They are not directly valued period options.
+Trade-quantity mappings retain their quantity and settlement checks. Standard ATM
+averaging also needs verified common strikes and equal monthly weights. Verify
+repeated BOP IDs on the Terminal; never substitute a neighbouring month's ID.
 For blank Buy/Sell Avg Vol columns, run start.bat --setup-avg-vol once on the
 logged-in Bloomberg workstation. Use full-precision OVML Avg Vol values for one
 configured Buy/Sell BOP pair. The setup searches field definitions, compares both

@@ -12,7 +12,7 @@
   <link rel="shortcut icon" type="image/png" href="assets/petronas-mark.png?v=20260909">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/petronas-mark.png?v=20260909">
   <link rel="manifest" href="manifest.webmanifest">
-  <link rel="stylesheet" href="styles.css?v=20261026release2">
+  <link rel="stylesheet" href="styles.css?v=20261027launch1">
   <link rel="stylesheet" href="workspace.css?v=20261024pair3">
   <link rel="stylesheet" href="counterparties.css?v=20261020ui4">
 </head>
@@ -336,7 +336,7 @@
 
             <!-- Quick Presets for Periods -->
             <label class="composer-year">Year for presets <input id="flexPresetYear" type="number" min="2000" max="2099" step="1" class="input-field" aria-label="Preset delivery year"></label>
-            <label class="composer-year">Default quantity for new tenors (bbl/month) <input id="flexDefaultQty" type="number" min="1" step="any" value="500000" class="input-field font-mono" aria-label="Default monthly quantity" placeholder="Enter quantity"></label>
+            <label class="composer-year">Quantity for new tenors (bbl/month, optional) <input id="flexDefaultQty" type="number" min="0" step="any" value="" class="input-field font-mono" aria-label="Default monthly quantity (optional)" placeholder="Optional"></label>
             <div class="preset-group composer-month-presets" aria-label="Monthly tenor presets">
               <span class="preset-label">Months:</span>
               <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Jan">Jan</button>
@@ -367,7 +367,7 @@
             <!-- Active Period Tags Container -->
             <div class="tenor-tags-container" id="flexPeriodTags" style="min-height:34px; margin-bottom:8px;"></div>
 
-            <p class="text-muted composer-quantity-help">Choose a preset above, then adjust its quantity below. The default applies only to newly added tenors. Existing custom schedules are retained.</p>
+            <p class="text-muted composer-quantity-help">Volume is optional and records the CP request size. It does not change unit-price Bloomberg benchmarks. This quantity applies only to new tenors; existing schedules are retained.</p>
           </div>
 
           <!-- 2. Exact Put Spread Strike Pairs -->
@@ -1297,7 +1297,7 @@
 
     <script src="bbg_fields.js?v=1"></script>
     <script src="bbg_capture_panel.js?v=20261004method1"></script>
-    <script src="bop_benchmarks.js?v=20261023period1"></script>
+    <script src="bop_benchmarks.js?v=20261027launch1"></script>
     <script src="analysis_scope.js?v=20260925ui3"></script>
     <script src="bloomberg.js?v=20261010bbg2"></script>
     <script src="band_colors.js?v=1"></script>
@@ -1310,11 +1310,11 @@
 <script src="analytics.js?v=20261021audit1"></script>
     <script src="treasury_dashboard.js?v=20261025desk1"></script>
 <script src="flexible_quotes.js?v=20261023fit1"></script>
-  <script src="flexible_benchmarks.js?v=20261023fit1"></script>
+  <script src="flexible_benchmarks.js?v=20261027launch1"></script>
 <script src="flexible_comparison.js?v=20261025desk3"></script>
   <script src="atm_table_filters.js?v=20261010bbg2"></script>
   <script src="ui.js?v=20261023period1"></script>
-  <script src="app.js?v=20261026release2"></script>
+  <script src="app.js?v=20261027launch1"></script>
   <script src="counterparties.js?v=20261023period1"></script>
 </body>
 

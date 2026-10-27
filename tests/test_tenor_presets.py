@@ -22,8 +22,30 @@ class TenorPresetTests(unittest.TestCase):
         self.assertNotIn('id="newFlexPeriodMonths"', html)
         app = (WEB / 'app.js').read_text(encoding='utf-8')
         self.assertIn('data-period-quantity', app)
-        self.assertIn('p.monthly_quantities_bbl = p.delivery_months.map(() => value)', app)
+        self.assertIn('p.monthly_quantities_bbl = optionalMonthlyQuantities(p.delivery_months, quantityInput.value)', app)
         self.assertIn('JSON.parse(JSON.stringify(periods))', app)
+
+    def test_optional_volume_stays_unknown_and_presets_do_not_invent_a_quantity(self):
+        node = shutil.which('node')
+        if not node:
+            self.skipTest('Node.js required')
+        app = (WEB / 'app.js').read_text(encoding='utf-8')
+        functions = app[app.index('function optionalMonthlyQuantities'):app.index('function addFlexPeriod')]
+        script = "const assert=require('node:assert/strict');\n" + functions + """
+const RFQTenorPresets=require('./web/tenor_presets.js');
+let value='';
+const $=selector=>({value:selector==='#flexPresetYear'?'2027':value});
+assert.equal(optionalMonthlyQuantities(['2027-01'], ''), null);
+assert.equal(optionalMonthlyQuantities(['2027-01'], undefined), null);
+assert.equal(resolvePresetPeriod('Q1').monthly_quantities_bbl, null);
+value='250000.1234567890123456789';
+assert.deepEqual(resolvePresetPeriod('Q1').monthly_quantities_bbl, [value,value,value]);
+for(const invalid of ['0','-1','NaN','Infinity','1e6']) {
+  assert.throws(()=>optionalMonthlyQuantities(['2027-01'], invalid));
+}
+"""
+        result = subprocess.run([node, '-e', script], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_quarter_controls_are_short_and_complete(self):
         html = (WEB / "index.html").read_text(encoding="utf-8")

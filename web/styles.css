@@ -8577,6 +8577,7 @@ dialog.cp-dialog::backdrop {
 .bbg-strip-table th:first-child, .bbg-strip-table td:first-child { text-align: left; }
 .bbg-strip-table th { background: var(--bg-elevated); }
 .bbg-strip-table td { border-top: 1px solid var(--border-subtle); }
+.bbg-month-vol { margin-top: 3px; color: var(--text-muted); font-family: var(--font-mono); font-size: 10px; line-height: 1.3; white-space: normal; }
 
 /* Pairwise: one metric per cell; depth is distinct from price quality. */
 .pbi-count-gradient { background: linear-gradient(90deg, var(--bg-elevated), #1d4ed8); }

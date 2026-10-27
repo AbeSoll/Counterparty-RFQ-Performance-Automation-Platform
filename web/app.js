@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.26.2';
+const FRONTEND_VERSION = '2026.10.27.1';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -1770,21 +1770,27 @@ function loadExistingFlexibleStructures() {
   scheduleFlexPreview();
 }
 
+function optionalMonthlyQuantities(months, input) {
+  const value = String(input ?? '').trim();
+  if (!value) return null;
+  if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || !Number.isFinite(Number(value)) || Number(value) <= 0) {
+    throw new Error('Enter a positive monthly quantity or leave it blank.');
+  }
+  return months.map(() => value);
+}
+
 function resolvePresetPeriod(preset, rfqDate) {
   const expanded = RFQTenorPresets.exactPeriod(preset, $('#flexPresetYear')?.value);
   const label = expanded.label;
   const months = expanded.delivery_months;
-  const defaultQty = ($('#flexDefaultQty')?.value ?? '500000').trim();
-  if (!defaultQty || !Number.isFinite(Number(defaultQty)) || Number(defaultQty) <= 0) {
-    throw new Error('Enter a positive default quantity for new tenors. Existing quantities are unchanged.');
-  }
+  const quantities = optionalMonthlyQuantities(months, $('#flexDefaultQty')?.value);
 
   const pid = `p_${label.toLowerCase().replace(/[^a-z0-9_]/g, '_')}`;
   return {
     period_id: pid,
     label,
     delivery_months: months,
-    monthly_quantities_bbl: months.map(() => defaultQty),
+    monthly_quantities_bbl: quantities,
   };
 }
 
@@ -2119,19 +2125,19 @@ function renderFlexPeriodTags() {
     tag.title = `${(p.delivery_months || []).join(', ')} · ${(p.monthly_quantities_bbl || []).join(', ')} bbl/month`;
     tag.innerHTML = `
       <span style="font-weight:500;">${escHtml(p.label)}</span>
-      <label class="tenor-quantity">bbl/month <input class="input-field font-mono" type="text" inputmode="decimal" data-period-quantity aria-label="Monthly quantity for ${escHtml(p.label)}" value="${escHtml(new Set(p.monthly_quantities_bbl || []).size === 1 ? p.monthly_quantities_bbl[0] : '')}" placeholder="Varied / unknown"></label>
+      <label class="tenor-quantity">bbl/month <input class="input-field font-mono" type="text" inputmode="decimal" data-period-quantity aria-label="Monthly quantity for ${escHtml(p.label)} (optional)" value="${escHtml(new Set(p.monthly_quantities_bbl || []).size === 1 ? p.monthly_quantities_bbl[0] : '')}" placeholder="${p.monthly_quantities_bbl ? 'Varied' : 'Optional'}"></label>
       <button type="button" class="tenor-tag__remove" data-pid="${escHtml(p.period_id)}" aria-label="Remove ${escHtml(p.label)}">×</button>
     `;
     const quantityInput = tag.querySelector('[data-period-quantity]');
     quantityInput.addEventListener('change', () => {
-      const value = quantityInput.value.trim();
-      if (!/^(?:\d+(?:\.\d*)?|\.\d+)$/.test(value) || !Number.isFinite(Number(value)) || Number(value) <= 0) {
+      try {
+        p.monthly_quantities_bbl = optionalMonthlyQuantities(p.delivery_months, quantityInput.value);
+      } catch (error) {
         quantityInput.setAttribute('aria-invalid', 'true');
-        showToast('Enter a positive monthly quantity. Existing quantities are unchanged.', 'warning');
+        showToast(error.message, 'warning');
         return;
       }
       quantityInput.removeAttribute('aria-invalid');
-      p.monthly_quantities_bbl = p.delivery_months.map(() => value);
       scheduleFlexPreview();
     });
     tag.querySelector('.tenor-tag__remove').addEventListener('click', () => {

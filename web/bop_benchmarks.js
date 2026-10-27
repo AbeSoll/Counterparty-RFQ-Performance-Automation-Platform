@@ -39,14 +39,17 @@
 
   function reviewHTML(data) {
     const money = v => Number(v).toFixed(2); // presentation only; no payload changes
+    const swap = v => Number(v).toFixed(3);
+    const vol = v => v == null || v === '' ? '—' : Number(v).toFixed(3);
     return Object.values(data.benchmarks || {}).filter(q => q.source === 'BOP_API' || q.provenance?.valuation_method === 'monthly_strip').map(q => {
       const evidence = q.provenance?.original_capture?.provenance || q.provenance;
       if (!['monthly_strip', 'monthly_reference_average'].includes(evidence?.valuation_method)) return '';
+      const reference = evidence.valuation_method === 'monthly_reference_average';
       return `<details class="bbg-strip-evidence"><summary>Monthly calculation · ${esc(evidence.requested_label || q.structure_id)} · ${evidence.monthly_values.length} months</summary>
         <p>${evidence.valuation_method === 'monthly_reference_average' ? 'Comparison benchmark = sum of monthly prices ÷ number of months. This is not a directly priced period option.' : 'Each month settles independently. Strip price = Σ(barrels × monthly price) ÷ Σ(barrels).'} Net = Buy − Sell. Zero premiums are included.</p>
-        <div class="bbg-strip-table"><table><thead><tr><th>Month</th><th>Barrels</th><th>Buy ($/bbl)</th><th>Sell ($/bbl)</th><th>Net ($/bbl)</th><th>Swap ($/bbl)</th><th>Buy vol (%)</th><th>Sell vol (%)</th></tr></thead><tbody>
-          ${evidence.monthly_values.map(r => `<tr><td>${esc(r.month)}</td><td>${esc(r.quantity_bbl)}</td><td>${money(r.buy_leg_premium)}</td><td>${money(r.sell_leg_premium)}</td><td>${money(r.net_premium)}</td><td>${money(r.swap_ref)}</td><td>${r.upper_avg_vol == null ? '—' : esc(r.upper_avg_vol)}</td><td>${r.lower_avg_vol == null ? '—' : esc(r.lower_avg_vol)}</td></tr>`).join('')}
-        </tbody></table></div><p>Total: ${esc(evidence.aggregation.total_quantity_bbl)} bbl · Weighted net: ${money(q.net_premium ?? q.premium)} USD/bbl · Source: ${esc(RFQDates.dateTime(q.valuation_at))}. Display: 2 decimals. ${evidence.aggregation.decimal_projection ? 'Calculated from original monthly values; up to 28 significant digits and 28 decimal places are stored. Exact fractions are retained.' : 'Finite averages retain their original precision.'} Volatility is retained per month, not averaged into a strip volatility.</p></details>`;
+        <div class="bbg-strip-table"><table><thead><tr><th>Month</th><th>${reference ? 'Month weight' : 'Barrels'}</th><th>Buy ($/bbl)</th><th>Sell ($/bbl)</th><th>Net ($/bbl)</th><th>Swap ($/bbl)</th><th>Buy vol (%)</th><th>Sell vol (%)</th></tr></thead><tbody>
+          ${evidence.monthly_values.map(r => `<tr><td>${esc(r.month)}</td><td>${reference ? '1' : esc(r.quantity_bbl)}</td><td>${money(r.buy_leg_premium)}</td><td>${money(r.sell_leg_premium)}</td><td>${money(r.net_premium)}</td><td>${swap(r.swap_ref)}</td><td>${vol(r.upper_avg_vol)}</td><td>${vol(r.lower_avg_vol)}</td></tr>`).join('')}
+        </tbody></table></div><p>${reference ? `Equal average: ${evidence.monthly_values.length} months · Net benchmark:` : `Total: ${esc(evidence.aggregation.total_quantity_bbl)} bbl · Weighted net:`} ${money(q.net_premium ?? q.premium)} USD/bbl · Source: ${esc(RFQDates.dateTime(q.valuation_at))}. Prices display 2 decimals. Swap ref displays 3 decimals. ${evidence.aggregation.decimal_projection ? 'Calculated from original monthly values; up to 28 significant digits and 28 decimal places are stored. Exact fractions are retained.' : 'Finite averages retain their original precision.'} Volatility is retained per month, not averaged into a strip volatility.</p></details>`;
     }).join('');
   }
 
@@ -136,7 +139,7 @@
         container.querySelector('[data-api-mappings]').innerHTML = plan.rows.map(mappingHTML).join('');
         container.querySelector('[data-api-volatility]').textContent = plan.volatility_mapped
           ? 'Volatility is mapped in percent. Monthly strips retain each month’s leg vols separately.'
-          : 'Buy and Sell Avg Vol are not configured. On the Bloomberg workstation, run start.bat --setup-avg-vol to verify the field against OVML. Prices can still be fetched.';
+          : 'Buy and Sell Avg Vol are not configured. Run the launcher with --setup-avg-vol on the Bloomberg workstation to verify the field against OVML, then select Check setup. Prices can still be fetched.';
       } catch (error) {
         if (current()) { plan = null; status.textContent = errorText(error); }
       } finally { loading = false; if (current()) controls(); }

@@ -3,6 +3,8 @@ setlocal
 cd /d "%~dp0"
 set "PYTHONDONTWRITEBYTECODE=1"
 if /i "%~1"=="--setup-avg-vol" goto setup_avg_vol
+if /i "%~1"=="--calibrate-ovml" goto calibrate_ovml
+if /i "%~1"=="--check-ovml" goto check_ovml
 if /i "%~1"=="--check" goto check_only
 if /i "%~1"=="--create-shortcut" (
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\desktop-launcher.ps1" -Install
@@ -241,4 +243,12 @@ exit /b %errorlevel%
 
 :setup_avg_vol
 python -B "%~dp0bbg_avg_vol_setup.py"
+exit /b %errorlevel%
+
+:calibrate_ovml
+python -B "%~dp0bbg_ovml_bot.py" calibrate
+exit /b %errorlevel%
+
+:check_ovml
+python -B "%~dp0bbg_ovml_bot.py" status
 exit /b %errorlevel%

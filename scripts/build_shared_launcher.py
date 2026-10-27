@@ -12,11 +12,11 @@ if not __package__:
 from scripts import shared_release_launcher as shared
 
 
-def build(root, output):
+def build(root, output, archive=None):
     root, output = Path(root).resolve(), Path(output).absolute()
     if output.exists():
         raise shared.SharedLaunchError('Choose a new output filename; an existing bundle is never replaced.')
-    archive = root/shared.ARCHIVE_NAME
+    archive = Path(archive).resolve() if archive is not None else root/shared.ARCHIVE_NAME
     shared._package(archive)
     inputs = {'Open-RFQ.bat':root/'scripts/open-shared-release.bat',
               'shared_release_launcher.py':root/'scripts/shared_release_launcher.py',
@@ -40,9 +40,10 @@ def build(root, output):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--archive', type=Path, help='Approved application ZIP; its pinned checksum is still required.')
     args = parser.parse_args(argv)
     try:
-        print(json.dumps(build(Path(__file__).resolve().parents[1], args.output)))
+        print(json.dumps(build(Path(__file__).resolve().parents[1], args.output, args.archive)))
         return 0
     except (OSError, ValueError, KeyError, zipfile.BadZipFile, shared.SharedLaunchError) as exc:
         print('OneDrive distribution was not created: '+str(exc), file=sys.stderr)

@@ -471,11 +471,18 @@ def _setup_messages(env):
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Start a verified RFQ runtime release using local data.")
-    parser.add_argument("--check", action="store_true", help="Verify release/dependencies without starting services or installing packages.")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--check", action="store_true", help="Verify release/dependencies without starting services or installing packages.")
+    action.add_argument("--setup-avg-vol", action="store_true", help="Verify the Bloomberg API Avg Vol field on this workstation.")
+    action.add_argument("--calibrate-ovml", action="store_true", help="Calibrate Bloomberg OVML screen positions on this workstation.")
+    action.add_argument("--check-ovml", action="store_true", help="Show this workstation's OVML calibration status without moving the cursor.")
     parser.add_argument("--mode", choices=MODES)
     parser.add_argument("--takeover", action="store_true", help="Explicit operator handover using the existing validated snapshot and backup contract.")
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args(argv)
+    support_action = args.setup_avg_vol or args.calibrate_ovml or args.check_ovml
+    if support_action and (args.mode or args.takeover or args.no_browser):
+        parser.error("Bloomberg setup commands cannot be combined with server-start options")
     if args.takeover and args.mode != "operator":
         parser.error("--takeover requires --mode operator")
     try:
@@ -492,6 +499,15 @@ def main(argv=None) -> int:
         if args.check:
             print("Release integrity and required dependencies verified. No services started or local data changed.")
             return 0
+        if support_action:
+            # Resolve exactly the same private configuration paths as the server,
+            # without initializing, restoring or publishing an RFQ database.
+            env = plan_environment(release, "offline", dict(os.environ))
+            with _runtime_environment(env, release):
+                if args.setup_avg_vol:
+                    return importlib.import_module("bbg_avg_vol_setup").main([])
+                command = "calibrate" if args.calibrate_ovml else "status"
+                return importlib.import_module("bbg_ovml_bot").main([command])
         if existing_server() is not None:
             if args.takeover:
                 raise LauncherError("Stop the running RFQ server before operator takeover; its mode and data were not changed.")

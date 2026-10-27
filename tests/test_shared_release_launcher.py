@@ -137,3 +137,19 @@ class SharedReleaseLauncherTests(unittest.TestCase):
             self.assertEqual(shared.main([]), 130)
         self.assertIn('RFQ launcher stopped.', out.getvalue())
         self.assertNotIn('Traceback', out.getvalue())
+
+    def test_avg_vol_setup_is_forwarded_to_the_verified_local_application(self):
+        out = io.StringIO()
+        with patch.object(shared, '__file__', str(self.distribution/'shared_release_launcher.py')), \
+             patch.dict(os.environ, {'LOCALAPPDATA':str(self.local)}), \
+             patch.object(shared.subprocess, 'call', return_value=0) as execute, redirect_stdout(out):
+            self.assertEqual(shared.main(['--setup-avg-vol']), 0)
+        self.assertIn('start.bat" --setup-avg-vol', execute.call_args.args[0])
+        self.assertTrue(execute.call_args.kwargs['cwd'].is_relative_to(self.local))
+
+    def test_setup_and_check_cannot_be_combined(self):
+        error = io.StringIO()
+        with redirect_stderr(error), self.assertRaises(SystemExit) as exc:
+            shared.main(['--check', '--setup-avg-vol'])
+        self.assertEqual(exc.exception.code, 2)
+        self.assertFalse(self.local.exists())

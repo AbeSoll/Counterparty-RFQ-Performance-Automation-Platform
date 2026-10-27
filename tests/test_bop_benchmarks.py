@@ -562,6 +562,32 @@ class BopHTTPTests(unittest.TestCase):
             self.assertEqual(row['source'], 'BOP_API')
             self.assertNotEqual(before['expected_revision_id'], self.context()['expected_revision_id'])
 
+    def test_unit_price_preview_save_reload_preserves_optional_volume(self):
+        from test_monthly_benchmark_path import monthly_catalogue
+        for quantity in (None, ['250000'] * 3):
+            with self.subTest(quantity_known=quantity is not None):
+                session, self.config, self.client = monthly_catalogue("Q1'27")
+                session['delivery_periods'][0]['monthly_quantities_bbl'] = quantity
+                self.config['quantity_basis'] = 'unit_price'
+                for mapping in self.config['mappings']:
+                    mapping.pop('monthly_quantities_bbl')
+                self.activate(session)
+                before = self.context()
+                status, preview = self.request(action='fetch')
+                self.assertEqual(status, 200, preview)
+                self.assertEqual(before, self.context())
+                values = [dict(structure_id=k, valuation_at=q['valuation_at'], **{f:q[f] for f in PRICE_FIELDS})
+                          for k,q in preview['benchmarks'].items()]
+                status, saved = self.request('/api/bbg-benchmark', preview_id=preview['preview_id'], benchmarks=values)
+                self.assertEqual(status, 200, saved)
+                stored = self.manager.load_session(session['session_id'])['session']
+                self.assertEqual(stored['delivery_periods'][0]['monthly_quantities_bbl'], quantity)
+                self.assertEqual(stored['benchmarks'][0]['net_premium'], '1.12')
+                evidence = stored['benchmarks'][0]['provenance']['original_capture']['provenance']
+                self.assertEqual(evidence['quantity_basis'], 'unit_price')
+                self.assertEqual(evidence['valuation_method'], 'monthly_reference_average')
+                self.assertNotIn('total_quantity_bbl', evidence['aggregation'])
+
     def test_reference_average_preview_save_reload_preserves_method_and_original_values(self):
         from test_monthly_benchmark_path import monthly_catalogue
         session, self.config, self.client = monthly_catalogue("Q1'27")
@@ -817,6 +843,15 @@ const standardHTML=api.reviewHTML({benchmarks:{'Q127|-7':standard}});
 assert(standardHTML.includes('Weighted net: 0.33'));
 assert(standardHTML.includes('Exact fractions are retained'));
 assert(!standardHTML.includes('NaN'));
+const reference=JSON.parse(JSON.stringify(row));
+reference.source='BOP_API';
+reference.provenance.valuation_method='monthly_reference_average';
+delete reference.provenance.aggregation.total_quantity_bbl;
+const referenceHTML=api.reviewHTML({benchmarks:{s1:reference}});
+assert(referenceHTML.includes('Month weight'));
+assert(referenceHTML.includes('Equal average: 2 months · Net benchmark: 1.05'));
+assert(!referenceHTML.includes('undefined'));
+assert(!referenceHTML.includes('Total:'));
 """)
         css = (ROOT / 'web' / 'styles.css').read_text(encoding='utf-8')
         self.assertRegex(css, r'\.bbg-strip-table table\s*\{[^}]*min-width:\s*960px')

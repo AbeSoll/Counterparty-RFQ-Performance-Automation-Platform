@@ -94,7 +94,7 @@ mount(); capture();
 assert.equal(input('net_premium').value, '0.68');
 assert.equal(input('buy_leg_premium').value, '1.19');
 assert.equal(input('sell_leg_premium').value, '0.51');
-assert.equal(input('swap_ref').value, '93.871'); // unrelated field keeps its existing precision
+assert.equal(input('swap_ref').value, '93.871'); // three-decimal swap display keeps an exact 3dp value
 await save();
 for (const field of ['net_premium','buy_leg_premium','sell_leg_premium'])
   assert.equal(sent.benchmarks[0][field], exact[field]);
@@ -106,6 +106,19 @@ assert.equal(input('buy_leg_premium').value, '1.19');
 assert.equal(input('sell_leg_premium').value, '0.51');
 await save();
 assert.equal(sent.benchmarks[0].net_premium, exact.net_premium);
+""")
+
+    def test_swap_reference_displays_three_decimals_and_submits_exact_value(self):
+        self.run_js(r"""
+exact.swap_ref = '93.76433333333333';
+mount([exact]);
+assert.equal(input('swap_ref').value, '93.764');
+focus('swap_ref');
+assert.equal(input('swap_ref').value, '93.76433333333333');
+blur('swap_ref');
+assert.equal(input('swap_ref').value, '93.764');
+await save();
+assert.equal(sent.benchmarks[0].swap_ref, '93.76433333333333');
 """)
 
     def test_volatility_is_separate_from_allocation_and_preserves_exact_evidence(self):

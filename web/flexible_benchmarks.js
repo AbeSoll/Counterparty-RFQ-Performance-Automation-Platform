@@ -7,37 +7,52 @@ window.RFQFlexibleBenchmarks = (() => {
   const tableFields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref', 'upper_avg_vol', 'lower_avg_vol', 'valuation_at'];
   const allocationFields = ['upper_volume_pct', 'lower_volume_pct'];
   const fields = [...tableFields, ...allocationFields];
-  const priceFields = new Set(['net_premium', 'buy_leg_premium', 'sell_leg_premium']);
+  const displayPlaces = new Map([['net_premium', 2], ['buy_leg_premium', 2], ['sell_leg_premium', 2], ['swap_ref', 3]]);
   const labels = ['BBG net', 'Buy leg (optional)', 'Sell leg (optional)', 'Swap ref', 'Buy volatility (%)', 'Sell volatility (%)', 'Valuation time (MYT)'];
   const clock = value => String(value ?? '').match(/(?:T|^)(\d{2}:\d{2}:\d{2})/)?.[1] || String(value ?? '');
-  const priceDisplay = value => {
+  const priceDisplay = (value, places) => {
     const text = String(value ?? '').trim();
     return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text))
-      ? Number(text).toFixed(2) : text;
+      ? Number(text).toFixed(places) : text;
+  };
+  const monthVolNote = (quote, field) => {
+    const evidence = quote?.provenance?.original_capture?.provenance || quote?.provenance;
+    const months = evidence?.monthly_values;
+    if (!Array.isArray(months)) return '';
+    return months.map(month => {
+      const value = month?.[field];
+      if (value == null || value === '') return '';
+      const shown = Number(value);
+      return Number.isFinite(shown) ? `${String(month.month || '').slice(0, 7)} ${shown.toFixed(3)}` : '';
+    }).filter(Boolean).join(' · ');
   };
   // Rounded text is presentation only. Submit the original decimal spelling unless edited.
   const fieldValue = input => {
     if (!input) return '';
-    return priceFields.has(input.dataset.field) && input.value === input.dataset.displayValue
+    return displayPlaces.has(input.dataset.field) && input.value === input.dataset.displayValue
       ? input.dataset.exactValue : input.value;
   };
   const setFieldValue = (input, value) => {
     if (!input) return;
     const text = String(value ?? '');
-    if (priceFields.has(input.dataset.field)) {
+    if (displayPlaces.has(input.dataset.field)) {
       input.dataset.exactValue = text;
-      input.dataset.displayValue = priceDisplay(text);
+      input.dataset.displayValue = priceDisplay(text, displayPlaces.get(input.dataset.field));
       input.value = input.dataset.displayValue;
       input.title = text ? `Full precision: ${text}. Focus to edit.` : '';
+    } else if (String(input.dataset.field || '').endsWith('_avg_vol') && !text.trim()) {
+      input.value = '';
+      input.title = 'Avg Vol comes from each saved BOP leg. Run the launcher with --setup-avg-vol on the Bloomberg workstation, then fetch again.';
     } else {
+      input.title = '';
       input.value = input.dataset.field === 'valuation_at' ? clock(text) : text;
     }
   };
   const focusPrice = event => {
-    if (priceFields.has(event.target.dataset?.field)) event.target.value = fieldValue(event.target);
+    if (displayPlaces.has(event.target.dataset?.field)) event.target.value = fieldValue(event.target);
   };
   const blurPrice = event => {
-    if (priceFields.has(event.target.dataset?.field)) setFieldValue(event.target, fieldValue(event.target));
+    if (displayPlaces.has(event.target.dataset?.field)) setFieldValue(event.target, fieldValue(event.target));
   };
   const formatClock = value => {
     const raw = String(value ?? '').trim();
@@ -240,6 +255,16 @@ window.RFQFlexibleBenchmarks = (() => {
           setFieldValue(inp, val);
         }
       });
+      for (const field of ['upper_avg_vol', 'lower_avg_vol']) {
+        const input = row.querySelector(`[data-field="${field}"]`);
+        const note = monthVolNote(q, field);
+        const existing = input?.parentElement?.querySelector?.('.bbg-month-vol');
+        if (!note) { existing?.remove?.(); continue; }
+        const node = existing || document.createElement('div');
+        node.className = 'bbg-month-vol';
+        node.textContent = note;
+        if (!existing) input?.parentElement?.append?.(node);
+      }
       const statusCell = row.querySelector('[data-status-cell]');
       if (statusCell) {
         const pId = row.dataset.periodId;
@@ -349,7 +374,7 @@ window.RFQFlexibleBenchmarks = (() => {
         if (toSave.some(q => q.structure_id === row.dataset.id)) {
           const item = (data.benchmarks || []).find(q => q.structure_id === row.dataset.id) || toSave.find(q => q.structure_id === row.dataset.id);
           saved.set(row.dataset.id, item);
-          priceFields.forEach(f => setFieldValue(row.querySelector(`[data-field="${f}"]`), item[f]));
+          displayPlaces.forEach((_, f) => setFieldValue(row.querySelector(`[data-field="${f}"]`), item[f]));
           const statusCell = row.querySelector('[data-status-cell]');
           if (statusCell) {
             const pId = row.dataset.periodId;
@@ -552,9 +577,10 @@ window.RFQFlexibleBenchmarks = (() => {
                             ${(s.product === 'BRENT_APO_PUT' && (f === 'sell_leg_premium' || f === 'lower_avg_vol')) ? 'disabled aria-disabled="true"' : ''}
                             aria-label="${labels[i]} for ${esc(s.structure_id)}"
                             ${f.endsWith('_avg_vol') ? 'aria-describedby="flexBenchmarkStatus"' : ''}
-                            value="${esc(priceFields.has(f) ? priceDisplay(val) : val)}"
+                            value="${esc(displayPlaces.has(f) ? priceDisplay(val, displayPlaces.get(f)) : val)}"
                             placeholder="${s.product === 'BRENT_APO_PUT' && (f === 'sell_leg_premium' || f === 'lower_avg_vol') ? 'N/A' : f === 'valuation_at' ? 'HH:MM:SS' : '—'}"
                             ${f === 'valuation_at' ? '' : 'inputmode="decimal"'}>
+                          ${f.endsWith('_avg_vol') && monthVolNote(q, f) ? `<div class="bbg-month-vol">${esc(monthVolNote(q, f))}</div>` : ''}
                         </td>
                       `;
                     }).join('')}
@@ -568,13 +594,17 @@ window.RFQFlexibleBenchmarks = (() => {
           </table>
         </div>
 
-        <p class="flex-review-footnote">Prices display 2 decimals; full precision is saved. Saving does not execute a trade.</p>
+        <p class="flex-review-footnote">Prices display 2 decimals. Swap ref displays 3 decimals. Full precision is saved. Saving does not execute a trade.</p>
       </section>
     `;
 
     rows().forEach(row => {
       const q = saved.get(row.dataset.id) || {};
-      priceFields.forEach(f => setFieldValue(row.querySelector(`[data-field="${f}"]`), q[f]));
+      displayPlaces.forEach((_, f) => setFieldValue(row.querySelector(`[data-field="${f}"]`), q[f]));
+      for (const field of ['upper_avg_vol', 'lower_avg_vol']) {
+        const input = row.querySelector(`[data-field="${field}"]`);
+        if (input && !String(q[field] ?? '').trim()) setFieldValue(input, '');
+      }
     });
 
     const applyTimeFormat = (input, updatePeers = true) => {
@@ -596,7 +626,7 @@ window.RFQFlexibleBenchmarks = (() => {
     root.oninput = event => {
       if (event.target.matches('[data-field]')) {
         event.target.removeAttribute?.('aria-invalid');
-        if (priceFields.has(event.target.dataset.field)) {
+        if (displayPlaces.has(event.target.dataset.field)) {
           // Even typing the displayed rounded price explicitly is a real manual edit.
           delete event.target.dataset.exactValue;
           delete event.target.dataset.displayValue;
@@ -606,7 +636,11 @@ window.RFQFlexibleBenchmarks = (() => {
           const period = event.target.closest('tr')?.dataset.periodId;
           rows().filter(row => row.dataset.periodId === period).forEach(row => {
             const peer = row.querySelector('[data-field="swap_ref"]');
-            if (peer && peer !== event.target) peer.value = event.target.value;
+            if (peer && peer !== event.target) {
+              setFieldValue(peer, event.target.value);
+              peer.removeAttribute?.('aria-invalid');
+              peer.classList.add('modified');
+            }
           });
         }
         if (event.target.dataset.field === 'valuation_at') {

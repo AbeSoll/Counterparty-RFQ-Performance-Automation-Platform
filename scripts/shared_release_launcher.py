@@ -19,9 +19,9 @@ import uuid
 import zipfile
 
 sys.dont_write_bytecode = True
-VERSION = '2026.10.26.2'
+VERSION = '2026.10.27.1'
 ARCHIVE_NAME = f'RFQ-System-{VERSION}.zip'
-ARCHIVE_SHA256 = 'f4614ec3af52fa1e62e1b6b1a14cc1dddad4354b22bbda2124d168cbc36c1e59'
+ARCHIVE_SHA256 = '99b4c41f58a1d23e99bb0b6b69adc3a0c6ae81a718e034c44acf64ae675c1552'
 
 
 class SharedLaunchError(RuntimeError):
@@ -124,7 +124,11 @@ def prepare_local_release(archive, local_appdata):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Open the approved shared RFQ release locally.')
-    parser.add_argument('--check', action='store_true', help='Verify setup without starting the server.')
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument('--check', action='store_true', help='Verify setup without starting the server.')
+    action.add_argument('--setup-avg-vol', action='store_true', help='Run the existing Bloomberg Avg Vol setup on this workstation.')
+    action.add_argument('--calibrate-ovml', action='store_true', help='Calibrate Bloomberg OVML screen positions on this workstation.')
+    action.add_argument('--check-ovml', action='store_true', help='Show this workstation\'s OVML calibration status without moving the cursor.')
     args = parser.parse_args(argv)
     try:
         local = os.environ.get('LOCALAPPDATA', '').strip()
@@ -134,7 +138,15 @@ def main(argv=None):
         print('Checking the shared release and local application copy...', flush=True)
         release = prepare_local_release(archive, local)
         print('Verified local application: '+str(release), flush=True)
-        suffix = ' --check' if args.check else ''
+        suffix = ''
+        if args.check:
+            suffix = ' --check'
+        elif args.setup_avg_vol:
+            suffix = ' --setup-avg-vol'
+        elif args.calibrate_ovml:
+            suffix = ' --calibrate-ovml'
+        elif args.check_ovml:
+            suffix = ' --check-ovml'
         environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
         environment.pop('PYTHONPATH', None)
         environment.pop('PYTHONPYCACHEPREFIX', None)
