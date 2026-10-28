@@ -227,7 +227,7 @@ def _configuration_examples():
             'volatility_unit': 'percent',
             'fields': {'premium': 'FXOPT_PREMIUM', 'strike': 'FXOPT_STRIKE',
                        'swap_ref': 'FXOPT_FORWARD', 'valuation_at': 'OPT_TRADE_TIME',
-                       'valuation_date': 'FXOPT_TRADE_DATE', 'volatility': ''},
+                       'valuation_date': 'FXOPT_TRADE_DATE', 'volatility': 'FXOPT_VOLATILITY'},
             'mappings': [],
         },
     }
