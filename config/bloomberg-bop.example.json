@@ -10,7 +10,7 @@
     "swap_ref": "FXOPT_FORWARD",
     "valuation_at": "OPT_TRADE_TIME",
     "valuation_date": "FXOPT_TRADE_DATE",
-    "volatility": ""
+    "volatility": "FXOPT_VOLATILITY"
   },
   "mappings": [
     {
