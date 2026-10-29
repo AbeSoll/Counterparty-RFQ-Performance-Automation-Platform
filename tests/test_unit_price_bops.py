@@ -52,8 +52,8 @@ class UnitPriceBopTests(unittest.TestCase):
         row = fetch_bop_benchmarks(session, config, client)['benchmarks']['s1']
         self.assertTrue(all(r['upper_avg_vol'] == '21.123456789' and r['lower_avg_vol'] == '23.987654321'
                             for r in row['provenance']['monthly_values']))
-        self.assertIsNone(row['upper_avg_vol'])
-        self.assertIsNone(row['lower_avg_vol'])
+        self.assertEqual(row['upper_avg_vol'], '21.123456789')
+        self.assertEqual(row['lower_avg_vol'], '23.987654321')
 
     def test_one_catalogue_fetches_76_structures_for_250000_barrels_per_month(self):
         from rfq_platform.domain.structures import preset_months

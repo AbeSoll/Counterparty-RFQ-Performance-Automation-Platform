@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import date
+from fractions import Fraction
 import re
 
 from rfq_platform.application.benchmark_workflow import BenchmarkRequestError
@@ -14,7 +15,7 @@ from rfq_platform.domain.structures import (
 from rfq_platform.domain.time import normalize_valuation_timestamp
 from rfq_platform.domain.rules import session_tenor_band_pairs
 from rfq_platform.domain.monthly_strip import (
-    MONTHLY_STRIP, MONTHLY_SETTLEMENT, aggregate_monthly_strip,
+    MONTHLY_STRIP, MONTHLY_SETTLEMENT, aggregate_monthly_strip, _project_average,
 )
 
 SOURCE = 'BOP_API'
@@ -438,11 +439,21 @@ def fetch_bop_benchmarks(session, config, client, selected=None):
                 provenance['valuation_time_precision'] = 'minute'
             if aggregation:
                 provenance.update(monthly_values=monthly, aggregation=aggregation)
-            # Monthly volatilities are contract-specific, not additive prices.
-            # Keep each month's evidence; never invent an aggregate strip vol.
+            # User-requested comparison means; retain individual monthly vols
+            # and exact fractions rather than implying a priced strip volatility.
+            average_vols = {}
+            if monthly and fields.get('volatility'):
+                fractions = {}
+                for field in ('upper_avg_vol', 'lower_avg_vol'):
+                    ratio = sum((Fraction(row[field]) for row in monthly), Fraction(0)) / len(monthly)
+                    value, _ = _project_average(ratio, field)
+                    average_vols[field] = decimal_text(value)
+                    fractions[field] = dict(numerator=str(ratio.numerator), denominator=str(ratio.denominator))
+                provenance['volatility_aggregation'] = dict(method='equal_monthly_reference_average',
+                    formula='sum(monthly_volatility_pct) / number_of_months', exact_fractions=fractions)
             benchmark = dict(source=SOURCE, validation_status='ready', valuation_at=stamp, provenance=provenance,
-                             upper_avg_vol=captured['buy'].get('volatility_pct') if captured else None,
-                             lower_avg_vol=captured['sell'].get('volatility_pct') if captured else None)
+                             upper_avg_vol=captured['buy'].get('volatility_pct') if captured else average_vols.get('upper_avg_vol'),
+                             lower_avg_vol=captured['sell'].get('volatility_pct') if captured else average_vols.get('lower_avg_vol'))
             if plan['structure_schema_version'] == 2:
                 benchmark.update(structure_id=item['key'], **values.to_dict(), **values.price_summary())
             else:

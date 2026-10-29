@@ -21,14 +21,22 @@
     return '/';
   }
   function errorMessage(error) {
-    const message = String(error?.message || error || '').trim();
-    if (/Bloomberg SessionStarted timed out|SessionStartupFailure/i.test(message)) return 'Could not connect to Bloomberg. Sign in to Terminal on this workstation, then check setup and try again.';
-    if (/Bloomberg ServiceOpened timed out|ServiceOpenFailure/i.test(message)) return 'Bloomberg connected, but its data service is unavailable. Check Terminal access, then try again.';
-    if (/Bloomberg.*timed out/i.test(message)) return 'Bloomberg did not respond in time. Check the connection, then fetch again.';
-    if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(message)) return 'Connection interrupted. Check that the RFQ server is running. Before retrying a save, check whether it completed.';
-    if (/Unexpected token|Unexpected end of JSON|JSON.parse|not valid JSON/i.test(message)) return 'The server returned an unreadable response. Check the current status before retrying. Contact support if this continues.';
-    if (/Traceback|\[Errno \d+\]|sqlite3\.|OperationalError/i.test(message)) return 'The operation could not be completed. Keep your current work and contact support to check the server logs.';
-    return message || 'The operation could not be completed. Check the current status and try again.';
+    const fallback = 'The request could not be completed. Check saved changes before retrying. Contact support if this continues.';
+    const code = String(error?.code || '');
+    const raw = error?.message || error?.error || (typeof error === 'string' ? error : '');
+    const message = String(raw || '').trim();
+    if (code === 'internal_error') return fallback;
+    if (/Bloomberg SessionStarted timed out|SessionStartupFailure/i.test(message)) return 'Could not connect to Bloomberg. Sign in to Terminal, then try again.';
+    if (/Bloomberg ServiceOpened timed out|ServiceOpenFailure/i.test(message)) return 'Bloomberg data is unavailable. Check Terminal access, then try again.';
+    if (/Bloomberg.*timed out/i.test(message)) return 'Bloomberg did not respond in time. Try fetching again.';
+    if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(message)) return 'Connection lost. Check that RFQ is running, then check saved changes before retrying.';
+    if (/Unexpected token|Unexpected end of JSON|JSON.parse|not valid JSON/i.test(message)) return 'Could not read the response. Refresh and check saved changes before retrying.';
+    if (/database is locked|database is busy/i.test(message)) return 'RFQ is busy. Wait a moment and check saved changes before retrying.';
+    if (/being used by another process|WinError 32/i.test(message)) return 'The file is open in another application. Close it, then try again.';
+    if (/PermissionError|Permission denied|Access is denied|WinError 5/i.test(message)) return 'File access was denied. Check the folder permissions or choose another location.';
+    if (/Traceback|\[Errno \d+\]|\[WinError \d+\]|sqlite3\.|OperationalError|TypeError|ReferenceError|Cannot read properties|is not a function|is not defined|HTTP (?:500|502|503)/i.test(message)) return fallback;
+    // Keep actionable field and business-rule validation intact.
+    return message.replace(/^(?:Failed to [^:]+|Parse error|Approve error|Error):\s*/i, '') || fallback;
   }
   root.RFQUI = {icon, dashboardReturn, errorMessage};
   if (typeof document === 'undefined') return;
@@ -125,7 +133,9 @@
       returnFocus = null;
     }
   }
-  new MutationObserver(reconcile).observe(document.body, {subtree: true, attributes: true, attributeFilter: ['class']});
+  new MutationObserver(records => {
+    if (records.some(record => record.target === cpPanel || record.target.matches('.modal-backdrop'))) reconcile();
+  }).observe(document.body, {subtree: true, attributes: true, attributeFilter: ['class']});
   document.addEventListener('keydown', event => {
     if (!active || document.querySelector('dialog[open]')) return;
     if (event.key === 'Escape') {

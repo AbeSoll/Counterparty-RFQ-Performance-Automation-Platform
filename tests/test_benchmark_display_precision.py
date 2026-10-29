@@ -63,7 +63,8 @@ const options = {session, context:{session_id:'test', expected_row_version:1}, c
   }};
 const sandbox = {window:{dispatchEvent(){}}, CustomEvent:class{},
   RFQStructureSorting:{sortExactStructuresForDisplay:s=>s, sortPeriodsForDisplay:p=>p, isStandardPeriod:()=>true},
-  RFQBloombergCapturePanel:{flexibleHTML:()=>'', mount:()=>({refresh(){}, setBusy(){}})},
+  RFQBloombergCapturePanel:{flexibleHTML:()=>'', mount:()=>({refresh(){}, setBusy(){}}),
+    captureStatus:require('./web/bbg_capture_panel.js').captureStatus},
   RFQBopBenchmarks:{mount:(panel, config)=>{apiOptions=config;}}};
 vm.runInNewContext(fs.readFileSync('./web/flexible_benchmarks.js', 'utf8'), sandbox);
 const api = sandbox.window.RFQFlexibleBenchmarks;
@@ -125,18 +126,24 @@ assert.equal(sent.benchmarks[0].swap_ref, '93.76433333333333');
         self.run_js(r"""
 mount([{...exact, upper_volume_pct:'45', lower_volume_pct:'55'}]);
 exact.upper_avg_vol = '32.1234567890123456789'; exact.lower_avg_vol = '104.876543210987654321';
+exact.provenance={monthly_values:[{month:'2027-01',upper_avg_vol:'32.1234567890123456789',lower_avg_vol:'104.876543210987654321'}]};
 capture();
-assert.equal(input('upper_avg_vol').value, exact.upper_avg_vol);
-assert.equal(input('lower_avg_vol').value, exact.lower_avg_vol);
+assert.equal(input('upper_avg_vol').value, '32.12');
+assert.equal(input('lower_avg_vol').value, '104.88');
+assert.equal(input('upper_avg_vol').dataset.exactValue, exact.upper_avg_vol);
+assert.equal(input('lower_avg_vol').dataset.exactValue, exact.lower_avg_vol);
 assert.equal(input('upper_volume_pct').value, '45');
 assert.equal(input('lower_volume_pct').value, '55');
 assert(root.html.includes('BUY VOL (%)') && root.html.includes('SELL VOL (%)'));
 assert(!root.html.includes('UPPER PUT VOL %'));
+assert(!root.html.includes('bbg-month-vol'));
+assert(!root.html.includes('2027-01'));
 await save();
 for (const f of ['upper_avg_vol','lower_avg_vol']) assert.equal(sent.benchmarks[0][f], exact[f]);
 assert.equal(sent.benchmarks[0].upper_volume_pct, '45');
 mount(session.benchmarks);
-assert.equal(input('upper_avg_vol').value, exact.upper_avg_vol);
+assert.equal(input('upper_avg_vol').value, '32.12');
+assert.equal(input('upper_avg_vol').dataset.exactValue, exact.upper_avg_vol);
 assert.equal(input('lower_volume_pct').value, '55');
 edit('upper_avg_vol', '31.123456789'); await save();
 assert.equal(sent.benchmarks[0].upper_avg_vol, '31.123456789');

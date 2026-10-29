@@ -136,7 +136,16 @@
 
 html {
   font-size: 14px;
-  scroll-behavior: smooth;
+}
+
+/* One paint for day/night. Hover motion stays after the class is removed. */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+  animation: none !important;
+  scroll-behavior: auto !important;
 }
 
 body {
@@ -149,7 +158,6 @@ body {
   -webkit-font-smoothing: auto;
   -moz-osx-font-smoothing: auto;
   line-height: 1.5;
-  transition: background-color var(--duration-base) var(--ease), color var(--duration-base) var(--ease);
 }
 
 .manual-import-entry { display: flex; justify-content: flex-end; margin: 0 0 12px; }
@@ -209,7 +217,6 @@ h4,
   position: sticky;
   top: 0;
   z-index: 100;
-  transition: background-color var(--duration-base) var(--ease), border-color var(--duration-base) var(--ease), box-shadow var(--duration-base) var(--ease);
   box-shadow: 0 1px 0 rgba(148, 163, 184, 0.08);
 }
 
@@ -4428,7 +4435,7 @@ th.group-header-nonisda,
 
 .pbi-history-pair--overall,
 .pbi-history-pair--trend {
-  grid-template-columns: 1.25fr 0.95fr;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
 }
 
 .pbi-history-pair--overall .pbi-visual-card,
@@ -4475,18 +4482,21 @@ th.group-header-nonisda,
 
 .pbi-trend-container {
   display: grid;
-  grid-template-columns: 1fr 220px;
+  grid-template-columns: minmax(0, 1fr) 220px;
+  min-width: 0;
   gap: 8px;
   align-items: stretch;
   height: 270px;
 }
 
 .pbi-chart-container--trend {
+  min-width: 0;
   height: 100% !important;
   min-height: 250px;
 }
 
 .pbi-trend-filter-rail {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   background: var(--bg-elevated);
@@ -5290,7 +5300,6 @@ table.td-table-dimmed tbody tr:not(.td-row-highlight) { opacity: 0.38; }
   display: grid;
   grid-template-columns: 272px minmax(0, 1fr);
   min-height: 100dvh;
-  transition: grid-template-columns var(--duration-slow) var(--ease);
 }
 
 .app-shell__body {
@@ -8389,7 +8398,8 @@ dialog.cp-dialog::backdrop {
 .cp-form-actions { position: sticky; bottom: 0; padding: 12px 0; background: var(--bg-card); border-top: 1px solid var(--border-subtle); }
 
 /* One analysis scope shared by Live Comparison and Executive Analytics. */
-.analysis-scope-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 16px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-card); }
+.analysis-scope-bar { position: relative; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; margin-bottom: 16px; border: 1px solid var(--border-subtle); border-radius: 8px; background: var(--bg-card); }
+.analysis-scope-bar:has(.analysis-cp-picker[open]) { z-index: 60; }
 .analysis-scope--filtered { border-color: var(--accent); }
 .analysis-scope-note { flex: 1; min-width: 160px; font-size: 12px; color: var(--text-secondary); }
 .analysis-cp-picker { position: relative; }
@@ -8428,7 +8438,6 @@ dialog.cp-dialog::backdrop {
 .bbg-api-controls select { width: min(320px, 100%); }
 .bbg-api-controls [data-api-fetch] { min-width: 116px; }
 #flexibleComposerSection .composer-custom p { color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
-.bbg-month-vol { margin-top: 3px; color: var(--text-muted); font-family: var(--font-mono); font-size: 10px; line-height: 1.3; white-space: normal; }
 
 /* Pairwise: one metric per cell; depth is distinct from price quality. */
 .pbi-count-gradient { background: linear-gradient(90deg, var(--bg-elevated), #1d4ed8); }
@@ -8497,15 +8506,17 @@ dialog.cp-dialog::backdrop {
 :is(.pbi-pairwise-help, .pbi-quote-observations, .pbi-evidence-counts, .analysis-cp-picker, .composer-settlement-details) > summary:hover { background-color: var(--bg-elevated); }
 :is(.pbi-pairwise-help, .pbi-quote-observations, .pbi-evidence-counts, .analysis-cp-picker, .composer-settlement-details) > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @supports (interpolate-size: allow-keywords) {
-  :is(.pbi-pairwise-help, .pbi-quote-observations, .pbi-evidence-counts, .analysis-cp-picker, .composer-settlement-details)::details-content {
+  :is(.pbi-pairwise-help, .pbi-quote-observations, .pbi-evidence-counts, .composer-settlement-details)::details-content {
     interpolate-size: allow-keywords;
     height: 0;
     opacity: 0;
     overflow: clip;
     transition: height 220ms ease, opacity 180ms ease, content-visibility 220ms allow-discrete;
   }
-  :is(.pbi-pairwise-help, .pbi-quote-observations, .pbi-evidence-counts, .analysis-cp-picker, .composer-settlement-details)[open]::details-content { height: auto; opacity: 1; }
+  :is(.pbi-pairwise-help, .pbi-quote-observations, .pbi-evidence-counts, .composer-settlement-details)[open]::details-content { height: auto; opacity: 1; }
 }
+/* Floating filters must not inherit the clipped, fading disclosure layer. */
+.analysis-cp-picker::details-content { height: auto; opacity: 1; overflow: visible; transition: none; }
 @media (prefers-reduced-motion: reduce) {
   :is(.pbi-pairwise-help, .pbi-quote-observations, .pbi-evidence-counts, .analysis-cp-picker, .composer-settlement-details)::details-content,
   :is(.pbi-pairwise-help, .pbi-quote-observations, .pbi-evidence-counts, .analysis-cp-picker, .composer-settlement-details) > summary,

@@ -20,11 +20,12 @@ const source=fs.readFileSync(process.argv[1],'utf8');
 for(const stored of [null,'invalid','light','dark','blocked']) {
   let value=stored; const listeners={}, docListeners={};
   const button={setAttribute(){},addEventListener(type,fn){this[type]=fn;}};
-  const document={documentElement:{dataset:{},style:{}},
+  const classes = new Set();
+  const document={documentElement:{dataset:{},style:{},classList:{add:c=>classes.add(c),remove:c=>classes.delete(c)}},
     querySelectorAll(){return [button];},addEventListener(t,f){docListeners[t]=f;}};
   const window={localStorage:{getItem(){if(stored==='blocked')throw Error('blocked');return value;},
     setItem(k,v){if(stored==='blocked')throw Error('blocked');value=v;}},
-    addEventListener(t,f){listeners[t]=f;},dispatchEvent(){}};
+    addEventListener(t,f){listeners[t]=f;},dispatchEvent(){},requestAnimationFrame:f=>f()};
   vm.runInNewContext(source,{window,document,CustomEvent:class{}});
   const expected=stored==='dark'?'dark':'light';
   assert.equal(document.documentElement.dataset.theme,expected);
@@ -80,6 +81,24 @@ for(const stored of [null,'invalid','light','dark','blocked']) {
         self.assertIn('aria-pressed', script)
         self.assertIn('discardChanges()', script)
 
+
+    def test_shared_error_messages_keep_validation_and_hide_internal_details(self):
+        script = r'''
+const vm=require('vm'),fs=require('fs'),assert=require('assert/strict');
+const window={};
+vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8'),{window});
+const format=window.RFQUI.errorMessage;
+assert.equal(format('Enter a valid quote time.'),'Enter a valid quote time.');
+assert.equal(format({message:'Choose a worksheet.'}),'Choose a worksheet.');
+assert.match(format({code:'internal_error',message:'SYNTHETIC_PRIVATE'}),/Check saved changes/);
+assert(!format({code:'internal_error',message:'SYNTHETIC_PRIVATE'}).includes('SYNTHETIC_PRIVATE'));
+assert.match(format('Failed to fetch'),/Connection lost/);
+assert.match(format('Cannot read properties of null'),/Contact support/);
+assert.match(format('Bloomberg SessionStarted timed out'),/Sign in to Terminal/);
+assert.equal(format('Failed to save: Enter HH:MM:SS.'),'Enter HH:MM:SS.');
+'''
+        result = subprocess.run(['node', '-e', script, str(WEB / 'ui.js')], capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 if __name__ == '__main__':
     unittest.main()

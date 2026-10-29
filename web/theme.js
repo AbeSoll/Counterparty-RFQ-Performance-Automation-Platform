@@ -18,14 +18,25 @@
       button.innerHTML = icons[next];
     });
   }
+  let painted = false, paintVersion = 0;
   function apply(value, persist = true) {
     if (!valid(value)) return;
+    const changing = painted && value !== current;
     current = value;
-    document.documentElement.dataset.theme = current;
-    document.documentElement.style.colorScheme = current;
+    const rootNode = document.documentElement;
+    if (changing) rootNode.classList.add('theme-switching');
+    rootNode.dataset.theme = current;
+    rootNode.style.colorScheme = current;
     if (persist) { try { root.localStorage.setItem(key, current); } catch (_) {} }
     syncControls();
-    root.dispatchEvent(new CustomEvent('rfq:themechange', {detail: current}));
+    if (changing) {
+      const version = ++paintVersion;
+      root.requestAnimationFrame(() => root.requestAnimationFrame(() => {
+        if (version === paintVersion) rootNode.classList.remove('theme-switching');
+      }));
+    }
+    painted = true;
+    if (changing) root.dispatchEvent(new CustomEvent('rfq:themechange', {detail: current}));
   }
   root.RFQTheme = {current: () => current, set: apply, toggle: () => apply(current === 'light' ? 'dark' : 'light'), syncControls};
   apply(current, false);

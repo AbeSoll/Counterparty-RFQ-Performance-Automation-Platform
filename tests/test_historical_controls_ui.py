@@ -58,7 +58,7 @@ function dashboard(search = '') {
   const document = {getElementById: node, querySelectorAll: () => [],
     documentElement: {getAttribute: () => 'light'}};
   const location = {search, href: 'http://localhost/analytics' + search};
-  const window = {location, history: {replaceState(_state, _unused, url) {
+  const window = {location, addEventListener() {}, history: {replaceState(_state, _unused, url) {
     const parsed = new URL(url, location.href); location.href = parsed.href; location.search = parsed.search;
   }}};
   class Chart {

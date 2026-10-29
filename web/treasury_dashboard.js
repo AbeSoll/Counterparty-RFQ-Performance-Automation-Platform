@@ -1,6 +1,6 @@
 /* Presentation only: financial aggregates are supplied by /api/dashboard. */
 (function () {
-  let charts = [], sequence = 0, mounted = false, lastData = null, lastView = 'daily', activeMetric = 'bbg', activeHighlightedCp = null, initialParamsApplied = false, activeHistorySubView = 'rankings', activePairwiseMode = 'winrate', activePairSelection = null;
+  let charts = [], sequence = 0, mounted = false, lastData = null, lastView = 'daily', activeMetric = 'bbg', activeHighlightedCp = null, initialParamsApplied = false, activeHistorySubView = 'rankings', activePairwiseMode = 'winrate', activePairSelection = null, paintedKey = '';
   // null follows every RFQ in the period; an empty Set is an explicit empty selection.
   let historySessionIds = null, historySessions = [], historySessionsReady = false, historyMode = null, historySelectionKey = null, legacyHistoryRange = false;
   const esc = v => String(v ?? '—').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -122,8 +122,8 @@
     if (mRaw) return `${mRaw[3]}-${mRaw[2]}-${mRaw[1]}`;
     return s;
   };
-  let distributionObserver = null;
-  function destroy() { distributionObserver?.disconnect(); distributionObserver = null; charts.forEach(c=>c.destroy()); charts=[]; }
+  let distributionObserver = null, redrawDistribution = null, dataRevision = 0;
+  function destroy() { distributionObserver?.disconnect(); distributionObserver = null; redrawDistribution = null; charts.forEach(c=>c.destroy()); charts=[]; }
 
   const CP_PALETTE = [
     brandPrimary(), '#2563eb', '#d97706', '#7c3aed', '#db2777',
@@ -298,7 +298,7 @@
 
   function dashboardFingerprint() {
     return JSON.stringify([
-      window.TreasuryDashboard.session?.session_id, historyMode,
+      window.TreasuryDashboard.session?.session_id, historyMode, dataRevision,
       ...['tdScope', 'tdTenor', 'tdBand', 'tdDailyStructure', 'tdExactScope', 'tdPeriodScope', 'tdPeriodMonth', 'tdPeriodAsOf', 'tdFrom', 'tdTo'].map(id => el(id).value),
       historySessionIds === null ? null : [...historySessionIds].sort(), window.RFQAnalysisScope?.revision()
     ]);
@@ -454,7 +454,7 @@
             if (window.TreasuryDashboard.session) {
               window.TreasuryDashboard.session.cp_dispositions = d.cp_dispositions;
             }
-            window.TreasuryDashboard.render();
+            window.dispatchEvent(new CustomEvent('rfq:session-updated', {detail: {source: 'cp-disposition'}}));
           }
         } catch (err) {
           console.error('Failed to update counterparty disposition:', err);
@@ -588,6 +588,7 @@
         if (lastView === 'history') historical(lastData);
         else daily(lastData);
         renderMethodDetails(lastData);
+        paintedKey = dashboardFingerprint() + '|' + activeMetric;
       }
     });
 
@@ -599,6 +600,7 @@
         if (lastView === 'history') historical(lastData);
         else daily(lastData);
         renderMethodDetails(lastData);
+        paintedKey = dashboardFingerprint() + '|' + activeMetric;
       }
     });
 
@@ -610,6 +612,7 @@
         if (lastView === 'history') historical(lastData);
         else daily(lastData);
         renderMethodDetails(lastData);
+        paintedKey = dashboardFingerprint() + '|' + activeMetric;
       }
     });
 
@@ -642,7 +645,7 @@
       renderHistorySessions();
       window.TreasuryDashboard.render();
     });
-    el('tdRefresh').addEventListener('click',()=>window.TreasuryDashboard.render());
+    el('tdRefresh').addEventListener('click',()=>window.TreasuryDashboard.render(window.TreasuryDashboard.session,{force:true}));
     el('tdExport')?.addEventListener('click', exportVisibleCsv);
     el('tdPrint')?.addEventListener('click', () => window.print());
 
@@ -1505,7 +1508,7 @@
         if (value == null || !Number.isFinite(Number(value))) return `<td class="pbi-matrix-cell pbi-cell--empty" title="${pair?.shared_sessions ? 'Price difference unavailable: backend update required' : 'No common exact structure within a shared RFQ'}">—</td>`;
         const text = pairMetricText(value, mode);
         const title = `${a} versus ${b}: ${metric.title} ${text} ${metric.unit}; ${pair.shared_sessions} shared RFQs; ${pair.matched_quote_count ?? pair.structure_wins + pair.structure_losses + pair.structure_ties} matched structure comparisons. ${pair.shared_sessions < 5 ? 'Early sample. ' : ''}Open quote evidence.`;
-        return `<td class="pbi-matrix-cell pbi-win-heat" style="${pairMetricColour(value, mode, limit)}" title="${esc(title)}"><button type="button" class="pbi-pair-detail" data-pair-a="${esc(a)}" data-pair-b="${esc(b)}" aria-pressed="false" aria-label="${esc(title)}"><span class="pbi-matrix-win-val">${esc(text)}</span></button></td>`;
+        return `<td class="pbi-matrix-cell pbi-win-heat" data-heat-value="${esc(value)}" data-heat-mode="${mode}" data-heat-limit="${limit}" style="${pairMetricColour(value, mode, limit)}" title="${esc(title)}"><button type="button" class="pbi-pair-detail" data-pair-a="${esc(a)}" data-pair-b="${esc(b)}" aria-pressed="false" aria-label="${esc(title)}"><span class="pbi-matrix-win-val">${esc(text)}</span></button></td>`;
       }).join('')}</tr>`).join('')}</tbody></table></div>`;
   }
 
@@ -1877,14 +1880,15 @@ ${metricCardHtml}
     });
 
     if (activeHistorySubView === 'distribution') {
-      renderBoxPlotCanvas('tdBoxPlot', sortedMatched, isPremiumMetric, isBestMetric);
+      redrawDistribution = () => renderBoxPlotCanvas('tdBoxPlot', sortedMatched, isPremiumMetric, isBestMetric);
+      redrawDistribution();
       const canvas = el('tdBoxPlot');
       let previousWidth = canvas.parentElement.clientWidth;
       distributionObserver = new ResizeObserver(entries => {
         const width = canvas.parentElement.clientWidth;
         if (Math.abs(width - previousWidth) > 1) {
           previousWidth = width;
-          renderBoxPlotCanvas('tdBoxPlot', sortedMatched, isPremiumMetric, isBestMetric);
+          redrawDistribution?.();
         }
       });
       distributionObserver.observe(canvas.parentElement);
@@ -2163,8 +2167,34 @@ ${metricCardHtml}
     bindTableEvents();
   }
 
+  function recolor() {
+    const light = document.documentElement.getAttribute('data-theme') === 'light';
+    const color = light ? '#475569' : '#94a3b8';
+    const grid = light ? '#e2e8f0' : '#1e293b';
+    const tooltip = light ? '#0f172a' : '#1e293b';
+    charts.forEach(chart => {
+      try {
+        const plugins = chart.options.plugins || {};
+        if (plugins.legend?.labels) plugins.legend.labels.color = color;
+        if (plugins.tooltip) plugins.tooltip.backgroundColor = tooltip;
+        Object.values(chart.options.scales || {}).forEach(scale => {
+          if (scale.ticks) scale.ticks.color = color;
+          if (scale.grid && scale.grid.display !== false) scale.grid.color = grid;
+          if (scale.title) scale.title.color = color;
+        });
+        chart.update('none');
+      } catch (_) {}
+    });
+    redrawDistribution?.();
+    el('tdResults')?.querySelectorAll('[data-heat-value]').forEach(cell => {
+      cell.style.cssText = pairMetricColour(cell.dataset.heatValue, cell.dataset.heatMode, Number(cell.dataset.heatLimit));
+    });
+  }
+
   window.TreasuryDashboard={
-    async render(session) {
+    recolor,
+    invalidate() { dataRevision++; paintedKey = ''; sequence++; },
+    async render(session, options = {}) {
       mount();
       window.RFQAnalysisScope?.mount();
       if(session) this.session=session;
@@ -2213,6 +2243,11 @@ ${metricCardHtml}
       const selectionKey = JSON.stringify([historyMode, historyPeriodParams().toString()]);
       if (historySelectionKey !== null && historySelectionKey !== selectionKey) resetHistorySelection();
       historySelectionKey = selectionKey;
+      const paintKey = dashboardFingerprint() + '|' + activeMetric;
+      if (!options.force && lastData && paintedKey === paintKey && el('tdResults')?.childElementCount) {
+        return;
+      }
+      paintedKey = '';
       const token=++sequence; lastView=history?'history':'daily'; lastData=null; destroy(); el('tdResults').replaceChildren();
       el('tdStatus').textContent='Loading…';
 
@@ -2291,6 +2326,7 @@ ${metricCardHtml}
         }
         renderMethodDetails(data);
         el('tdStatus').textContent=`Updated ${new Date().toLocaleTimeString()} · USD/bbl`;
+        paintedKey = dashboardFingerprint() + '|' + activeMetric;
         syncUrlParams(view, session);
       } catch(error) {
         if(isCurrent()) {
@@ -2304,4 +2340,6 @@ ${metricCardHtml}
     highlightCp,
     clearHighlight
   };
+  window.addEventListener('rfq:themechange', recolor);
+  window.addEventListener('rfq:session-updated', () => window.TreasuryDashboard.invalidate());
 })();

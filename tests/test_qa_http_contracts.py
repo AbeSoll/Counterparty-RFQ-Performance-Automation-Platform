@@ -140,3 +140,56 @@ def test_json_response_gzip_compression():
     assert result["items"] == large_payload["items"]
     assert "revision_tokens" in result
 
+
+
+def test_unexpected_api_errors_have_safe_messages(api, caplog):
+    from web_app import DashboardHandler
+    private = 'SYNTHETIC_PRIVATE_EXCEPTION_CONTENT'
+    for method, path, target, payload in [
+        ('GET', '/api/sessions', '_handle_list_sessions', None),
+        ('POST', '/api/bbg-api-prices', '_handle_bbg_api_prices', {}),
+    ]:
+        with patch.object(DashboardHandler, target, side_effect=RuntimeError(private)):
+            status, headers, body = request(api, method, path, payload)
+        assert status == 500
+        assert headers['Content-Type'].startswith('application/json')
+        assert body['code'] == 'internal_error'
+        assert body['request_id']
+        assert 'Check saved changes' in body['error']
+        assert private not in json.dumps(body)
+    assert 'RuntimeError' in caplog.text
+    assert private not in caplog.text
+
+
+def test_caught_server_errors_are_safe_and_validation_remains_actionable(api):
+    from web_app import DashboardHandler
+    for status_code in (422, 500):
+        with patch.object(DashboardHandler, '_handle_list_sessions',
+                          lambda self: self._json_response({'error': 'Enter HH:MM:SS.', 'debug': 'SYNTHETIC_PRIVATE'}, status_code)):
+            status, _, body = request(api, 'GET', '/api/sessions')
+        assert status == status_code
+        if status == 422:
+            assert body['error'] == 'Enter HH:MM:SS.'
+        else:
+            assert body['code'] == 'internal_error'
+            assert 'SYNTHETIC_PRIVATE' not in json.dumps(body)
+
+
+def test_missing_web_page_has_app_recovery_and_head_is_bodyless(api):
+    connection = http.client.HTTPConnection('127.0.0.1', api.server.server_port, timeout=5)
+    try:
+        for method in ('GET', 'HEAD'):
+            connection.request(method, '/missing-qa-page')
+            response = connection.getresponse()
+            content = response.read().decode('utf-8')
+            assert response.status == 404
+            assert 'no-store' in response.getheader('Cache-Control')
+            if method == 'GET':
+                assert 'Page not found' in content
+                assert 'Back to dashboard' in content
+                assert 'Python' not in content
+                assert '{{title}}' not in content
+            else:
+                assert content == ''
+    finally:
+        connection.close()

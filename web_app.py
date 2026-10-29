@@ -14,7 +14,9 @@ from __future__ import annotations
 import copy
 import gzip
 import hashlib
+import io
 import json
+import logging
 import math
 import os
 import re
@@ -22,6 +24,7 @@ import secrets
 import socket
 import sys
 import time
+import traceback
 from operator_identity import account_name
 from functools import wraps
 from threading import BoundedSemaphore, RLock
@@ -91,7 +94,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.10.28.2"
+DEPLOYMENT_VERSION = "2026.10.29.3"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -304,6 +307,20 @@ def insight_ratings_payload(manager: SessionManager, session_id: str) -> dict | 
         "ranking_status": summary.get("ranking_status", ""),
         "ranking_policy_version": summary.get("ranking_policy_version", ""),
     }
+
+
+def request_boundary(method):
+    """Keep transport failures out of business logic and user-facing responses."""
+    @wraps(method)
+    def wrapper(handler, *args, **kwargs):
+        handler._response_started = False
+        try:
+            return method(handler, *args, **kwargs)
+        except ConnectionError:
+            return
+        except Exception as exc:
+            return handler._unexpected_error(exc)
+    return wrapper
 
 
 def synchronized(method):
@@ -837,14 +854,77 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         except (ValueError, RuntimeError):
             return str(WEB_DIR / "404_not_found")
 
+    def send_head(self):
+        """Revalidate shared code by content, including edits within one second."""
+        path = urlparse(self.path).path.lower()
+        if path.endswith(('.js', '.css')):
+            asset = Path(self.translate_path(self.path))
+            if asset.is_file():
+                try:
+                    content = asset.read_bytes()
+                except OSError:
+                    return super().send_head()
+                etag = '"' + hashlib.sha256(content).hexdigest() + '"'
+                tags = self.headers.get('If-None-Match', '').split(',')
+                unchanged = any(tag.strip().removeprefix('W/') == etag for tag in tags)
+                self.send_response(304 if unchanged else 200)
+                self.send_header('ETag', etag)
+                if not unchanged:
+                    self.send_header('Content-Type', self.guess_type(str(asset)))
+                    self.send_header('Content-Length', str(len(content)))
+                self.end_headers()
+                return None if unchanged else io.BytesIO(content)
+        return super().send_head()
+
     def end_headers(self):
         """Prevent mixed frontend releases after a local server restart."""
         path = urlparse(self.path).path.lower()
-        if path == "/" or path.startswith('/api/') or path.endswith((".html", ".js", ".css")):
+        if not path.startswith('/api/') and path.endswith(('.js', '.css')):
+            self.send_header('Cache-Control', 'private, no-cache, must-revalidate')
+        elif path == '/' or path.startswith('/api/') or path.endswith('.html'):
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
             self.send_header("Pragma", "no-cache")
             self.send_header("Expires", "0")
+        self._response_started = True
         super().end_headers()
+
+    def _unexpected_error(self, error):
+        reference = secrets.token_hex(4)
+        frames = ' -> '.join(f'{Path(frame.filename).name}:{frame.lineno}'
+                             for frame in traceback.extract_tb(error.__traceback__))
+        # Keep diagnostics local; do not log quote values or exception arguments.
+        logging.getLogger('rfq.http').error('RFQ error %s: %s at %s', reference, type(error).__name__, frames)
+        if getattr(self, '_response_started', False):
+            self.close_connection = True
+            return
+        if not urlparse(self.path).path.startswith('/api/'):
+            return self.send_error(500)
+        return self._json_response({'request_id': reference}, 500)
+
+    def send_error(self, code, message=None, explain=None):
+        notices = {
+            400: ('Check the request', 'The request could not be read. Return to RFQ and try again.'),
+            403: ('Access unavailable', 'You do not have access to this page. Return to the dashboard.'),
+            404: ('Page not found', 'This page is unavailable. Return to the dashboard.'),
+            500: ('Request not completed', 'Check saved changes before retrying. Contact support if this continues.'),
+        }
+        title, notice = notices.get(code, ('Request not completed', 'Return to the dashboard and try again.'))
+        if urlparse(self.path).path.startswith('/api/'):
+            return self._json_response({'error': notice, 'code': 'not_found' if code == 404 else 'request_failed'}, code)
+        try:
+            template = (WEB_DIR / 'error.html').read_text(encoding='utf-8')
+        except OSError:
+            return super().send_error(code, title, notice)
+        content = template.replace('{{status}}', str(int(code))).replace('{{title}}', title).replace('{{message}}', notice).encode('utf-8')
+        self.send_response(code)
+        self.send_header('Content-Type', 'text/html; charset=utf-8')
+        self.send_header('Content-Length', str(len(content)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(content)
+
+
 
     # Suppress noisy console logging
     def log_message(self, format, *args):
@@ -859,6 +939,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
     # Routing
     # ------------------------------------------------------------------ #
 
+    @request_boundary
     @synchronized
     def do_GET(self):
         path = urlparse(self.path).path
@@ -1056,6 +1137,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 
         return super().do_GET()
 
+    @request_boundary
     @synchronized
     def do_POST(self):
         path = urlparse(self.path).path
@@ -2753,6 +2835,14 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         return {}
 
     def _json_response(self, data: dict, status: int = 200):
+        if status == 500:
+            reference = data.get('request_id') if isinstance(data, dict) else None
+            if not isinstance(reference, str):
+                reference = secrets.token_hex(4)
+                logging.getLogger('rfq.http').error('RFQ internal error %s', reference)
+            notice = 'The request could not be completed. Check saved changes before retrying. Contact support if this continues.'
+            data = {'success': False, 'error': notice, 'message': notice,
+                    'code': 'internal_error', 'request_id': reference}
         if isinstance(data, dict) and status < 400 and not urlparse(self.path).path.startswith(('/api/manual-import/', '/api/workbook-', '/api/import-', '/api/bbg-status', '/api/bbg-bop-extract', '/api/bbg-screen-')):
             stored = session_manager.load_session(current_session.session_id)
             data = {**data, 'revision_tokens': {'session_id': current_session.session_id, 'expected_revision_id': (stored or {}).get('active_revision_id'), 'expected_row_version': (stored or {}).get('row_version', 0)}}
@@ -2774,7 +2864,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         if ALLOWED_ORIGIN:
             self.send_header("Access-Control-Allow-Origin", ALLOWED_ORIGIN)
         self.end_headers()
-        self.wfile.write(body)
+        if getattr(self, 'command', 'GET') != 'HEAD':
+            self.wfile.write(body)
 
 
 # ---------------------------------------------------------------------------

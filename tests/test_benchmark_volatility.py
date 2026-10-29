@@ -127,14 +127,14 @@ class VolatilityContracts(unittest.TestCase):
         self.assertIsNone(result['benchmarks']['s1']['upper_avg_vol'])
         self.assertIsNone(result['benchmarks']['s1']['lower_avg_vol'])
 
-    def test_monthly_vols_are_retained_individually_not_averaged(self):
+    def test_monthly_vols_are_retained_and_averaged_separately_by_leg(self):
         session, config, client = monthly_fixture()
         add_vols(config, client)
         result = fetch_bop_benchmarks(session, config, client)
         self.assertTrue(result['complete'], result)
         q = result['benchmarks']['s1']
-        self.assertIsNone(q['upper_avg_vol'])
-        self.assertIsNone(q['lower_avg_vol'])
+        self.assertEqual(q['upper_avg_vol'], '32.1234567890123456789')
+        self.assertEqual(q['lower_avg_vol'], '104.5')
         for month in q['provenance']['monthly_values']:
             self.assertEqual(month['upper_avg_vol'], '32.1234567890123456789')
             self.assertEqual(month['lower_avg_vol'], '104.5')

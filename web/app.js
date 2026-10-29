@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.28.2';
+const FRONTEND_VERSION = '2026.10.29.3';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -27,6 +27,12 @@ async function rfqFetch(url, options = {}) {
     options = {...options, headers: {...options.headers, 'Content-Type': 'application/json'}, body: JSON.stringify({...binding, ...body})};
   }
   const response = await window.fetch(url, options);
+  if (response.ok && options.method === 'POST' && (revisionMutations.has(path) || path === '/api/sessions/load' || path === '/api/sessions/new')) {
+    state.lastSummaryData = null;
+    state.summaryLoadedFor = '';
+    state.bbgPaintKey = '';
+    window.TreasuryDashboard?.invalidate();
+  }
   if (response.ok && (path === '/api/session' || path === '/api/sessions/load' || path === '/api/sessions/new' || revisionMutations.has(path) || path === '/api/parse')) {
     const data = await response.clone().json();
     if (path === '/api/parse') parseRevisionTokens = data.revision_tokens;
@@ -746,7 +752,6 @@ const rankingTag            = $('#rankingTag');
 // Initialization
 // ================================================================
 async function init() {
-  await checkBackendVersion();
 
   // Sidebar navigation: collapse on desktop, use a temporary drawer on mobile.
   sidebarToggleBtn?.addEventListener('click', () => {
@@ -776,9 +781,32 @@ async function init() {
   });
   window.matchMedia('(max-width: 900px)').addEventListener('change', closeMobileNavigation);
 
+  // Paint the destination first; only the latest navigation may render data.
+  let workspaceReady = false, navigationPaint = 0;
+  function queueTabPaint(tab) {
+    const ticket = ++navigationPaint;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (ticket !== navigationPaint || !workspaceReady || state.sessionLoading || !tab?.classList.contains('active')) return;
+      const targetId = tab.dataset.tab;
+      if (targetId === 'summaryTab') {
+        const summaryKey = `${state.session?.session_id || ''}|${window.RFQAnalysisScope?.revision() || 0}`;
+        const summaryReady = state.summaryLoadedFor === summaryKey && state.lastSummaryData && $('#matrixBody')?.childElementCount;
+        if (!summaryReady) loadSummaryMatrix();
+      } else if (targetId === 'bbgTab') {
+        const bbgKey = `${state.session?.session_id || ''}|${state.session?.structure_schema_version || ''}|${bbgTableVersion}`;
+        if (bbgKey !== state.bbgPaintKey) renderBbgTable();
+      } else if (targetId === 'analyticsTab') {
+        renderAnalyticsDashboard();
+      }
+    }));
+  }
   // 1. Setup Tab Navigation
   navTabs.forEach(tab => {
     tab.addEventListener('click', () => {
+      if (tab.classList.contains('active')) {
+        closeMobileNavigation();
+        return;
+      }
       navTabs.forEach(t => t.classList.remove('active'));
       navTabs.forEach(t => t.removeAttribute('aria-current'));
       tabPanes.forEach(p => p.classList.remove('active'));
@@ -789,13 +817,7 @@ async function init() {
       const titles = {parserTab:'Counterparty quotes', bbgTab:'Bloomberg benchmark', summaryTab:'Live comparison', analyticsTab:'Executive analytics'};
       document.title = `${titles[targetId] || 'Workspace'} · RFQ Platform`;
 
-      if (targetId === 'summaryTab') {
-        loadSummaryMatrix();
-      } else if (targetId === 'bbgTab') {
-        renderBbgTable();
-      } else if (targetId === 'analyticsTab') {
-        renderAnalyticsDashboard();
-      }
+      queueTabPaint(tab);
 
       // Sync URL tab state
       try {
@@ -1206,11 +1228,13 @@ async function init() {
   });
 
   // 7. Load Initial Session & CPs from Backend
-  await loadSupportedCPs();
-  await loadSessionList();
+  const initParams = new URLSearchParams(window.location.search);
+  const tabNames = {parser: 'parserTab', bbg: 'bbgTab', summary: 'summaryTab', analytics: 'analyticsTab'};
+  const initialTab = tabNames[(initParams.get('tab') || 'parser').toLowerCase().replace(/tab$/, '')] || 'parserTab';
+  $(`.nav-tab[data-tab="${initialTab}"]`)?.click();
+  await Promise.all([checkBackendVersion(), loadSupportedCPs(), loadSessionList()]);
 
   // URL Deep-Linking: Check if a specific RFQ session was requested via URL
-  const initParams = new URLSearchParams(window.location.search);
   const reqSession = initParams.get('rfq') || initParams.get('session');
   if (reqSession && sessionSelect) {
     const hasOpt = Array.from(sessionSelect.options).some(o => o.value === reqSession);
@@ -1222,25 +1246,8 @@ async function init() {
 
   await loadSessionData();
 
-  // URL Deep-Linking: Check if a specific tab was requested via URL (e.g. ?tab=analytics)
-  const reqTab = initParams.get('tab');
-  if (reqTab) {
-    const tabMap = {
-      'analytics': 'analyticsTab',
-      'analyticstab': 'analyticsTab',
-      'summary': 'summaryTab',
-      'summarytab': 'summaryTab',
-      'bbg': 'bbgTab',
-      'bbgtab': 'bbgTab',
-      'parser': 'parserTab',
-      'parsertab': 'parserTab'
-    };
-    const targetTabId = tabMap[reqTab.toLowerCase()];
-    if (targetTabId && targetTabId !== 'parserTab') {
-      const tabBtn = $(`.nav-tab[data-tab="${targetTabId}"]`);
-      if (tabBtn) tabBtn.click();
-    }
-  }
+  workspaceReady = true;
+  queueTabPaint($('.nav-tab.active'));
 
   // Handle browser Back / Forward (popstate)
   window.addEventListener('popstate', () => {
@@ -1449,6 +1456,10 @@ function updateCpSelectOptions() {
 }
 
 function setActiveSession(session, source) {
+  state.bbgPaintKey = '';
+  state.lastSummaryData = null;
+  state.summaryLoadedFor = '';
+  window.TreasuryDashboard?.invalidate();
   invalidateCumulativeReport();
   const sessionChanged = state.session?.session_id && state.session.session_id !== session?.session_id;
   if (session && !session.display_sequence && typeof sessionPickerData !== 'undefined' && Array.isArray(sessionPickerData)) {
@@ -1476,11 +1487,14 @@ function setActiveSession(session, source) {
     state.insightRatings = {};
     state.insightDirtyCPs.clear();
     state.analyticsData = null;
+    state.lastSummaryData = null;
+    state.summaryLoadedFor = '';
+    state.bbgPaintKey = '';
     if (insightRationaleInput) insightRationaleInput.value = '';
     if (typeof RFQAnalytics !== 'undefined' && RFQAnalytics.destroyAllCharts) {
       RFQAnalytics.destroyAllCharts();
     }
-    if ($('#analyticsTab')?.classList.contains('active')) {
+    if (source !== 'initial session load' && $('#analyticsTab')?.classList.contains('active')) {
       renderAnalyticsDashboard(true);
     }
   }
@@ -2536,8 +2550,8 @@ async function handleOpenSessionHistory() {
       timelineEl.appendChild(card);
     });
   } catch (err) {
-    if (summaryEl) summaryEl.textContent = `Failed to load revision history: ${err.message}`;
-    timelineEl.innerHTML = `<div style="padding: 16px; color: var(--red);">Error: ${escHtml(err.message)}</div>`;
+    if (summaryEl) summaryEl.textContent = globalThis.RFQUI?.errorMessage(err) || 'Could not load revision history. Try again.';
+    timelineEl.innerHTML = `<div style="padding: 16px; color: var(--red);">Error: ${escHtml(globalThis.RFQUI?.errorMessage(err) || 'Could not load this information. Try again.')}</div>`;
   }
 }
 
@@ -2653,7 +2667,7 @@ async function inspectSessionSnapshot(sessionId, revisionId) {
       </details>
     `;
   } catch (err) {
-    detailsEl.innerHTML = `<div style="padding:12px; color:var(--red);">Failed to load snapshot details: ${escHtml(err.message)}</div>`;
+    detailsEl.innerHTML = `<div style="padding:12px; color:var(--red);">Failed to load snapshot details: ${escHtml(globalThis.RFQUI?.errorMessage(err) || 'Could not load this information. Try again.')}</div>`;
   }
 }
 
@@ -3284,7 +3298,7 @@ function captureBbgDraft() {
       const input = tr.querySelector(`[data-field="${field}"]`);
       values[field] = field === 'timestamp' && input?.dataset.userEdited !== 'true'
         ? (bbgDraft.rows[tr.dataset.key]?.timestamp ?? '')
-        : (field === 'premium' && input ? BloombergReview.priceInputValue(input)
+        : (['premium', 'upper_avg_vol', 'lower_avg_vol'].includes(field) && input ? BloombergReview.priceInputValue(input)
           : input?.value ?? bbgDraft.rows[tr.dataset.key]?.[field] ?? '');
     });
     bbgDraft.rows[tr.dataset.key] = BloombergReview.editedRow(bbgDraft.baseline[tr.dataset.key], values);
@@ -3335,8 +3349,10 @@ function renderBbgTable() {
       saved: data => {
         if (data.revision_tokens) revisionTokens = data.revision_tokens;
         state.session.benchmarks = data.benchmarks;
+        state.bbgPaintKey = '';
         renderBbgTable();
       }});
+    state.bbgPaintKey = `${state.session?.session_id || ''}|${state.session?.structure_schema_version || ''}|${bbgTableVersion}`;
     return;
   }
   RFQFlexibleBenchmarks.reset();
@@ -3396,7 +3412,7 @@ function renderBbgTable() {
       input.disabled = bbgSaveInFlight;
       input.addEventListener('input', () => {
         input.dataset.userEdited = 'true';
-        if (input.dataset.field === 'premium') {
+        if (['premium', 'upper_avg_vol', 'lower_avg_vol'].includes(input.dataset.field)) {
           delete input.dataset.exactValue;
           delete input.dataset.displayValue;
           input.title = '';
@@ -3408,10 +3424,12 @@ function renderBbgTable() {
         captureBbgDraft();
       });
     });
-    const premiumInput = tr.querySelector('[data-field="premium"]');
-    BloombergReview.setPriceInput(premiumInput, saved.premium);
-    premiumInput.addEventListener('focus', () => { premiumInput.value = BloombergReview.priceInputValue(premiumInput); });
-    premiumInput.addEventListener('blur', () => { BloombergReview.setPriceInput(premiumInput, BloombergReview.priceInputValue(premiumInput)); });
+    for (const field of ['premium', 'upper_avg_vol', 'lower_avg_vol']) {
+      const input = tr.querySelector(`[data-field="${field}"]`);
+      BloombergReview.setPriceInput(input, saved[field]);
+      input.addEventListener('focus', () => { input.value = BloombergReview.priceInputValue(input); });
+      input.addEventListener('blur', () => { BloombergReview.setPriceInput(input, BloombergReview.priceInputValue(input)); });
+    }
     const tsInput = tr.querySelector('[data-field="timestamp"]');
     tsInput.addEventListener('blur', () => {
       if (tsInput.dataset.userEdited !== 'true') return;
@@ -3450,6 +3468,7 @@ function renderBbgTable() {
   updateBbgReadyCount();
   if (saveBbgBtn) saveBbgBtn.disabled = bbgSaveInFlight || localBbgStarting || Boolean(localBbgPolling);
   renderBbgPreview();
+  state.bbgPaintKey = `${state.session?.session_id || ''}|${state.session?.structure_schema_version || ''}|${bbgTableVersion}`;
 }
 
 async function handleSaveBbgBenchmarks() {
@@ -4705,6 +4724,7 @@ async function loadSummaryMatrix() {
     state.analyticsData = data;
     window.RFQAnalysisScope?.learn(data.analysis_scope, 'summary');
     renderSummaryDashboard(data);
+    state.summaryLoadedFor = `${sessionId || ''}|${scopeVersion || 0}`;
   } catch (e) {
     if (!isCurrent()) return;
     $('#summaryTab')?.classList.add('analysis-error');
@@ -6486,12 +6506,8 @@ function showConfirmDialog({ title = 'Confirm Action', message = 'Are you sure?'
 // ================================================================
 // Executive Treasury & Commodity Hedging Analytics Dashboard
 // ================================================================
-async function renderAnalyticsDashboard() {
-  return window.TreasuryDashboard.render(state.session);
-}
-
-function renderAnalyticsChartsOnly() {
-  if ($('#analyticsTab')?.classList.contains('active')) window.TreasuryDashboard.render(state.session);
+async function renderAnalyticsDashboard(force = false) {
+  return window.TreasuryDashboard.render(state.session, {force: force === true});
 }
 
 function showToast(message, type = 'success') {
@@ -6524,9 +6540,6 @@ function initTheme() {
 
 function applyTheme(theme) {
   window.RFQTheme?.set(theme);
-  if (typeof TreasuryDashboard !== 'undefined') {
-    renderAnalyticsChartsOnly();
-  }
 }
 function formatDateDDMMYYYY(dateStr) {
   if (!dateStr) return '';
@@ -6620,9 +6633,7 @@ async function handleSyncMasterExcel() {
 
 function toggleTheme() {
   const curr = document.documentElement.getAttribute('data-theme') || 'light';
-  const next = curr === 'light' ? 'dark' : 'light';
-  applyTheme(next);
-  showToast(`Switched to ${next === 'light' ? 'Day' : 'Night'} Mode`, 'info');
+  applyTheme(curr === 'light' ? 'dark' : 'light');
 }
 
 // ================================================================

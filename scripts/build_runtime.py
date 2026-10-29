@@ -62,7 +62,7 @@ WEB_FILES = (
     'assets/petronas-logo-dark.svg', 'assets/petronas-logo-white.svg',
     'assets/petronas-mark.png', 'atm_table_filters.js', 'band_colors.js',
     'bbg_capture_panel.js', 'bbg_fields.js', 'bloomberg.js', 'bop_benchmarks.js',
-    'counterparties.js', 'date_format.js', 'flexible_benchmarks.js',
+    'counterparties.js', 'date_format.js', 'error.html', 'flexible_benchmarks.js',
     'flexible_comparison.js', 'flexible_quotes.js', 'import.css', 'import.html',
     'import.js', 'manual_import.html', 'manual_import.js', 'index.html', 'manifest.webmanifest', 'ranking.js',
     'theme.js', 'ui.js', 'workspace.css', 'counterparties.css',

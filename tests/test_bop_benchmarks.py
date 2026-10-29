@@ -757,11 +757,11 @@ class BopFrontendTests(unittest.TestCase):
 require('./web/ui.js');
 const format=globalThis.RFQUI.errorMessage;
 assert(format(new Error('Bloomberg SessionStarted timed out.')).includes('Sign in to Terminal'));
-assert(format('Bloomberg ServiceOpened timed out.').includes('data service'));
-assert(format('Failed to fetch').includes('check whether it completed'));
+assert(format('Bloomberg ServiceOpened timed out.').includes('Check Terminal access'));
+assert(format('Failed to fetch').includes('check saved changes before retrying'));
 assert(!format('Traceback sqlite3.OperationalError: private path').includes('private path'));
 assert.equal(format('Buy volatility must be a positive percentage.'),'Buy volatility must be a positive percentage.');
-assert(format('Unexpected token < in JSON').includes('unreadable response'));
+assert(format('Unexpected token < in JSON').includes('Could not read the response'));
 assert(!format('Failed to fetch').includes('No values saved'));
 """)
 

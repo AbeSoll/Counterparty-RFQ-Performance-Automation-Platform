@@ -59,10 +59,42 @@ class TestSummaryLogic(unittest.TestCase):
         self.assertIn("matched.filter(r => r.isda_category === 'Non-ISDA')", script)
         self.assertLess(script.index("lastData=data;"), script.index("historical(data);", script.index("lastData=data;")))
 
-    def test_frontend_assets_disable_browser_cache(self):
-        source = (ROOT / "web_app.py").read_text(encoding="utf-8")
-        self.assertIn('path.endswith((".html", ".js", ".css"))', source)
-        self.assertIn('Cache-Control", "no-store, no-cache, must-revalidate, max-age=0', source)
+    def test_frontend_assets_revalidate_while_pages_and_api_are_not_stored(self):
+        import http.client
+        import threading
+        from http.server import ThreadingHTTPServer
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), MODULE.DashboardHandler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        connection = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=5)
+        try:
+            connection.request('GET', '/theme.js')
+            response = connection.getresponse()
+            original = response.read()
+            etag = response.getheader('ETag')
+            self.assertEqual(response.status, 200)
+            self.assertTrue(etag)
+            self.assertIn('no-cache', response.getheader('Cache-Control'))
+            connection.request('GET', '/theme.js', headers={'If-None-Match': etag})
+            response = connection.getresponse()
+            self.assertEqual(response.status, 304)
+            self.assertEqual(response.read(), b'')
+            connection.request('GET', '/theme.js', headers={'If-None-Match': '"older-release"', 'If-Modified-Since': 'Wed, 01 Jan 2100 00:00:00 GMT'})
+            response = connection.getresponse()
+            self.assertEqual(response.status, 200)
+            self.assertEqual(response.read(), original)
+            for path in ('/', '/manual-import', '/api/version'):
+                connection.request('GET', path)
+                response = connection.getresponse()
+                response.read()
+                self.assertEqual(response.status, 200)
+                self.assertIn('no-store', response.getheader('Cache-Control'))
+        finally:
+            connection.close()
+            server.shutdown()
+            server.server_close()
+            thread.join(3)
 
 
 if __name__ == "__main__":

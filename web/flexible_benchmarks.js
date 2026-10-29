@@ -7,24 +7,13 @@ window.RFQFlexibleBenchmarks = (() => {
   const tableFields = ['net_premium', 'buy_leg_premium', 'sell_leg_premium', 'swap_ref', 'upper_avg_vol', 'lower_avg_vol', 'valuation_at'];
   const allocationFields = ['upper_volume_pct', 'lower_volume_pct'];
   const fields = [...tableFields, ...allocationFields];
-  const displayPlaces = new Map([['net_premium', 2], ['buy_leg_premium', 2], ['sell_leg_premium', 2], ['swap_ref', 3]]);
+  const displayPlaces = new Map([['net_premium', 2], ['buy_leg_premium', 2], ['sell_leg_premium', 2], ['swap_ref', 3], ['upper_avg_vol', 2], ['lower_avg_vol', 2]]);
   const labels = ['BBG net', 'Buy leg (optional)', 'Sell leg (optional)', 'Swap ref', 'Buy volatility (%)', 'Sell volatility (%)', 'Valuation time (MYT)'];
   const clock = value => String(value ?? '').match(/(?:T|^)(\d{2}:\d{2}:\d{2})/)?.[1] || String(value ?? '');
   const priceDisplay = (value, places) => {
     const text = String(value ?? '').trim();
     return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text) && Number.isFinite(Number(text))
       ? Number(text).toFixed(places) : text;
-  };
-  const monthVolNote = (quote, field) => {
-    const evidence = quote?.provenance?.original_capture?.provenance || quote?.provenance;
-    const months = evidence?.monthly_values;
-    if (!Array.isArray(months)) return '';
-    return months.map(month => {
-      const value = month?.[field];
-      if (value == null || value === '') return '';
-      const shown = Number(value);
-      return Number.isFinite(shown) ? `${String(month.month || '').slice(0, 7)} ${shown.toFixed(3)}` : '';
-    }).filter(Boolean).join(' · ');
   };
   // Rounded text is presentation only. Submit the original decimal spelling unless edited.
   const fieldValue = input => {
@@ -249,16 +238,6 @@ window.RFQFlexibleBenchmarks = (() => {
           setFieldValue(inp, val);
         }
       });
-      for (const field of ['upper_avg_vol', 'lower_avg_vol']) {
-        const input = row.querySelector(`[data-field="${field}"]`);
-        const note = monthVolNote(q, field);
-        const existing = input?.parentElement?.querySelector?.('.bbg-month-vol');
-        if (!note) { existing?.remove?.(); continue; }
-        const node = existing || document.createElement('div');
-        node.className = 'bbg-month-vol';
-        node.textContent = note;
-        if (!existing) input?.parentElement?.append?.(node);
-      }
       const statusCell = row.querySelector('[data-status-cell]');
       if (statusCell) {
         const pId = row.dataset.periodId;
@@ -531,7 +510,6 @@ window.RFQFlexibleBenchmarks = (() => {
                             value="${esc(displayPlaces.has(f) ? priceDisplay(val, displayPlaces.get(f)) : val)}"
                             placeholder="${s.product === 'BRENT_APO_PUT' && (f === 'sell_leg_premium' || f === 'lower_avg_vol') ? 'N/A' : f === 'valuation_at' ? 'HH:MM:SS' : '—'}"
                             ${f === 'valuation_at' ? '' : 'inputmode="decimal"'}>
-                          ${f.endsWith('_avg_vol') && monthVolNote(q, f) ? `<div class="bbg-month-vol">${esc(monthVolNote(q, f))}</div>` : ''}
                         </td>
                       `;
                     }).join('')}
