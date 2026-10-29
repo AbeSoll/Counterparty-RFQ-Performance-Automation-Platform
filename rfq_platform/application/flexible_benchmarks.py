@@ -42,15 +42,11 @@ def period_screen_inputs(period):
                 date_end=last.replace(day=calendar.monthrange(last.year, last.month)[1]).strftime('%m%d%y'))
 
 
-def validate_strip_readback(raw, structure):
-    """Compare calendar terms, not display formatting; preserve original evidence.
-
-    Slash dates follow the adapter's explicit US Bloomberg input convention.
-    Never guess a day/month swap or accept fractional striplet counts.
-    """
-    if not all(isinstance(raw.get(field), str) for field in ('strip_date_start', 'strip_period_count')):
-        raise ValueError('Delivery schedule requires original clipboard text')
-    text = raw['strip_date_start'].strip()
+def screen_date(raw, label):
+    """Parse the adapter's explicit US date convention without swapping terms."""
+    if not isinstance(raw, str):
+        raise ValueError(f'{label}: original date clipboard text is required')
+    text = raw.strip()
     if re.fullmatch(r'\d{6}', text):
         month, day, year = int(text[:2]), int(text[2:4]), 2000 + int(text[4:])
     elif re.fullmatch(r'\d{1,2}/\d{1,2}/(?:\d{2}|\d{4})', text):
@@ -59,8 +55,15 @@ def validate_strip_readback(raw, structure):
     elif re.fullmatch(r'\d{4}-\d{2}-\d{2}', text):
         year, month, day = map(int, text.split('-'))
     else:
-        raise ValueError('strip_date_start: unsupported delivery date readback')
-    observed = date(year, month, day)
+        raise ValueError(f'{label}: unsupported date readback')
+    return date(year, month, day)
+
+
+def validate_strip_readback(raw, structure):
+    """Check original date/count evidence against the requested calendar terms."""
+    if not all(isinstance(raw.get(field), str) for field in ('strip_date_start', 'strip_period_count')):
+        raise ValueError('Delivery schedule requires original clipboard text')
+    observed = screen_date(raw['strip_date_start'], 'strip_date_start')
     expected = structure['date_start']
     wanted = date(2000 + int(expected[4:]), int(expected[:2]), int(expected[2:4]))
     if observed != wanted:
@@ -159,6 +162,22 @@ def valuation_timestamp(raw, rfq_date, blast_time=None, *, allow_clock=False):
     return stamp
 
 
+
+def screen_valuation_timestamp(raw, rfq_date, source_date_raw=None):
+    """Combine separately copied OVML date and clock; never infer a source date."""
+    text = str(raw or '').strip()
+    if re.fullmatch(r'\d{1,2}:\d{2}(?::\d{2})?', text):
+        if source_date_raw is None:
+            raise ValueError('Calibrate the OVML valuation date, then retry capture.')
+        source_date = screen_date(source_date_raw, 'valuation_date')
+        clock = text.split(':')
+        text = source_date.isoformat() + 'T' + ':'.join([clock[0].zfill(2), *clock[1:]])
+    stamp = valuation_timestamp(text, rfq_date)
+    if source_date_raw is not None and screen_date(source_date_raw, 'valuation_date').isoformat() != stamp[:10]:
+        raise ValueError('Source valuation date differs from captured timestamp')
+    return stamp
+
+
 def validate_exact_result(job, payload):
     try:
         expected = validate_exact_job(job, require_token=True)
@@ -207,7 +226,7 @@ def validate_exact_result(job, payload):
                 if vols[field] is None or clipboard_decimal(raw.get(field), field) != decimal_value(vols[field], field):
                     raise ValueError(f'{key}: {field} requires matching positive volatility clipboard evidence')
             stamp = valuation_timestamp(row.get('valuation_time'), expected['context']['rfq_date'])
-            if valuation_timestamp(raw.get('valuation_time'), expected['context']['rfq_date']) != stamp:
+            if screen_valuation_timestamp(raw.get('valuation_time'), expected['context']['rfq_date'], raw.get('valuation_date')) != stamp:
                 raise ValueError('Valuation time differs from raw source evidence')
             _aware_timestamp(row.get('captured_at'), 'captured_at')
             benchmarks[key] = dict(structure_id=key, **values.to_dict(), **values.price_summary(), **vols,
@@ -228,6 +247,10 @@ def clipboard_decimal(raw, label):
     if not isinstance(raw, str):
         raise ValueError(f'{label}: missing clipboard evidence')
     text = raw.strip()
+    # OVML labels a paid spread premium with P. Do not accept receipt direction
+    # or arbitrary units/extra numbers as an unsigned paid premium.
+    if label == 'avg_price_premium' and text.endswith(' P'):
+        text = text[:-2].rstrip()
     if not re.fullmatch(r'\$?[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?%?', text):
         raise ValueError(f'{label}: expected a single displayed decimal')
     return decimal_value(text.lstrip('$').rstrip('%').replace(',', ''), label)

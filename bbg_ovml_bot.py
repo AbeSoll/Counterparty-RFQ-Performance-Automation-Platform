@@ -86,6 +86,7 @@ DEFAULT_COORDS: Dict[str, Any] = {
     "avg_price_premium": [0, 0],
     "swap_price_value": [0, 0],
     "valuation_time": [0, 0],
+    "valuation_date": [0, 0],
     "save_tab": [0, 0],
     "save_deal_button": [0, 0],
     "bop_id_field": [0, 0],
@@ -107,8 +108,13 @@ CAPTURE_COORD_LABELS = {
     "calc_button": "Calc button",
     "avg_price_premium": "Results - Average Price (put-spread premium)",
     "swap_price_value": "Market Data - Wtd Swap Price",
-    "valuation_time": "Source valuation date/time (required for import)",
+    "valuation_time": "Source valuation time (or full date and time)",
 }
+
+OPTIONAL_CAPTURE_COORD_LABELS = {
+    "valuation_date": "Source valuation date (required when the time field contains only a clock)",
+}
+
 
 SAVE_COORD_LABELS = {
     "save_tab": "Save tab",
@@ -118,7 +124,7 @@ SAVE_COORD_LABELS = {
     "close_save_dialog": "Close save dialog / return to pricing",
 }
 
-COORD_LABELS = {**SETUP_COORD_LABELS, **CAPTURE_COORD_LABELS, **SAVE_COORD_LABELS}
+COORD_LABELS = {**SETUP_COORD_LABELS, **CAPTURE_COORD_LABELS, **OPTIONAL_CAPTURE_COORD_LABELS, **SAVE_COORD_LABELS}
 
 
 _SHOULD_STOP = False
@@ -265,7 +271,8 @@ def validate_required_coordinates(coords: Mapping[str, Any], *, save_deal: bool 
             + ". Run 'python bbg_ovml_bot.py calibrate' again."
         )
     seen = {}
-    for name in required:
+    configured = required + [name for name in OPTIONAL_CAPTURE_COORD_LABELS if is_coordinate(coords.get(name))]
+    for name in configured:
         pt = tuple(coords[name])
         if pt in seen:
             other = seen[pt]
@@ -309,6 +316,7 @@ def calibrate(
     if include_setup:
         labels.update(SETUP_COORD_LABELS)
     labels.update(CAPTURE_COORD_LABELS)
+    labels.update(OPTIONAL_CAPTURE_COORD_LABELS)
     if include_save_deal:
         labels.update(SAVE_COORD_LABELS)
     for field_key, label in labels.items():
@@ -717,11 +725,14 @@ class DesktopController:
         pyautogui.typewrite(value, interval=0.015)
         self.sleep(0.2)
 
-    def copy_field(self, coord: Sequence[int], *, double: bool = True) -> str:
+    def copy_field(self, coord: Sequence[int], *, double: bool = True, select_all: bool = False) -> str:
         """Copy fresh clipboard evidence and reject a stale clipboard."""
         sentinel = f"__RFQ_CAPTURE_{uuid.uuid4().hex}__"
         pyperclip.copy(sentinel)
         self.click(coord, double=double)
+        if select_all:
+            pyautogui.hotkey("ctrl", "a")
+            self.sleep(0.1)
         pyautogui.hotkey("ctrl", "c")
         self.sleep(0.4)
         value = str(pyperclip.paste()).strip()
@@ -838,7 +849,10 @@ def _capture_field(controller, coords, field, row, *, parse=None, progress=None)
                 f'Retrying {field} ({attempt + 1}/3). Keep Bloomberg in front.' if attempt
                 else f'Reading {field}. Keep Bloomberg in front.')))
         try:
-            raw = controller.copy_field(_coord(coords, field))
+            # A double-click can select only one component of a date or clock.
+            # Select the full editable value before copying.
+            raw = controller.copy_field(_coord(coords, field),
+                                        **({"select_all": True} if field in ("strip_date_start", "valuation_date", "valuation_time") else {}))
             if not isinstance(raw, str) or not raw.strip():
                 raise CaptureError('Clipboard did not receive a fresh value from Bloomberg')
             row['raw_values'][field] = raw
@@ -1053,7 +1067,7 @@ def _process_structure(
 
 def _process_exact_structure(structure, job, coords, controller, *, progress=None):
     """Exact strikes are never replaced by ATM. Read back schedule and prices."""
-    from rfq_platform.application.flexible_benchmarks import clipboard_decimal, valuation_timestamp, validate_strip_readback
+    from rfq_platform.application.flexible_benchmarks import clipboard_decimal, screen_valuation_timestamp, validate_strip_readback
     from rfq_platform.domain.structures import decimal_text, decimal_value
     row = _empty_row(structure)
     row.update(structure_id=structure['structure_id'], economic_key=structure['economic_key'],
@@ -1083,8 +1097,15 @@ def _process_exact_structure(structure, job, coords, controller, *, progress=Non
         for field in ('upper_strike', 'lower_strike'):
             if decimal_value(row[field], field) != decimal_value(structure[field], field):
                 raise CaptureError(f'{field}: exact strike readback differs from requested strike')
+        def parse_valuation(raw):
+            source_date = None
+            if re.fullmatch(r'\d{1,2}:\d{2}(?::\d{2})?', raw.strip()):
+                if not is_coordinate(coords.get('valuation_date')):
+                    raise CaptureError('Calibrate the OVML valuation date, then retry capture.')
+                source_date = _capture_field(controller, coords, 'valuation_date', row, progress=progress)
+            return screen_valuation_timestamp(raw, job['context']['rfq_date'], source_date)
         row['valuation_time'] = _capture_field(controller, coords, 'valuation_time', row,
-            parse=lambda raw: valuation_timestamp(raw, job['context']['rfq_date']), progress=progress)
+            parse=parse_valuation, progress=progress)
         row['status'] = 'ok'
     except KeyboardInterrupt:
         row['status'] = 'stopped'; row['errors'].append('Stopped by user')
