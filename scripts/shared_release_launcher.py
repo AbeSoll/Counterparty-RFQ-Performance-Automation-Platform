@@ -20,9 +20,9 @@ import uuid
 import zipfile
 
 sys.dont_write_bytecode = True
-VERSION = '2026.10.29.4'
+VERSION = '2026.10.29.5'
 ARCHIVE_NAME = f'RFQ-System-{VERSION}.zip'
-ARCHIVE_SHA256 = 'abc3010e879dc6aa5fdf682e2ed9aefcb7bf5305c5e4269497655fc9039aa9de'
+ARCHIVE_SHA256 = '8da9631d12ad6371eb41f12353d56f93b8857c79f9f08c2349b6ba82e3da4dbb'
 
 
 class SharedLaunchError(RuntimeError):

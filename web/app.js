@@ -1620,11 +1620,8 @@ async function handleSwitchSession() {
 async function handleNewSessionClick() {
   state.isCreatingSession = true;
   openSessionModal();
-  const today = RFQDates.isoDate(new Date().toISOString());
-  sessionDate.value = today;
-  setTimestampInputs(sessionRfqT, sessionRfqTDate, '00:00:00', today);
   setTimestampInputs(rfqAInput, rfqADateInput, new Date().toISOString());
-  showToast('Choose a date and click Save to create its next RFQ', 'info');
+  showToast('Configure the RFQ and save.', 'info');
 }
 
 // ================================================================
@@ -2418,12 +2415,13 @@ function openSessionModal() {
   const creating = Boolean(state.isCreatingSession);
   if (resetSessionBtn) resetSessionBtn.style.display = creating ? 'none' : '';
   if (deleteSessionBtn) deleteSessionBtn.style.display = creating ? 'none' : '';
-  sessionDate.value = state.session.date || RFQDates.isoDate(new Date().toISOString());
+  const createdAt = creating ? new Date().toISOString() : null;
+  sessionDate.value = creating ? RFQDates.isoDate(createdAt) : (state.session.date || RFQDates.isoDate(new Date().toISOString()));
   if ($('#atmPresetYear')) $('#atmPresetYear').value = Number(sessionDate.value.slice(0, 4)) + 1;
   sessionDate.disabled = !creating;
   sessionDate.title = creating ? '' : 'Session Date is immutable after creation; create a new RFQ for another shift.';
   sessionCommodity.value = state.session.commodity || 'Brent (CO1)';
-  setTimestampInputs(sessionRfqT, sessionRfqTDate, state.session.rfq_t, sessionDate.value);
+  setTimestampInputs(sessionRfqT, sessionRfqTDate, creating ? createdAt : state.session.rfq_t, sessionDate.value);
 
   const isV2 = state.session?.structure_schema_version === 2;
   if (creating) {
