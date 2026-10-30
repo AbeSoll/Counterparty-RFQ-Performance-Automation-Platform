@@ -476,7 +476,7 @@ def main(argv=None) -> int:
     action.add_argument("--setup-avg-vol", action="store_true", help="Verify the Bloomberg API Avg Vol field on this workstation.")
     action.add_argument("--calibrate-ovml", action="store_true", help="Calibrate Bloomberg OVML screen positions on this workstation.")
     action.add_argument("--check-ovml", action="store_true", help="Show this workstation's OVML calibration status without moving the cursor.")
-    action.add_argument("--department", action="store_true", help="Start the separate department preview without Bloomberg access.")
+    action.add_argument("--department", action="store_true", help="Start the department workspace; Bloomberg API requests run on this host.")
     action.add_argument("--department-setup", action="store_true", help="Set up a separate department preview account and website address.")
     action.add_argument("--department-check", action="store_true", help="Check department preview prerequisites without starting a server.")
     action.add_argument("--department-prepare-data", action="store_true", help="Prepare a verified copy of Operator data without activating it.")
