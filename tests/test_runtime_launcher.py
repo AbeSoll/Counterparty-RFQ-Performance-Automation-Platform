@@ -746,7 +746,8 @@ class TestRuntimeLauncher(unittest.TestCase):
 
     def test_department_actions_do_not_open_operator_storage(self):
         for option, command in (('--department', []), ('--department-setup', ['--setup']),
-                                ('--department-check', ['--check'])):
+                                ('--department-check', ['--check']),
+                                ('--department-prepare-data', ['--prepare-data'])):
             entry = Mock(return_value=0)
             with self.subTest(option=option), \
                  patch.object(launcher.importlib, 'import_module', return_value=types.SimpleNamespace(main=entry)) as imported, \

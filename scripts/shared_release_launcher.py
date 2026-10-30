@@ -173,6 +173,7 @@ def main(argv=None):
     action.add_argument('--department', action='store_true', help='Start the separate department preview without Bloomberg access.')
     action.add_argument('--department-setup', action='store_true', help='Set up a department preview account and website address.')
     action.add_argument('--department-check', action='store_true', help='Check department preview prerequisites.')
+    action.add_argument('--department-prepare-data', action='store_true', help='Prepare a verified copy of Operator data without activating it.')
     args = parser.parse_args(argv)
     try:
         archive = Path(__file__).absolute().parent/ARCHIVE_NAME
@@ -201,6 +202,8 @@ def main(argv=None):
             suffix = ' --department-setup'
         elif args.department_check:
             suffix = ' --department-check'
+        elif args.department_prepare_data:
+            suffix = ' --department-prepare-data'
         environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
         environment.pop('PYTHONPATH', None)
         environment.pop('PYTHONPYCACHEPREFIX', None)

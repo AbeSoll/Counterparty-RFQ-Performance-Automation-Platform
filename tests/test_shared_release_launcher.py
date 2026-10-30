@@ -155,7 +155,7 @@ class SharedReleaseLauncherTests(unittest.TestCase):
         self.assertFalse(self.local.exists())
 
     def test_department_actions_reach_the_verified_local_launcher(self):
-        for option in ('--department', '--department-setup', '--department-check'):
+        for option in ('--department', '--department-setup', '--department-check', '--department-prepare-data'):
             with self.subTest(option=option), \
                  patch.object(shared, '__file__', str(self.distribution/'shared_release_launcher.py')), \
                  patch.dict(os.environ, {'LOCALAPPDATA':str(self.local)}), \

@@ -4,6 +4,7 @@ import getpass
 import importlib.util
 import json
 import os
+import sqlite3
 from pathlib import Path
 import sys
 
@@ -101,6 +102,7 @@ def main(argv=None):
     parser.add_argument('--role', choices=('operator', 'viewer'), default='viewer')
     parser.add_argument('--origin', help='Website origin. Shared access requires an HTTPS reverse proxy.')
     action.add_argument('--check', action='store_true', help='Check prerequisites without opening RFQ records or starting a service.')
+    action.add_argument('--prepare-data', action='store_true', help='Prepare a verified local copy of Operator records; do not activate it.')
     args = parser.parse_args(argv)
     try:
         release = Path(__file__).resolve().parent
@@ -108,6 +110,26 @@ def main(argv=None):
             from runtime_launcher import verify_release
             verify_release(release, allow_source_caches=True)
         root = validate_storage(department_directory())
+        if args.prepare_data:
+            # Never silently copy a default database when Operator was configured
+            # to use a different one. Custom-path cutovers require explicit review.
+            for setting, expected in (
+                ('RFQ_DB_PATH', root.parent / 'rfq_platform.db'),
+                ('RFQ_LOCAL_DATA_DIR', root.parent),
+            ):
+                configured_path = os.environ.get(setting, '').strip()
+                if configured_path and Path(configured_path).absolute() != expected.absolute():
+                    raise ValueError('Operator uses a custom data location. Review that location before preparing department data.')
+            from department_transfer import prepare
+            from onedrive_state import OneDriveStateError
+            try:
+                candidate, report = prepare(root.parent, root)
+            except (sqlite3.Error, OneDriveStateError):
+                raise ValueError('RFQ data could not be verified. No active records were changed. Contact support.') from None
+            print(f"Prepared {report['rfq_count']} RFQs and {report['source_count']} source workbooks.")
+            print('Verified copy: ' + str(candidate))
+            print('Not activated. Continue using Operator for live work. This copy will need a freshness check before cutover.')
+            return 0
         accounts = root / 'accounts.json'
         settings = root / 'website.json'
         try:

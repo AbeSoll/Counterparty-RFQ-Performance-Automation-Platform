@@ -21,7 +21,7 @@ if not __package__:
 ROOT_MODULES = (
     'analytics_engine', 'bbg_avg_vol_setup', 'bbg_bop_api', 'bbg_client', 'bbg_diagnostics',
     'bbg_excel_check', 'bbg_extractor', 'bbg_ovml_bot', 'bbg_review', 'bbg_time',
-    'business_rules', 'counterparty_store', 'dashboard_metrics', 'database', 'department_server',
+    'business_rules', 'counterparty_store', 'dashboard_metrics', 'database', 'department_server', 'department_transfer',
     'excel_reader', 'excel_writer', 'onedrive_state', 'operator_identity',
     'parse_cp_cli', 'recover_rfq_snapshot', 'revision_store', 'session_manager',
     'web_app', 'workbook_counterparties', 'workbook_monthly', 'workbook_values',
@@ -263,6 +263,7 @@ Optional department preview (separate records; no Bloomberg fetching):
   Install requirements-department.txt using the approved local Python.
   Open-RFQ.bat --department-setup   Create an account and set the website address.
   Open-RFQ.bat --department-check   Check prerequisites without opening RFQ records.
+  Open-RFQ.bat --department-prepare-data   Verify a copy of Operator records; no activation.
   Open-RFQ.bat --department         Start the separate preview on 127.0.0.1:8081.
 Use start.bat with the same options in a complete local release. Department
 records/accounts stay in the department-preview subfolder of local RFQ data.
