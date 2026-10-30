@@ -476,11 +476,15 @@ def main(argv=None) -> int:
     action.add_argument("--setup-avg-vol", action="store_true", help="Verify the Bloomberg API Avg Vol field on this workstation.")
     action.add_argument("--calibrate-ovml", action="store_true", help="Calibrate Bloomberg OVML screen positions on this workstation.")
     action.add_argument("--check-ovml", action="store_true", help="Show this workstation's OVML calibration status without moving the cursor.")
+    action.add_argument("--department", action="store_true", help="Start the separate department preview without Bloomberg access.")
+    action.add_argument("--department-setup", action="store_true", help="Set up a separate department preview account and website address.")
+    action.add_argument("--department-check", action="store_true", help="Check department preview prerequisites without starting a server.")
     parser.add_argument("--mode", choices=MODES)
     parser.add_argument("--takeover", action="store_true", help="Explicit operator handover using the existing validated snapshot and backup contract.")
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args(argv)
-    support_action = args.setup_avg_vol or args.calibrate_ovml or args.check_ovml
+    department_action = args.department or args.department_setup or args.department_check
+    support_action = args.setup_avg_vol or args.calibrate_ovml or args.check_ovml or department_action
     if support_action and (args.mode or args.takeover or args.no_browser):
         parser.error("Bloomberg setup commands cannot be combined with server-start options")
     if args.takeover and args.mode != "operator":
@@ -488,6 +492,9 @@ def main(argv=None) -> int:
     try:
         release = RELEASE_ROOT
         manifest = verify_release(release, allow_source_caches=True)
+        if department_action:
+            command = ['--setup'] if args.department_setup else (['--check'] if args.department_check else [])
+            return importlib.import_module('department_server').main(command)
         failures, warnings = check_dependencies()
         for warning in warnings:
             print(f"Warning: {warning}")

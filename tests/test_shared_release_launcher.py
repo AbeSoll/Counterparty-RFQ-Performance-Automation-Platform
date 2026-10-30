@@ -153,3 +153,12 @@ class SharedReleaseLauncherTests(unittest.TestCase):
             shared.main(['--check', '--setup-avg-vol'])
         self.assertEqual(exc.exception.code, 2)
         self.assertFalse(self.local.exists())
+
+    def test_department_actions_reach_the_verified_local_launcher(self):
+        for option in ('--department', '--department-setup', '--department-check'):
+            with self.subTest(option=option), \
+                 patch.object(shared, '__file__', str(self.distribution/'shared_release_launcher.py')), \
+                 patch.dict(os.environ, {'LOCALAPPDATA':str(self.local)}), \
+                 patch.object(shared.subprocess, 'call', return_value=0) as execute, redirect_stdout(io.StringIO()):
+                self.assertEqual(shared.main([option]), 0)
+                self.assertIn('start.bat" '+option, execute.call_args.args[0])

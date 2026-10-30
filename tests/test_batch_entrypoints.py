@@ -18,8 +18,10 @@ class BatchEntrypointTests(unittest.TestCase):
             folder = Path(directory)
             shutil.copy2(ROOT / source, folder / 'start.bat')
             (folder / 'runtime_launcher.py').write_text(
-                "import json,sys\ndef check_dependencies(): return %s, []\n"
-                "if __name__ == '__main__':\n print(json.dumps({'entry':'runtime','args':sys.argv[1:]}))\n raise SystemExit(%d)\n"
+                "import json,sys,runpy\ndef check_dependencies(): return %s, []\n"
+                "if __name__ == '__main__':\n"
+                " if '--setup-avg-vol' in sys.argv: runpy.run_path('bbg_avg_vol_setup.py',run_name='__main__')\n"
+                " print(json.dumps({'entry':'runtime','args':sys.argv[1:]}))\n raise SystemExit(%d)\n"
                 % ("['Synthetic missing dependency']" if dependency_failure else '[]', 2 if dependency_failure else 0),
                 encoding='utf-8')
             (folder / 'bbg_avg_vol_setup.py').write_text(

@@ -716,6 +716,36 @@ class BopHTTPTests(unittest.TestCase):
         self.assertEqual(before, self.context())
         self.assertEqual(self.manager.load_session(session['session_id'])['session']['benchmarks'], [])
 
+    def test_failed_batch_has_short_guidance_and_retains_diagnostics_without_saving(self):
+        cases = [
+            ('Bloomberg reference-data request timed out.', 'smaller scope'),
+            ('Bloomberg SessionStarted timed out.', 'Sign in to Terminal'),
+            ('BAD_SEC: Unknown security', 'BOP mappings'),
+            ('NOT_ENTITLED', 'data access'),
+            ('invalid field', 'field setup'),
+        ]
+        before = self.context()
+        for detail, guidance in cases:
+            self.client.response.update(complete=False, response_received=False,
+                errors=[f'BOPTEST{i} Comdty: {detail}' for i in range(60)])
+            status, result = self.request(action='fetch')
+            self.assertEqual(status, 422)
+            self.assertIn(guidance, result['error'])
+            self.assertNotIn('BOPTEST', result['error'])
+            self.assertLess(len(result['error']), 200)
+            self.assertEqual(len(result['errors']), 61)
+            self.assertEqual(result['benchmarks'], {})
+            self.assertNotIn('preview_id', result)
+        self.assertEqual(self.context(), before)
+
+    def test_unexpected_provider_failure_does_not_expose_raw_exception(self):
+        with patch.object(self.client, 'reference_data', side_effect=RuntimeError('BOPTEST Comdty: private detail')):
+            status, result = self.request(action='fetch')
+        self.assertEqual(status, 502)
+        self.assertNotIn('private', result['error'])
+        self.assertNotIn('BOPTEST', result['error'])
+        self.assertNotIn('preview_id', result)
+
     def test_setup_failure_partial_results_and_missing_sdk_never_create_preview(self):
         for condition in ('unverified', 'partial', 'sdk'):
             _, self.config, self.client = fixture()
@@ -752,6 +782,19 @@ class BopHTTPTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which('node'), 'Node required for presentation contracts')
 class BopFrontendTests(unittest.TestCase):
+    def test_aborted_fetch_never_stages_values(self):
+        self.run_js("""
+(async()=>{
+ const context={session_id:'a',expected_revision_id:'r',expected_row_version:1};
+ const controller=new AbortController(); let applied=false, finish;
+ const pending=api.fetchPreview({controller,context:()=>context,valid:()=>true,preview:()=>{applied=true;},
+   fetch:()=>new Promise(resolve=>{finish=resolve;})},['s1'],{context});
+ controller.abort();
+ finish({ok:true,json:async()=>({context,complete:true,preview_id:'late',benchmarks:{s1:{net_premium:'1'}}})});
+ await assert.rejects(pending,/too late/); assert.equal(applied,false);
+})().catch(e=>{console.error(e);process.exitCode=1;});
+""")
+
     def test_shared_errors_are_actionable_and_preserve_validation(self):
         self.run_js("""
 require('./web/ui.js');

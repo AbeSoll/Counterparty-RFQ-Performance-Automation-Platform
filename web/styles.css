@@ -8437,6 +8437,24 @@ dialog.cp-dialog::backdrop {
 .bbg-api-controls label { display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
 .bbg-api-controls select { width: min(320px, 100%); }
 .bbg-api-controls [data-api-fetch] { min-width: 116px; }
+.bbg-fetch-loading {
+  display: flex; align-items: center; gap: 14px; padding: 18px;
+  margin-top: 12px; border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md); background: var(--bg-secondary);
+  color: var(--text-primary);
+}
+.bbg-fetch-loading[hidden] { display: none; }
+.bbg-fetch-orbit {
+  width: 28px; height: 28px; flex: 0 0 28px; box-sizing: border-box;
+  border: 2px solid var(--border-subtle); border-top-color: var(--accent);
+  border-right-color: var(--accent); border-radius: 50%;
+  animation: bbg-fetch-turn 1s linear infinite;
+}
+.bbg-fetch-title { display: block; font-size: 13px; font-weight: 500; }
+.bbg-fetch-caption { display: block; margin-top: 5px; font-size: 12px; color: var(--text-secondary); line-height: 1.5; }
+.bbg-fetch-elapsed { margin-left: auto; min-width: 4ch; text-align: right; color: var(--text-secondary); font-size: 12px; }
+@keyframes bbg-fetch-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .bbg-fetch-orbit { animation: none; } }
 #flexibleComposerSection .composer-custom p { color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
 
 /* Pairwise: one metric per cell; depth is distinct from price quality. */

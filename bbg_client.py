@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_CONFIG = {
     "host": "127.0.0.1", "port": 8194,
     "connect_timeout_ms": 3000, "service_timeout_ms": 5000,
-    "request_timeout_ms": 10000, "total_timeout_ms": 20000,
+    "request_timeout_ms": 60000, "total_timeout_ms": 90000,
     "security_suffix": "Comdty",
     "field_map": {
         "premium": "FXOPT_PREMIUM", "atm_strike": "FXOPT_STRIKE",

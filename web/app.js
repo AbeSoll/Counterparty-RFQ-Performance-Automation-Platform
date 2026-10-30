@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.29.3';
+const FRONTEND_VERSION = '2026.10.30.1';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -1301,13 +1301,50 @@ function applyRuntimeRole(versionData) {
 
   const isViewer = versionData.runtime_role === 'viewer' || versionData.is_read_only;
   state.isViewer = Boolean(isViewer);
+  state.departmentPreview = Boolean(versionData.features?.department_preview);
+  if (state.departmentPreview) {
+    const benchmarkPane = $('#bbgTab');
+    if (benchmarkPane && !benchmarkPane.dataset.departmentPreview) {
+      benchmarkPane.dataset.departmentPreview = 'true';
+      benchmarkPane.replaceChildren();
+      const notice = document.createElement('section');
+      notice.className = 'tab-card';
+      const heading = document.createElement('h2');
+      heading.textContent = 'Bloomberg benchmark';
+      const text = document.createElement('p');
+      text.textContent = 'Benchmark fetching is unavailable in this department preview.';
+      notice.append(heading, text);
+      benchmarkPane.append(notice);
+    }
+    if (!$('#departmentSignOut')) {
+      const signOut = document.createElement('button');
+      signOut.id = 'departmentSignOut';
+      signOut.type = 'button';
+      signOut.className = 'btn btn-secondary';
+      signOut.textContent = 'Sign out';
+      signOut.addEventListener('click', async () => {
+        if (!await showConfirmDialog({title:'Sign out?', message:'Save any changes before signing out.', actionText:'Sign out', isDanger:false})) return;
+        signOut.disabled = true;
+        try {
+          const response = await fetch('/department/logout', {method:'POST'});
+          if (!response.ok) throw new Error('Sign out did not complete. Try again.');
+          window.location.assign('/department/login');
+        } catch (error) {
+          showToast(error.message, 'error');
+          signOut.disabled = false;
+        }
+      });
+      roleBadge.after(signOut);
+    }
+    roleBadge.title = 'Department preview · separate workspace';
+  }
   const manualImportEntry = $('#manualImportEntry');
   if (manualImportEntry) manualImportEntry.hidden = Boolean(isViewer);
   if (isViewer) {
     if (roleDot) roleDot.style.background = '#0093D0';
-    if (roleText) roleText.textContent = 'Viewer (Read-Only)';
+    if (roleText) roleText.textContent = state.departmentPreview ? `Viewer: ${versionData.operator_name}` : 'Viewer (Read-Only)';
     const writerName = versionData.writer_id || 'Another operator';
-    roleBadge.title = `Read-Only Viewer Mode. Active Operator is ${writerName}. Modifications are disabled.`;
+    roleBadge.title = state.departmentPreview ? 'Department preview · View-only access' : `Read-Only Viewer Mode. Active Operator is ${writerName}. Modifications are disabled.`;
     roleBadge.classList.add('status-badge--viewer');
 
     const btnNew = $('#btnNewSession');
@@ -1349,7 +1386,7 @@ function applyRuntimeRole(versionData) {
     if (roleDot) roleDot.style.background = '#00A29C';
     const writerName = versionData.operator_name || 'Account unavailable — restart server';
     if (roleText) roleText.textContent = `Operator: ${writerName}`;
-    roleBadge.title = `Operator Mode (Full Write Access). Publishing snapshots to OneDrive.`;
+    roleBadge.title = state.departmentPreview ? 'Department preview · Operator access' : `Operator Mode (Full Write Access). Publishing snapshots to OneDrive.`;
     roleBadge.classList.remove('status-badge--viewer');
   }
 }
@@ -3338,6 +3375,7 @@ function bbgRowStatus(item, isSaved = false) {
 }
 
 function renderBbgTable() {
+  if (state.departmentPreview) return;
   if (state.session?.structure_schema_version === 2) {
     updatePlanningModeUI();
     const tabCard = $('#bbgTab .tab-card');

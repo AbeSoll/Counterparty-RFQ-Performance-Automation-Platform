@@ -88,7 +88,8 @@ function fn(name){
       assert(!toasts.some(t=>t[1]==='success'));
     }
   }
-  const s={revisionTokens:{session_id:'a',expected_revision_id:'r1',expected_row_version:1},
+  const s={state:{lastSummaryData:{},summaryLoadedFor:'a',bbgPaintKey:'a'},
+    revisionTokens:{session_id:'a',expected_revision_id:'r1',expected_row_version:1},
     revisionMutations:new Set(['/api/bbg-benchmark']), window:{fetch:async(url,options)=>{
       s.sent=JSON.parse(options.body);
       return {ok:true,clone:()=>({json:async()=>({revision_tokens:{session_id:'a',expected_revision_id:'r2'}})})};
@@ -96,6 +97,8 @@ function fn(name){
   vm.createContext(s);vm.runInContext(fn('rfqFetch'),s);
   await s.rfqFetch('/api/bbg-benchmark',{method:'POST',body:JSON.stringify({benchmarks:{}})});
   assert.equal(s.sent.expected_revision_id,'r1');
+  assert.equal(s.state.lastSummaryData,null);
+  assert.equal(s.state.summaryLoadedFor,'');
   assert.equal(s.revisionTokens.expected_revision_id,'r1'); // Handler owns adoption after context check.
   await s.rfqFetch('/api/bbg-benchmark',{method:'POST',body:JSON.stringify({expected_revision_id:'old'})});
   assert.equal(s.sent.expected_revision_id,'old'); // Never rebind stale draft to latest revision.

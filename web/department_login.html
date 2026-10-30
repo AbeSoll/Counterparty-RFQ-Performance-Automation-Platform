@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Department sign-in</title>
+  <meta name="color-scheme" content="light dark">
+  <script src="/theme.js?v=20261029review1"></script>
+  <link rel="icon" href="/assets/favicon.ico" sizes="any">
+  <link rel="stylesheet" href="/styles.css?v=20261030fetch1">
+  <link rel="stylesheet" href="/import.css?v=20261027upload2">
+  <link rel="stylesheet" href="/workspace.css?v=20261029review1">
+  <style>
+    .department-login-page {
+      --font-body: Arial, Helvetica, sans-serif;
+      --font-display: var(--font-body);
+    }
+    .department-login-page .department-login {
+      max-width: 480px;
+      padding: 28px 20px 48px;
+    }
+    .department-login-page .import-heading { margin: 0 0 20px; }
+    .department-login__fields {
+      min-width: 0;
+      margin: 0;
+      padding: 0;
+      border: 0;
+    }
+    .department-login__field { margin-bottom: 16px; }
+    .department-login__field label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+    .department-login__field .input-field {
+      min-width: 0;
+      min-height: 42px;
+      font-size: 13px;
+    }
+    .department-login__password { display: flex; align-items: center; gap: 8px; }
+    .department-login__password .input-field { flex: 1; }
+    .department-login__password .btn {
+      flex: 0 0 112px;
+      padding: 8px;
+      font-size: 12px;
+    }
+    .department-login__fields:disabled .input-field { opacity: .65; }
+    .department-login__submit { width: 100%; }
+    .department-login__error {
+      min-height: 3em;
+      margin: 12px 0 0;
+      font-size: 13px;
+      overflow-wrap: anywhere;
+    }
+    .department-login-page .import-topbar__brand { min-width: 0; flex-wrap: wrap; gap: 8px 18px; }
+    .department-login-page .theme-toggle { flex-shrink: 0; }
+    .department-login-page :focus-visible { outline-color: var(--accent); }
+    @media (max-width: 600px) {
+      .department-login-page .import-topbar { padding: 16px; }
+      .department-login-page .department-login { padding: 20px 12px 32px; }
+      .department-login-page .import-panel { padding: 20px 16px; }
+    }
+  </style>
+</head>
+<body class="manual-import-page department-login-page">
+  <header class="import-topbar">
+    <div class="import-topbar__brand">
+      <img class="brand-logo--dark" src="/assets/petronas-logo-dark.svg" alt="PETRONAS" width="120" height="36">
+      <img class="brand-logo--white" src="/assets/petronas-logo-white.svg" alt="PETRONAS" width="120" height="36">
+      <span>RFQ workspace</span>
+    </div>
+    <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch colour mode"></button>
+  </header>
+  <main class="import-page department-login">
+    <section class="import-panel" aria-labelledby="loginTitle">
+      <header class="import-heading">
+        <h1 id="loginTitle">Department sign-in</h1>
+      </header>
+      <form id="departmentLoginForm" action="/department/login" method="POST" novalidate>
+        <fieldset id="loginFields" class="department-login__fields" aria-labelledby="loginTitle">
+          <div class="department-login__field">
+            <label for="username">Username</label>
+            <input id="username" class="input-field" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" aria-describedby="loginError" required>
+          </div>
+          <div class="department-login__field">
+            <label for="password">Password</label>
+            <div class="department-login__password">
+              <input id="password" class="input-field" name="password" type="password" autocomplete="current-password" aria-describedby="loginError" required>
+              <button id="togglePassword" class="btn btn-secondary" type="button" aria-controls="password" aria-pressed="false">Show password</button>
+            </div>
+          </div>
+          <button id="signInButton" class="btn btn-primary department-login__submit" type="submit">Sign in</button>
+        </fieldset>
+        <p id="loginError" class="review-error department-login__error" role="alert" aria-atomic="true" tabindex="-1"></p>
+      </form>
+    </section>
+  </main>
+  <script src="/department_login.js"></script>
+</body>
+</html>

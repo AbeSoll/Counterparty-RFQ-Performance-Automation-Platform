@@ -142,6 +142,8 @@ def normalize_valuation_timestamp(raw, source_timezone, valuation_date=None, *, 
                 or not isinstance(raw, (str, int)) or not re.fullmatch(r"[0-9]{1,4}", text)):
             raise ValueError("Saved option valuation time must be integer HHMM (for example 1521 or 300).")
         text = text.zfill(4)
+        if int(text[:2]) > 23 or int(text[2:]) > 59:
+            raise ValueError("Saved option valuation time must be a valid 00:00 to 23:59 clock.")
         text = f"{text[:2]}:{text[2:]}"
     if re.fullmatch(CLOCK, text):
         stamp = datetime.combine(

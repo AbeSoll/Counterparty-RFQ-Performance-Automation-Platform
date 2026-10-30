@@ -27,6 +27,8 @@ import time
 import traceback
 from operator_identity import account_name
 from functools import wraps
+from contextlib import contextmanager
+from copy import deepcopy
 from threading import BoundedSemaphore, RLock
 from datetime import datetime
 from decimal import Decimal
@@ -63,7 +65,7 @@ from counterparty_store import directory, save_change, today as directory_today
 from rfq_platform.domain.counterparties import session_directory, session_cps
 from bbg_extractor import BloombergBOPExtractor
 from bbg_bop_api import bop_api_resources
-from rfq_platform.application.bop_benchmarks import prepare_bop_request, fetch_bop_benchmarks
+from rfq_platform.application.bop_benchmarks import prepare_bop_request, fetch_bop_benchmarks, bop_failure_message
 from rfq_platform.domain.benchmark import reviewed_benchmarks
 from rfq_platform.application import BenchmarkRequestError, BenchmarkWorkflow, ParseDraftStore
 from rfq_platform.application.screen_automation import (
@@ -72,6 +74,7 @@ from rfq_platform.application.screen_automation import (
     validate_screen_automation_result,
 )
 from rfq_platform.infrastructure.local_capture import LocalCaptureRunner, CaptureBusy
+from rfq_platform.infrastructure.department_context import current_department_session
 from workbook_import.models import ImportFailure
 from workbook_import.http import upload_part, json_body
 from revision_store import mutation_expected
@@ -94,7 +97,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.10.29.5"
+DEPLOYMENT_VERSION = "2026.10.30.1"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -147,7 +150,8 @@ def is_workbook_import_api(path: str) -> bool:
 
 def is_viewer_mode() -> bool:
     """Check if server is running in read-only viewer mode."""
-    return os.environ.get("RFQ_VIEWER_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
+    department = current_department_session()
+    return bool(department and department.role == 'viewer') or os.environ.get("RFQ_VIEWER_MODE", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def is_mutating_api(path: str) -> bool:
@@ -248,6 +252,55 @@ def hydrate_unsaved_panel():
 hydrate_unsaved_panel()
 
 
+@contextmanager
+def department_workspace():
+    """Bridge the local controller under its existing lock, one browser at a time.
+
+    The persisted RFQs are shared; active selection and parse drafts are private.
+    No state is swapped outside state_lock, and restoration also runs on failure.
+    """
+    global current_session, approved_cps, parse_drafts
+    department = current_department_session()
+    if department is None:
+        yield
+        return
+    previous = current_session, approved_cps, parse_drafts
+    selected = False
+    try:
+        stored = session_manager.load_session(department.selected_rfq) if department.selected_rfq else None
+        if not stored or stored.get('deleted'):
+            sessions = session_manager.list_sessions()
+            stored = session_manager.load_session(sessions[0]['session_id']) if sessions else None
+        if stored:
+            current_session = SessionConfig.from_dict(deepcopy(stored['session']))
+        elif (department.blank_session and not session_manager.repository.contains(
+                department.blank_session['session_id'], include_deleted=True)):
+            current_session = SessionConfig.from_dict(deepcopy(department.blank_session))
+        else:
+            now = datetime.now(MYT)
+            day = now.date().isoformat()
+            current_session = SessionConfig(
+                session_id=session_manager.next_session_id(day), date=day,
+                exercise_sequence=session_manager.next_exercise_sequence(day),
+                commodity='Brent (CO1)', tenors=['Jan27', 'Feb27', 'Mar27', 'Q127'],
+                bands=['-5', '-10'], rfq_t=now.isoformat(), bbg_benchmarks={})
+            hydrate_unsaved_panel()
+        approved_cps = deepcopy(stored.get('approved_cps', {}) if stored else {})
+        if department.parse_store is None:
+            department.parse_store = ParseDraftStore(_parse_draft_ttl())
+        parse_drafts = department.parse_store
+        selected = True
+        yield
+    finally:
+        try:
+            if selected:
+                department.selected_rfq = current_session.session_id
+                department.blank_session = (None if stored and current_session.session_id == stored['session']['session_id']
+                                            else deepcopy(current_session.to_dict()))
+        finally:
+            current_session, approved_cps, parse_drafts = previous
+
+
 def get_isda_category(cp_name: str) -> str:
     """Backward-compatible public helper backed by canonical business rules."""
     return get_cp_classification(cp_name)
@@ -266,6 +319,7 @@ def deployment_version_payload() -> dict[str, object]:
         "operator_name": account_name(),
         "features": {
             "workbook_import": workbook_import_enabled(),
+            **({'department_preview': True, 'benchmark_fetch': False} if current_department_session() else {}),
         },
     }
 
@@ -330,6 +384,9 @@ def synchronized(method):
         global current_session, approved_cps
         handler = args[0]
         path = urlparse(handler.path).path
+        if current_department_session() and path.startswith('/api/bbg'):
+            return handler._json_response({'error': 'Benchmark fetching is unavailable in this department preview.',
+                                           'code': 'department_benchmark_unavailable'}, 403)
         # Bloomberg retrieval never mutates the RFQ. Its handlers capture and
         # recheck revision context under the lock, then wait for the SDK outside it.
         if (method.__name__, path) in {
@@ -342,7 +399,7 @@ def synchronized(method):
             except ImportFailure as exc:
                 return handler._json_response({'success': False, 'error': exc.message,
                                                'code': exc.code}, exc.status)
-        with state_lock:
+        with state_lock, department_workspace():
             handler=args[0]
             binding=mutation_expected.set(None)
             try:
@@ -1871,13 +1928,16 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             except BenchmarkRequestError as exc:
                 return self._json_response({'error': str(exc), 'code': exc.code}, exc.status)
             except Exception as exc:
-                return self._json_response({'error': f'Bloomberg retrieval failed: {exc}', 'code': 'BOP_API_FAILED'}, 502)
+                frames = ' -> '.join(f'{Path(frame.filename).name}:{frame.lineno}'
+                                     for frame in traceback.extract_tb(exc.__traceback__))
+                logging.getLogger('rfq.bloomberg').error('Bloomberg retrieval failed (%s) at %s', type(exc).__name__, frames)
+                return self._json_response({'error': 'Bloomberg retrieval failed. Try again. No values were applied.', 'code': 'BOP_API_FAILED'}, 502)
         finally:
             bbg_request_slot.release()
         with state_lock:
             self._bbg_context(context)
             if not result['complete']:
-                return self._json_response({**result, 'error': '; '.join(result['errors']), 'code': 'BOP_API_INCOMPLETE'}, 422)
+                return self._json_response({**result, 'error': bop_failure_message(result['errors']), 'code': 'BOP_API_INCOMPLETE'}, 422)
             return self._json_response(get_benchmark_workflow().bind_preview({**result, 'context': context}, context))
 
     def _bbg_context(self, body):
@@ -2543,7 +2603,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             session_manager.save_insight_scores(
                 session_id,
                 ratings,
-                rated_by=str(body.get("rated_by") or ""),
+                rated_by=account_name() if current_department_session() else str(body.get("rated_by") or ""),
             )
         except ValueError as exc:
             return self._json_response({"error": str(exc)}, status=400)

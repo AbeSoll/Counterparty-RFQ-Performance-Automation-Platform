@@ -3,10 +3,16 @@ import getpass
 import os
 import subprocess
 from functools import lru_cache
+from rfq_platform.infrastructure.department_context import current_department_session
+
+
+def account_name():
+    session = current_department_session()
+    return session.username if session else _host_account_name()
 
 
 @lru_cache(maxsize=1)
-def account_name():
+def _host_account_name():
     try:
         executable = os.path.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'whoami.exe') if os.name == 'nt' else 'whoami'
         result = subprocess.run(

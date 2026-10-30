@@ -37,6 +37,8 @@ class TestOriginalWorkbookRoundtrip(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.reference=reference_workbook()
+        if not cls.reference.is_file():
+            raise unittest.SkipTest('Private original workbook is unavailable; original-data roundtrip checks require that exact fixture.')
         cls.original_hash=digest(cls.reference)
         cls.candidates=extract_workbook(cls.reference)['candidates']
         cls.payloads={}

@@ -339,6 +339,17 @@ class TestBloombergMapping(unittest.TestCase):
         self.assertFalse(config['verified'])
         self.assertEqual(config['field_map'], DEFAULT_CONFIG['field_map'])
 
+    def test_batch_defaults_match_release_example_and_preserve_explicit_limits(self):
+        example = json.loads((Path(__file__).resolve().parents[1] / 'config/bloomberg.example.json').read_text())
+        defaults, errors = load_bloomberg_config({})
+        self.assertEqual(errors, [])
+        for key in ('request_timeout_ms', 'total_timeout_ms'):
+            self.assertEqual(defaults[key], example[key])
+        explicit, errors = load_bloomberg_config({'request_timeout_ms': 25000, 'total_timeout_ms': 40000})
+        self.assertEqual(errors, [])
+        self.assertEqual(explicit['request_timeout_ms'], 25000)
+        self.assertEqual(explicit['total_timeout_ms'], 40000)
+
 
 class TestBloombergPasteRegressions(unittest.TestCase):
     def setUp(self):

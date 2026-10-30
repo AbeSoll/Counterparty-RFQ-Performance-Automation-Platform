@@ -254,9 +254,9 @@ assert(output.includes('HH:MM:SS'));
 assert.equal((output.match(/data-field="valuation_at"/g)||[]).length,5);
 assert.equal(JSON.stringify(session),original);
 assert(output.includes('bbg-pathway-card--primary'));
-assert(output.includes('bbg-pathway-card--secondary'));
-assert(output.includes('python bbg_ovml_bot.py run-job job.json'));
-assert(output.includes('data-import-trigger'));
+assert(!output.includes('bbg-pathway-card--secondary')); // Retired other-PC workflow stays absent.
+assert(!output.includes('python bbg_ovml_bot.py run-job job.json'));
+assert(!output.includes('data-import-trigger'));
 assert(!output.includes('data-use'));
 assert(output.includes('data-filter-tenor'));
 assert(output.includes('data-filter-pair'));
@@ -267,7 +267,6 @@ root.querySelector('[data-ready]').checked=true; root.onchange({target:{matches:
 assert(!nodes['[data-run]'].disabled); // all requested structures are included by default
 api.mount(root,{context:{session_id:'test',revision:2},session,readOnly:true});
 assert(nodes['[data-run]'].disabled);
-assert(nodes['[data-import-trigger]'].disabled);
 '''
         result = subprocess.run(['node', '-e', script, str(WEB)], capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

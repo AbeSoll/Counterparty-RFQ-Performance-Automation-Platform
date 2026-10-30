@@ -20,9 +20,9 @@ import uuid
 import zipfile
 
 sys.dont_write_bytecode = True
-VERSION = '2026.10.29.5'
+VERSION = '2026.10.30.1'
 ARCHIVE_NAME = f'RFQ-System-{VERSION}.zip'
-ARCHIVE_SHA256 = '8da9631d12ad6371eb41f12353d56f93b8857c79f9f08c2349b6ba82e3da4dbb'
+ARCHIVE_SHA256 = 'a21885d0b980cb135d1537400ae2148dd12862b17b4624230f804c4bda7f84bf'
 
 
 class SharedLaunchError(RuntimeError):
@@ -170,6 +170,9 @@ def main(argv=None):
     action.add_argument('--calibrate-ovml', action='store_true', help='Calibrate Bloomberg OVML screen positions on this workstation.')
     action.add_argument('--check-ovml', action='store_true', help='Show this workstation\'s OVML calibration status without moving the cursor.')
     action.add_argument('--create-shortcut', action='store_true', help='Create or update the Desktop shortcut to this shared launcher.')
+    action.add_argument('--department', action='store_true', help='Start the separate department preview without Bloomberg access.')
+    action.add_argument('--department-setup', action='store_true', help='Set up a department preview account and website address.')
+    action.add_argument('--department-check', action='store_true', help='Check department preview prerequisites.')
     args = parser.parse_args(argv)
     try:
         archive = Path(__file__).absolute().parent/ARCHIVE_NAME
@@ -192,6 +195,12 @@ def main(argv=None):
             suffix = ' --calibrate-ovml'
         elif args.check_ovml:
             suffix = ' --check-ovml'
+        elif args.department:
+            suffix = ' --department'
+        elif args.department_setup:
+            suffix = ' --department-setup'
+        elif args.department_check:
+            suffix = ' --department-check'
         environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
         environment.pop('PYTHONPATH', None)
         environment.pop('PYTHONPYCACHEPREFIX', None)

@@ -744,6 +744,18 @@ class TestRuntimeLauncher(unittest.TestCase):
         browser.assert_called_once_with()
         stop.wait.assert_called_once_with(0.25)
 
+    def test_department_actions_do_not_open_operator_storage(self):
+        for option, command in (('--department', []), ('--department-setup', ['--setup']),
+                                ('--department-check', ['--check'])):
+            entry = Mock(return_value=0)
+            with self.subTest(option=option), \
+                 patch.object(launcher.importlib, 'import_module', return_value=types.SimpleNamespace(main=entry)) as imported, \
+                 patch.object(launcher, 'check_dependencies', side_effect=AssertionError('Local-only dependencies should not load')), \
+                 patch.object(sqlite3, 'connect', side_effect=AssertionError('Operator data must not open')):
+                self.assertEqual(launcher.main([option]), 0)
+                imported.assert_called_once_with('department_server')
+                entry.assert_called_once_with(command)
+
 
 if __name__ == "__main__":
     unittest.main()

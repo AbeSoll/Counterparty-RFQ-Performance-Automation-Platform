@@ -1,0 +1,2 @@
+# Optional server for department access; not required by the local Operator app.
+waitress==3.0.2

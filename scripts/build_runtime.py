@@ -21,7 +21,7 @@ if not __package__:
 ROOT_MODULES = (
     'analytics_engine', 'bbg_avg_vol_setup', 'bbg_bop_api', 'bbg_client', 'bbg_diagnostics',
     'bbg_excel_check', 'bbg_extractor', 'bbg_ovml_bot', 'bbg_review', 'bbg_time',
-    'business_rules', 'counterparty_store', 'dashboard_metrics', 'database',
+    'business_rules', 'counterparty_store', 'dashboard_metrics', 'database', 'department_server',
     'excel_reader', 'excel_writer', 'onedrive_state', 'operator_identity',
     'parse_cp_cli', 'recover_rfq_snapshot', 'revision_store', 'session_manager',
     'web_app', 'workbook_counterparties', 'workbook_monthly', 'workbook_values',
@@ -47,7 +47,7 @@ PACKAGES = {
         'domain/monthly_strip', 'domain/ports', 'domain/quote_review', 'domain/rules',
         'domain/structure_snapshot', 'domain/structures', 'domain/time',
         'infrastructure/cumulative_excel', 'infrastructure/combined_excel',
-        'infrastructure/local_capture', 'infrastructure/manual_import_separation',
+        'infrastructure/local_capture', 'infrastructure/department_access', 'infrastructure/department_context', 'infrastructure/manual_import_separation',
         'infrastructure/manual_price_import', 'infrastructure/manual_workbook_sync',
         'infrastructure/schema', 'infrastructure/structure_storage',
     ),
@@ -62,7 +62,7 @@ WEB_FILES = (
     'assets/petronas-logo-dark.svg', 'assets/petronas-logo-white.svg',
     'assets/petronas-mark.png', 'atm_table_filters.js', 'band_colors.js',
     'bbg_capture_panel.js', 'bbg_fields.js', 'bloomberg.js', 'bop_benchmarks.js',
-    'counterparties.js', 'date_format.js', 'error.html', 'flexible_benchmarks.js',
+    'counterparties.js', 'date_format.js', 'department_login.html', 'department_login.js', 'error.html', 'flexible_benchmarks.js',
     'flexible_comparison.js', 'flexible_quotes.js', 'import.css', 'import.html',
     'import.js', 'manual_import.html', 'manual_import.js', 'index.html', 'manifest.webmanifest', 'ranking.js',
     'theme.js', 'ui.js', 'workspace.css', 'counterparties.css',
@@ -73,6 +73,7 @@ SUPPORT_FILES = (
     'scripts/desktop-launcher.ps1', 'scripts/database_maintenance.py',
     'scripts/import_manual_prices.py', 'scripts/separate_manual_basket.py',
     'scripts/sync_manual_workbook.py', 'requirements.txt', 'requirements-bloomberg.txt',
+    'requirements-department.txt', 'start-department.bat',
 )
 TEMPLATES = ('templates/export_template_v1.xlsx',
              'templates/FY2027 PCHP CP P&R Analysis.xlsx')
@@ -258,6 +259,18 @@ Bloomberg workstation setup:
 With the three-file shared distribution, use Open-RFQ.bat with the same option.
 These commands use the same local settings as the dashboard. They do not start
 the server, import RFQs or publish snapshots. Keep calibration local to each PC.
+Optional department preview (separate records; no Bloomberg fetching):
+  Install requirements-department.txt using the approved local Python.
+  Open-RFQ.bat --department-setup   Create an account and set the website address.
+  Open-RFQ.bat --department-check   Check prerequisites without opening RFQ records.
+  Open-RFQ.bat --department         Start the separate preview on 127.0.0.1:8081.
+Use start.bat with the same options in a complete local release. Department
+records/accounts stay in the department-preview subfolder of local RFQ data.
+The default website is http://127.0.0.1:8081 for local testing. Department-wide
+access requires an HTTPS reverse proxy to 127.0.0.1:8081, preserving Host and
+setting X-Forwarded-Proto to https. The Python listener stays local-only.
+Use an approved internal hostname and certificate. Network routing and the
+HTTPS proxy are provisioned separately; changing DHCP alone does not enable it.
 Live Summary shows a backend-calculated export snapshot. Update RFQs in the
 application and export again; editing Excel quotes does not rerun system ranks.
 Use python -B for any support command so no bytecode is written into this

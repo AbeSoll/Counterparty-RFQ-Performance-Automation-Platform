@@ -23,6 +23,29 @@ MAX_BATCH = 100
 MAX_SECURITIES = 2400  # bounded transport, not an RFQ schedule/business limit
 
 
+def bop_failure_message(errors):
+    """Short operator guidance; detailed source errors remain diagnostic evidence."""
+    detail = ' '.join(str(error) for error in errors).lower()
+    if any(term in detail for term in ('sessionstarted', 'sessionstartupfailure', 'session could not start',
+                                       'sessionterminated', 'sessionconnectiondown')):
+        message = 'Could not connect to Bloomberg. Sign in to Terminal, then try again.'
+    elif any(term in detail for term in ('serviceopened', 'serviceopenfailure')):
+        message = 'Bloomberg data is unavailable. Check Terminal access, then try again.'
+    elif 'timed out' in detail or 'timeout' in detail:
+        message = 'Bloomberg took too long to respond. Try a smaller scope or fetch again.'
+    elif any(term in detail for term in ('not_entitled', 'not entitled', 'not authorized', 'not_authorized')):
+        message = 'Bloomberg denied access to some values. Check Terminal data access.'
+    elif any(term in detail for term in ('unknown security', 'invalid security', 'bad_sec')):
+        message = 'Some saved options are unavailable. Check the BOP mappings, then refresh setup.'
+    elif any(term in detail for term in ('field error', 'fieldexception', 'invalid field', 'bad_fld')):
+        message = 'Some Bloomberg fields are unavailable. Check the field setup, then try again.'
+    elif 'valuation time' in detail or 'valuation date' in detail:
+        message = 'Bloomberg valuation times do not match this request. Recalculate the options, then fetch again.'
+    else:
+        message = 'Some benchmark values could not be verified. Refresh Bloomberg, then fetch again.'
+    return message + ' No values were applied.'
+
+
 def _leg_mappings(mapping):
     return mapping['monthly_legs'] if mapping.get('valuation_method') in ('monthly_strip', 'monthly_reference_average') else [mapping]
 
