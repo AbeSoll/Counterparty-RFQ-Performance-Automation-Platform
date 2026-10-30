@@ -72,3 +72,39 @@ def prepare(primary, department):
     pending.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     pending.replace(candidate / 'manifest.json')
     return candidate, manifest
+
+
+def server_running(port=8081):
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.settimeout(0.5)
+        return probe.connect_ex(('127.0.0.1', port)) == 0
+
+
+def activate(primary, department):
+    """Make a fresh verified Operator copy the department's live dataset.
+
+    Requires the department server to be stopped. Existing department files are
+    moved into backups/<UTC timestamp>/ so the cutover can be reversed by hand.
+    The Operator database is only read (SQLite online backup), never modified.
+    """
+    from department_server import validate_storage
+    department = validate_storage(department)
+    if server_running():
+        raise ValueError('Stop the department website (Ctrl+C) before activating data.')
+    candidate, manifest = prepare(primary, department)
+    stamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    backup = department / 'backups' / stamp
+    backup.mkdir(parents=True, exist_ok=False)
+    for name in ('rfq_department.db', 'rfq_department.db-wal', 'rfq_department.db-shm', 'workbook_sources'):
+        if (department / name).exists():
+            shutil.move(str(department / name), str(backup / name))
+    shutil.move(str(candidate / 'workbook_sources'), str(department / 'workbook_sources'))
+    shutil.move(str(candidate / 'rfq_department.db'), str(department / 'rfq_department.db'))
+    if digest(department / 'rfq_department.db') != manifest['files']['rfq_department.db']:
+        raise ValueError('Activated database failed verification. Restore from ' + str(backup))
+    record = {**manifest, 'status': 'activated', 'activated_at': datetime.now(timezone.utc).isoformat(),
+              'backup': str(backup)}
+    (department / 'activation.json').write_text(json.dumps(record, indent=2) + '\n', encoding='utf-8')
+    shutil.rmtree(candidate, ignore_errors=True)
+    return record

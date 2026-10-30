@@ -20,9 +20,9 @@ import uuid
 import zipfile
 
 sys.dont_write_bytecode = True
-VERSION = '2026.10.30.2'
+VERSION = '2026.10.30.3'
 ARCHIVE_NAME = f'RFQ-System-{VERSION}.zip'
-ARCHIVE_SHA256 = 'bac51d670fdcd7b9ebfe25f8fb69710b9b51af0226517593e447a6867205a2e6'
+ARCHIVE_SHA256 = '9128d07abc839d99210935d59712e19341ee941447707ad7fb998d245c1527c6'
 
 
 class SharedLaunchError(RuntimeError):
@@ -170,10 +170,12 @@ def main(argv=None):
     action.add_argument('--calibrate-ovml', action='store_true', help='Calibrate Bloomberg OVML screen positions on this workstation.')
     action.add_argument('--check-ovml', action='store_true', help='Show this workstation\'s OVML calibration status without moving the cursor.')
     action.add_argument('--create-shortcut', action='store_true', help='Create or update the Desktop shortcut to this shared launcher.')
-    action.add_argument('--department', action='store_true', help='Start the separate department preview without Bloomberg access.')
+    action.add_argument('--department', action='store_true', help='Start the department workspace; Bloomberg API requests run on this host.')
     action.add_argument('--department-setup', action='store_true', help='Set up a department preview account and website address.')
     action.add_argument('--department-check', action='store_true', help='Check department preview prerequisites.')
     action.add_argument('--department-prepare-data', action='store_true', help='Prepare a verified copy of Operator data without activating it.')
+    action.add_argument('--department-lan', action='store_true', help='Share the department website on the corporate network.')
+    action.add_argument('--department-activate-data', action='store_true', help='Copy Operator RFQs into the department workspace once, with a backup.')
     args = parser.parse_args(argv)
     try:
         archive = Path(__file__).absolute().parent/ARCHIVE_NAME
@@ -204,6 +206,10 @@ def main(argv=None):
             suffix = ' --department-check'
         elif args.department_prepare_data:
             suffix = ' --department-prepare-data'
+        elif args.department_lan:
+            suffix = ' --department-lan'
+        elif args.department_activate_data:
+            suffix = ' --department-activate-data'
         environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
         environment.pop('PYTHONPATH', None)
         environment.pop('PYTHONPYCACHEPREFIX', None)

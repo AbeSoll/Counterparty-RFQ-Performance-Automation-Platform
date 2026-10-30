@@ -7,6 +7,7 @@ import os
 import sqlite3
 from pathlib import Path
 import sys
+from urllib.parse import urlsplit
 
 from rfq_platform.infrastructure.department_access import (
     DepartmentAccess, DepartmentApplication, load_users, public_origin, save_user,
@@ -107,6 +108,8 @@ def main(argv=None):
     parser.add_argument('--origin', help='Website origin. Shared access requires an HTTPS reverse proxy.')
     action.add_argument('--check', action='store_true', help='Check prerequisites without opening RFQ records or starting a service.')
     action.add_argument('--prepare-data', action='store_true', help='Prepare a verified local copy of Operator records; do not activate it.')
+    action.add_argument('--activate-data', action='store_true', help='Activate a verified copy of Operator records into the department workspace.')
+    action.add_argument('--lan', action='store_true', help='Configure and show the LAN website origin using this machine hostname or IP.')
     args = parser.parse_args(argv)
     try:
         release = Path(__file__).resolve().parent
@@ -134,6 +137,23 @@ def main(argv=None):
             print('Verified copy: ' + str(candidate))
             print('Not activated. Continue using Operator for live work. This copy will need a freshness check before cutover.')
             return 0
+        if args.activate_data:
+            for setting, expected in (
+                ('RFQ_DB_PATH', root.parent / 'rfq_platform.db'),
+                ('RFQ_LOCAL_DATA_DIR', root.parent),
+            ):
+                configured_path = os.environ.get(setting, '').strip()
+                if configured_path and Path(configured_path).absolute() != expected.absolute():
+                    raise ValueError('Operator uses a custom data location. Review that location before activating department data.')
+            from department_transfer import activate
+            from onedrive_state import OneDriveStateError
+            try:
+                record = activate(root.parent, root)
+            except (sqlite3.Error, OneDriveStateError) as e:
+                raise ValueError(f'RFQ data could not be verified or activated ({e}). No active records were changed.') from None
+            print(f"Successfully activated {record['rfq_count']} RFQs and {record['source_count']} source workbooks into department workspace.")
+            print('Previous department data backed up to: ' + record['backup'])
+            return 0
         accounts = root / 'accounts.json'
         settings = root / 'website.json'
         try:
@@ -153,6 +173,15 @@ def main(argv=None):
             save_user(accounts, username, password, role)
             settings.write_text(json.dumps({'origin': origin}), encoding='utf-8')
             print('Department preview setup saved. Primary RFQ data and Bloomberg setup were not changed.')
+            return 0
+        if args.lan:
+            import socket
+            hostname = socket.gethostname()
+            lan_ip = socket.gethostbyname(hostname)
+            origin = f'http://{lan_ip}:8081'
+            settings.write_text(json.dumps({'origin': origin}), encoding='utf-8')
+            print(f'Configured department origin for corporate LAN: {origin} (Hostname: {hostname})')
+            print('Department users on the corporate network can now access RFQ at this link.')
             return 0
         if args.add_user:
             password = getpass.getpass('New password (at least 12 characters): ')
@@ -176,7 +205,8 @@ def main(argv=None):
         print('Separate department storage. Primary Operator records are not copied.')
         print('Bloomberg API requests run on this host. Screen capture remains local-only.')
         print('Keep this window open. Stop with Ctrl+C.')
-        serve(application, listen='127.0.0.1:8081', threads=8,
+        listen_addr = '0.0.0.0:8081' if (urlsplit(origin).hostname not in {'127.0.0.1', 'localhost', '::1'}) else '127.0.0.1:8081'
+        serve(application, listen=listen_addr, threads=8,
               trusted_proxy='127.0.0.1', trusted_proxy_headers={'x-forwarded-proto'},
               clear_untrusted_proxy_headers=True,
               max_request_body_size=26 * 1024 * 1024, max_request_header_size=32768,

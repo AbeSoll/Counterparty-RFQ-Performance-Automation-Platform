@@ -50,7 +50,9 @@ class DepartmentAccessTests(unittest.TestCase):
 
     def test_http_access_is_loopback_only_and_origins_are_strict(self):
         self.assertEqual(public_origin('http://127.0.0.1:8081'), 'http://127.0.0.1:8081')
-        for origin in ('http://10.1.2.3:8081', 'https://user:pass@example.com',
+        self.assertEqual(public_origin('http://10.1.2.3:8081'), 'http://10.1.2.3:8081')
+        self.assertEqual(public_origin('http://rfq-host.petronas.intra:8081'), 'http://rfq-host.petronas.intra:8081')
+        for origin in ('http://8.8.8.8:8081', 'http://example.com:8081', 'https://user:pass@example.com',
                        'https://example.com/path', 'https://example.com/?a=1'):
             with self.assertRaises(ValueError):
                 public_origin(origin)

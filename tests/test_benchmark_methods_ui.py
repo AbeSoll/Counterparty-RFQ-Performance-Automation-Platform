@@ -146,7 +146,7 @@ const api=require('./web/bop_benchmarks.js');
 (async()=>{
  for (const complete of [true,false]) {
   const nodes={}, context={session_id:'rfq',expected_revision_id:'r1',expected_row_version:1};
-  const root={querySelector:s=>nodes[s]||(nodes[s]={value:'__all__',textContent:'',dataset:{},options:[{value:'__all__',disabled:false}]})};
+  const root={querySelector:s=>nodes[s]||(nodes[s]={value:'__all__',textContent:'',dataset:{},setAttribute(){},options:[{value:'__all__',disabled:false}]})};
   let finish, applied=0; const busy=[];
   const options={context:()=>context,valid:()=>true,ticket:()=>({context}),onBusy:v=>busy.push(v),
    preview:()=>applied++,fetch:async(url,request)=>{

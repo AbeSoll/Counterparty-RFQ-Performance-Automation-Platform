@@ -81,13 +81,30 @@ def save_user(path, username, password, role):
             os.unlink(temporary)
 
 
+INTRANET_SUFFIXES = ('.petronet.dir', '.petronas.intra', '.local', '.internal', '.lan')
+
+
+def is_loopback_host(host):
+    return host in {'127.0.0.1', 'localhost', '::1'}
+
+
+def is_intranet_host(host):
+    """Private IPv4 or corporate DNS names only; never a public internet host."""
+    import ipaddress
+    try:
+        address = ipaddress.ip_address(host)
+        return address.is_private and not address.is_link_local
+    except ValueError:
+        return '.' not in host or host.endswith(INTRANET_SUFFIXES)
+
+
 def public_origin(value):
     parsed = urlsplit(value)
     if (parsed.scheme not in {'http', 'https'} or not parsed.hostname or parsed.username
             or parsed.password or parsed.path not in {'', '/'} or parsed.query or parsed.fragment):
         raise ValueError('Supply the website origin only, such as https://rfq.example.internal.')
-    if parsed.scheme == 'http' and parsed.hostname not in {'127.0.0.1', 'localhost', '::1'}:
-        raise ValueError('Department access requires HTTPS. HTTP is limited to local testing.')
+    if parsed.scheme == 'http' and not (is_loopback_host(parsed.hostname) or is_intranet_host(parsed.hostname)):
+        raise ValueError('Department access requires HTTPS outside the corporate network.')
     try:
         parsed.port
     except ValueError:

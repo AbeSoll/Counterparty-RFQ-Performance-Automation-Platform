@@ -86,3 +86,19 @@ class DepartmentTransferTests(unittest.TestCase):
             with patch.dict(os.environ, {'RFQ_DB_PATH': str(self.primary / 'different.db')}):
                 self.assertEqual(main(['--prepare-data']), 2)
         self.assertEqual(len(list(self.department.glob('migration-candidates/*/manifest.json'))), 1)
+
+    def test_activate_data_creates_backup_and_activates(self):
+        from department_server import main
+        from department_transfer import digest
+        self.add_source()
+        with patch('department_server.department_directory', return_value=self.department), \
+             patch.dict(os.environ, {'RFQ_DB_PATH': str(self.db), 'RFQ_LOCAL_DATA_DIR': str(self.primary)}), \
+             redirect_stdout(io.StringIO()) as output:
+            self.assertEqual(main(['--activate-data']), 0)
+            self.assertIn('Successfully activated', output.getvalue())
+        with closing(sqlite3.connect(self.department / 'rfq_department.db')) as db:
+            count = db.execute("SELECT count(*) FROM workbook_sources").fetchone()[0]
+            self.assertEqual(count, 1)
+        backups = list(self.department.glob('backups/*'))
+        self.assertEqual(len(backups), 1)
+        self.assertEqual((backups[0] / 'rfq_department.db').read_bytes(), b'unchanged preview sentinel')
