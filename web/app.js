@@ -1303,19 +1303,8 @@ function applyRuntimeRole(versionData) {
   state.isViewer = Boolean(isViewer);
   state.departmentPreview = Boolean(versionData.features?.department_preview);
   if (state.departmentPreview) {
-    const benchmarkPane = $('#bbgTab');
-    if (benchmarkPane && !benchmarkPane.dataset.departmentPreview) {
-      benchmarkPane.dataset.departmentPreview = 'true';
-      benchmarkPane.replaceChildren();
-      const notice = document.createElement('section');
-      notice.className = 'tab-card';
-      const heading = document.createElement('h2');
-      heading.textContent = 'Bloomberg benchmark';
-      const text = document.createElement('p');
-      text.textContent = 'Benchmark fetching is unavailable in this department preview.';
-      notice.append(heading, text);
-      benchmarkPane.append(notice);
-    }
+    // Department users fetch through the host's Bloomberg API; screen capture is host-only.
+    window.RFQBloombergCapturePanel?.restrictToApi();
     if (!$('#departmentSignOut')) {
       const signOut = document.createElement('button');
       signOut.id = 'departmentSignOut';
@@ -3375,7 +3364,6 @@ function bbgRowStatus(item, isSaved = false) {
 }
 
 function renderBbgTable() {
-  if (state.departmentPreview) return;
   if (state.session?.structure_schema_version === 2) {
     updatePlanningModeUI();
     const tabCard = $('#bbgTab .tab-card');

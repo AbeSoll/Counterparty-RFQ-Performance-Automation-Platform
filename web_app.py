@@ -74,7 +74,7 @@ from rfq_platform.application.screen_automation import (
     validate_screen_automation_result,
 )
 from rfq_platform.infrastructure.local_capture import LocalCaptureRunner, CaptureBusy
-from rfq_platform.infrastructure.department_context import current_department_session
+from rfq_platform.infrastructure.department_context import current_department_session, department_benchmark_route
 from workbook_import.models import ImportFailure
 from workbook_import.http import upload_part, json_body
 from revision_store import mutation_expected
@@ -259,12 +259,12 @@ def department_workspace():
     The persisted RFQs are shared; active selection and parse drafts are private.
     No state is swapped outside state_lock, and restoration also runs on failure.
     """
-    global current_session, approved_cps, parse_drafts
+    global current_session, approved_cps, parse_drafts, bbg_previews
     department = current_department_session()
     if department is None:
         yield
         return
-    previous = current_session, approved_cps, parse_drafts
+    previous = current_session, approved_cps, parse_drafts, bbg_previews
     selected = False
     try:
         stored = session_manager.load_session(department.selected_rfq) if department.selected_rfq else None
@@ -289,6 +289,9 @@ def department_workspace():
         if department.parse_store is None:
             department.parse_store = ParseDraftStore(_parse_draft_ttl())
         parse_drafts = department.parse_store
+        if department.benchmark_store is None:
+            department.benchmark_store = ParseDraftStore(900, max_entries=8)
+        bbg_previews = department.benchmark_store
         selected = True
         yield
     finally:
@@ -298,7 +301,7 @@ def department_workspace():
                 department.blank_session = (None if stored and current_session.session_id == stored['session']['session_id']
                                             else deepcopy(current_session.to_dict()))
         finally:
-            current_session, approved_cps, parse_drafts = previous
+            current_session, approved_cps, parse_drafts, bbg_previews = previous
 
 
 def get_isda_category(cp_name: str) -> str:
@@ -319,7 +322,7 @@ def deployment_version_payload() -> dict[str, object]:
         "operator_name": account_name(),
         "features": {
             "workbook_import": workbook_import_enabled(),
-            **({'department_preview': True, 'benchmark_fetch': False} if current_department_session() else {}),
+            **({'department_preview': True, 'benchmark_fetch': not is_viewer_mode()} if current_department_session() else {}),
         },
     }
 
@@ -384,8 +387,9 @@ def synchronized(method):
         global current_session, approved_cps
         handler = args[0]
         path = urlparse(handler.path).path
-        if current_department_session() and path.startswith('/api/bbg'):
-            return handler._json_response({'error': 'Benchmark fetching is unavailable in this department preview.',
+        if (current_department_session() and path.startswith('/api/bbg')
+                and not department_benchmark_route(method.__name__.removeprefix('do_'), path)):
+            return handler._json_response({'error': 'Use Bloomberg API for department requests. Screen capture is local-only.',
                                            'code': 'department_benchmark_unavailable'}, 403)
         # Bloomberg retrieval never mutates the RFQ. Its handlers capture and
         # recheck revision context under the lock, then wait for the SDK outside it.

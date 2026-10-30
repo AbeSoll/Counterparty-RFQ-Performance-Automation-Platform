@@ -1,4 +1,4 @@
-"""Optional department preview. Local operator data and Bloomberg remain separate."""
+"""Authenticated department workspace with host-side Bloomberg API retrieval."""
 import argparse
 import getpass
 import importlib.util
@@ -62,14 +62,18 @@ def validate_storage(root):
 def configure_storage(root):
     """Override every writable/integration path before importing the local controller."""
     root = validate_storage(root)
+    from runtime_paths import _reject_linked_ancestors
+    host_config = root.parent / 'config'
+    for name in ('bloomberg.json', 'bloomberg-bop.json'):
+        _reject_linked_ancestors(host_config / name)
     values = {
         'RFQ_LOCAL_DATA_DIR': str(root),
         'RFQ_DB_PATH': str(root / 'rfq_department.db'),
         'RFQ_SESSION_BACKUP_DIR': str(root / 'sessions'),
         'RFQ_EXPORT_DIR': str(root / 'exports'),
         'RFQ_MASTER_WORKBOOK_PATH': str(root / 'workbooks' / 'department.xlsx'),
-        'RFQ_BLOOMBERG_CONFIG': str(root / 'config' / 'unavailable-bloomberg.json'),
-        'RFQ_BOP_API_CONFIG': str(root / 'config' / 'unavailable-bop.json'),
+        'RFQ_BLOOMBERG_CONFIG': str(host_config / 'bloomberg.json'),
+        'RFQ_BOP_API_CONFIG': str(host_config / 'bloomberg-bop.json'),
         'RFQ_OVML_CONFIG_DIR': str(root / 'config'),
         'RFQ_ONEDRIVE_PUBLISH': '0', 'RFQ_ONEDRIVE_STATE_DIR': '',
         'RFQ_VIEWER_MODE': '0', 'RFQ_ENABLE_WORKBOOK_IMPORT': '0',
@@ -95,7 +99,7 @@ def create_application(root, origin):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description='Separate RFQ department preview; Bloomberg fetching is unavailable.')
+    parser = argparse.ArgumentParser(description='Department workspace; API prices are fetched on this host.')
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--add-user', metavar='USERNAME', help='Create or reset a local department account.')
     action.add_argument('--setup', action='store_true', help='Set up a preview account and the department website address.')
@@ -170,7 +174,7 @@ def main(argv=None):
         print('RFQ department preview')
         print('Website: ' + origin)
         print('Separate department storage. Primary Operator records are not copied.')
-        print('Bloomberg fetching is unavailable in this preview.')
+        print('Bloomberg API requests run on this host. Screen capture remains local-only.')
         print('Keep this window open. Stop with Ctrl+C.')
         serve(application, listen='127.0.0.1:8081', threads=8,
               trusted_proxy='127.0.0.1', trusted_proxy_headers={'x-forwarded-proto'},

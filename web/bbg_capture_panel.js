@@ -9,9 +9,11 @@
   const template = typeof document === 'undefined' ? null
     : document.querySelector('#bbgCapturePanel').cloneNode(true);
   const mounts = new WeakMap();
+  const controls = new Set();
   const methods = ['api', 'screen'];
   const preferenceKey = 'rfq.benchmark-method';
   let preferred = 'screen'; // preserve the existing workflow until the user chooses
+  let apiOnly = false; // department users: screen capture runs on the host desktop only
   try {
     const stored = localStorage.getItem(preferenceKey);
     if (methods.includes(stored)) preferred = stored;
@@ -63,15 +65,20 @@
     const blocked = () => busy.size > 0 || options.canSwitch?.() === false;
     function paint() {
       const locked = blocked();
+      if (apiOnly) selected = 'api';
       panel.dataset.method = selected;
-      radios.forEach(input => { input.checked = input.value === selected; input.disabled = locked; });
+      radios.forEach(input => {
+        input.checked = input.value === selected; input.disabled = locked;
+        const choice = apiOnly && input.closest ? input.closest('label') : null;
+        if (choice) choice.hidden = input.value !== 'api';
+      });
       sections.forEach(section => { section.hidden = section.dataset.methodPanel !== selected; });
       if (status) status.textContent = locked
         ? 'Finish or stop capture before switching source.'
         : 'Switching source keeps your draft.';
     }
     function select(method) {
-      if (!methods.includes(method) || blocked()) { paint(); return false; }
+      if (!methods.includes(method) || blocked() || (apiOnly && method !== 'api')) { paint(); return false; }
       selected = preferred = method;
       try { localStorage.setItem(preferenceKey, method); } catch (_) { /* no financial state here */ }
       paint();
@@ -90,8 +97,13 @@
       }
     };
     mounts.set(panel, control);
+    controls.add(control);
     paint();
     return control;
   }
-  return { flexibleHTML, mount, captureStatus };
+  function restrictToApi() {
+    apiOnly = true;
+    controls.forEach(control => control.refresh());
+  }
+  return { flexibleHTML, mount, captureStatus, restrictToApi };
 });

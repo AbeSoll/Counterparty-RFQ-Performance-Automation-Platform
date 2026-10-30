@@ -151,10 +151,14 @@ assert all(results)
 assert request('/api/sessions/load',reader,'POST',{'session_id':'20300101-01'})['status']==200
 assert request('/api/sessions/new',reader,'POST',{'date':'2030-01-03'})['status']==403
 assert request('/api/sessions/new',alice,'POST',{'date':'2030-01-03'},origin='https://evil.invalid')['status']==403
-for path in ('/api/bbg-status','/api/bbg-api-prices','/api/bbg-capture/start','/api/bbg-benchmark'):
+for path in ('/api/bbg-status','/api/bbg-capture/start'):
     response=request(path,alice,'POST' if path!='/api/bbg-status' else 'GET',{'action':'fetch'},extra={'HTTP_X_RFQ_CAPTURE':'1'})
     assert response['status']==403,response
     assert response['body']['code']=='department_benchmark_unavailable'
+for path in ('/api/bbg-api-prices','/api/bbg-benchmark'):
+    response=request(path,alice,'POST',{'action':'plan'})
+    assert response['body'].get('code')!='department_benchmark_unavailable',response
+assert request('/api/bbg-api-prices',reader,'POST',{'action':'plan'})['body'].get('code')!='department_benchmark_unavailable'
 assert request('/api/sessions/load',bob,'POST',{'session_id':'missing'})['status']==404
 assert selected(alice)=='20300101-01' and selected(bob)=='20300102-01'
 alice_state=app.access.session(alice); bob_state=app.access.session(bob)

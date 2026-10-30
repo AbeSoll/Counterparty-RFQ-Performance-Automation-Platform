@@ -1,4 +1,4 @@
-"""Authenticated WSGI boundary; never connects the department pilot to Bloomberg."""
+"""Authenticated WSGI boundary for the shared department workspace."""
 from collections import OrderedDict
 from email.message import Message
 import hashlib
@@ -18,11 +18,11 @@ import time
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 
-from .department_context import DepartmentSession, department_request
+from .department_context import DepartmentSession, department_request, department_benchmark_route
 
 
 COOKIE = 'rfq_department'
-NOTICE = 'Benchmark fetching is unavailable in this department preview.'
+NOTICE = 'Use Bloomberg API for department requests. Screen capture is available on the host only.'
 USERNAME = re.compile(r'[a-z0-9][a-z0-9._@-]{0,63}\Z')
 
 
@@ -264,7 +264,7 @@ class DepartmentApplication:
             return self.reply(start_response, 200, {'ok': True}, [('Set-Cookie', self.cookie(clear=True))])
         if path == '/department/status':
             return self.reply(start_response, 200, {'username': session.username, 'role': session.role, 'preview': True})
-        if path.startswith('/api/bbg'):
+        if path.startswith('/api/bbg') and not department_benchmark_route(method, path):
             return self.reply(start_response, 403, {'error': NOTICE, 'code': 'department_benchmark_unavailable'})
         if method == 'POST' and session.role == 'viewer' and self.web.is_mutating_api(path):
             return self.reply(start_response, 403, {'error': 'Your account has view-only access.', 'code': 'read_only_viewer'})
