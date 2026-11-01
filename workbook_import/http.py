@@ -16,14 +16,19 @@ def read_bytes(handler, maximum):
     length = int(lengths[0])
     if length > maximum:
         raise ImportFailure("LIMIT_EXCEEDED", "The request exceeds the upload size limit.", 413)
-    old_timeout = handler.connection.gettimeout()
-    handler.connection.settimeout(15)
+    # Waitress supplies an already received, bounded WSGI body, not a socket.
+    # Native HTTP handlers still enforce the existing socket deadline here.
+    connection = getattr(handler, 'connection', None)
+    old_timeout = connection.gettimeout() if connection is not None else None
+    if connection is not None:
+        connection.settimeout(15)
     try:
         data = handler.rfile.read(length)
     except TimeoutError as exc:
         raise ImportFailure("UPLOAD_TIMEOUT", "The upload did not complete in time.", 408) from exc
     finally:
-        handler.connection.settimeout(old_timeout)
+        if connection is not None:
+            connection.settimeout(old_timeout)
     if len(data) != length:
         raise ImportFailure("INVALID_REQUEST", "The request body is incomplete.", 400)
     return data

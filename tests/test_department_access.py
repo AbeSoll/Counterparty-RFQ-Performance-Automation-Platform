@@ -168,6 +168,66 @@ draft=alice_state.parse_store.put({'cp_name':'SYNTHETIC'})
 assert bob_state.parse_store.get(draft) is None
 request('/api/sessions/load',bob,'POST',{'session_id':'20300102-01'})
 assert alice_state.parse_store.get(draft) is not None
+# Exercise the actual authenticated API -> mapping -> preview -> save path using
+# synthetic Bloomberg transport, for both standard ATM and exact Flexible RFQs.
+import sys, threading
+sys.path.insert(0,str(Path.cwd()/'tests'))
+from test_bop_benchmarks import fixture, NET
+from rfq_platform.application.flexible_benchmarks import PRICE_FIELDS
+for legacy in (True,False):
+    rfq,mapping,provider=fixture(legacy=legacy)
+    if not legacy:
+        rfq.update(session_id='20261004-02',exercise_sequence=2)
+    web.session_manager.save_session(rfq,{})
+    for token in (alice,bob):
+        assert request('/api/sessions/load',token,'POST',{'session_id':rfq['session_id']})['status']==200
+    binding=request('/api/version',alice)['body']['revision_tokens']
+    with patch.object(web,'bop_api_resources',return_value=(mapping,provider,[])):
+        planned=request('/api/bbg-api-prices',alice,'POST',{**binding,'action':'plan'})
+        assert planned['status']==200 and planned['body']['ready'],planned
+        assert request('/api/bbg-api-prices',reader,'POST',{**binding,'action':'fetch'})['status']==403
+        fetched=request('/api/bbg-api-prices',alice,'POST',{**binding,'action':'fetch'})
+    assert fetched['status']==200 and fetched['body']['complete'],fetched
+    data=fetched['body']
+    assert not web.session_manager.load_session(rfq['session_id'])['session'].get('benchmarks' if not legacy else 'bbg_benchmarks')
+    values=data['benchmarks'] if legacy else [dict(structure_id=k,valuation_at=q['valuation_at'],
+        **{field:q[field] for field in PRICE_FIELDS}) for k,q in data['benchmarks'].items()]
+    save={**binding,'preview_id':data['preview_id'],'benchmarks':values}
+    # Same RFQ/revision in another browser still cannot use Alice's preview.
+    assert request('/api/bbg-benchmark',bob,'POST',save)['status']==409
+    saved=request('/api/bbg-benchmark',alice,'POST',save)
+    assert saved['status']==200,saved
+    stored=web.session_manager.load_session(rfq['session_id'])['session']
+    assert (stored['bbg_benchmarks']['Jan27|-7']['premium'] if legacy else stored['benchmarks'][0]['net_premium'])==NET
+
+# SDK waits must release the workspace lock. A late result must be discarded if
+# the browser changed RFQ, and another fetch must receive a bounded busy response.
+rfq,mapping,provider=fixture()
+rfq.update(session_id='20261004-02',exercise_sequence=2)
+request('/api/sessions/load',alice,'POST',{'session_id':rfq['session_id']})
+binding=request('/api/version',alice)['body']['revision_tokens']
+started,finish=threading.Event(),threading.Event()
+original_reference=provider.reference_data
+def slow_reference(*args,**kwargs):
+    started.set()
+    assert finish.wait(10)
+    return original_reference(*args,**kwargs)
+provider.reference_data=slow_reference
+with patch.object(web,'bop_api_resources',return_value=(mapping,provider,[])), ThreadPoolExecutor(max_workers=2) as workers:
+    future=workers.submit(request,'/api/bbg-api-prices',alice,'POST',{**binding,'action':'fetch'})
+    try:
+        assert started.wait(5)
+        assert request('/api/session',bob)['status']==200
+        busy=request('/api/bbg-api-prices',bob,'POST',{**binding,'action':'fetch'})
+        assert busy['status']==503 and busy['body']['code']=='BBG_BUSY',busy
+        request('/api/sessions/load',alice,'POST',{'session_id':'20300101-01'})
+    finally:
+        finish.set()
+    late=future.result(10)
+    assert late['status']==409 and 'preview_id' not in late['body'],late
+# Restore selections for the remaining failure/logout tests.
+request('/api/sessions/load',alice,'POST',{'session_id':'20300101-01'})
+request('/api/sessions/load',bob,'POST',{'session_id':'20300102-01'})
 with patch.object(web.DashboardHandler,'_handle_get_session',side_effect=RuntimeError('SYNTHETIC failure')):
     assert request('/api/session',alice)['status']==500
 assert selected(bob)=='20300102-01'
@@ -179,7 +239,7 @@ assert request('/api/session',alice)['status']==401
 assert selected(bob)=='20300102-01'
 # Removing all saved RFQs must leave a new, stable blank configuration, never a
 # deleted ID or the startup RFQ's data. Use the live deletion route and its tokens.
-for sid in ('20300101-01','20300102-01'):
+for sid in ('20300101-01','20300102-01','20261004-01','20261004-02'):
     request('/api/sessions/load',bob,'POST',{'session_id':sid})
     binding=request('/api/version',bob)['body']['revision_tokens']
     assert request('/api/sessions/delete',bob,'POST',binding)['status']==200

@@ -73,7 +73,7 @@
         if (choice) choice.hidden = input.value !== 'api';
       });
       sections.forEach(section => { section.hidden = section.dataset.methodPanel !== selected; });
-      if (status) status.textContent = locked
+      if (status) status.textContent = apiOnly ? 'Fetched on the Bloomberg host.' : locked
         ? 'Finish or stop capture before switching source.'
         : 'Switching source keeps your draft.';
     }

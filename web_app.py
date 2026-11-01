@@ -97,7 +97,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.10.30.3"
+DEPLOYMENT_VERSION = "2026.11.01.1"
 API_CONTRACT_VERSION = "5"
 factory = CPParserFactory()
 session_manager = SessionManager()
@@ -1903,7 +1903,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
         body = json_body(self)
         if not isinstance(body, dict):
             return self._json_response({'error': 'A JSON object is required.'}, 400)
-        with state_lock:
+        with state_lock, department_workspace():
             context, session = self._bbg_context(body)
             snapshot = session.to_dict()
         mapping, client, config_errors = bop_api_resources()
@@ -1915,15 +1915,18 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             plan['errors'].extend(config_errors)
             plan['available'] = client.available
             if not client.available:
-                plan['errors'].append('Bloomberg Python SDK is unavailable on this laptop.')
+                plan['errors'].append('Bloomberg API is unavailable on the host.' if current_department_session()
+                                      else 'Bloomberg Python SDK is unavailable on this laptop.')
             plan['ready'] = bool(plan['ready'] and not plan['errors'])
-            with state_lock:
+            with state_lock, department_workspace():
                 self._bbg_context(context)
             return self._json_response({**plan, 'context': context})
         if body.get('action') not in (None, 'fetch'):
             return self._json_response({'error': 'Select plan or fetch.', 'code': 'INVALID_REQUEST'}, 400)
         if config_errors or not client.available:
-            return self._json_response({'error': '; '.join(config_errors) or 'Bloomberg Python SDK is unavailable on this laptop.', 'code': 'BOP_API_UNAVAILABLE'}, 503)
+            message = ('Bloomberg is unavailable on the host. Check Terminal and API setup.' if current_department_session()
+                       else '; '.join(config_errors) or 'Bloomberg Python SDK is unavailable on this laptop.')
+            return self._json_response({'error': message, 'code': 'BOP_API_UNAVAILABLE'}, 503)
         if not bbg_request_slot.acquire(blocking=False):
             return self._json_response({'error': 'A Bloomberg request is already running. Retry shortly.', 'code': 'BBG_BUSY'}, 503)
         try:
@@ -1938,7 +1941,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 return self._json_response({'error': 'Bloomberg retrieval failed. Try again. No values were applied.', 'code': 'BOP_API_FAILED'}, 502)
         finally:
             bbg_request_slot.release()
-        with state_lock:
+        with state_lock, department_workspace():
             self._bbg_context(context)
             if not result['complete']:
                 return self._json_response({**result, 'error': bop_failure_message(result['errors']), 'code': 'BOP_API_INCOMPLETE'}, 422)

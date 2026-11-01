@@ -259,19 +259,24 @@ Bloomberg workstation setup:
 With the three-file shared distribution, use Open-RFQ.bat with the same option.
 These commands use the same local settings as the dashboard. They do not start
 the server, import RFQs or publish snapshots. Keep calibration local to each PC.
-Optional department preview (separate records; no Bloomberg fetching):
+Department workspace (shared RFQs; Bloomberg API runs on the host):
   Install requirements-department.txt using the approved local Python.
   Open-RFQ.bat --department-setup   Create an account and set the website address.
   Open-RFQ.bat --department-check   Check prerequisites without opening RFQ records.
   Open-RFQ.bat --department-prepare-data   Verify a copy of Operator records; no activation.
-  Open-RFQ.bat --department         Start the separate preview on 127.0.0.1:8081.
+  Open-RFQ.bat --department-activate-data   Initial Operator copy with backup; refuses existing department RFQs.
+  Open-RFQ.bat --department-lan     Set the corporate LAN address on this host.
+  Open-RFQ.bat --department         Start the shared workspace at its configured address.
 Use start.bat with the same options in a complete local release. Department
 records/accounts stay in the department-preview subfolder of local RFQ data.
-The default website is http://127.0.0.1:8081 for local testing. Department-wide
-access requires an HTTPS reverse proxy to 127.0.0.1:8081, preserving Host and
-setting X-Forwarded-Proto to https. The Python listener stays local-only.
-Use an approved internal hostname and certificate. Network routing and the
-HTTPS proxy are provisioned separately; changing DHCP alone does not enable it.
+The default website is http://127.0.0.1:8081 for local testing. For direct corporate
+LAN access, run --department-lan then --department; share the printed address.
+Network/firewall access is configured separately. Direct LAN HTTP is unencrypted;
+for HTTPS, use a local reverse proxy to 127.0.0.1:8081, preserving Host and setting
+X-Forwarded-Proto to https. Keep Bloomberg signed in on this host. API configuration
+is read from its existing local config folder. Screen capture remains host-only.
+After initial activation, create and update shared RFQs in the department site.
+Operator and department databases are separate; changes are not synchronized.
 Live Summary shows a backend-calculated export snapshot. Update RFQs in the
 application and export again; editing Excel quotes does not rerun system ranks.
 Use python -B for any support command so no bytecode is written into this

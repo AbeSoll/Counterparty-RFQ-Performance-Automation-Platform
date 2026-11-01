@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from pathlib import Path
 import sys
 from urllib.parse import urlsplit
@@ -20,6 +21,39 @@ def department_directory():
     if not base:
         raise ValueError('LOCALAPPDATA is unavailable. Use a local Windows account for the department preview.')
     return Path(base) / 'PETRONAS' / 'RFQPlatform' / 'department-preview'
+
+
+@contextmanager
+def department_runtime_lock(root):
+    """Exclude another server or data activation even before the port is bound."""
+    root = validate_storage(root)
+    root.mkdir(parents=True, exist_ok=True)
+    stream = (root / 'runtime.lock').open('a+b')
+    acquired = False
+    try:
+        if not stream.seek(0, 2):
+            stream.write(b'0')
+            stream.flush()
+        stream.seek(0)
+        try:
+            if os.name == 'nt':
+                import msvcrt
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            acquired = True
+        except OSError:
+            raise ValueError('Department data is in use. Stop the department server before activating data or starting another copy.') from None
+        yield
+    finally:
+        if acquired:
+            stream.seek(0)
+            if os.name == 'nt':
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+            else:
+                fcntl.flock(stream, fcntl.LOCK_UN)
+        stream.close()
 
 
 def validate_storage(root):
@@ -99,6 +133,29 @@ def create_application(root, origin):
     return DepartmentApplication(web_app, access, origin)
 
 
+def serve_department(root, origin):
+    from waitress import serve
+    with department_runtime_lock(root):
+        application = create_application(root, origin)
+        address = urlsplit(origin)
+        # HTTPS deployments terminate TLS at the existing local reverse proxy.
+        # Direct LAN mode binds the explicitly configured private host only.
+        host = address.hostname if address.scheme == 'http' else '127.0.0.1'
+        port = (address.port or 8081) if address.scheme == 'http' else 8081
+        if host == 'localhost':
+            host = '127.0.0.1'
+        print('RFQ department workspace')
+        print('Website: ' + origin)
+        print('Bloomberg API requests run on this host. Keep Bloomberg signed in.')
+        print('Keep this window open. Stop with Ctrl+C.')
+        serve(application, listen=f'{host}:{port}', threads=8,
+              trusted_proxy='127.0.0.1', trusted_proxy_headers={'x-forwarded-proto'},
+              clear_untrusted_proxy_headers=True,
+              max_request_body_size=26 * 1024 * 1024, max_request_header_size=32768,
+              channel_timeout=180, ident='RFQ')
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Department workspace; API prices are fetched on this host.')
     action = parser.add_mutually_exclusive_group()
@@ -149,8 +206,8 @@ def main(argv=None):
             from onedrive_state import OneDriveStateError
             try:
                 record = activate(root.parent, root)
-            except (sqlite3.Error, OneDriveStateError) as e:
-                raise ValueError(f'RFQ data could not be verified or activated ({e}). No active records were changed.') from None
+            except (sqlite3.Error, OneDriveStateError):
+                raise ValueError('Department activation did not complete. Review the local backup before retrying.') from None
             print(f"Successfully activated {record['rfq_count']} RFQs and {record['source_count']} source workbooks into department workspace.")
             print('Previous department data backed up to: ' + record['backup'])
             return 0
@@ -171,6 +228,8 @@ def main(argv=None):
             if password != getpass.getpass('Repeat password: '):
                 raise ValueError('The passwords do not match. No account was changed.')
             save_user(accounts, username, password, role)
+            root.mkdir(parents=True, exist_ok=True)
+            origin = public_origin(origin)
             settings.write_text(json.dumps({'origin': origin}), encoding='utf-8')
             print('Department preview setup saved. Primary RFQ data and Bloomberg setup were not changed.')
             return 0
@@ -178,10 +237,11 @@ def main(argv=None):
             import socket
             hostname = socket.gethostname()
             lan_ip = socket.gethostbyname(hostname)
-            origin = f'http://{lan_ip}:8081'
+            origin = public_origin(f'http://{lan_ip}:8081')
+            root.mkdir(parents=True, exist_ok=True)
             settings.write_text(json.dumps({'origin': origin}), encoding='utf-8')
             print(f'Configured department origin for corporate LAN: {origin} (Hostname: {hostname})')
-            print('Department users on the corporate network can now access RFQ at this link.')
+            print('Start the department server, then open this link from another corporate laptop.')
             return 0
         if args.add_user:
             password = getpass.getpass('New password (at least 12 characters): ')
@@ -198,20 +258,7 @@ def main(argv=None):
         if args.check:
             print('Department accounts and server dependency verified. No server started or RFQ records opened.')
             return 0
-        application = create_application(root, origin)
-        from waitress import serve
-        print('RFQ department preview')
-        print('Website: ' + origin)
-        print('Separate department storage. Primary Operator records are not copied.')
-        print('Bloomberg API requests run on this host. Screen capture remains local-only.')
-        print('Keep this window open. Stop with Ctrl+C.')
-        listen_addr = '0.0.0.0:8081' if (urlsplit(origin).hostname not in {'127.0.0.1', 'localhost', '::1'}) else '127.0.0.1:8081'
-        serve(application, listen=listen_addr, threads=8,
-              trusted_proxy='127.0.0.1', trusted_proxy_headers={'x-forwarded-proto'},
-              clear_untrusted_proxy_headers=True,
-              max_request_body_size=26 * 1024 * 1024, max_request_header_size=32768,
-              channel_timeout=60, ident='RFQ')
-        return 0
+        return serve_department(root, origin)
     except (ValueError, OSError, LauncherError) as error:
         print('Error: ' + str(error))
         return 2

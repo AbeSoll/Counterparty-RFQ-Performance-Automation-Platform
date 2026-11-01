@@ -462,7 +462,7 @@ window.RFQFlexibleBenchmarks = (() => {
 
         <!-- ═══ Table ═══ -->
         <div class="matrix-table-wrap flex-review-table bbg-benchmark-table" tabindex="0" role="region" aria-label="Exact benchmark values">
-          <table class="perf-summary-table" style="width:100%;">
+          <table class="perf-summary-table" style="width:100%; min-width:1280px;">
             <thead>
               <tr>
                 <th style="text-align:left; cursor:pointer; user-select:none;" data-sort-header title="Click to sort by Tenor & Strikes">TENOR · STRIKES <span data-sort-indicator style="font-size:10px; margin-left:4px;">▲</span></th>
