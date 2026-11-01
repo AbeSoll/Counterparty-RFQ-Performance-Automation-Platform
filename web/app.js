@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.10.30.3';
+const FRONTEND_VERSION = '2026.11.01.1';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -258,6 +258,7 @@ const sessionSelect = $('#sessionSelect');
 const btnNewSession = $('#btnNewSession');
 const sessionPicker = $('#sessionPicker');
 const sessionPickerTrigger = $('#sessionPickerTrigger');
+const sessionPickerMenu = $('#sessionPickerMenu');
 const sessionPickerSearch = $('#sessionPickerSearch');
 const sessionPickerOptions = $('#sessionPickerOptions');
 const sessionPickerValue = $('#sessionPickerValue');
@@ -408,6 +409,7 @@ function renderSessionCalendar() {
     const isWeekend = dow >= 5;
     const sessions = dayMap[day] || [];
     const dateStr = `${curMonthPrefix}-${String(day).padStart(2, '0')}`;
+    const dateLabel = formatDateDDMMYYYY(dateStr);
 
     const cell = document.createElement('button');
     cell.type = 'button';
@@ -426,38 +428,49 @@ function renderSessionCalendar() {
 
     if (sessions.length > 0) {
       cell.classList.add('cal-cell--has-rfq');
+      const complete = sessions.filter(s => s.approved_count >= 13).length;
+      const partial = sessions.filter(s => s.approved_count > 0 && s.approved_count < 13).length;
+      const drafts = sessions.length - complete - partial;
+      const statusLabel = `${complete} with 13+ CPs, ${partial} with partial responses, ${drafts} draft${drafts === 1 ? '' : 's'}`;
+      const detailLabel = sessions.length === 1 ? (sessions[0].approved_count > 0 ? `${sessions[0].approved_count} CPs` : 'Draft') : statusLabel;
+      const dayLabel = `${dateLabel}: ${sessions.length} RFQ session${sessions.length === 1 ? '' : 's'}, ${detailLabel}`;
+      cell.setAttribute('aria-label', dayLabel);
+      cell.title = dayLabel;
       if (sessions.length > 1) {
         cell.classList.add('cal-cell--multi');
+        cell.setAttribute('aria-controls', 'sessionCalTrancheDrawer');
+        cell.setAttribute('aria-expanded', 'false');
         const badge = document.createElement('span');
-        badge.className = 'cal-cell__multi-badge';
+        const tone = complete === sessions.length ? 'green' : complete + partial > 0 ? 'amber' : 'slate';
+        badge.className = `cal-cell__multi-badge cal-cell__multi-badge--${tone}`;
         badge.textContent = `×${sessions.length}`;
-        badge.title = `${sessions.length} RFQ Sessions on this date`;
-        topWrap.appendChild(badge);
+        badge.title = dayLabel;
+        btmWrap.appendChild(badge);
       }
 
-      if (sessions.some(s => s.session_id === activeSessionId)) {
+      const isActive = sessions.some(s => s.session_id === activeSessionId);
+      cell.setAttribute('aria-pressed', String(isActive));
+      if (isActive) {
         cell.classList.add('cal-cell--active-session');
+        cell.setAttribute('aria-label', `${dayLabel}, active session`);
       }
 
-      const dotsWrap = document.createElement('div');
-      dotsWrap.className = 'cal-cell__dots';
-      sessions.forEach(s => {
+      if (sessions.length === 1) {
+        const dotsWrap = document.createElement('div');
+        dotsWrap.className = 'cal-cell__dots';
+        const s = sessions[0];
         const dot = document.createElement('span');
         const dotType = s.approved_count >= 13 ? 'cal-dot--green' : s.approved_count > 0 ? 'cal-dot--amber' : 'cal-dot--slate';
         dot.className = `cal-dot ${dotType}`;
-        dot.title = `${rfqDropdownLabel(s)}: ${s.approved_count > 0 ? `${s.approved_count} CPs` : 'Draft'}`;
+        dot.setAttribute('aria-hidden', 'true');
         dotsWrap.appendChild(dot);
-      });
-      btmWrap.appendChild(dotsWrap);
+        btmWrap.appendChild(dotsWrap);
 
-      const cpText = document.createElement('span');
-      cpText.className = 'cal-cell__cp-text';
-      if (sessions.length === 1) {
-        cpText.textContent = sessions[0].approved_count > 0 ? `${sessions[0].approved_count} CPs` : 'Draft';
-      } else {
-        cpText.textContent = `${sessions.length} RFQs`;
+        const cpText = document.createElement('span');
+        cpText.className = 'cal-cell__cp-text';
+        cpText.textContent = s.approved_count > 0 ? `${s.approved_count} CPs` : 'Draft';
+        btmWrap.appendChild(cpText);
       }
-      btmWrap.appendChild(cpText);
 
       cell.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -465,14 +478,19 @@ function renderSessionCalendar() {
           selectSessionFromPicker(sessions[0].session_id);
         } else {
           openTrancheDrawer(dateStr, sessions);
+          sessionCalGrid.querySelectorAll('[aria-expanded]').forEach(dayCell => dayCell.setAttribute('aria-expanded', String(dayCell === cell)));
         }
       });
+    } else {
+      cell.disabled = true;
+      cell.setAttribute('aria-label', `${dateLabel}: no RFQ sessions`);
     }
 
     cell.appendChild(topWrap);
     cell.appendChild(btmWrap);
     sessionCalGrid.appendChild(cell);
   }
+  positionSessionPickerMenu();
 }
 
 function openTrancheDrawer(dateStr, sessions) {
@@ -512,6 +530,9 @@ function openTrancheDrawer(dateStr, sessions) {
   });
 
   sessionCalTrancheDrawer.style.display = 'flex';
+  positionSessionPickerMenu();
+  listEl.querySelector('button')?.focus({ preventScroll: true });
+  sessionCalTrancheDrawer.scrollIntoView({ block: 'nearest' });
 }
 
 function renderSessionTree(filter = '') {
@@ -650,12 +671,41 @@ function renderSessionPicker(filter = '') {
       renderSessionTree();
     }
   }
+  positionSessionPickerMenu();
+}
+
+function positionSessionPickerMenu() {
+  if (!sessionPicker?.classList.contains('is-open') || !sessionPickerMenu || !sessionPickerTrigger) return;
+  const viewport = window.visualViewport;
+  const margin = 12;
+  const gap = 8;
+  const left = (viewport?.offsetLeft || 0) + margin;
+  const top = (viewport?.offsetTop || 0) + margin;
+  const width = viewport?.width || document.documentElement.clientWidth;
+  const height = viewport?.height || window.innerHeight;
+  const right = left + width - margin * 2;
+  const bottom = top + height - margin * 2;
+  const anchor = sessionPickerTrigger.getBoundingClientRect();
+  const origin = sessionPicker.getBoundingClientRect();
+  const menuWidth = Math.min(430, Math.max(0, width - margin * 2));
+  sessionPickerMenu.style.width = `${menuWidth}px`;
+  sessionPickerMenu.style.left = `${Math.max(left, Math.min(anchor.left, right - menuWidth)) - origin.left}px`;
+  const below = Math.max(0, bottom - anchor.bottom - gap);
+  const above = Math.max(0, anchor.top - gap - top);
+  const openAbove = below < Math.min(540, sessionPickerMenu.scrollHeight) && above > below;
+  const maxHeight = Math.min(540, openAbove ? above : below);
+  sessionPickerMenu.style.maxHeight = `${maxHeight}px`;
+  const menuHeight = sessionPickerMenu.getBoundingClientRect().height;
+  sessionPickerMenu.style.top = `${Math.max(top, Math.min(openAbove ? anchor.top - gap - menuHeight : anchor.bottom + gap, bottom - menuHeight)) - origin.top}px`;
 }
 
 function closeSessionPicker() {
+  const restoreFocus = sessionPickerMenu?.contains(document.activeElement);
   sessionPicker?.classList.remove('is-open');
   sessionPickerTrigger?.setAttribute('aria-expanded', 'false');
   if (sessionCalTrancheDrawer) sessionCalTrancheDrawer.style.display = 'none';
+  sessionCalGrid?.querySelectorAll('[aria-expanded]').forEach(cell => cell.setAttribute('aria-expanded', 'false'));
+  if (restoreFocus) sessionPickerTrigger?.focus();
 }
 
 sessionPickerTrigger?.addEventListener('click', () => {
@@ -665,6 +715,8 @@ sessionPickerTrigger?.addEventListener('click', () => {
     syncSessionPickerToActive();
     renderSessionPicker(sessionPickerSearch ? sessionPickerSearch.value : '');
     sessionPickerSearch?.focus();
+  } else {
+    closeSessionPicker();
   }
 });
 
@@ -714,6 +766,20 @@ sessionCalNextMonth?.addEventListener('click', (e) => {
 document.addEventListener('click', e => {
   if (sessionPicker && !sessionPicker.contains(e.target)) closeSessionPicker();
 });
+
+sessionPicker?.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && sessionPicker.classList.contains('is-open')) {
+    e.stopPropagation();
+    closeSessionPicker();
+    sessionPickerTrigger?.focus();
+  }
+});
+window.addEventListener('resize', positionSessionPickerMenu);
+document.addEventListener('scroll', e => {
+  if (!sessionPickerMenu?.contains(e.target)) positionSessionPickerMenu();
+}, true);
+window.visualViewport?.addEventListener('resize', positionSessionPickerMenu);
+window.visualViewport?.addEventListener('scroll', positionSessionPickerMenu);
 
 // BBG Tab
 const bbgTableBody = $('#bbgTableBody');

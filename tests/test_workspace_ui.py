@@ -1,5 +1,7 @@
 """Presentation-only contracts: theme bootstrap and cross-route navigation."""
 from pathlib import Path
+import ast
+import re
 import subprocess
 import unittest
 
@@ -7,6 +9,18 @@ WEB = Path(__file__).resolve().parents[1] / 'web'
 
 
 class WorkspaceUI(unittest.TestCase):
+    def test_frontend_and_backend_deployment_versions_match(self):
+        # A stale frontend label blocks normal use even after a valid restart.
+        source = (WEB / 'app.js').read_text(encoding='utf-8')
+        frontend = re.search(r"^const FRONTEND_VERSION = '([^']+)';", source, re.MULTILINE)
+        self.assertIsNotNone(frontend)
+        tree = ast.parse((WEB.parent / 'web_app.py').read_text(encoding='utf-8'))
+        backend = next(ast.literal_eval(node.value) for node in tree.body
+                       if isinstance(node, ast.Assign) and any(
+                           isinstance(target, ast.Name) and target.id == 'DEPLOYMENT_VERSION'
+                           for target in node.targets))
+        self.assertEqual(frontend.group(1), backend, 'Frontend label must match the running backend build.')
+
     def test_theme_is_resolved_before_styles_on_every_route(self):
         for name in ('index.html', 'manual_import.html', 'import.html'):
             html = (WEB / name).read_text(encoding='utf-8')

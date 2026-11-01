@@ -548,8 +548,9 @@ h4,
   top: calc(100% + 8px);
   left: 0;
   width: 430px;
-  max-width: min(430px, 94vw);
-  max-height: 540px;
+  max-width: calc(100vw - 24px);
+  min-width: 0;
+  max-height: min(540px, calc(100dvh - 24px));
   overflow-y: auto;
   padding: 10px;
   background: var(--bg-secondary);
@@ -583,6 +584,7 @@ h4,
 
 .session-picker__search-wrap input {
   flex: 1;
+  min-width: 0;
   border: 0;
   background: transparent;
   color: var(--text-primary);
@@ -658,6 +660,7 @@ h4,
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .session-picker__cal-nav {
@@ -697,6 +700,7 @@ h4,
 
 .session-picker__cal-years {
   display: flex;
+  flex-wrap: wrap;
   gap: 5px;
   justify-content: center;
   margin-bottom: 2px;
@@ -722,7 +726,8 @@ h4,
 
 .session-picker__cal-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  min-width: 0;
   gap: 4px;
 }
 
@@ -741,6 +746,7 @@ h4,
 
 .cal-cell {
   position: relative;
+  min-width: 0;
   min-height: 46px;
   padding: 3px;
   border-radius: 6px;
@@ -780,6 +786,12 @@ h4,
   transform: translateY(-1px);
 }
 
+.cal-cell--has-rfq:focus-visible,
+.session-picker__tranche-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .cal-cell--multi {
   border-color: rgba(14, 165, 233, 0.35);
   background: linear-gradient(135deg, rgba(14, 165, 233, 0.08) 0%, rgba(16, 185, 129, 0.06) 100%);
@@ -805,14 +817,36 @@ h4,
 }
 
 .cal-cell__multi-badge {
+  align-self: flex-start;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 8.5px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
   font-weight:500;
-  padding: 1px 4px;
+  padding: 1px 3px;
   border-radius: 8px;
   background: var(--accent);
   color: #fff;
   line-height: 1.1;
   letter-spacing: 0.02em;
+}
+
+.cal-cell__multi-badge--green {
+  background: var(--green-bg);
+  color: var(--text-primary);
+}
+
+.cal-cell__multi-badge--amber {
+  background: var(--amber-bg);
+  color: var(--text-primary);
+}
+
+.cal-cell__multi-badge--slate {
+  background: var(--bg-input);
+  color: var(--text-muted);
 }
 
 .cal-cell__bottom {
@@ -884,6 +918,9 @@ h4,
   display: flex;
   flex-direction: column;
   gap: 4px;
+  max-height: 200px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .session-picker__tranche-item {
@@ -896,6 +933,9 @@ h4,
   background: var(--bg-secondary);
   cursor: pointer;
   transition: all 0.15s ease;
+  flex-shrink: 0;
+  min-width: 0;
+  gap: 8px;
 }
 
 .session-picker__tranche-item:hover,
@@ -914,11 +954,14 @@ h4,
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .session-picker__tranche-meta {
   font: 10px var(--font-body);
   color: var(--text-muted);
+  flex-shrink: 0;
 }
 
 /* Tree View */
