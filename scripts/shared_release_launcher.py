@@ -20,9 +20,9 @@ import uuid
 import zipfile
 
 sys.dont_write_bytecode = True
-VERSION = '2026.11.01.1'
+VERSION = '2026.11.02.1'
 ARCHIVE_NAME = f'RFQ-System-{VERSION}.zip'
-ARCHIVE_SHA256 = '726cf1954146f395192c969afa12fe1533c90fd062b621e19191491749d43267'
+ARCHIVE_SHA256 = 'f0491e18383e4b9f8ec6f0a8fb20fcf9239152e166884aba2762a9d8224f76b3'
 
 
 class SharedLaunchError(RuntimeError):
@@ -176,6 +176,7 @@ def main(argv=None):
     action.add_argument('--department-prepare-data', action='store_true', help='Prepare a verified copy of Operator data without activating it.')
     action.add_argument('--department-lan', action='store_true', help='Share the department website on the corporate network.')
     action.add_argument('--department-activate-data', action='store_true', help='Copy Operator RFQs into the department workspace once, with a backup.')
+    action.add_argument('--department-share-data', action='store_true', help='Use one primary database and publish snapshots beside this launcher.')
     args = parser.parse_args(argv)
     try:
         archive = Path(__file__).absolute().parent/ARCHIVE_NAME
@@ -210,7 +211,14 @@ def main(argv=None):
             suffix = ' --department-lan'
         elif args.department_activate_data:
             suffix = ' --department-activate-data'
+        elif args.department_share_data:
+            suffix = ' --department-share-data'
         environment = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+        shared = archive.parent / 'Shared State'
+        if args.department_share_data:
+            environment['RFQ_DEPARTMENT_SHARED_DIR'] = str(shared)
+        elif (shared / 'latest.json').is_file():
+            environment.setdefault('RFQ_ONEDRIVE_STATE_DIR', str(shared))
         environment.pop('PYTHONPATH', None)
         environment.pop('PYTHONPYCACHEPREFIX', None)
         # Arguments are fixed; the only quoted path is the validated local copy.

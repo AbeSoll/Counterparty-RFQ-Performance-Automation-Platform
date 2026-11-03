@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.11.01.1';
+const FRONTEND_VERSION = '2026.11.02.1';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -1575,6 +1575,7 @@ function setActiveSession(session, source) {
     const asOf = $('#cumulativeAsOf');
     if (asOf) asOf.value = defaultCumulativeDate();
     resetCumulativeSelection();
+    restoreCumulativeControls();
     handleClearParser();
     state.insightRatings = {};
     state.insightDirtyCPs.clear();
@@ -1684,6 +1685,7 @@ async function handleSwitchSession() {
       if (monthPicker && activeMonth) monthPicker.value = activeMonth;
       state.cumulativeSelectionKey = '';
       state.monthlySelectedSessionIds = new Set();
+      restoreCumulativeControls();
       updateSessionPill();
       renderTenorTags();
       renderBbgTable();
@@ -3065,6 +3067,7 @@ async function handleSaveSessionConfig() {
         if (monthPicker) monthPicker.value = (state.session.date || '').slice(0, 7);
         state.cumulativeSelectionKey = '';
         state.monthlySelectedSessionIds = new Set();
+        restoreCumulativeControls();
         state.approvedCPs = {};
         (data.approved_cps || []).forEach(cp => {
           state.approvedCPs[cp.cp_name.toUpperCase()] = cp;
@@ -3117,6 +3120,7 @@ async function handleSaveSessionConfig() {
       if (monthPicker) monthPicker.value = (state.session.date || '').slice(0, 7);
       state.cumulativeSelectionKey = '';
       state.monthlySelectedSessionIds = new Set();
+      restoreCumulativeControls();
       state.approvedCPs = {};
       (data.approved_cps || []).forEach(cp => {
         state.approvedCPs[cp.cp_name.toUpperCase()] = cp;
@@ -5325,6 +5329,7 @@ function renderSummaryDashboard(data, { operationalOnly = false } = {}) {
       head: matrixHead, body: matrixBody, table: $('#matrixTable'), controls: exactControls});
     const dateBadge = $('#activeDateBadge');
     if (dateBadge) dateBadge.textContent = rfqDateLabel(state.session);
+    if (monthlyButton?.classList.contains('active')) loadMonthlyCumulativeSummary();
     return;
   }
 
@@ -5436,6 +5441,64 @@ function resetCumulativeSelection() {
   state.monthlySelectedSessionIds = new Set();
 }
 
+function readCumulativePreferences() {
+  try {
+    const saved = JSON.parse(window.sessionStorage.getItem('rfq.analysis.cumulative.v1') || 'null');
+    if (saved?.version === 1 && saved.selections && typeof saved.selections === 'object' && !Array.isArray(saved.selections)) return saved;
+  } catch (_) { /* Analysis remains available when browser storage is blocked. */ }
+  return { version: 1, selections: {} };
+}
+
+function rememberCumulativeSelection(view = 'cumulative') {
+  const saved = readCumulativePreferences();
+  const request = cumulativeRequestState();
+  if (view === 'single') {
+    if (!saved.active) return;
+    saved.active.view = 'single';
+  } else {
+    if (state.cumulativeSelectionKey !== request.key) return;
+    const ids = [...state.monthlySelectedSessionIds];
+    const available = state.monthlyAvailableSessions.map(session => session.session_id);
+    const all = available.length === ids.length && available.every(id => state.monthlySelectedSessionIds.has(id));
+    delete saved.selections[request.key];
+    saved.selections[request.key] = { all, ids: all ? [] : ids };
+    saved.selections = Object.fromEntries(Object.entries(saved.selections).slice(-24));
+    saved.active = { view, scope: request.scope, monthStr: request.monthStr, dateFrom: request.dateFrom, dateTo: request.dateTo };
+  }
+  try { window.sessionStorage.setItem('rfq.analysis.cumulative.v1', JSON.stringify(saved)); } catch (_) {}
+}
+
+function restoreCumulativeControls() {
+  const active = readCumulativePreferences().active;
+  if (!active || !['monthly', 'mtd', 'ytd', 'custom'].includes(active.scope) || !/^\d{4}-\d{2}$/.test(active.monthStr || '')) return false;
+  if (active.scope === 'custom' && (!/^\d{4}-\d{2}-\d{2}$/.test(active.dateFrom || '') || !/^\d{4}-\d{2}-\d{2}$/.test(active.dateTo || '') || active.dateFrom > active.dateTo)) return false;
+  if (['mtd', 'ytd'].includes(active.scope) && !/^\d{4}-\d{2}-\d{2}$/.test(active.dateTo || '')) return false;
+  const scope = $('#cumulativeScope');
+  const month = $('#monthlyMonthPicker');
+  const from = $('#cumulativeDateFrom');
+  const to = $('#cumulativeDateTo');
+  if (scope) scope.value = active.scope;
+  if (month) month.value = active.monthStr;
+  if (from) from.value = active.dateFrom || '';
+  if (to) to.value = active.dateTo || '';
+  if (['mtd', 'ytd'].includes(active.scope)) {
+    const asOf = $('#cumulativeAsOf');
+    if (asOf) { asOf.value = active.dateTo; asOf.dataset.initialized = 'true'; }
+  }
+  return active.view === 'cumulative';
+}
+
+function restoreCumulativeSelection(request) {
+  if (state.cumulativeSelectionKey === request.key) return;
+  const saved = readCumulativePreferences().selections[request.key];
+  if (!saved || saved.all !== false || !Array.isArray(saved.ids) || saved.ids.length > 500 || saved.ids.some(id => typeof id !== 'string' || !id || id.length > 256)) return;
+  const catalogue = typeof sessionPickerData !== 'undefined' ? sessionPickerData : [];
+  const available = new Set(catalogue.map(session => session.session_id));
+  // A deleted selection must stay empty, rather than silently selecting all.
+  state.monthlySelectedSessionIds = new Set(saved.ids.filter(id => !catalogue.length || available.has(id)));
+  state.cumulativeSelectionKey = request.key;
+}
+
 function syncCumulativeScopeControls() {
   const scope = $('#cumulativeScope')?.value || 'monthly';
   const throughDate = scope === 'mtd' || scope === 'ytd';
@@ -5494,7 +5557,7 @@ function cumulativeRequestState() {
     monthStr,
     dateFrom,
     dateTo,
-    key: `${state.session?.structure_schema_version === 2 ? 'flexible' : 'standard'}|${scope}|${monthStr}|${scope === 'custom' ? dateFrom : ''}|${scope === 'monthly' ? '' : dateTo}`,
+    key: `${state.session?.structure_schema_version === 2 ? 'flexible' : 'standard'}|${scope}|${scope === 'custom' ? '' : monthStr}|${scope === 'custom' ? dateFrom : ''}|${scope === 'monthly' ? '' : dateTo}`,
   };
 }
 
@@ -5573,6 +5636,7 @@ function initViewModeSwitcher() {
       btnMonthly.classList.remove('active');
       if (singleContainer) singleContainer.style.display = 'block';
       if (monthlyContainer) monthlyContainer.style.display = 'none';
+      rememberCumulativeSelection('single');
       updateSummaryMethodNote();
       syncMasterExcelExport();
     };
@@ -5628,8 +5692,17 @@ function initViewModeSwitcher() {
     state.monthlySelectedSessionIds = new Set(
       state.monthlyAvailableSessions.map(session => session.session_id)
     );
+    rememberCumulativeSelection();
     loadMonthlyCumulativeSummary();
   });
+  if (restoreCumulativeControls()) {
+    btnMonthly?.classList.add('active');
+    btnSingle?.classList.remove('active');
+    if (singleContainer) singleContainer.style.display = 'none';
+    if (monthlyContainer) monthlyContainer.style.display = 'block';
+    syncCumulativeScopeControls();
+    updateSummaryMethodNote();
+  }
 }
 
 async function loadMonthlyCumulativeSummary() {
@@ -5639,6 +5712,8 @@ async function loadMonthlyCumulativeSummary() {
   container?.classList.remove('analysis-error');
   syncCumulativeScopeControls();
   const request = cumulativeRequestState();
+  const selectionChanged = state.cumulativeSelectionKey !== request.key;
+  restoreCumulativeSelection(request);
   updateSummaryMethodNote();
 
   let problem = '';
@@ -5662,7 +5737,7 @@ async function loadMonthlyCumulativeSummary() {
   const flexible = state.session?.structure_schema_version === 2;
   params.set('analysis_mode', flexible ? 'flexible' : 'standard');
   const flexStructPicker = $('#flexCumulativeStructurePicker');
-  if (flexStructPicker && state.cumulativeSelectionKey !== request.key) flexStructPicker.value = '';
+  if (flexStructPicker && selectionChanged) flexStructPicker.value = '';
   if (flexible && flexStructPicker && flexStructPicker.value) {
     params.set('structure_key', flexStructPicker.value);
   }
@@ -5689,6 +5764,7 @@ async function loadMonthlyCumulativeSummary() {
         data.selected_session_ids || state.monthlyAvailableSessions.map(session => session.session_id)
       );
     }
+    rememberCumulativeSelection($('#btnViewMonthlyCumulative')?.classList.contains('active') ? 'cumulative' : 'single');
     fingerprint = cumulativeFingerprint();
     window.RFQAnalysisScope?.learn(data.analysis_scope, 'monthly');
     renderMonthlyCumulativeDashboard(data);
@@ -5753,6 +5829,7 @@ function renderMonthlySessionFilters(data) {
         state.monthlySelectedSessionIds.delete(session.session_id);
       }
       updateSummary();
+      rememberCumulativeSelection();
       loadMonthlyCumulativeSummary();
     });
     const text = document.createElement('span');

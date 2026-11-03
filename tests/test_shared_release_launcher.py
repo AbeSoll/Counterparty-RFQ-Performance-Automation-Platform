@@ -155,10 +155,13 @@ class SharedReleaseLauncherTests(unittest.TestCase):
         self.assertFalse(self.local.exists())
 
     def test_department_actions_reach_the_verified_local_launcher(self):
-        for option in ('--department', '--department-setup', '--department-check', '--department-prepare-data'):
+        for option in ('--department', '--department-setup', '--department-check', '--department-prepare-data', '--department-share-data'):
             with self.subTest(option=option), \
                  patch.object(shared, '__file__', str(self.distribution/'shared_release_launcher.py')), \
                  patch.dict(os.environ, {'LOCALAPPDATA':str(self.local)}), \
                  patch.object(shared.subprocess, 'call', return_value=0) as execute, redirect_stdout(io.StringIO()):
                 self.assertEqual(shared.main([option]), 0)
                 self.assertIn('start.bat" '+option, execute.call_args.args[0])
+                if option == '--department-share-data':
+                    self.assertEqual(execute.call_args.kwargs['env']['RFQ_DEPARTMENT_SHARED_DIR'],
+                                     str(self.distribution / 'Shared State'))

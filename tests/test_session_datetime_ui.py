@@ -31,7 +31,7 @@ let refreshed=0;
 const ctx={document:doc,window:{},RFQDates:require('./web/date_format.js'),sessionPickerData:[],
 state:{session:{structure_schema_version:1},monthlySelectedSessionIds:new Set(['20301001-01','20301001-02'])},
 $: id=>id==='#monthlySessionFilters'?list:id==='#monthlySessionSelectionLabel'?summary:null,
-loadMonthlyCumulativeSummary:()=>refreshed++,showToast:()=>{}};
+loadMonthlyCumulativeSummary:()=>refreshed++,rememberCumulativeSelection:()=>{},showToast:()=>{}};
 vm.createContext(ctx);
 vm.runInContext(app.slice(app.indexOf('function formatDateDDMMYYYY('),app.indexOf('function classificationMeta(')),ctx);
 vm.runInContext(app.slice(app.indexOf('function cumulativeAvailableSessions('),app.indexOf('function updateSummaryMethodNote(')),ctx);

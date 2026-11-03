@@ -1,4 +1,4 @@
-"""Launch an integrity-checked runtime release without modifying its sources.
+"""Launch source checkouts and integrity-checked runtime releases without source changes.
 
 Importing this module neither imports the application nor opens local/shared data.
 The release marker is a checksum inventory, not a signature or a trust anchor.
@@ -10,6 +10,7 @@ import sys
 sys.dont_write_bytecode = True
 
 import argparse
+import ast
 from contextlib import contextmanager
 import errno
 import hashlib
@@ -429,7 +430,7 @@ def _browser_when_ready(stop):
 
 
 def run_application(no_browser: bool) -> int:
-    # Import only after hashes, dependencies, destinations, port and state pass.
+    # Import only after release/source checks, dependencies, destinations, port and state pass.
     app = importlib.import_module("web_app")
     stop = threading.Event()
     watcher = None
@@ -469,7 +470,29 @@ def _setup_messages(env):
     print("OVML calibration uses the local config folder; the working workbook uses local workbooks.")
 
 
-def main(argv=None) -> int:
+def _source_build_version(root: Path) -> str:
+    """Read the source deployment constant without importing any application code."""
+    source = root / 'web_app.py'
+    _reject_links(root / MARKER_NAME)
+    _reject_links(source)
+    try:
+        tree = ast.parse(source.read_text(encoding='utf-8-sig'), filename=str(source))
+    except (OSError, UnicodeError, SyntaxError) as exc:
+        raise LauncherError('Cannot read the source deployment version. Restore the complete source checkout.') from exc
+    versions = []
+    for node in tree.body:
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target] if isinstance(node, ast.AnnAssign) else []
+        if any(isinstance(target, ast.Name) and target.id == 'DEPLOYMENT_VERSION' for target in targets):
+            value = node.value
+            if not isinstance(value, ast.Constant) or not isinstance(value.value, str) or not value.value.strip():
+                raise LauncherError('Source DEPLOYMENT_VERSION must be a non-empty string constant.')
+            versions.append(value.value)
+    if len(versions) != 1:
+        raise LauncherError('The source checkout needs exactly one DEPLOYMENT_VERSION constant.')
+    return versions[0]
+
+
+def main(argv=None, *, _source_checkout=False) -> int:
     parser = argparse.ArgumentParser(description="Start a verified RFQ runtime release using local data.")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--check", action="store_true", help="Verify release/dependencies without starting services or installing packages.")
@@ -482,20 +505,26 @@ def main(argv=None) -> int:
     action.add_argument("--department-prepare-data", action="store_true", help="Prepare a verified copy of Operator data without activating it.")
     action.add_argument("--department-lan", action="store_true", help="Share the department website on the corporate network using this PC's name.")
     action.add_argument("--department-activate-data", action="store_true", help="Copy Operator RFQs into the department workspace once, with a backup.")
+    action.add_argument("--department-share-data", action="store_true", help="Use the primary database for department access and automatic shared snapshots.")
+    parser.add_argument("--shared-dir", help="Snapshot destination; only used with --department-share-data.")
     parser.add_argument("--mode", choices=MODES)
     parser.add_argument("--takeover", action="store_true", help="Explicit operator handover using the existing validated snapshot and backup contract.")
     parser.add_argument("--no-browser", action="store_true")
     args = parser.parse_args(argv)
     department_action = (args.department or args.department_setup or args.department_check or args.department_prepare_data
-                         or args.department_lan or args.department_activate_data)
+                         or args.department_lan or args.department_activate_data or args.department_share_data)
     support_action = args.setup_avg_vol or args.calibrate_ovml or args.check_ovml or department_action
     if support_action and (args.mode or args.takeover or args.no_browser):
         parser.error("Bloomberg setup commands cannot be combined with server-start options")
     if args.takeover and args.mode != "operator":
         parser.error("--takeover requires --mode operator")
+    if args.shared_dir and not args.department_share_data:
+        parser.error("--shared-dir requires --department-share-data")
     try:
         release = RELEASE_ROOT
-        manifest = verify_release(release, allow_source_caches=True)
+        marker = release / MARKER_NAME
+        source_checkout = _source_checkout and not (marker.is_symlink() or marker.exists())
+        manifest = None if source_checkout else verify_release(release, allow_source_caches=True)
         if department_action:
             command = ['--setup'] if args.department_setup else (['--check'] if args.department_check else [])
             if args.department_prepare_data:
@@ -504,6 +533,11 @@ def main(argv=None) -> int:
                 command = ['--lan']
             if args.department_activate_data:
                 command = ['--activate-data']
+            if args.department_share_data:
+                command = ['--share-data']
+                shared = args.shared_dir or os.environ.get('RFQ_DEPARTMENT_SHARED_DIR', '').strip()
+                if shared:
+                    command.extend(['--shared-dir', shared])
             return importlib.import_module('department_server').main(command)
         failures, warnings = check_dependencies()
         for warning in warnings:
@@ -514,7 +548,10 @@ def main(argv=None) -> int:
             print("Ask your support team to provision dependencies; this launcher installs nothing.", file=sys.stderr)
             return 2
         if args.check:
-            print("Release integrity and required dependencies verified. No services started or local data changed.")
+            if source_checkout:
+                print("Required dependencies verified. No services started or local data changed.")
+            else:
+                print("Release integrity and required dependencies verified. No services started or local data changed.")
             return 0
         if support_action:
             # Resolve exactly the same private configuration paths as the server,
@@ -525,6 +562,8 @@ def main(argv=None) -> int:
                     return importlib.import_module("bbg_avg_vol_setup").main([])
                 command = "calibrate" if args.calibrate_ovml else "status"
                 return importlib.import_module("bbg_ovml_bot").main([command])
+        if source_checkout:
+            manifest = {'build_version': _source_build_version(release)}
         running = existing_server()
         if running is not None:
             if running["backend_version"] != manifest["build_version"]:
@@ -538,12 +577,15 @@ def main(argv=None) -> int:
             if not args.no_browser:
                 _open_browser()
             return 0
+        from host_runtime import primary_department_configured, primary_writer_lock
+        if args.mode is None and primary_department_configured():
+            return importlib.import_module('department_server').main([])
         mode = args.mode or _choose_mode()
         source_env = dict(os.environ)
         env = plan_environment(release, mode, source_env, takeover=args.takeover)
-        _create_directories(env, release, source_env)
-        _setup_messages(env)
-        with _runtime_environment(env, release):
+        with primary_writer_lock(Path(env['RFQ_DB_PATH']).parent), _runtime_environment(env, release):
+            _create_directories(env, release, source_env)
+            _setup_messages(env)
             prepare_state(mode, env)
             return run_application(args.no_browser)
     except LauncherError as exc:
@@ -555,6 +597,14 @@ def main(argv=None) -> int:
     except KeyboardInterrupt:
         print("Startup cancelled.")
         return 130
+
+
+def source_main(argv=None) -> int:
+    """Use the shared startup pipeline for an unmarked source checkout only."""
+    marker = RELEASE_ROOT / MARKER_NAME
+    if marker.is_symlink() or marker.exists():
+        return main(argv)
+    return main(argv, _source_checkout=True)
 
 
 if __name__ == "__main__":

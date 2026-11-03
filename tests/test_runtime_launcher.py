@@ -1,6 +1,6 @@
 """Runtime launcher proof using synthetic releases, local temp paths and mocks only."""
 import builtins
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout
 import errno
 import hashlib
 import importlib.util
@@ -102,6 +102,49 @@ class TestRuntimeLauncher(unittest.TestCase):
 
     def test_valid_exact_inventory_and_hashes(self):
         self.assertEqual(launcher.verify_release(self.release), self.marker)
+
+    def test_source_entry_keeps_marked_release_checksums_mandatory(self):
+        (self.release / 'web_app.py').write_text('DEPLOYMENT_VERSION="changed"\n')
+        with patch.object(launcher, 'check_dependencies', side_effect=AssertionError('Verify first')), \
+                redirect_stderr(self.errors):
+            self.assertEqual(launcher.source_main(['--check']), 2)
+        self.assertIn('checksum', self.errors.getvalue())
+        self.assertFalse(self.local.exists())
+
+    def test_source_pipeline_leases_storage_before_preparation_or_app_import(self):
+        (self.release / launcher.MARKER_NAME).unlink()
+        (self.release / 'web_app.py').write_text('DEPLOYMENT_VERSION="synthetic-source"\n')
+        events = []
+
+        @contextmanager
+        def lease(root):
+            self.assertEqual(root, self.local)
+            events.append('locked')
+            yield
+            events.append('unlocked')
+
+        def stage(name):
+            def run(*_args):
+                self.assertEqual(events[0], 'locked')
+                self.assertNotIn('unlocked', events)
+                events.append(name)
+                return 0
+            return run
+
+        env = {'RFQ_DB_PATH': str(self.local / 'rfq_platform.db')}
+        with patch.object(launcher, 'check_dependencies', return_value=([], [])), \
+                patch.object(launcher, 'existing_server', return_value=None), \
+                patch.object(launcher, 'plan_environment', return_value=env), \
+                patch('host_runtime.primary_department_configured', return_value=False), \
+                patch('host_runtime.primary_writer_lock', side_effect=lease), \
+                patch.object(launcher, '_runtime_environment', return_value=nullcontext()), \
+                patch.object(launcher, '_create_directories', side_effect=stage('directories')), \
+                patch.object(launcher, '_setup_messages', side_effect=stage('messages')), \
+                patch.object(launcher, 'prepare_state', side_effect=stage('prepare')), \
+                patch.object(launcher, 'run_application', side_effect=stage('application')), \
+                patch.object(sqlite3, 'connect', side_effect=AssertionError('No production data')):
+            self.assertEqual(launcher.source_main(['--mode', 'offline', '--no-browser']), 0)
+        self.assertEqual(events, ['locked', 'directories', 'messages', 'prepare', 'application', 'unlocked'])
 
     def test_check_accepts_known_python_cache_without_reading_or_changing_it(self):
         cache = self.release / '__pycache__/web_app.cpython-314.pyc'

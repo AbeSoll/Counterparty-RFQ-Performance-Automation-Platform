@@ -97,8 +97,23 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.11.01.1"
+DEPLOYMENT_VERSION = "2026.11.02.1"
 API_CONTRACT_VERSION = "5"
+if __name__ == '__main__':
+    # Direct support launches must claim storage before SessionManager can
+    # initialize or migrate it. Managed launchers already hold this same lease.
+    import atexit
+    from host_runtime import primary_writer_lock
+    from session_manager import DEFAULT_DB_PATH
+    _direct_db = os.environ.get('RFQ_DB_PATH', '').strip()
+    _direct_db = Path(os.path.expandvars(os.path.expanduser(_direct_db))) if _direct_db else DEFAULT_DB_PATH
+    _direct_writer = primary_writer_lock(_direct_db.resolve().parent)
+    try:
+        _direct_writer.__enter__()
+    except (ValueError, OSError) as error:
+        print('Error: ' + str(error))
+        raise SystemExit(2)
+    atexit.register(_direct_writer.__exit__, None, None, None)
 factory = CPParserFactory()
 session_manager = SessionManager()
 state_lock = RLock()
@@ -2938,7 +2953,7 @@ class DashboardHandler(SimpleHTTPRequestHandler):
 # ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
-def main():
+def _serve_local():
     if not WEB_DIR.exists():
         print(f"ERROR: Web directory not found: {WEB_DIR}")
         print("Make sure the 'web/' folder exists alongside web_app.py")
@@ -3009,6 +3024,12 @@ def main():
                 except Exception as exc:
                     print(f"  WARNING: Final OneDrive snapshot failed: {exc}")
                 snapshot_publisher.stop(publish_final=False)
+
+
+def main():
+    from host_runtime import primary_writer_lock
+    with primary_writer_lock(session_manager.db_path.parent):
+        return _serve_local()
 
 
 if __name__ == "__main__":

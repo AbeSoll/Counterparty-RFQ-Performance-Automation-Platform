@@ -21,7 +21,7 @@ if not __package__:
 ROOT_MODULES = (
     'analytics_engine', 'bbg_avg_vol_setup', 'bbg_bop_api', 'bbg_client', 'bbg_diagnostics',
     'bbg_excel_check', 'bbg_extractor', 'bbg_ovml_bot', 'bbg_review', 'bbg_time',
-    'business_rules', 'counterparty_store', 'dashboard_metrics', 'database', 'department_server', 'department_transfer',
+    'business_rules', 'counterparty_store', 'dashboard_metrics', 'database', 'department_server', 'department_transfer', 'host_runtime',
     'excel_reader', 'excel_writer', 'onedrive_state', 'operator_identity',
     'parse_cp_cli', 'recover_rfq_snapshot', 'revision_store', 'session_manager',
     'web_app', 'workbook_counterparties', 'workbook_monthly', 'workbook_values',
@@ -265,18 +265,22 @@ Department workspace (shared RFQs; Bloomberg API runs on the host):
   Open-RFQ.bat --department-check   Check prerequisites without opening RFQ records.
   Open-RFQ.bat --department-prepare-data   Verify a copy of Operator records; no activation.
   Open-RFQ.bat --department-activate-data   Initial Operator copy with backup; refuses existing department RFQs.
+  Open-RFQ.bat --department-share-data   Use primary RFQs and automatically publish beside this launcher.
   Open-RFQ.bat --department-lan     Set the corporate LAN address on this host.
   Open-RFQ.bat --department         Start the shared workspace at its configured address.
 Use start.bat with the same options in a complete local release. Department
-records/accounts stay in the department-preview subfolder of local RFQ data.
+accounts stay in the department-preview subfolder of local RFQ data.
 The default website is http://127.0.0.1:8081 for local testing. For direct corporate
 LAN access, run --department-lan then --department; share the printed address.
 Network/firewall access is configured separately. Direct LAN HTTP is unencrypted;
 for HTTPS, use a local reverse proxy to 127.0.0.1:8081, preserving Host and setting
 X-Forwarded-Proto to https. Keep Bloomberg signed in on this host. API configuration
 is read from its existing local config folder. Screen capture remains host-only.
-After initial activation, create and update shared RFQs in the department site.
-Operator and department databases are separate; changes are not synchronized.
+With --department-share-data, the host uses the primary rfq_platform.db and
+publishes snapshots to Shared State beside Open-RFQ.bat. Keep that distribution
+folder in OneDrive for sync. Enter each RFQ only once through the department site.
+The desktop shortcut opens the same host; stop the local app before first setup.
+The original isolated department mode remains separate until this opt-in.
 Live Summary shows a backend-calculated export snapshot. Update RFQs in the
 application and export again; editing Excel quotes does not rerun system ranks.
 Use python -B for any support command so no bytecode is written into this
