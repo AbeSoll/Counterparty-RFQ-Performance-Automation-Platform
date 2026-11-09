@@ -9,7 +9,7 @@
 // ================================================================
 // State
 // ================================================================
-const FRONTEND_VERSION = '2026.11.02.1';
+const FRONTEND_VERSION = '2026.11.09.2';
 let exactParseRequest = 0;
 let revisionTokens = null;
 let parseRevisionTokens = null;
@@ -2338,12 +2338,10 @@ function renderFlexMatrix() {
   `;
 
   periods.forEach(p => {
-    const mos = (p.delivery_months || []).join(', ');
     tableHtml += `
       <tr>
         <td>
           <div style="font-weight:500; color:var(--text-primary);">${escHtml(p.label)}</div>
-          ${RFQStructureSorting.isStandardPeriod(p) ? '' : `<details class="composer-schedule"><summary>Custom schedule</summary><small>${escHtml(mos)}</small></details>`}
         </td>
     `;
     pairs.forEach(pair => {

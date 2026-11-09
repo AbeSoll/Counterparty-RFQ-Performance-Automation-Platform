@@ -181,6 +181,7 @@ def compare_structure(
             "default_monthly_quantity_bbl": decimal_text(default_monthly_qty),
             "quoted_at": q.get("quoted_at"),
             "requested_at": q.get("requested_at"),
+            "benchmark_excluded": q.get("benchmark_excluded") is True,
             "arithmetic_status": values.arithmetic_status,
             "response_coverage": cp_entry.get("response_coverage", "complete"),
             "source_lines": q.get("source_lines", []),
@@ -200,7 +201,8 @@ def compare_structure(
         rank = last_rank if c["effective_net"] == last_net else idx + 1
         last_net, last_rank = c["effective_net"], rank
         delta_best = exact_difference(c["effective_net"], best_net) if best_net is not None else None
-        delta_bbg = exact_difference(c["effective_net"], bbg_net) if bbg_net is not None else None
+        delta_bbg = (exact_difference(c["effective_net"], bbg_net)
+                     if bbg_net is not None and not c["benchmark_excluded"] else None)
 
         leaderboard.append({
             "rank": rank,
@@ -233,7 +235,9 @@ def compare_structure(
         })
 
     best_delta_vs_bbg = None
-    if best_net is not None and bbg_net is not None:
+    if best_net is not None and bbg_net is not None and any(
+        c['effective_net'] == best_net and not c['benchmark_excluded'] for c in candidates
+    ):
         best_delta_vs_bbg = format_delta(exact_difference(best_net, bbg_net))
 
     return {

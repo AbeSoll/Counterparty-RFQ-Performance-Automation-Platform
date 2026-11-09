@@ -120,6 +120,35 @@ def _arrival_datetime(value: Any, session_date: str, blast: time) -> Optional[da
         return None
 
 
+def _recorded_structure_context(approved_map, structure_id):
+    """Only export clip, dealer and mandate values supported by source evidence."""
+    found = {'clip': set(), 'dealer': set(), 'mandate_premium': set()}
+    for response in approved_map.values():
+        if not isinstance(response, dict):
+            continue
+        for quote in response.get('quotes', []):
+            if not isinstance(quote, dict) or quote.get('structure_id') != structure_id:
+                continue
+            evidence = quote.get('source_evidence') or {}
+            manual = evidence.get('workbook_context') or evidence.get('manual_workbook') or {}
+            original = evidence.get('original_record') or {}
+            raw = evidence.get('raw_context') or []
+            for key, position in (('clip', 0), ('dealer', 1), ('mandate_premium', 6)):
+                value = manual.get(key) if key in manual else original.get(key)
+                if value in (None, '') and len(raw) > position:
+                    value = raw[position]
+                if value is None or str(value).strip().upper() in ('', 'NA', 'N/A', '-'):
+                    continue
+                try:
+                    value = Decimal(str(value)) if key == 'mandate_premium' else str(value).strip()
+                    if key == 'mandate_premium' and not value.is_finite():
+                        continue
+                except Exception:
+                    continue
+                found[key].add(value)
+    return {key: next(iter(values)) if len(values) == 1 else None for key, values in found.items()}
+
+
 def populate_flexible_sheet(
     ws: Any,
     session_data: Dict[str, Any],
@@ -154,13 +183,11 @@ def populate_flexible_sheet(
     except ValueError:
         rfq_dt = datetime.now()
 
-    rfq_t_time = _parse_time_val(session_data.get("rfq_t", "16:52:00")) or time(16, 52, 0)
-
     num_structures = len(structures)
     block_rows = max(15, len(active_cps))
     last_row = 17 + num_structures * block_rows - 1
     blast_datetime = request_datetime(dt_str, session_data.get('rfq_t'))
-    blast_datetime = blast_datetime.replace(tzinfo=None) if blast_datetime else datetime.combine(rfq_dt.date(), rfq_t_time)
+    blast_datetime = blast_datetime.replace(tzinfo=None) if blast_datetime else None
 
     # Extend the existing block layout rather than writing unformatted cells
     # beyond the template's original structure capacity. Never copy source data.
@@ -223,17 +250,27 @@ def populate_flexible_sheet(
 
         bm_prem = float(bm["net_premium"]) if bm and bm.get("net_premium") is not None else None
         bm_swap = float(bm["swap_ref"]) if bm and bm.get("swap_ref") is not None else None
-        bm_time = _parse_time_val(bm.get("valuation_at")) if bm else rfq_t_time
+        bm_stamp = request_datetime(dt_str, bm.get('valuation_at') or bm.get('timestamp')) if bm else None
+        bm_time = bm_stamp.replace(tzinfo=None) if bm_stamp else None
 
         # Block Header Row (r_start)
-        ws.cell(r_start, 1).value = (k % 4) + 1  # Clip number 1, 2, 3, 4
-        ws.cell(r_start, 2).value = "AM"
+        context = _recorded_structure_context(approved_map, s.structure_id)
+        clip = context['clip']
+        ws.cell(r_start, 1).value = int(clip) if clip and clip.isdigit() else clip
+        ws.cell(r_start, 2).value = context['dealer']
         ws.cell(r_start, 3).value = rfq_dt
         ws.cell(r_start, 5).value = tenor_text
+        quantities = p.monthly_quantities_bbl
+        if quantities and len(set(quantities)) == 1:
+            ws.cell(r_start, 6).value = float(quantities[0])
+        if context['mandate_premium'] is not None:
+            ws.cell(r_start, 7).value = float(context['mandate_premium'])
         ws.cell(r_start, 8).value = strike_text
         ws.cell(r_start, 9).value = bm_prem
         ws.cell(r_start, 10).value = bm_swap
         ws.cell(r_start, 11).value = bm_time
+        if bm_time and bm_time.date() != rfq_dt.date():
+            ws.cell(r_start, 11).number_format = 'dd/mm/yyyy hh:mm:ss'
 
         # CP Rows for this structure
         for i, cp_name in enumerate(active_cps):
@@ -243,7 +280,6 @@ def populate_flexible_sheet(
             if i > 0:
                 ws.cell(r, 8).value = "OTM"
 
-            ws.cell(r, 11).value = rfq_t_time
             ws.cell(r, 12).value = cp_name
 
             # Lookup quotes for this CP (checking canonical name & aliases)
@@ -262,6 +298,7 @@ def populate_flexible_sheet(
                 quotes = cp_entry.get("quotes", [])
                 q = next((item for item in quotes if item.get("structure_id") == s.structure_id), None)
 
+            initial_prem_val = None
             net_prem_val = None
             swap_ref_val = None
             arrival_time_val = None
@@ -270,6 +307,8 @@ def populate_flexible_sheet(
             row_blast = row_request.replace(tzinfo=None) if row_request else blast_datetime
             from rfq_platform.application.flexible_comparison import _eligible_quote
             if q and _eligible_quote(q):
+                if q.get('premium_initial') is not None:
+                    initial_prem_val = float(Decimal(str(q['premium_initial'])))
                 raw_net = next((q.get(key) for key in ('net_premium', 'calculated_net', 'effective_net')
                                 if q.get(key) is not None), None)
                 if raw_net is not None:
@@ -282,16 +321,23 @@ def populate_flexible_sheet(
                         swap_ref_val = float(Decimal(str(q["swap_ref"])))
                     except Exception:
                         pass
-                arrival_time_val = _arrival_datetime(
-                    q.get("quoted_at") or cp_entry.get("first_quoted_at"),
-                    row_blast.date().isoformat(), row_blast.time(),
-                )
+                raw_arrival = (q.get("quoted_at") if "quoted_at" in q
+                               else cp_entry.get("first_quoted_at"))
+                # Without a request time, only a dated arrival is unambiguous.
+                if row_blast or (isinstance(raw_arrival, str) and
+                                 len(raw_arrival) >= 11 and raw_arrival[4:5] == '-'):
+                    arrival_time_val = _arrival_datetime(
+                        raw_arrival,
+                        row_blast.date().isoformat() if row_blast else dt_str,
+                        row_blast.time() if row_blast else time.min,
+                    )
 
+            ws.cell(r, 13).value = initial_prem_val
             ws.cell(r, 14).value = net_prem_val
             ws.cell(r, 15).value = swap_ref_val
             ws.cell(r, 16).value = q.get('quote_type', 'Indic') if q else 'Indic'
             ws.cell(r, 17).value = row_blast
-            ws.cell(r, 17).number_format = 'dd/mm/yyyy hh:mm:ss' if row_blast.date() != rfq_dt.date() else 'h:mm:ss'
+            ws.cell(r, 17).number_format = 'dd/mm/yyyy hh:mm:ss' if row_blast and row_blast.date() != rfq_dt.date() else 'h:mm:ss'
             ws.cell(r, 18).value = arrival_time_val
             ws.cell(r, 18).number_format = (
                 'dd/mm/yyyy hh:mm:ss' if arrival_time_val and arrival_time_val.date() != rfq_dt.date()
@@ -299,7 +345,8 @@ def populate_flexible_sheet(
             )
 
             # Formulas
-            ws.cell(r, 19).value = f'=IF(OR(N{r}="",I${r_start}=""),"",N{r}-I${r_start})'
+            ws.cell(r, 19).value = (None if q and q.get('benchmark_excluded') is True
+                                    else f'=IF(OR(N{r}="",I${r_start}=""),"",N{r}-I${r_start})')
             ws.cell(r, 20).value = f'=IF(N{r}="","",N{r}-MIN(N${r_start}:N${r_start+block_rows-1}))'
             ws.cell(r, 23).value = f'=IF(OR(R{r}="NA",R{r}="",Q{r}=""),"",IF(R{r}<Q{r},"",R{r}-Q{r}))'
             ws.cell(r, 23).number_format = '[h]:mm:ss'

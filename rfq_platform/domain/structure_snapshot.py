@@ -40,6 +40,8 @@ def _normalise_quote(row, structure_ids, *, benchmark=False):
     if not isinstance(row, dict) or row.get("structure_id") not in structure_ids:
         raise ValueError("Quote/benchmark refers to an unrequested structure_id")
     result = deepcopy(row)
+    if 'benchmark_excluded' in row and type(row['benchmark_excluded']) is not bool:
+        raise ValueError('benchmark_excluded must be a boolean')
     values = structure_quote_values(row, structure_ids[row['structure_id']])
     result.setdefault('submitted_values', {
         field: str(row[field]) if isinstance(row.get(field), Decimal) else row.get(field)

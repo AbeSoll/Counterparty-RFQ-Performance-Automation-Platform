@@ -100,6 +100,91 @@ class TestFlexibleExcelExport(unittest.TestCase):
         name2 = flexible_sheet_name({"date": "2026-09-23", "exercise_sequence": 2})
         self.assertEqual(name2, "23 Sep 26 RFQ2")
 
+    def test_benchmark_time_is_not_replaced_by_request_time(self):
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        session = deepcopy(self.session)
+        session['rfq_t'] = '2026-09-23T17:30:00+08:00'
+        session['benchmarks'][0]['valuation_at'] = '2026-09-23T08:15:01Z'
+        populate_flexible_sheet(ws, session, self.approved_cps, counterparties=['ANZ', 'CITI'])
+        self.assertEqual(ws['K17'].value, datetime(2026, 9, 23, 16, 15, 1))
+        self.assertIsNone(ws['K18'].value)
+        self.assertEqual(ws['Q17'].value, datetime(2026, 9, 23, 17, 30))
+
+    def test_missing_benchmark_time_stays_empty(self):
+        wb = openpyxl.Workbook()
+        session = deepcopy(self.session)
+        session['rfq_t'] = '17:30:00'
+        session['benchmarks'][0].pop('valuation_at')
+        populate_flexible_sheet(wb.active, session, self.approved_cps, counterparties=['ANZ'])
+        self.assertIsNone(wb.active['K17'].value)
+
+    def test_missing_request_time_is_not_fabricated(self):
+        wb = openpyxl.Workbook()
+        session = deepcopy(self.session)
+        session.pop('rfq_t', None)
+        populate_flexible_sheet(wb.active, session, self.approved_cps, counterparties=['ANZ'])
+        self.assertIsNone(wb.active['Q17'].value)
+        self.assertEqual(wb.active['R17'].value, datetime(2026, 9, 23, 18, 19, 29))
+
+    def test_explicit_missing_quote_time_does_not_inherit_another_quote_time(self):
+        wb = openpyxl.Workbook()
+        session = deepcopy(self.session)
+        session['rfq_t'] = '17:30:00'
+        responses = deepcopy(self.approved_cps)
+        responses['ANZ']['quotes'][0]['quoted_at'] = None
+        populate_flexible_sheet(wb.active, session, responses, counterparties=['ANZ'])
+        self.assertIsNone(wb.active['R17'].value)
+
+    def test_initial_premium_is_exported_when_recorded(self):
+        wb = openpyxl.Workbook()
+        session = deepcopy(self.session)
+        session['rfq_t'] = '17:30:00'
+        responses = deepcopy(self.approved_cps)
+        responses['ANZ']['quotes'][0]['premium_initial'] = '1.91'
+        populate_flexible_sheet(wb.active, session, responses, counterparties=['ANZ'])
+        self.assertEqual(wb.active['M17'].value, 1.91)
+
+    def test_uniform_monthly_volume_is_exported_without_guessing(self):
+        wb = openpyxl.Workbook()
+        session = deepcopy(self.session)
+        session['rfq_t'] = '17:30:00'
+        period_id = session['requested_structures'][0]['period_id']
+        period = next(p for p in session['delivery_periods'] if p['period_id'] == period_id)
+        period['monthly_quantities_bbl'] = ['250000'] * len(period['delivery_months'])
+        populate_flexible_sheet(wb.active, session, self.approved_cps, counterparties=['ANZ'])
+        self.assertEqual(wb.active['F17'].value, 250000)
+
+    def test_export_uses_recorded_clip_dealer_and_mandate(self):
+        wb = openpyxl.Workbook()
+        session = deepcopy(self.session)
+        session['rfq_t'] = '17:30:00'
+        responses = deepcopy(self.approved_cps)
+        responses['ANZ']['quotes'][0]['source_evidence'] = {
+            'original_record': {'clip': '5', 'dealer': 'DS', 'mandate_premium': '1.23'}}
+        populate_flexible_sheet(wb.active, session, responses, counterparties=['ANZ'])
+        self.assertEqual(wb.active['A17'].value, 5)
+        self.assertEqual(wb.active['B17'].value, 'DS')
+        self.assertEqual(wb.active['G17'].value, 1.23)
+
+    def test_unknown_clip_and_dealer_are_not_invented(self):
+        wb = openpyxl.Workbook()
+        session = deepcopy(self.session)
+        session['rfq_t'] = '17:30:00'
+        populate_flexible_sheet(wb.active, session, self.approved_cps, counterparties=['ANZ'])
+        self.assertIsNone(wb.active['A17'].value)
+        self.assertIsNone(wb.active['B17'].value)
+
+    def test_excluded_benchmark_does_not_populate_comparison_formula(self):
+        wb = openpyxl.Workbook()
+        session = deepcopy(self.session)
+        session['rfq_t'] = '17:30:00'
+        responses = deepcopy(self.approved_cps)
+        responses['ANZ']['quotes'][0]['benchmark_excluded'] = True
+        populate_flexible_sheet(wb.active, session, responses, counterparties=['ANZ', 'CITI'])
+        self.assertIsNone(wb.active['S17'].value)
+        self.assertTrue(wb.active['S18'].value.startswith('='))
+
     def test_blocks_expand_beyond_template_with_matching_styles(self):
         wb = openpyxl.load_workbook(find_flexible_template())
         ws = wb['TemplateByDay']
@@ -199,8 +284,8 @@ class TestFlexibleExcelExport(unittest.TestCase):
                 self.assertEqual(ws.cell(5, c_idx).value, expected_f5)
 
             # Block 1 (Row 17): Structure 0
-            self.assertEqual(ws.cell(17, 1).value, 1)  # Clip
-            self.assertEqual(ws.cell(17, 2).value, "AM")
+            self.assertIsNone(ws.cell(17, 1).value)  # No recorded clip
+            self.assertIsNone(ws.cell(17, 2).value)  # No recorded dealer
             self.assertEqual(ws.cell(17, 5).value, "Q1-31")
             self.assertEqual(ws.cell(17, 8).value, "80/70")
             self.assertEqual(ws.cell(17, 9).value, 1.70)  # BBG Prem

@@ -4,7 +4,7 @@ Worksheet markup, formulas, styles and drawings outside owned input cells are
 retained. Numbers are never formatted as strings; times are Excel day fractions.
 """
 from datetime import datetime, date, time, timedelta, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, ROUND_FLOOR
 import re
 from xml.sax.saxutils import escape
 
@@ -51,8 +51,12 @@ def excel_time(value, exercise_date, *, arrival=False, sent=None, date1904=False
     fraction = seconds / 86400
     if arrival:
         offset = (actual_day - day).days
-        if not dated and sent is not None and fraction < Decimal(sent):
-            offset = 1  # Clock-only responses may cross midnight.
+        if not dated and sent is not None:
+            request = Decimal(sent)
+            offset = int(request.to_integral_value(rounding=ROUND_FLOOR))
+            request_clock = request - offset
+            if request_clock >= Decimal(18) / 24 and clock <= time(8):
+                offset += 1
         fraction += offset
         # Fully dated values are preserved even when a legacy revision has an
         # inconsistent exercise date. Import review is the place to resolve
@@ -178,7 +182,8 @@ def session_inputs(session, responses, blocks, cps, offsets, *, date1904=False):
             from rfq_platform.domain.time import quote_request_time
             requested = excel_time(quote_request_time(q, session), day, arrival=True, date1904=date1904) if q else None
             updates[f'Q{r}'] = ('n',requested)
-            updates[f'R{r}'] = ('n',excel_time(q.get('quoted_at') or response.get('rfq_a'),day,
+            arrived = q.get('quoted_at') if 'quoted_at' in q else response.get('rfq_a')
+            updates[f'R{r}'] = ('n',excel_time(arrived,day,
                                            arrival=True,sent=requested,date1904=date1904) if q else None)
     return updates
 

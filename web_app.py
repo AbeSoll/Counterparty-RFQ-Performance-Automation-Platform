@@ -97,7 +97,7 @@ PORT = int(os.environ.get("RFQ_PORT", "8080"))
 ALLOWED_ORIGIN = os.environ.get("RFQ_ALLOWED_ORIGIN", "").strip()
 MAX_BODY_BYTES = int(os.environ.get("RFQ_MAX_BODY_BYTES", 10 * 1024 * 1024))
 WEB_DIR = Path(__file__).resolve().parent / "web"
-DEPLOYMENT_VERSION = "2026.11.02.1"
+DEPLOYMENT_VERSION = "2026.11.09.2"
 API_CONTRACT_VERSION = "5"
 if __name__ == '__main__':
     # Direct support launches must claim storage before SessionManager can

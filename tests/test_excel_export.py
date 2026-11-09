@@ -9,6 +9,27 @@ from excel_writer import RFQExcelWriter
 
 
 class TestExcelExport(unittest.TestCase):
+    def test_clock_only_responses_use_the_shared_rollover_policy(self):
+        from decimal import Decimal
+        from workbook_values import excel_time
+
+        sent = excel_time('12:00:00', '2026-10-01', arrival=True)
+        early = Decimal(excel_time('11:59:00', '2026-10-01', arrival=True, sent=sent))
+        self.assertLess(early, Decimal(sent))
+        sent = excel_time('2026-10-02T23:59:00+08:00', '2026-10-01', arrival=True)
+        overnight = Decimal(excel_time('00:01:00', '2026-10-01', arrival=True, sent=sent))
+        self.assertGreater(overnight, Decimal('2'))
+
+    def test_explicit_missing_atm_quote_time_stays_empty(self):
+        from excel_writer import DEFAULT_STRUCTURE_BLOCKS, CANONICAL_15_CPS, CP_ROW_OFFSETS
+        from tests.flexible_rfq_helpers import legacy_example
+        from workbook_values import session_inputs
+
+        session, responses = legacy_example()
+        responses['ANZ']['quotes'][0]['quoted_at'] = None
+        cells = session_inputs(session, responses, DEFAULT_STRUCTURE_BLOCKS, CANONICAL_15_CPS, CP_ROW_OFFSETS)
+        self.assertIsNone(cells['R17'][1])
+
     def test_same_day_rfqs_use_approved_sheet_names(self):
         with tempfile.TemporaryDirectory() as tmp_dir:
             output_path = Path(tmp_dir) / "same_day.xlsx"

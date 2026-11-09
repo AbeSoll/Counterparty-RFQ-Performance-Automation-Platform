@@ -714,8 +714,7 @@
         const quantities = p.monthly_quantities_bbl || [];
         const quantity = quantities.length && quantities.every(q => String(q) === String(quantities[0]))
           ? `${Number(quantities[0]).toLocaleString('en-US')} bbl/month` : 'Varied / unknown quantity';
-        const schedule = RFQStructureSorting.isStandardPeriod(p) ? '' : ` · ${(p.delivery_months || []).join(', ')}`;
-        const label = `${p.label || s.period_id} · ${RFQStructureSorting.strikeLabel(s)} · ${quantity}${schedule}`;
+        const label = `${p.label || s.period_id} · ${RFQStructureSorting.strikeLabel(s)} · ${quantity}`;
         const sameLabel = (session.requested_structures || []).filter(other => other.period_id === s.period_id && RFQStructureSorting.strikeLabel(other) === RFQStructureSorting.strikeLabel(s)).length > 1;
         const terms = `${s.quote_basis || 'basis unknown'} · ${s.settlement_convention || 'settlement unknown'}`;
         return `<option value="${esc(s.structure_id)}" title="${esc(label + ' · ' + terms)}">${esc(label + (sameLabel ? ' · ' + terms : ''))}</option>`;

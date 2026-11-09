@@ -480,7 +480,6 @@ window.RFQFlexibleBenchmarks = (() => {
               ${structures.map((s, idx) => {
                 const p = periods.get(s.period_id) || {label: s.period_id, delivery_months: []};
                 const q = saved.get(s.structure_id) || {};
-                const schedule = RFQStructureSorting.isStandardPeriod(p) ? '' : `<details class="benchmark-schedule" style="margin-top:2px; font-size:10px; color:var(--text-muted);"><summary>Custom schedule</summary><small>${esc(p.delivery_months.join(', '))}</small></details>`;
                 const isSaved = q.net_premium != null || !!q.source;
                 const rowLabel = `${p.label} · ${strikeLabel(s)}`;
 
@@ -488,7 +487,6 @@ window.RFQFlexibleBenchmarks = (() => {
                   <tr data-id="${esc(s.structure_id)}" data-period-id="${esc(s.period_id)}" data-pair="${esc(strikeLabel(s))}" data-sort-index="${idx}">
                     <td>
                       <div style="font-weight:500; color:var(--text-primary); font-size:12.5px;">${esc(rowLabel)}</div>
-                      ${schedule}
                       <details class="bbg-allocation"><summary>Allocation</summary>
                         ${allocationFields.map((f, i) => `<label>${i ? 'Sell' : 'Buy'} allocation (%)
                           <input type="text" class="input-field bbg-cell font-mono" data-field="${f}" inputmode="decimal"

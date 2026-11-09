@@ -8413,7 +8413,7 @@ dialog.cp-dialog::backdrop {
 #sessionModal .composer-year { display: flex; align-items: center; gap: 12px; font-size: 13px; }
 #sessionModal .composer-year input { width: 100px; }
 .composer-custom { border-top: 1px solid var(--border-subtle); padding-top: 12px; }
-.composer-custom > summary, .composer-schedule > summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+.composer-custom > summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
 .composer-custom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; align-items: end; }
 .composer-custom-grid label, .composer-strike-inputs label { display: grid; gap: 8px; min-width: 0; color: var(--text-secondary); font-size: 13px; }
 .composer-custom-grid .composer-months { grid-column: 1 / -1; }
@@ -8432,8 +8432,6 @@ dialog.cp-dialog::backdrop {
 .flex-benchmark-review .flex-review-table input[data-field],
 .bbg-input-table .bbg-cell { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; padding: 4px 2px; }
 .flex-benchmark-review .flex-review-confirm { margin: 16px 0; }
-.benchmark-schedule { margin-top: 6px; font-size: 12px; color: var(--text-secondary); }
-.benchmark-schedule summary { cursor: pointer; }
 .bbg-allocation {
   display: none !important;
 }

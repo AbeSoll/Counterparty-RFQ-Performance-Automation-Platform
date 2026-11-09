@@ -33,6 +33,18 @@ class TestFlexibleComparison(unittest.TestCase):
         self.assertEqual(format_delta(Decimal("0.15")), "+0.15")
         self.assertEqual(format_delta(Decimal("-0.25")), "-0.25")
 
+    def test_quote_can_be_compared_with_peers_without_a_benchmark(self):
+        sid = self.structure.structure_id
+        quotes = {'ANZ': {'quotes': [dict(structure_id=sid, net_premium='1.50', benchmark_excluded=True)]},
+                  'CITI': {'quotes': [dict(structure_id=sid, net_premium='1.60')]}}
+        result = compare_structure(self.structure, self.period, quotes, dict(structure_id=sid, net_premium='1.40'))
+        rows = {row['cp_name']: row for row in result['leaderboard']}
+        self.assertEqual(len(rows), 2)
+        self.assertIsNone(rows['ANZ']['delta_vs_bbg'])
+        self.assertEqual(rows['ANZ']['delta_vs_best'], '+0.00')
+        self.assertEqual(rows['CITI']['delta_vs_bbg'], '+0.2')
+        self.assertIsNone(result['best_delta_vs_bbg'])
+
     def test_session_average_uses_structure_deltas_and_reports_coverage(self):
         ids = [s['structure_id'] for s in self.session['requested_structures']]
         self.session['benchmarks'] = [dict(structure_id=ids[0], net_premium='1.7'),

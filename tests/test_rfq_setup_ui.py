@@ -220,7 +220,7 @@ context.$=()=>null;context.updateFlexSettlementHelp();
         result = subprocess.run(['node', '-e', script, str(WEB / 'app.js')], capture_output=True, text=True, timeout=20)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
-    def test_benchmark_short_labels_keep_custom_schedule_and_valuation(self):
+    def test_benchmark_short_labels_hide_custom_schedule_and_keep_valuation(self):
         script = r'''
 const fs=require('fs'),path=require('path'),vm=require('vm'),assert=require('assert');
 const sorting=require(path.join(process.argv[1],'structure_sorting.js'));
@@ -247,8 +247,8 @@ assert.deepEqual(order,['q1','h1','h2','custom','cal']);
 const row=id=>output.split(`<tr data-id="${id}"`)[1].split('</tr>')[0];
 assert(!row('cal').includes('2027-01'));
 assert(!row('h2').includes('2027-07'));
-assert(row('custom').includes('<summary>Custom schedule</summary>'));
-assert(row('custom').includes('2027-01, 2027-12'));
+assert(!row('custom').includes('Custom schedule'));
+assert(!row('custom').includes('2027-01, 2027-12'));
 assert(row('custom').includes('Winter &lt;test&gt;'));
 assert(output.includes('HH:MM:SS'));
 assert.equal((output.match(/data-field="valuation_at"/g)||[]).length,5);
