@@ -175,7 +175,7 @@ python web_app.py
 
 # Run ALL tests (must pass 100%)
 python -m pytest
-# Expected: 0 failures (1704 passed, 62 skipped on a clean checkout as of 2026-12-07; skips need private data)
+# Expected: 0 failures (1713 passed, 62 skipped on a clean checkout as of 2026-12-07; skips need private data)
 
 # Run targeted tests
 python -m pytest tests/test_analytics_engine.py tests/test_flexible_rfq_excel.py -v
@@ -239,6 +239,7 @@ Potential future work (discuss with operator first):
 5. Commit messages: `fix(scope): description` / `feat(scope): description`
 6. Architecture boundary: Domain layer NEVER imports from application, infrastructure, or web.
 7. Anti-slop rule: -5 and -10 package costs must NEVER be numerically equal. This is a domain invariant.
+8. Period labels: group and compare delivery windows by `delivery_months`, never by label text. Show one spelling via `display_period_label` / `canonical_period_label` (`rfq_platform/domain/structures.py`): Mar'27, Q1'27, 1H'27, Cal'27, Mar-May'27. Custom names are kept as typed.
 
 ---
 

@@ -128,6 +128,41 @@ def preset_months(label, *, allow_ranges=True):
     return tuple(f"{year:04d}-{month:02d}" for month in range(start, start + count))
 
 
+def canonical_period_label(delivery_months):
+    """One spelling per delivery window, derived only from its months.
+
+    Mar'27, Q1'27, 1H'27, Cal'27, Mar-May'27, Nov'26-Feb'27 (the spelling the
+    period composer already uses), so Mar-27, Mar27 and Mar'27 read the same.
+    """
+    months = tuple(delivery_months)
+    index = [int(m[:4]) * 12 + int(m[5:7]) - 1 for m in months]
+    short = lambda m: f"{MONTHS[int(m[5:7]) - 1]}'{m[2:4]}"
+    if not months or index != list(range(index[0], index[0] + len(index))):
+        return " + ".join(short(m) for m in months)
+    first, last, count = months[0], months[-1], len(months)
+    year, start = first[2:4], int(first[5:7])
+    if count == 1:
+        return short(first)
+    if first[:4] == last[:4]:
+        if count == 3 and start in (1, 4, 7, 10):
+            return f"Q{(start - 1) // 3 + 1}'{year}"
+        if count == 6 and start in (1, 7):
+            return f"{1 if start == 1 else 2}H'{year}"
+        if count == 12:
+            return f"Cal'{year}"
+        return f"{MONTHS[start - 1]}-{MONTHS[int(last[5:7]) - 1]}'{year}"
+    return f"{short(first)}-{short(last)}"
+
+
+def display_period_label(label, delivery_months):
+    """Canonical spelling for a recognised tenor label; a custom name is kept as typed."""
+    try:
+        recognised = preset_months(label) == tuple(delivery_months)
+    except ValueError:
+        recognised = False
+    return canonical_period_label(delivery_months) if recognised else label
+
+
 @dataclass(frozen=True)
 class DeliveryPeriod:
     period_id: str

@@ -12,7 +12,7 @@ import re
 
 from rfq_platform.domain.rules import canonical_cp_name
 from rfq_platform.domain.structures import (
-    OUTRIGHT_PUT, PRODUCT, decimal_text, decimal_value, fingerprint,
+    OUTRIGHT_PUT, PRODUCT, decimal_text, decimal_value, display_period_label, fingerprint,
     preset_months, requested_structure,
 )
 from rfq_platform.domain.structure_snapshot import flexible_payload
@@ -300,7 +300,7 @@ def plan_import(records, existing, *, source_sha256, source_name='datas.txt', re
                 if not pid:
                     pid = 'p_' + fingerprint(pk, VERSION)[:24]
                     periods_by_identity[pk] = pid
-                    s['delivery_periods'].append(dict(period_id=pid, label=r['original_record']['tenor'].replace('-', "'"),
+                    s['delivery_periods'].append(dict(period_id=pid, label=display_period_label(r['original_record']['tenor'], r['months']),
                         delivery_months=r['months'],
                         monthly_quantities_bbl=None if r['quantity'] is None else [r['quantity']] * len(r['months'])))
                 struct_id = 's_' + fingerprint(key, VERSION)[:24]

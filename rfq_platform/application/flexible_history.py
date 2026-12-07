@@ -16,7 +16,8 @@ from rfq_platform.application.flexible_comparison import (
     compare_structure, _canonical_quotes, _eligible_quote, _response_latencies,
 )
 from rfq_platform.domain.counterparties import combined_category, session_category, session_cps
-from rfq_platform.domain.structures import decimal_text, exact_sum, fingerprint, preset_months, validate_request
+from rfq_platform.domain.structures import (
+    decimal_text, display_period_label, exact_sum, fingerprint, preset_months, validate_request)
 from rfq_platform.domain.time import quote_request_time, recorded_arrival_seconds
 
 VERSION = '2026.10.15.flex-history-pooled2'
@@ -58,10 +59,12 @@ def _catalogue(sessions):
         for structure in structures:
             period = periods[structure.period_id]
             incomplete = not (period.monthly_quantities_bbl and structure.quote_basis and structure.settlement_convention)
-            period_label = period.label.replace('CAL', 'Cal')
             buy_strike = decimal_text(structure.buy_put_strike)
             sell_strike = decimal_text(structure.sell_put_strike)
-            key = fingerprint([period_label, buy_strike, sell_strike], 'rfq-history-scope-v1')
+            # Mar-27, Mar27 and Mar'27 are one delivery window: group by its months and show one spelling.
+            period_label = display_period_label(period.label, period.delivery_months)
+            legacy_key = fingerprint([period.label.replace('CAL', 'Cal'), buy_strike, sell_strike], 'rfq-history-scope-v1')
+            key = fingerprint([list(period.delivery_months), period_label, buy_strike, sell_strike], 'rfq-history-scope-v2')
             quantity = period.monthly_quantities_bbl
             size = (f'{decimal_text(quantity[0])} bbl/month' if quantity and len(set(quantity)) == 1 else
                     'Variable monthly size' if quantity else 'Size unconfirmed')
@@ -69,6 +72,7 @@ def _catalogue(sessions):
             if key not in choices:
                 choices[key] = dict(
                     key=key,
+                    legacy_keys=[legacy_key],
                     label=label,
                     period_label=period_label,
                     delivery_months=list(period.delivery_months),
@@ -83,6 +87,8 @@ def _catalogue(sessions):
                 )
             else:
                 choice = choices[key]
+                if legacy_key not in choice['legacy_keys']:
+                    choice['legacy_keys'].append(legacy_key)
                 if sid not in choice['session_ids']:
                     choice['session_ids'].append(sid)
                 if incomplete:
@@ -102,9 +108,17 @@ def _catalogue(sessions):
                    c['delivery_months'], Decimal(c['buy_put_strike']), Decimal(c['sell_put_strike'] or '0'), c['key'])), entries
 
 
+def _resolve_key(choices, structure_key):
+    """Accept a bookmarked pre-merge key and map it to its merged structure."""
+    if not structure_key or any(c['key'] == structure_key for c in choices):
+        return structure_key
+    return next((c['key'] for c in choices if structure_key in c['legacy_keys']), structure_key)
+
+
 def _records(sessions, structure_key='', excluded_cps=()):
     flex = {sid: p for sid, p in sessions.items() if p.get('session', {}).get('structure_schema_version') == 2}
     choices, entries = _catalogue(flex)
+    structure_key = _resolve_key(choices, structure_key)
     if structure_key and structure_key not in {c['key'] for c in choices}:
         raise ValueError('Selected structure is not in this date/session scope; choose a structure again.')
     premium_comparable = any(c['key'] == structure_key and c['cross_session_comparable'] for c in choices)
@@ -202,6 +216,7 @@ def _records(sessions, structure_key='', excluded_cps=()):
 def calculate_flexible_cumulative(sessions, *, structure_key='', excluded_cps=(), **scope):
     excluded_cps = tuple(excluded_cps)
     records, session_rows, used, choices, entries = _records(sessions, structure_key, excluded_cps)
+    structure_key = _resolve_key(choices, structure_key)
     insights = average_insight_scores(used)
     rows = []
     for cp in sorted({r['cp'] for r in records}):
@@ -257,6 +272,7 @@ def calculate_flexible_cumulative(sessions, *, structure_key='', excluded_cps=()
 def flexible_history(sessions, *, structure_key='', excluded_cps=()):
     excluded_cps = tuple(excluded_cps)
     records, session_rows, used, choices, entries = _records(sessions, structure_key, excluded_cps)
+    structure_key = _resolve_key(choices, structure_key)
     rows = []
     for cp in sorted({r['cp'] for r in records}):
         group = [r for r in records if r['cp'] == cp]
