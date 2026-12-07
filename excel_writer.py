@@ -20,6 +20,7 @@ import uuid
 from contextlib import contextmanager
 import zipfile
 import xml.etree.ElementTree as ET
+from rfq_platform.infrastructure.safe_xml import fromstring as safe_fromstring
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -377,16 +378,16 @@ class RFQExcelWriter:
             self._retain_monthly_history = not prune_unrelated
             shared_strings = self._read_shared_strings(zin)
             wb_xml = zin.read("xl/workbook.xml").decode("utf-8")
-            self._date1904 = any(n.tag.endswith('workbookPr') and n.get('date1904') in ('1','true') for n in ET.fromstring(wb_xml))
+            self._date1904 = any(n.tag.endswith('workbookPr') and n.get('date1904') in ('1','true') for n in safe_fromstring(wb_xml))
             wb_rels_xml = zin.read("xl/_rels/workbook.xml.rels").decode("utf-8")
             content_types_xml = zin.read("[Content_Types].xml").decode("utf-8")
 
             # Parse existing sheet relationships
             import posixpath
-            relationships = list(ET.fromstring(wb_rels_xml))
+            relationships = list(safe_fromstring(wb_rels_xml))
             rel_map = {r.get('Id'): posixpath.relpath(posixpath.normpath(r.get('Target').lstrip('/') if r.get('Target').startswith('/') else 'xl/'+r.get('Target')), 'xl') for r in relationships if r.get('TargetMode') != 'External'}
             worksheet_rel_type = next((r.get('Type') for r in relationships if (r.get('Type') or '').endswith('/worksheet')), 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet')
-            sheet_nodes = [s for s in ET.fromstring(wb_xml).iter() if s.tag.endswith('}sheet')]
+            sheet_nodes = [s for s in safe_fromstring(wb_xml).iter() if s.tag.endswith('}sheet')]
             sheet_map = {s.get('name'):rel_map[next(v for k,v in s.attrib.items() if k.endswith('}id'))] for s in sheet_nodes}
 
             # Resolve prototype template sheet (prefer TemplateByDay)
@@ -726,7 +727,7 @@ class RFQExcelWriter:
         if "xl/sharedStrings.xml" not in z.namelist():
             return []
         ss_content = z.read("xl/sharedStrings.xml").decode("utf-8")
-        root = ET.fromstring(ss_content)
+        root = safe_fromstring(ss_content)
         strings = []
         for si in root:
             t_parts = []
@@ -776,7 +777,7 @@ class RFQExcelWriter:
         return workbook_xml.replace("</workbook>", f"{calc_pr}</workbook>")
 
     def _repair_random_sheet_refs(self, worksheet_xml: str) -> str:
-        root = ET.fromstring(worksheet_xml)
+        root = safe_fromstring(worksheet_xml)
         changed = False
         for cell in root.iter():
             if not cell.tag.endswith("c"):

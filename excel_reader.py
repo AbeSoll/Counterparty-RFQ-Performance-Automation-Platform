@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import zipfile
-import xml.etree.ElementTree as ET
+from rfq_platform.infrastructure.safe_xml import fromstring as safe_fromstring
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -165,7 +165,7 @@ class RFQExcelReader:
         if "xl/sharedStrings.xml" not in z.namelist():
             return []
         ss_content = z.read("xl/sharedStrings.xml").decode("utf-8")
-        root = ET.fromstring(ss_content)
+        root = safe_fromstring(ss_content)
         strings = []
         for si in root:
             t_parts = [e.text for e in si.iter() if e.tag.endswith("t") and e.text]
@@ -189,7 +189,7 @@ class RFQExcelReader:
         """
         Parses a single dated sheet XML and extracts session config & approved CPs.
         """
-        root = ET.fromstring(z.read(target_file).decode("utf-8"))
+        root = safe_fromstring(z.read(target_file).decode("utf-8"))
 
         # Build grid dictionary: grid[row][col] = value_str
         grid: Dict[int, Dict[str, str]] = {}

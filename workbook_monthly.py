@@ -5,7 +5,7 @@ Only this bounded layout is supported, never a best-effort silent truncation.
 """
 import re
 from datetime import date, timedelta
-from xml.etree import ElementTree as ET
+from rfq_platform.infrastructure.safe_xml import fromstring as safe_fromstring
 from xml.sax.saxutils import escape, unescape
 
 from workbook_values import patch_cells, session_inputs, structure_blocks
@@ -56,7 +56,7 @@ def append_block(source, start):
         old=ref[1]+ref[2]; new=ref[1]+str(int(ref[2])+delta)
         f=re.search(r'<f\b[^>]*?(?:/>|>.*?</f>)',cell,re.S)
         if f:
-            node=ET.fromstring(f[0]); formula=node.text
+            node=safe_fromstring(f[0]); formula=node.text
             if node.get('t') == 'array':
                 raise ValueError('Array formula in monthly RFQ block requires a reviewed template')
             if node.get('t') == 'shared':
@@ -86,7 +86,7 @@ def append_block(source, start):
 def populate_monthly(source, sessions, shared_strings, prototype, cps, offsets, *, date1904=False, retain_history=True):
     cells={}
     for cell in CELL.findall(source):
-        node=ET.fromstring(cell); ref=node.get('r'); val=node.find('v')
+        node=safe_fromstring(cell); ref=node.get('r'); val=node.find('v')
         value=val.text if val is not None else None
         if node.get('t')=='s' and value is not None: value=shared_strings[int(value)]
         if node.get('t')=='inlineStr': value=''.join(node.itertext())
