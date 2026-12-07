@@ -67,8 +67,9 @@ class ManualAutoImportTests(unittest.TestCase):
 
     def assert_plan(self, preview, statuses, **counts):
         self.assertEqual(set(preview['automatic_summary']), {
-            'create', 'append', 'duplicate', 'attention', 'importable',
+            'create', 'append', 'update', 'duplicate', 'attention', 'importable',
             'records', 'order_rows', 'duplicate_rows', 'duplicate_row_details',
+            'update_details', 'allow_updates',
         })
         candidates = preview['candidates']
         self.assertEqual([c['automatic_import']['status'] for c in candidates], statuses)

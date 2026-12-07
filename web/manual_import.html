@@ -68,6 +68,13 @@
         </label>
         <p id="formulaHelp" class="import-note"></p>
       </div>
+      <div id="updateOption" class="process-note" hidden>
+        <label class="review-control" for="allowUpdates">
+          <input id="allowUpdates" type="checkbox" aria-describedby="updateHelp">
+          Update changed values on saved RFQs
+        </label>
+        <p id="updateHelp" class="import-note">Off by default. When on, an RFQ whose premiums or times differ from the saved copy is saved as a new revision. The previous revision is kept and can be rolled back.</p>
+      </div>
       <div class="import-actions import-primary-actions">
         <button id="quickImport" type="button" class="btn btn-primary">Import new data</button>
         <button id="chooseAnother" type="button" class="btn btn-secondary">Choose another file</button>
@@ -161,6 +168,6 @@
   </main>
   <script src="date_format.js?v=20261019manual1"></script>
   <script src="ui.js?v=20261029review1"></script>
-  <script src="manual_import.js?v=20261025atm5"></script>
+  <script src="manual_import.js?v=20261207upd1"></script>
 </body>
 </html>

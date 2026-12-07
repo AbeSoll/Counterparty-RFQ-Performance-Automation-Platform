@@ -123,8 +123,15 @@ class WorkbookImportService:
         if atm and not (automatic or refresh):
             raise ImportFailure('INVALID_REQUEST', 'Use Import new data to check and add ATM records.', 400)
         from .atm_review import automatic_atm_plan
-        planner = automatic_atm_plan if atm else automatic_manual_plan
-        proposed = planner(preview, catalogue)['decisions'] if automatic else body.get('decisions', preview.get('decisions', []))
+        allow_updates = body.get('allow_updates', preview.get('allow_updates', False))
+        if type(allow_updates) is not bool or allow_updates and not manual:
+            raise ImportFailure('INVALID_REQUEST', 'Updating changed values is available for manual (Flexible) logs only.', 400)
+        preview['allow_updates'] = allow_updates
+        if automatic:
+            proposed = (automatic_atm_plan(preview, catalogue) if atm
+                        else automatic_manual_plan(preview, catalogue, allow_updates))['decisions']
+        else:
+            proposed = body.get('decisions', preview.get('decisions', []))
         decisions = [] if changed or refresh else validator(proposed, preview)
         preview['automatic'] = automatic if manual or atm else False
         excluded = body.get("excluded_sheets", preview.get("excluded_sheets", []))

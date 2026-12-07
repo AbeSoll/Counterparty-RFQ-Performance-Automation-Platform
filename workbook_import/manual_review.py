@@ -79,6 +79,60 @@ def _preserves_saved_records(previous, incoming):
     return previous['insight_ratings'] == incoming['insight_ratings']
 
 
+def _only_value_updates(previous, incoming):
+    """Allow changed quote/benchmark values; structures, periods and ratings must stay identical."""
+    for collection, identity in (('delivery_periods', 'period_id'), ('requested_structures', 'structure_id')):
+        after = {row[identity]: row for row in incoming['session'].get(collection, [])}
+        if any(after.get(row[identity]) != row for row in previous['session'].get(collection, [])):
+            return False
+    return previous['insight_ratings'] == incoming['insight_ratings']
+
+
+_CHANGE_FIELDS = (('net_premium', 'Premium'), ('swap_ref', 'Swap'), ('quoted_at', 'Quoted at'), ('quote_type', 'Quote type'))
+
+
+def _same_value(old, new):
+    if old in (None, '') and new in (None, ''):
+        return True
+    try:
+        return Decimal(str(old)) == Decimal(str(new))
+    except (ArithmeticError, ValueError, TypeError):
+        return old == new
+
+
+def _value_changes(previous, incoming, limit=60):
+    """Meaningful saved-value differences (not re-stamped review metadata)."""
+    session = incoming['session']
+    periods = {p['period_id']: p for p in session.get('delivery_periods', [])}
+    structures = {s['structure_id']: s for s in session.get('requested_structures', [])}
+
+    def label(structure_id):
+        structure = structures.get(structure_id)
+        if not structure:
+            return str(structure_id)
+        period = periods.get(structure.get('period_id'), {})
+        return f"{period.get('label') or structure.get('period_id')} {structure.get('buy_put_strike')}/{structure.get('sell_put_strike')}"
+
+    changes = []
+    for cp, response in previous['approved_cps'].items():
+        after = {q['structure_id']: q for q in incoming['approved_cps'].get(cp, {}).get('quotes', [])}
+        for old in response.get('quotes', []):
+            new = after.get(old['structure_id'])
+            if new is None:
+                continue
+            for field, name in _CHANGE_FIELDS:
+                if not _same_value(old.get(field), new.get(field)):
+                    changes.append(dict(cp=cp, structure=label(old['structure_id']), field=name,
+                                        old=old.get(field), new=new.get(field)))
+    saved = {b['structure_id']: b for b in previous['session'].get('benchmarks', [])}
+    for new in session.get('benchmarks', []):
+        old = saved.get(new['structure_id'])
+        if old and not _same_value(old.get('net_premium'), new.get('net_premium')):
+            changes.append(dict(cp='BBG', structure=label(new['structure_id']), field='Benchmark premium',
+                                old=old.get('net_premium'), new=new.get('net_premium')))
+    return changes[:limit]
+
+
 def _distinct_request(rows, entries):
     """Different request AND response instants prove a new same-day round.
 
@@ -108,15 +162,17 @@ def _distinct_request(rows, entries):
     return proof
 
 
-def automatic_manual_plan(preview, catalogue):
+def automatic_manual_plan(preview, catalogue, allow_updates=False):
     """Prepare safe defaults, never write RFQs or silently correct saved data."""
     by_id = {entry['session_id']: entry for entry in catalogue}
     decisions, targets = [], {}
-    summary = dict(create=0, append=0, duplicate=0, attention=0, importable=0,
+    summary = dict(create=0, append=0, update=0, duplicate=0, attention=0, importable=0,
+                   update_details=[], allow_updates=bool(allow_updates),
                    records=0, order_rows=0, duplicate_rows=len(preview.get('duplicate_source_rows', [])),
                    duplicate_row_details=[f"{d['workbook_row']} (same as {d['duplicate_of_row']})"
                                           for d in preview.get('duplicate_source_rows', [])][:20])
     for candidate in preview['candidates']:
+        candidate.pop('changes', None)
         decision = dict(candidate_id=candidate['candidate_id'], action='skip', confirmed_order_rows=[])
         status, reason = 'attention', 'The match is uncertain. Saved data will not be changed.'
         matches = [o for o in candidate.get('target_options', []) if o['match_count'] and not o['deleted']]
@@ -136,7 +192,22 @@ def automatic_manual_plan(preview, catalogue):
                         reason='Add missing manual workbook records; preserve all saved records.')
                     targets.setdefault(target['session_id'], []).append(candidate)
                 else:
-                    reason = 'Some saved values differ. This RFQ is held for review.'
+                    changes = _value_changes(previous, payload)
+                    if changes:
+                        candidate['changes'] = changes
+                    if allow_updates and changes and _only_value_updates(previous, payload):
+                        status = 'update'
+                        reason = (f'{len(changes)} saved {"value" if len(changes) == 1 else "values"} will be updated. '
+                                  'The previous revision is kept and can be rolled back.')
+                        decision.update(action='revision',
+                            target_session_id=target['session_id'], expected_target_token=target['target_token'],
+                            expected_revision_id=target['active_revision_id'], expected_row_version=target['row_version'],
+                            reason='Operator-enabled update of changed saved values; previous revision retained.')
+                        targets.setdefault(target['session_id'], []).append(candidate)
+                    else:
+                        reason = 'Some saved values differ. This RFQ is held for review.'
+                        if changes and not allow_updates:
+                            reason += ' Turn on "Update changed values" to apply them.'
             elif not matches:
                 entries = [e for e in catalogue if e['date'] == candidate['snapshot']['date'] and flexible_entry(e)]
                 if _distinct_request(candidate['manual_records'], entries):
@@ -148,7 +219,7 @@ def automatic_manual_plan(preview, catalogue):
             payload = None
             reason = 'The records cannot be added safely. Review this RFQ or correct the worksheet.'
         candidate['automatic_import'] = dict(status=status, reason=reason, decision=decision)
-        if payload and status in ('new', 'append'):
+        if payload and status in ('new', 'append', 'update'):
             pending = {(cp, q['structure_id']) for cp, r in payload['approved_cps'].items() for q in r['quotes']
                        if q.get('quote_type') == 'Order' and not performance_quote_eligible(q)}
             candidate['automatic_import']['order_rows'] = sum(
@@ -168,9 +239,11 @@ def automatic_manual_plan(preview, catalogue):
                     plan['decision'].update(candidate_id=candidate['candidate_id'], action='skip', confirmed_order_rows=[])
     for candidate in preview['candidates']:
         plan = candidate['automatic_import']
-        summary[{'new': 'create', 'append': 'append', 'duplicate': 'duplicate', 'attention': 'attention'}[plan['status']]] += 1
+        summary[{'new': 'create', 'append': 'append', 'update': 'update', 'duplicate': 'duplicate', 'attention': 'attention'}[plan['status']]] += 1
+        if plan['status'] == 'update':
+            summary['update_details'].extend(candidate.get('changes', [])[:10])
         summary['records'] += len(candidate['manual_records'])
-        if plan['status'] in ('new', 'append'):
+        if plan['status'] in ('new', 'append', 'update'):
             summary['importable'] += 1
             summary['order_rows'] += plan.get('order_rows', 0)
     return dict(decisions=decisions, summary=summary)
@@ -365,7 +438,7 @@ def evaluate_manual_review(preview, catalogue, decisions=None, excluded_sheets=N
                    dependency_versions=dependencies,
                    catalogue_token=token([(e['session_id'], e['target_token']) for e in catalogue]),
                    ready_for_import=bool(preview['candidates']) and all(not c['review_errors'] for c in preview['candidates']), can_commit=False)
-    preview['automatic_summary'] = automatic_manual_plan(preview, catalogue)['summary']
+    preview['automatic_summary'] = automatic_manual_plan(preview, catalogue, preview.get('allow_updates', False))['summary']
     return preview
 
 
