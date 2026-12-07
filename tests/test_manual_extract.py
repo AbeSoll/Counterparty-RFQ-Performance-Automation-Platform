@@ -372,3 +372,51 @@ class ManualHeaderHelpTests(unittest.TestCase):
         message = _header_help({'A1': {'value': 'x', 'formula': None}}, 5)
         self.assertIn('no supported manual header', message)
         self.assertIn('Clip (column A)', message)
+
+
+class ManualWorksheetFixReportTests(unittest.TestCase):
+    """Operator-fixable worksheet gaps are reported together, without echoing business values."""
+    # Borrow helpers only; inheriting would collect the whole extraction suite twice.
+    setUp = ManualExtractTests.setUp
+    workbook = ManualExtractTests.workbook
+    extract = ManualExtractTests.extract
+    assert_invalid_row = ManualExtractTests.assert_invalid_row
+
+    def month_workbook(self, value, number_format):
+        wb = self.workbook([synthetic_row(E='Mar-31')])
+        cell = wb.active['E18']
+        cell.value, cell.number_format = value, number_format
+        return wb
+
+    def test_month_formatted_date_tenor_equals_the_displayed_text(self):
+        as_text = self.extract(self.workbook([synthetic_row(E='Mar-31')]))
+        as_date = self.extract(self.month_workbook(datetime(2031, 3, 1), 'mmm-yy'))
+        self.assertEqual(as_date['candidates'][0]['manual_records'][0]['months'],
+                         as_text['candidates'][0]['manual_records'][0]['months'])
+
+    def test_other_date_tenors_are_still_rejected(self):
+        for value, fmt in ((datetime(2031, 3, 15), 'mmm-yy'), (datetime(2031, 3, 1), 'dd/mm/yyyy')):
+            with self.subTest(value=value, fmt=fmt):
+                self.assert_invalid_row(self.month_workbook(value, fmt))
+
+    def test_several_fixable_rows_are_reported_together_by_cause_and_row_range(self):
+        rows = [synthetic_row(), synthetic_row(F=None), synthetic_row(F=None, A='2'), synthetic_row(M=None, A='3')]
+        with self.assertRaises(ImportFailure) as caught:
+            self.extract(self.workbook(rows))
+        message = str(caught.exception)
+        self.assertEqual(caught.exception.code, 'INVALID_MANUAL_RECORD')
+        self.assertIn('3 rows need fixing', message)
+        self.assertIn('Volume/Mo is blank or not a positive number: 2 rows (19-20)', message)
+        self.assertIn('Prem.Init is blank or not a number: 1 row (21)', message)
+        for private in ('7.234567891', 'SYNTHETIC ONLY', 'ANZ'):
+            self.assertNotIn(private, message)
+
+    def test_a_single_fixable_row_keeps_the_exact_legacy_message(self):
+        self.assert_invalid_row(self.workbook([synthetic_row(F=None)]))
+
+    def test_continuation_row_with_dealer_but_no_clip_is_reported(self):
+        rows = [synthetic_row(), synthetic_row(A=None, L='CITI'), synthetic_row(A=None, L='MSCG')]
+        with self.assertRaises(ImportFailure) as caught:
+            self.extract(self.workbook(rows))
+        self.assertIn('2 rows need fixing', str(caught.exception))
+        self.assertIn('no Clip number', str(caught.exception))

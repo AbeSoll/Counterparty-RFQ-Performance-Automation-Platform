@@ -23,9 +23,55 @@ _HEADERS = {'A': 'Clip', 'E': 'Tenor', 'L': 'CP', 'Q': 'RFQ.T', 'R': 'RFQ.A'}
 _SEPARATORS = re.compile(r'[\t\n\r\v\f\x1c-\x1e\x85\u2028\u2029]')
 
 
-def _invalid_row(row):
+def _invalid_row(row, reason=None):
     # Parser errors can contain supplied business values. Never chain them.
-    return ImportFailure('INVALID_MANUAL_RECORD', f'Manual record requires confirmed literal inputs (row {row}).')
+    failure = ImportFailure('INVALID_MANUAL_RECORD', f'Manual record requires confirmed literal inputs (row {row}).')
+    failure.row, failure.reason = row, reason
+    failure.__suppress_context__ = True
+    return failure
+
+
+# Fixed, value-free wording for data gaps an operator can fix in the sheet.
+_REASONS = (
+    ('Volume/Mo', 'Volume/Mo is blank or not a positive number'),
+    ('initial premium', 'Prem.Init is blank or not a number'),
+    ('final premium', 'Prem.Fin is blank or not a number'),
+    ('Period needs', 'Tenor not recognised (use text such as Mar-27, Q2-27 or Mar-Dec27)'),
+    ('valuation time', 'BBG Time is missing or invalid where a BBG premium is given'),
+    ('Unknown counterparty', 'CP is not one of the 15 panel counterparties'),
+    ('Unconfirmed date', 'Date is blank or not a real date'),
+)
+
+
+def _reason(error):
+    text = str(error)
+    return next((label for key, label in _REASONS if key in text), None)
+
+
+def _ranges(rows):
+    spans, start, last = [], None, None
+    for row in sorted(rows):
+        if start is None:
+            start = last = row
+        elif row == last + 1:
+            last = row
+        else:
+            spans.append((start, last))
+            start = last = row
+    if start is not None:
+        spans.append((start, last))
+    shown = ', '.join(str(a) if a == b else f'{a}-{b}' for a, b in spans[:8])
+    return shown + (', …' if len(spans) > 8 else '')
+
+
+_MONTH_FORMAT = re.compile(r'(\[\$-[0-9a-f]+\])?mmm{1,2}[-/ ]?y{2,4}')
+
+
+def _month_tenor(cell, value):
+    """Excel stores typed 'Mar-27' as 1-Mar-2027 formatted mmm-yy: accept exactly what is displayed."""
+    if isinstance(value, (datetime, date)) and value.day == 1 and _MONTH_FORMAT.fullmatch((cell.number_format or '').lower()):
+        return f'{value:%b}-{value:%y}'
+    return value
 
 
 def _present(value):
@@ -61,8 +107,8 @@ def _record(raw, row_number):
         row, = parse_manual_records(text, year=day.year)
         if row['cp'] not in CANONICAL_CPS:
             raise ValueError('Unknown counterparty')
-    except (ValueError, TypeError, OverflowError, DecimalException):
-        raise _invalid_row(row_number) from None
+    except (ValueError, TypeError, OverflowError, DecimalException) as error:
+        raise _invalid_row(row_number, _reason(error)) from None
     row.update(workbook_row=row_number, source_line=row_number)
     return row
 
@@ -84,7 +130,7 @@ def _reject_records_before_header(worksheet, header):
 
 
 def _records(worksheet, header, last_row):
-    context, records = None, []
+    context, records, fixable = None, [], []
     # Do not trust a saved worksheet dimension to hide rows after a footer.
     worksheet.reset_dimensions()
     for n, cells in enumerate(worksheet.iter_rows(min_row=header + 1, max_row=last_row,
@@ -97,11 +143,28 @@ def _records(worksheet, header, last_row):
         if _present(values[0]):
             context = cells[:11]
         elif any(_present(v) for v in values[:11]):
-            raise _invalid_row(n) from None
+            fixable.append(_invalid_row(n, 'Row has Dealer/Date/Tenor details but no Clip number (add the Clip number or clear them)'))
+            continue
         if context is None:
             raise _invalid_row(n) from None
         raw = [_literal(cell, n) for cell in context] + values[11:]
-        records.append(_record(raw, n))
+        raw[4] = _month_tenor(context[4], raw[4])
+        try:
+            records.append(_record(raw, n))
+        except ImportFailure as failure:
+            if getattr(failure, 'reason', None) is None:
+                raise
+            fixable.append(failure)
+    if fixable:
+        if len(fixable) == 1:
+            raise fixable[0]
+        groups = {}
+        for failure in fixable:
+            groups.setdefault(failure.reason, []).append(failure.row)
+        detail = '; '.join(f'{reason}: {len(rows)} {"row" if len(rows) == 1 else "rows"} ({_ranges(rows)})'
+                           for reason, rows in sorted(groups.items(), key=lambda item: -len(item[1])))
+        raise ImportFailure('INVALID_MANUAL_RECORD',
+                            f'{len(fixable)} rows need fixing in the worksheet before import. {detail}.') from None
     if not records:
         raise ImportFailure('INVALID_MANUAL_RECORD', 'No confirmed manual records were found.') from None
     return records
