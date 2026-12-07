@@ -39,10 +39,10 @@ _REASONS = (
     ('initial premium', 'Prem.Init is blank or not a number'),
     ('final premium', 'Prem.Fin is blank or not a number'),
     ('Period needs', 'Tenor not recognised (use text such as Mar-27, Q2-27 or Mar-Dec27)'),
-    ('RFQ.T and RFQ.A must', 'RFQ.T and RFQ.A (request and response times) are blank or not valid times'),
-    ('RFQ.T must', 'RFQ.T (request time) is blank or not a valid time'),
-    ('RFQ.A must', 'RFQ.A (response time) is blank or not a valid time'),
-    ('BBG Time must', 'BBG Time is blank or invalid where a BBG premium is given'),
+    ('RFQ.T and RFQ.A must', 'RFQ.T and RFQ.A (request and response times) are not valid times'),
+    ('RFQ.T must', 'RFQ.T (request time) is not a valid time'),
+    ('RFQ.A must', 'RFQ.A (response time) is not a valid time'),
+    ('BBG Time must', 'BBG Time is not a valid time'),
     ('Unknown counterparty', 'CP is not one of the 15 panel counterparties'),
     ('Unconfirmed date', 'Date is blank or not a real date'),
 )
@@ -136,6 +136,7 @@ def _reject_records_before_header(worksheet, header):
 
 def _records(worksheet, header, last_row):
     context, records, fixable = None, [], []
+    second_dealer = None
     # Do not trust a saved worksheet dimension to hide rows after a footer.
     worksheet.reset_dimensions()
     for n, cells in enumerate(worksheet.iter_rows(min_row=header + 1, max_row=last_row,
@@ -145,8 +146,12 @@ def _records(worksheet, header, last_row):
                 context = cells[:11]
             continue
         values = [_literal(cell, n) for cell in cells]
+        second_dealer = None
         if _present(values[0]):
             context = cells[:11]
+        elif context is not None and _present(values[1]) and not any(_present(v) for i, v in enumerate(values[:11]) if i != 1):
+            # Two dealers can share one clip: a lone Dealer cell on a continuation row is that second dealer.
+            second_dealer = str(values[1]).strip()[:40]
         elif any(_present(v) for v in values[:11]):
             fixable.append(_invalid_row(n, 'Row has Dealer/Date/Tenor details but no Clip number (add the Clip number or clear them)'))
             continue
@@ -156,6 +161,8 @@ def _records(worksheet, header, last_row):
         raw[4] = _month_tenor(context[4], raw[4])
         try:
             records.append(_record(raw, n))
+            if second_dealer:
+                records[-1]['second_dealer'] = second_dealer
         except ImportFailure as failure:
             if getattr(failure, 'reason', None) is None:
                 raise
@@ -203,7 +210,7 @@ def _candidate(sheet_name, rows):
         'sheet_name': sheet_name, 'status': 'ready',
         # Header bridge only; downstream review owns structures and performance.
         'snapshot': {'date': rows[0]['business_date'], 'context': {'commodity': 'Brent (CO1)'},
-                     'sent_at': {'value': min(r['requested_at'] for r in rows)},
+                     'sent_at': {'value': min((r['requested_at'] for r in rows if r['requested_at']), default=None)},
                      'structures': [], 'responses': [], 'benchmarks': [], 'insights': []},
         'manual_records': rows, 'records': len(rows),
         'source_rows': [r['workbook_row'] for r in rows],

@@ -36,6 +36,11 @@ def _number(value, field, *, optional=False):
     return decimal_text(number)
 
 
+def _blank(raw):
+    """A cell the operator left empty (or marked not-available): recorded as missing, never invented."""
+    return str(raw).strip().upper() in ('', 'NA', 'N/A', 'NONE', '-')
+
+
 def _dated(raw, business_day, cutoff):
     text = str(raw).strip()
     if re.fullmatch(r'\d{2}:\d{2}(?::\d{2})?', text):
@@ -105,6 +110,10 @@ def parse_manual_records(text, *, year, early_morning_cutoff='05:00:00'):
             months = list(preset_months(row['tenor']))
             times, bad_times = {}, []
             for key, label in (('rfq_t', 'RFQ.T'), ('rfq_a', 'RFQ.A')):
+                if _blank(row[key]):
+                    # Not stated in the log: stays empty; no response time is derived from it.
+                    times[key] = (None, None)
+                    continue
                 try:
                     times[key] = _dated(row[key], business_day, cutoff)
                 except ValueError:
@@ -114,13 +123,14 @@ def parse_manual_records(text, *, year, early_morning_cutoff='05:00:00'):
             (sent, sent_basis), (arrived, arrival_basis) = times['rfq_t'], times['rfq_a']
             # A late request may cross midnight after the configured cutoff's
             # following-day band, but a small negative clock delta is not a day.
-            if datetime.fromisoformat(arrived) < datetime.fromisoformat(sent):
+            if sent and arrived and datetime.fromisoformat(arrived) < datetime.fromisoformat(sent):
                 raise ValueError('RFQ.A precedes RFQ.T; confirm the actual dates')
             kind = row['quote_type'].strip()
             if kind not in ('Indic', 'Live', 'Order'):
                 raise ValueError('Quote type must be Indic, Live or Order')
             benchmark = _number(row['bbg_premium'], 'BBG premium', optional=True)
-            valuation, valuation_basis = ((None, None) if benchmark is None else
+            # A BBG premium without a BBG Time is kept as stated; it is held for review, not ranked.
+            valuation, valuation_basis = ((None, None) if benchmark is None or _blank(row['bbg_time']) else
                 _dated_field(row['bbg_time'], business_day, cutoff, 'BBG Time'))
             premium_final = _number(row['premium_final'], 'final premium')
             premium_initial = _number(row['premium_initial'], 'initial premium', optional=True)
@@ -172,6 +182,8 @@ def group_records(records):
 
     for key, rows in clips.items():
         for r in rows:
+            if r['requested_at'] is None:
+                continue  # without a request instant a clip can only be its own round
             anchor = (r['business_date'], r['cp'], r['requested_at'])
             if anchor in anchors:
                 parent[root(key)] = root(anchors[anchor])
@@ -189,7 +201,7 @@ def group_records(records):
             raise DuplicateRoundError((r.get('workbook_row', r['source_line']), r['clip'])
                                       for r, i in zip(rows, identities) if counts[i] > 1)
         result.append(rows)
-    return sorted(result, key=lambda rs: (rs[0]['business_date'], min(r['requested_at'] for r in rs), rs[0]['source_line']))
+    return sorted(result, key=lambda rs: (rs[0]['business_date'], min((r['requested_at'] or '' for r in rs)), rs[0]['source_line']))
 
 
 def record_identity(row):
@@ -204,6 +216,26 @@ def structure_identity(structure, periods):
     return (s.product, tuple(p['delivery_months']), decimal_text(s.buy_put_strike),
             decimal_text(s.sell_put_strike), None if quantities is None else
             tuple(decimal_text(Decimal(q)) for q in quantities))
+
+
+def _log_identity(clip, dealer):
+    clip, dealer = str(clip or '').strip(), str(dealer or '').strip()
+    return (clip, dealer) if clip and dealer else None
+
+
+def same_record(quote, row, field='requested_at'):
+    """Does a saved quote come from the same logged request as an incoming record?
+
+    Two stated instants decide it. When either side has no time, the log's own
+    identity (clip number and dealer, for the same date/CP/structure) decides it;
+    a missing time never equals another missing time.
+    """
+    wanted, saved = row.get(field), quote.get(field)
+    if wanted and saved:
+        return wanted == saved
+    original = (quote.get('source_evidence') or {}).get('original_record') or {}
+    incoming = _log_identity(row.get('clip'), row.get('dealer'))
+    return incoming is not None and incoming == _log_identity(original.get('clip'), original.get('dealer'))
 
 
 def plan_import(records, existing, *, source_sha256, source_name='datas.txt', reviewed_at, sequence_floor=None):
@@ -236,7 +268,7 @@ def plan_import(records, existing, *, source_sha256, source_name='datas.txt', re
             for r in rows:
                 old = next((q for q in p.get('approved_cps', {}).get(r['cp'], {}).get('quotes', [])
                             if q['structure_id'] == mapping.get(record_identity(r))), None)
-                matches += bool(old and old.get('quoted_at') == r['quoted_at'])
+                matches += bool(old and same_record(old, r, 'quoted_at'))
             if matches:
                 candidates.append((matches, sid, p))
         candidates.sort(key=lambda c: c[0], reverse=True)
@@ -257,7 +289,7 @@ def plan_import(records, existing, *, source_sha256, source_name='datas.txt', re
             sid = rows[0]['business_date'].replace('-', '') + f'-{sequence:02d}'
             s = dict(session_id=sid, date=rows[0]['business_date'], exercise_sequence=sequence,
                 commodity='Brent (CO1)', structure_schema_version=2, workflow_status='pricing',
-                rfq_t=min(r['requested_at'] for r in rows), delivery_periods=[], requested_structures=[], benchmarks=[])
+                rfq_t=min((r['requested_at'] for r in rows if r['requested_at']), default=''), delivery_periods=[], requested_structures=[], benchmarks=[])
             mapping, cp_records, periods_by_identity = {}, {}, {}
             for r in rows:
                 key = record_identity(r)
@@ -301,22 +333,30 @@ def plan_import(records, existing, *, source_sha256, source_name='datas.txt', re
                     chat_verified=False, settlement_basis='not_supplied'),
                 import_notes=(['Order-basis record requires review before RFQ performance comparison.'] if r['quote_type'] == 'Order' else [])
                 + (['Initial premium not supplied; final premium used.'] if r.get('initial_premium_basis') else [])
-                + (['Volume/Mo not stated in the source record; stored without a quantity.'] if r['quantity'] is None else []))
+                + (['Volume/Mo not stated in the source record; stored without a quantity.'] if r['quantity'] is None else [])
+                + (['RFQ.T not stated in the source record; stored without a request time.'] if r['requested_at'] is None else [])
+                + (['RFQ.A not stated in the source record; stored without a response time.'] if r['quoted_at'] is None else []))
             if old:
                 q['edit_history'] = deepcopy(old.get('edit_history', [])) + [deepcopy(old)]
             response['quotes'] = [v for v in response['quotes'] if v['structure_id'] != struct_id] + [q]
             if r['bbg_premium'] is not None:
+                # An approved benchmark needs its valuation time; one without is kept for review, never ranked.
+                timed = r['valuation_at'] is not None
                 b = dict(structure_id=struct_id, net_premium=r['bbg_premium'], swap_ref=r['bbg_swap'],
-                    valuation_at=r['valuation_at'], source='MANUAL_BBG_RECORD', review_status='approved',
+                    valuation_at=r['valuation_at'], source='MANUAL_BBG_RECORD',
+                    review_status='approved' if timed else 'needs_review',
                     terms_confirmed=True, reviewed_by='user_authorized_manual_record_import', reviewed_at=reviewed_at,
                     source_evidence=deepcopy(q['source_evidence']))
+                if not timed:
+                    b['import_notes'] = ['BBG Time not stated in the source record; held for review and not used in rankings.']
                 if struct_id in benchmarks and Decimal(str(benchmarks[struct_id].get('net_premium'))) != Decimal(r['bbg_premium']):
                     price_conflicts += 1
                 benchmarks[struct_id] = b
         for cp in {r['cp'] for r in rows}:
             response = cp_records[cp]
             times = [q['quoted_at'] for q in response['quotes'] if q.get('quoted_at')]
-            response.update(rfq_a=min(times), received_at=min(times), first_quoted_at=min(times),
+            response.update(rfq_a=min(times, default=None), received_at=min(times, default=None),
+                first_quoted_at=min(times, default=None),
                 review_status='approved' if any(q.get('review_status') == 'approved' for q in response['quotes']) else 'needs_review')
             requested_count = len(s['requested_structures'])
             direct_count = sum(performance_quote_eligible(q) for q in response['quotes'])
@@ -330,10 +370,12 @@ def plan_import(records, existing, *, source_sha256, source_name='datas.txt', re
             response['raw_text'] = message['raw_text']
         s.update(benchmarks=list(benchmarks.values()), manual_price_import=dict(
             source_file=source_name, source_sha256=source_sha256, group_sha256=group_sha,
-            source_lines=[r['source_line'] for r in rows], dealer_codes=sorted({r['dealer'] for r in rows}),
+            source_lines=[r['source_line'] for r in rows],
+            dealer_codes=sorted({r['dealer'] for r in rows} | {r['second_dealer'] for r in rows if r.get('second_dealer')}),
             date_policy='source_session_date; clock-only before 05:00 is following calendar day; explicit dates preserved',
-            records=len(rows), actual_date_from=min(r['requested_at'][:10] for r in rows),
-            actual_date_to=max(r['quoted_at'][:10] for r in rows)))
+            records=len(rows),
+            actual_date_from=min((r['requested_at'][:10] for r in rows if r['requested_at']), default=rows[0]['business_date']),
+            actual_date_to=max((r['quoted_at'][:10] for r in rows if r['quoted_at']), default=rows[0]['business_date'])))
         validated = flexible_payload(s, cp_records, (previous or {}).get('insight_ratings', {}))
         plans.append(dict(action=action, session_id=s['session_id'], records=len(rows),
             previous=previous, payload=validated, price_conflicts=price_conflicts))

@@ -2,7 +2,8 @@
 from copy import deepcopy
 from decimal import Decimal
 
-from rfq_platform.application.manual_price_import import plan_import, record_identity, structure_identity
+from rfq_platform.application.manual_price_import import (
+    _log_identity, plan_import, record_identity, same_record, structure_identity)
 from rfq_platform.domain.quote_review import performance_quote_eligible
 from rfq_platform.domain.structure_snapshot import flexible_payload
 from .models import ImportFailure
@@ -61,7 +62,7 @@ def _match_count(rows, payload):
     for row in rows:
         sid = mapping.get(record_identity(row))
         quotes = payload['approved_cps'].get(row['cp'], {}).get('quotes', [])
-        count += any(q['structure_id'] == sid and q.get('requested_at') == row['requested_at'] for q in quotes)
+        count += any(q['structure_id'] == sid and same_record(q, row) for q in quotes)
     return count
 
 
@@ -151,10 +152,20 @@ def _distinct_request(rows, entries):
         for row in rows:
             quotes = previous['approved_cps'].get(row['cp'], {}).get('quotes', [])
             for quote in quotes:
-                same_request = quote.get('requested_at') == row['requested_at']
-                same_response = quote.get('quoted_at') == row['quoted_at']
+                # A missing time is never "the same instant" as another missing time.
+                same_request = row['requested_at'] is not None and quote.get('requested_at') == row['requested_at']
+                same_response = row['quoted_at'] is not None and quote.get('quoted_at') == row['quoted_at']
                 if same_request or same_response:
                     return False
+                if row['requested_at'] is None and row['quoted_at'] is None:
+                    # No instants to compare: only the log's own clip/dealer identity can tell rounds apart.
+                    original = (quote.get('source_evidence') or {}).get('original_record') or {}
+                    saved = _log_identity(original.get('clip'), original.get('dealer'))
+                    if saved is None or saved == _log_identity(row.get('clip'), row.get('dealer')):
+                        return False
+                    if quote['structure_id'] == mapping.get(record_identity(row)):
+                        proof = True
+                    continue
                 if quote['structure_id'] == mapping.get(record_identity(row)):
                     if not quote.get('requested_at') or not quote.get('quoted_at'):
                         return False
@@ -168,6 +179,7 @@ def automatic_manual_plan(preview, catalogue, allow_updates=False):
     decisions, targets = [], {}
     summary = dict(create=0, append=0, update=0, duplicate=0, attention=0, importable=0,
                    update_details=[], allow_updates=bool(allow_updates), blank_volume_rows=0, initial_from_final_rows=0,
+                   untimed_rows=0, bbg_untimed_rows=0, second_dealer_rows=0,
                    records=0, order_rows=0, duplicate_rows=len(preview.get('duplicate_source_rows', [])),
                    duplicate_row_details=[f"{d['workbook_row']} (same as {d['duplicate_of_row']})"
                                           for d in preview.get('duplicate_source_rows', [])][:20])
@@ -247,6 +259,9 @@ def automatic_manual_plan(preview, catalogue, allow_updates=False):
             summary['importable'] += 1
             summary['blank_volume_rows'] += sum(r['quantity'] is None for r in candidate['manual_records'])
             summary['initial_from_final_rows'] += sum(bool(r.get('initial_premium_basis')) for r in candidate['manual_records'])
+            summary['untimed_rows'] += sum(r['requested_at'] is None or r['quoted_at'] is None for r in candidate['manual_records'])
+            summary['bbg_untimed_rows'] += sum(r['bbg_premium'] is not None and r['valuation_at'] is None for r in candidate['manual_records'])
+            summary['second_dealer_rows'] += sum(bool(r.get('second_dealer')) for r in candidate['manual_records'])
             summary['order_rows'] += plan.get('order_rows', 0)
     return dict(decisions=decisions, summary=summary)
 
@@ -353,8 +368,8 @@ def proposed_payload(candidate, preview, decision, previous=None):
         response['coverage'] = dict(direct_count=direct, expected_count=len(mapping), missing_count=len(mapping)-direct)
         response['review_status'] = 'approved' if direct else 'needs_review'
     if not previous or session.get('manual_price_import') or session.get('manual_log_import'):
-        session['rfq_t'] = min(q['requested_at'] for r in payload['approved_cps'].values()
-                               for q in r['quotes'] if q.get('requested_at'))
+        session['rfq_t'] = min((q['requested_at'] for r in payload['approved_cps'].values()
+                                for q in r['quotes'] if q.get('requested_at')), default=session.get('rfq_t') or '')
     session['manual_log_import'] = dict(source_id=preview['source_id'], sheet=candidate['sheet_name'],
                                       source_rows=candidate['source_rows'], reviewed_at=preview['created_at'])
     return flexible_payload(session, payload['approved_cps'], payload['insight_ratings']), differences

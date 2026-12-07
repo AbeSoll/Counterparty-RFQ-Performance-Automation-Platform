@@ -198,7 +198,7 @@ class ManualExtractTests(unittest.TestCase):
         for change in [dict(L='SYNTHETIC UNKNOWN CP'), dict(C='01-Oct'), dict(C='2030-02-30'),
                        dict(C='10/01/30'), dict(C=46200), dict(C=None), dict(F='-12k'),
                        dict(M='-7.123456789'), dict(N='PRIVATE PREMIUM'), dict(H='30/40'),
-                       dict(Q=None), dict(R=None), dict(N=None), dict(L=None),
+                       dict(Q='not a time'), dict(R='not a time'), dict(K='not a time'), dict(N=None), dict(L=None),
                        dict(Q='07:01', R='07:00'), dict(P='UNKNOWN TYPE')]:
             with self.subTest(change=change):
                 self.assert_invalid_row(self.workbook([synthetic_row(**change)]))
@@ -481,14 +481,40 @@ class ManualTimeAndRepeatedRoundTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, 'INVALID_MANUAL_RECORD')
         return str(caught.exception)
 
-    def test_blank_request_and_response_times_are_named(self):
-        self.assertIn('(row 18): RFQ.T (request time) is blank', self.message(synthetic_row(Q=None)))
-        self.assertIn('(row 18): RFQ.A (response time) is blank', self.message(synthetic_row(R=None)))
-        self.assertIn('RFQ.T and RFQ.A (request and response times) are blank', self.message(synthetic_row(Q=None, R=None)))
+    def test_invalid_times_are_named_by_field(self):
+        self.assertIn('(row 18): RFQ.T (request time) is not a valid time', self.message(synthetic_row(Q='not a time')))
+        self.assertIn('(row 18): RFQ.A (response time) is not a valid time', self.message(synthetic_row(R='not a time')))
+        self.assertIn('RFQ.T and RFQ.A (request and response times) are not valid times',
+                      self.message(synthetic_row(Q='x', R='x')))
+        self.assertIn('(row 18): BBG Time is not a valid time', self.message(synthetic_row(K='not a time')))
 
-    def test_blank_bbg_time_is_named_only_when_a_bbg_premium_is_given(self):
-        self.assertIn('BBG Time is blank or invalid where a BBG premium is given', self.message(synthetic_row(K=None)))
-        self.extract(self.workbook([synthetic_row(K=None, I=None, J=None)]))
+    def records(self, *rows):
+        return [m for c in self.extract(self.workbook(list(rows)))['candidates'] for m in c['manual_records']]
+
+    def test_blank_request_and_response_times_are_recorded_as_missing(self):
+        for changes, expected in ((dict(Q=None), (None, True)), (dict(R=None), (True, None)),
+                                  (dict(Q=None, R=None), (None, None)), (dict(Q='NA', R='-'), (None, None))):
+            with self.subTest(changes=changes):
+                record, = self.records(synthetic_row(**changes))
+                self.assertEqual((record['requested_at'] and True, record['quoted_at'] and True), expected)
+                self.assertEqual(record['original_record']['rfq_t'] == '', changes.get('Q', 1) is None)
+
+    def test_blank_bbg_time_keeps_the_bbg_premium_without_a_time(self):
+        record, = self.records(synthetic_row(K=None))
+        self.assertEqual(record['bbg_premium'], '6.123456789')
+        self.assertIsNone(record['valuation_at'])
+        self.assertIsNotNone(self.records(synthetic_row())[0]['valuation_at'])
+
+    def test_a_lone_dealer_cell_on_a_continuation_row_is_a_second_dealer_on_the_same_clip(self):
+        rows = [synthetic_row(), [None, 'SECOND DEALER'] + [None] * 9 + synthetic_row(L='CITI')[11:]]
+        first, second = self.records(*rows)
+        self.assertNotIn('second_dealer', first)
+        self.assertEqual((second['second_dealer'], second['dealer'], second['clip']), ('SECOND DEALER', 'SYNTHETIC ONLY', '1'))
+        self.assertEqual(len(self.extract(self.workbook(rows))['candidates']), 1)
+
+    def test_untimed_clips_are_never_merged_into_one_round(self):
+        result = self.extract(self.workbook([synthetic_row(Q=None, R=None), synthetic_row(A='2', B='OTHER DEALER', Q=None, R=None)]))
+        self.assertEqual(len(result['candidates']), 2)
 
     def test_clips_sharing_a_cp_request_time_are_reported_by_clip_and_row(self):
         message = self.message(synthetic_row(), synthetic_row(A='2', B='OTHER DEALER'))
@@ -503,7 +529,7 @@ class ManualTimeAndRepeatedRoundTests(unittest.TestCase):
         self.assertEqual(len(result['candidates']), 2)
 
     def test_repeated_round_is_listed_together_with_other_worksheet_fixes(self):
-        message = self.message(synthetic_row(), synthetic_row(A='2', B='OTHER DEALER'), synthetic_row(A='3', Q=None))
+        message = self.message(synthetic_row(), synthetic_row(A='2', B='OTHER DEALER'), synthetic_row(A='3', Q='not a time'))
         self.assertIn('1 row needs fixing', message)
-        self.assertIn('RFQ.T (request time) is blank', message)
+        self.assertIn('RFQ.T (request time) is not a valid time', message)
         self.assertIn('Also: Clips 1, 2 (rows 18-19) repeat the same counterparty', message)
