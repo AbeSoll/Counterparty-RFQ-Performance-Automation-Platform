@@ -222,7 +222,7 @@ Potential future work (discuss with operator first):
 
 1. Python: `from __future__ import annotations`. Use `Decimal` for all financial arithmetic. No `float` in analytics paths.
 2. Frontend: Vanilla JS only. No frameworks, no npm, no build step. CDN imports via `/web/vendor/`.
-3. CSS: All styles in `web/styles.css`. Use CSS custom properties. No inline styles.
+3. CSS: All styles in `web/styles.css`. Use CSS custom properties. No inline styles (helper classes `is-N` in styles.css replace former index.html attributes; some JS-toggled `display` styles remain inline by design).
 4. Tests: All tests in `tests/`. Use `unittest.TestCase` or pytest functions.
 5. Commit messages: `fix(scope): description` / `feat(scope): description`
 6. Architecture boundary: Domain layer NEVER imports from application, infrastructure, or web.

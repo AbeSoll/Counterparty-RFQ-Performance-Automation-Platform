@@ -20,7 +20,7 @@ class TestDangerButtonStyles(unittest.TestCase):
         html = (WEB / "index.html").read_text(encoding="utf-8")
         styles = (WEB / "styles.css").read_text(encoding="utf-8")
 
-        self.assertIn('id="confirmModalActionBtn" class="btn btn-danger"', html)
+        self.assertRegex(html, r'id="confirmModalActionBtn" class="btn btn-danger(?: is-\d+)?"')
         danger_block = re.search(r"\.btn-danger\s*\{(?P<body>.*?)\n\}", styles, re.DOTALL)
         self.assertIsNotNone(danger_block)
         self.assertIn("color: #ffffff !important", danger_block.group("body"))
