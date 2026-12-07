@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from analytics_engine import average_insight_scores, calculate_monthly_summary
-from rfq_platform.domain.rules import CANONICAL_CPS, canonical_cp_name
+from rfq_platform.domain.rules import canonical_cp_name
 from database import SQLiteSessionRepository
 from rfq_platform.domain.counterparties import session_directory
 from rfq_platform.application.structure_composer import require_legacy_scope

@@ -34,9 +34,7 @@ from rfq_platform.domain.quote_review import performance_quote_eligible as _elig
 from rfq_platform.domain.structures import (
     DeliveryPeriod,
     PutSpreadStructure,
-    QuoteValues,
     structure_quote_values,
-    calculate_leg_barrels,
     decimal_text,
     exact_difference,
     validate_request,

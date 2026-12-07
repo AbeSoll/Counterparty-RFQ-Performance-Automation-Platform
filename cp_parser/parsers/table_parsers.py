@@ -26,7 +26,6 @@ from cp_parser.normalizers import (
     normalize_tenor,
     normalize_tenor_fuzzy,
     safe_float,
-    split_table_line,
 )
 
 

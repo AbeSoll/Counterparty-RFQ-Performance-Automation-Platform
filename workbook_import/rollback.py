@@ -1,12 +1,10 @@
 """Phase 5 dependency-aware rollback and batch history."""
 import json
 import re
-from datetime import datetime, timezone
 
 from revision_store import encode, utcnow
 from .models import ImportFailure
 from .review import token
-from .storage import now
 
 
 def list_batches(service, limit=50):

@@ -18,9 +18,10 @@ ROOT = Path(__file__).resolve().parents[1]
 class TestAnalyticsEngine(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.aug11 = json.loads(
-            (ROOT / "data" / "sessions" / "20260811.json").read_text(encoding="utf-8")
-        )
+        golden = ROOT / "data" / "sessions" / "20260811.json"
+        if not golden.exists():
+            raise unittest.SkipTest("Private golden session data/sessions/20260811.json is not in this checkout")
+        cls.aug11 = json.loads(golden.read_text(encoding="utf-8"))
 
     def test_aug11_daily_golden_results(self):
         result = calculate_session_summary(

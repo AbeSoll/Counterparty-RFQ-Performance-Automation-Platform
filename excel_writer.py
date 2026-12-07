@@ -24,7 +24,6 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from analytics_engine import calculate_monthly_summary
 from runtime_paths import runtime_default
 
 ROOT = Path(__file__).resolve().parent

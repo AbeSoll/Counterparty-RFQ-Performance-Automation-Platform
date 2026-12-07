@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
 
 from rfq_platform.domain.rules import CANONICAL_CPS, CP_CLASSIFICATION
-from rfq_platform.infrastructure.schema import SCHEMA_VERSION, read_schema_version, require_supported_schema
+from rfq_platform.infrastructure.schema import SCHEMA_VERSION, read_schema_version, require_supported_schema  # noqa: F401  (SCHEMA_VERSION re-exported)
 
 
 class LegacySQLiteSessionRepository:

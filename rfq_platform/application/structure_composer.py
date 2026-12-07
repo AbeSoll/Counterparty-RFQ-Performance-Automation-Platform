@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import date, time
+from datetime import date
 from decimal import Decimal
 import re
 
 from rfq_platform.domain.structures import (
     DeliveryPeriod,
-    PutSpreadStructure,
     decimal_text,
     decimal_value,
     fingerprint,

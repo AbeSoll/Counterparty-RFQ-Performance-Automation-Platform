@@ -12,7 +12,6 @@ from typing import Any, Dict, Iterable, Mapping, Optional
 from rfq_platform.domain.rules import (
     BEST_QUOTE_PILLAR_BASIS,
     CALCULATION_VERSION,
-    CANONICAL_CPS,
     EXCLUDE_SYNTHETIC_FROM_OFFICIAL_RANKING,
     FO_INSIGHT_ENABLED,
     OFFICIAL_RANKING_WEIGHTS,
@@ -22,7 +21,6 @@ from rfq_platform.domain.rules import (
     TIER_1_MAX_SCORE,
     TIER_2_MAX_SCORE,
     canonical_cp_name,
-    get_cp_classification,
 )
 from rfq_platform.domain.rules import session_tenor_band_pairs
 

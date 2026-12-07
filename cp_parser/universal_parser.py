@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import List, Optional, Tuple, Dict, Any
+from typing import List, Optional, Dict
 
 from cp_parser.base_parser import BaseCPParser
 from cp_parser.contextual_blocks import (
@@ -22,11 +22,8 @@ from cp_parser.contextual_blocks import (
 )
 from cp_parser.models import CPQuote, TenorQuote
 from cp_parser.normalizers import (
-    clean_price,
     detect_band,
     normalize_tenor,
-    normalize_tenor_fuzzy,
-    safe_float,
     split_table_line,
 )
 

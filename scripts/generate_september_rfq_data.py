@@ -17,13 +17,12 @@ import shutil
 import sys
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from decimal import Decimal
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from session_manager import SessionManager, DEFAULT_DB_PATH
+from session_manager import SessionManager
 from rfq_platform.domain.rules import CANONICAL_CPS, CP_CLASSIFICATION
 
 # Counterparty Tiering for FO Desk Reality
