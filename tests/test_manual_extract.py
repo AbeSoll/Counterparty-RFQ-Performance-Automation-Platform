@@ -356,3 +356,19 @@ class ManualExtractTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ManualHeaderHelpTests(unittest.TestCase):
+    def test_header_error_names_the_missing_label_and_row(self):
+        from workbook_import.manual_extract import _header_help
+        grid = {f'{c}16': {'value': v, 'formula': None}
+                for c, v in {'A': 'Clip', 'E': 'Tenor', 'L': 'CP', 'Q': 'RFQ.T', 'R': 'Answer'}.items()}
+        message = _header_help(grid, 40)
+        self.assertIn('Header row 16', message)
+        self.assertIn('RFQ.A (column R)', message)
+
+    def test_header_error_when_no_header_exists(self):
+        from workbook_import.manual_extract import _header_help
+        message = _header_help({'A1': {'value': 'x', 'formula': None}}, 5)
+        self.assertIn('no supported manual header', message)
+        self.assertIn('Clip (column A)', message)

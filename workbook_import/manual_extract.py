@@ -138,6 +138,21 @@ def _deduplicate_records(records):
     return unique, duplicates
 
 
+def _header_help(grid, last_row):
+    """Explain which required header labels are missing, using the closest row."""
+    best_row, best_missing = None, list(_HEADERS.items())
+    for n in range(1, min(HEADER_SCAN_ROWS, last_row) + 1):
+        missing = [(col, label) for col, label in _HEADERS.items()
+                   if grid.get(f'{col}{n}', {}).get('value') != label or grid[f'{col}{n}']['formula'] is not None]
+        if len(missing) < len(best_missing):
+            best_row, best_missing = n, missing
+    expected = ', '.join(f'{label} (column {col})' for col, label in _HEADERS.items())
+    if best_row is None or len(best_missing) == len(_HEADERS):
+        return f'The selected worksheet has no supported manual header. Expected these labels in the first {HEADER_SCAN_ROWS} rows: {expected}.'
+    found = ', '.join(f'{label} (column {col})' for col, label in best_missing)
+    return f'Header row {best_row} is missing or has changed: {found}. Expected: {expected}.'
+
+
 def extract_manual_workbook(path, limits=Limits(), sheet_name=None):
     """Extract the explicitly selected manual sheet without executing or importing it.
 
@@ -166,7 +181,7 @@ def extract_manual_workbook(path, limits=Limits(), sheet_name=None):
                           and grid[f'{col}{n}']['formula'] is None
                           for col, label in _HEADERS.items())), None)
     if header is None:
-        raise ImportFailure('INVALID_MANUAL_LAYOUT', 'The selected worksheet has no supported manual header.')
+        raise ImportFailure('INVALID_MANUAL_LAYOUT', _header_help(grid, last_row))
     try:
         workbook = openpyxl.load_workbook(path, read_only=True, data_only=False,
                                           keep_links=False, keep_vba=False)

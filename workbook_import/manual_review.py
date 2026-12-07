@@ -113,7 +113,9 @@ def automatic_manual_plan(preview, catalogue):
     by_id = {entry['session_id']: entry for entry in catalogue}
     decisions, targets = [], {}
     summary = dict(create=0, append=0, duplicate=0, attention=0, importable=0,
-                   records=0, order_rows=0, duplicate_rows=len(preview.get('duplicate_source_rows', [])))
+                   records=0, order_rows=0, duplicate_rows=len(preview.get('duplicate_source_rows', [])),
+                   duplicate_row_details=[f"{d['workbook_row']} (same as {d['duplicate_of_row']})"
+                                          for d in preview.get('duplicate_source_rows', [])][:20])
     for candidate in preview['candidates']:
         decision = dict(candidate_id=candidate['candidate_id'], action='skip', confirmed_order_rows=[])
         status, reason = 'attention', 'The match is uncertain. Saved data will not be changed.'

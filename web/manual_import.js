@@ -273,7 +273,11 @@
     }
     const warnings = [];
     if (summary.duplicate) warnings.push(`${summary.duplicate} duplicate ${summary.duplicate === 1 ? 'RFQ' : 'RFQs'} will be skipped.`);
-    if (summary.duplicate_rows) warnings.push(`${summary.duplicate_rows} repeated worksheet ${summary.duplicate_rows === 1 ? 'row was' : 'rows were'} ignored.`);
+    if (summary.duplicate_rows) {
+      const shown = (summary.duplicate_row_details || []).slice(0, 6).join(', ');
+      const more = summary.duplicate_rows > 6 ? ` and ${summary.duplicate_rows - 6} more` : '';
+      warnings.push(`${summary.duplicate_rows} repeated worksheet ${summary.duplicate_rows === 1 ? 'row was' : 'rows were'} ignored${shown ? `: row ${shown}${more}` : ''}. Check the sheet if this was not intended.`);
+    }
     if (summary.attention) warnings.push(`${summary.attention} ${summary.attention === 1 ? 'RFQ needs' : 'RFQs need'} attention and will not be imported. Other new data can still be added.`);
     byId('automaticWarning').hidden = !warnings.length;
     byId('automaticWarning').textContent = warnings.join(' ');
