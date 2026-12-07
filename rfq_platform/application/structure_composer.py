@@ -11,6 +11,7 @@ from rfq_platform.domain.structures import (
     decimal_text,
     decimal_value,
     fingerprint,
+    display_period_label,
     preset_months,
     validate_request,
     requested_structure, OUTRIGHT_PUT, PRODUCT,
@@ -92,7 +93,7 @@ def expand_preset_period(
     safe_id = period_id or re.sub(r"[^A-Za-z0-9_]", "_", clean_label).lower()
     return {
         "period_id": safe_id,
-        "label": clean_label,
+        "label": display_period_label(clean_label, months),
         "delivery_months": list(months),
         "monthly_quantities_bbl": (
             [decimal_text(decimal_value(q, "monthly_quantity_bbl", positive=True)) for q in monthly_quantities_bbl]

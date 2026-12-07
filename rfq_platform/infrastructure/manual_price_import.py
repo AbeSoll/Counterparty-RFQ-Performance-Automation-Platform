@@ -38,8 +38,8 @@ def import_manual_file(source, database, backup_dir, *, year, apply=False, allow
         quote_records=sum(r['quote_type'] != 'Order' for r in records),
         benchmark_records=sum(r['bbg_premium'] is not None for r in records),
         distinct_benchmarks=sum(len({record_identity(r) for r in group if r['bbg_premium'] is not None}) for group in group_records(records)),
-        early_morning_records=sum(r['requested_at'][:10] != r['business_date'] for r in records),
-        next_calendar_day_responses=sum(r['quoted_at'][:10] != r['business_date'] for r in records),
+        early_morning_records=sum(bool(r['requested_at']) and r['requested_at'][:10] != r['business_date'] for r in records),
+        next_calendar_day_responses=sum(bool(r['quoted_at']) and r['quoted_at'][:10] != r['business_date'] for r in records),
         sessions=[dict(session_id=p['session_id'], action=p['action'], source_records=p['records']) for p in plans], applied=False)
     changed = [p for p in plans if p['action'] != 'no_change']
     if not apply or not changed:

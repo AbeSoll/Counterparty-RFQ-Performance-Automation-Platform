@@ -164,14 +164,14 @@
         <select id="sessionSelect" class="session-select" aria-hidden="true" tabindex="-1"></select>
         <button id="btnNewSession" class="btn btn-xs btn-primary" title="Create the next RFQ session for a date">+ New
           RFQ</button>
-        <button id="btnSessionHistory" class="btn btn-xs btn-secondary"
-          style="border-color:var(--brand-primary); color:var(--brand-primary);"
+        <button id="btnSessionHistory" class="btn btn-xs btn-secondary is-1"
+         
           title="View RFQ history"><span data-ui-icon="history"></span> History</button>
       </div>
       <div id="runtimeRoleBadge" class="status-badge status-badge--role"
         style="display: flex; align-items: center; gap: 6px; padding: 4px 10px; font-weight:500; font-size: 11px;"
         title="Checking runtime role...">
-        <div id="runtimeRoleDot" class="dot" style="background:#00A29C;"></div>
+        <div style="background:#00A29C;" id="runtimeRoleDot" class="dot"></div>
         <span id="runtimeRoleText">Operator</span>
       </div>
       <button id="themeToggleBtn" class="btn btn-xs btn-secondary theme-toggle" type="button"
@@ -205,14 +205,14 @@
           <div class="form-group">
             <label class="label" for="sessionRfqT">Request time (RFQ.T)</label>
             <div style="display:flex; flex-wrap:wrap; gap:8px;">
-              <input type="date" id="sessionRfqTDate" class="input-field" aria-label="RFQ.T actual date (MYT)"
-                style="flex:1 1 140px; min-width:0;">
-              <input type="text" id="sessionRfqT" class="input-field"
-                placeholder="HH:MM:SS (e.g. 16:40:21)" style="flex:1 1 100px; min-width:0;">
+              <input type="date" id="sessionRfqTDate" class="input-field is-3" aria-label="RFQ.T actual date (MYT)"
+               >
+              <input type="text" id="sessionRfqT" class="input-field is-4"
+                placeholder="HH:MM:SS (e.g. 16:40:21)">
             </div>
           </div>
         </div>
-        <p class="text-muted" style="font-size:12px;">Session Date groups a shift; RFQ.T/RFQ.A keep actual dates.</p>
+        <p style="font-size:12px;" class="text-muted">Session Date groups a shift; RFQ.T/RFQ.A keep actual dates.</p>
 
         <div class="form-group">
           <label class="label" for="sessionCommodity">Commodity / Underlying</label>
@@ -274,7 +274,7 @@
             </div>
 
             <!-- Quick Presets for Bands -->
-            <div class="preset-group" style="margin-bottom:8px;">
+            <div style="margin-bottom:8px;" class="preset-group">
               <span class="preset-label">Presets:</span>
               <button class="btn-preset" type="button" data-band-preset="standard">-5 &amp; -10 (Standard)</button>
               <button class="btn-preset" type="button" data-band-preset="mid">-6 &amp; -8</button>
@@ -295,7 +295,7 @@
             </div>
 
             <!-- Active Band Tags Container -->
-            <div class="tenor-tags-container" id="bandTags" style="min-height:34px; margin-bottom:8px;">
+            <div style="min-height:34px; margin-bottom:8px;" class="tenor-tags-container" id="bandTags">
               <!-- Dynamic chips rendered by JS -->
             </div>
 
@@ -352,7 +352,7 @@
               <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Nov">Nov</button>
               <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Dec">Dec</button>
             </div>
-            <div class="preset-group" style="margin-bottom:8px;">
+            <div style="margin-bottom:8px;" class="preset-group">
               <span class="preset-label">Presets:</span>
               <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Q1">Q1</button>
               <button class="btn-preset flex-period-preset" type="button" data-flex-preset="Q2">Q2</button>
@@ -376,7 +376,7 @@
             </div>
 
             <!-- Active Period Tags Container -->
-            <div class="tenor-tags-container" id="flexPeriodTags" style="min-height:34px; margin-bottom:8px;"></div>
+            <div style="min-height:34px; margin-bottom:8px;" class="tenor-tags-container" id="flexPeriodTags"></div>
 
             <p class="text-muted composer-quantity-help">Volume is optional and records the CP request size. It does not change unit-price Bloomberg benchmarks. This quantity applies only to new tenors; existing schedules are retained.</p>
           </div>
@@ -389,7 +389,7 @@
             </div>
 
             <!-- Quick Presets for Strike Pairs -->
-            <div class="preset-group" style="margin-bottom:8px;">
+            <div style="margin-bottom:8px;" class="preset-group">
               <span class="preset-label">Quick Pairs:</span>
               <button class="btn-preset flex-strike-preset" type="button" data-buy="72" data-sell="62">72 / 62</button>
               <button class="btn-preset flex-strike-preset" type="button" data-buy="72" data-sell="65">72 / 65</button>
@@ -399,7 +399,7 @@
             </div>
 
             <!-- Active Strike Pair Tags Container -->
-            <div class="tenor-tags-container" id="flexStrikeTags" style="min-height:34px; margin-bottom:8px;"></div>
+            <div style="min-height:34px; margin-bottom:8px;" class="tenor-tags-container" id="flexStrikeTags"></div>
 
             <!-- Add Custom Strike Pair Input Bar -->
             <label class="label" for="flexProduct">Product for new structures</label>
@@ -442,10 +442,10 @@
               <div style="display:flex; align-items:center; gap:8px;">
                 <button type="button" class="btn btn-xs btn-secondary" id="flexSelectAllBtn">Select All</button>
                 <button type="button" class="btn btn-xs btn-secondary" id="flexDeselectAllBtn">Deselect All</button>
-                <span class="accent font-mono" style="font-weight:500; font-size:12px;" id="flexMatrixCountLabel">0 / 0 structures</span>
+                <span class="accent font-mono is-8" id="flexMatrixCountLabel">0 / 0 structures</span>
               </div>
             </div>
-            <div class="text-muted" style="font-size:11px; margin-bottom:6px;">
+            <div style="font-size:11px; margin-bottom:6px;" class="text-muted">
               Uncheck any combination you do not want to request.
             </div>
             <div id="flexMatrixContainer" class="flex-matrix-container"></div>
@@ -538,17 +538,17 @@
                     title="Save response time">Save time</button>
                 </div>
                 <div class="arrival-inputs">
-                  <input type="date" id="rfqADateInput" class="input-field" aria-label="RFQ.A actual date (MYT)"
-                    style="height:42px; font-size:13px; flex:1 1 140px; min-width:0;" />
-                  <input type="text" id="rfqAInput" class="input-field font-mono" placeholder="HH:MM:SS (e.g. 00:00:00)"
-                    style="height:42px; font-size:13px; flex:1 1 100px; min-width:0;" />
+                  <input type="date" id="rfqADateInput" class="input-field is-10" aria-label="RFQ.A actual date (MYT)"
+                    />
+                  <input type="text" id="rfqAInput" class="input-field font-mono is-11" placeholder="HH:MM:SS (e.g. 00:00:00)"
+                    />
                 </div>
               </div>
             </div>
           </div>
 
           <!-- Paste Area -->
-          <div class="panel-input__section" style="flex:1;">
+          <div style="flex:1;" class="panel-input__section">
             <div class="label-row">
               <label class="label" for="pasteArea">Bloomberg chat</label>
               <span class="text-muted" id="cpFormatHint">Table or Free-text</span>
@@ -561,7 +561,7 @@
           <!-- Keep all entry actions in one sidebar grid row. -->
           <div class="parser-actions">
             <div class="btn-group">
-              <button id="parseBtn" class="btn btn-primary" style="flex:1;" disabled>
+              <button style="flex:1;" id="parseBtn" class="btn btn-primary" disabled>
                 <span class="spinner"></span>
                 <span class="btn-text">Parse response</span>
               </button>
@@ -655,8 +655,8 @@
               <input type="checkbox" id="approvalAcknowledge">
               <span>I reviewed the warnings, synthetic quotes, and edited values shown above.</span>
             </label>
-            <button id="approveBtn" class="btn btn-primary"
-              style="width:auto; min-width:180px; align-self:flex-end; margin-left:auto; justify-content:center; padding:10px 24px; font-size:13.5px; font-weight:500;">
+            <button id="approveBtn" class="btn btn-primary is-13"
+             >
               ✓ Approve & Save for <span id="approveCpName">CP</span>
             </button>
           </div>
@@ -748,18 +748,18 @@
           </div>
         </div>
 
-          <section id="bbgPreviewPanel" hidden aria-labelledby="bbgPreviewHeading"
-            style="border:1px solid var(--border-subtle); border-radius:10px; padding:14px; margin-bottom:18px;">
-            <h3 id="bbgPreviewHeading" style="margin:0 0 8px; font-size:14px;">Review fetched values</h3>
-            <p id="bbgPreviewSummary" role="status" aria-live="polite" style="font-size:12px;"></p>
-            <ul id="bbgPreviewMessages" style="font-size:12px; color:var(--text-secondary);"></ul>
+          <section class="is-14" id="bbgPreviewPanel" hidden aria-labelledby="bbgPreviewHeading"
+           >
+            <h3 class="is-15" id="bbgPreviewHeading">Review fetched values</h3>
+            <p style="font-size:12px;" id="bbgPreviewSummary" role="status" aria-live="polite"></p>
+            <ul class="is-16" id="bbgPreviewMessages"></ul>
             <div class="table-container">
               <table>
                 <thead><tr><th>Structure</th><th>Upper strike</th><th>Upper Avg Vol (%)</th><th>Lower strike</th><th>Lower Avg Vol (%)</th><th>Premium ($/bbl)</th><th>Swap ref</th><th>Valuation time</th><th>Validation / source time</th></tr></thead>
                 <tbody id="bbgPreviewBody"></tbody>
               </table>
             </div>
-            <p id="bbgPreviewHelp" style="font-size:12px; color:var(--text-muted);">Check every structure, value and valuation time before applying.</p>
+            <p class="is-17" id="bbgPreviewHelp">Check every structure, value and valuation time before applying.</p>
             <div style="display:flex; gap:8px;">
               <button id="applyBbgPreviewBtn" class="btn btn-sm btn-primary" type="button" disabled>I reviewed these values — apply to draft</button>
               <button id="dismissBbgPreviewBtn" class="btn btn-sm btn-secondary" type="button">Dismiss preview</button>
@@ -790,7 +790,7 @@
                 <th>Lower Avg Vol (%)</th>
                 <th>BBG Premium ($/bbl)</th>
                 <th>Swap Ref ($/bbl)</th>
-                <th style="text-align:center;">Valuation Time (MYT)</th>
+                <th class="is-18">Valuation Time (MYT)</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -836,8 +836,8 @@
             <button class="pill-btn" id="btnViewMonthlyCumulative">Cumulative summary<span id="monthlyLabel" hidden>—</span></button>
           </div>
           <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:8px;">
-            <span id="viewModeSubtitle">Active RFQ Date: <strong id="activeDateBadge"
-                style="color:var(--accent, #3b82f6);">—</strong></span>
+            <span id="viewModeSubtitle">Active RFQ Date: <strong class="is-19" id="activeDateBadge"
+               >—</strong></span>
           </div>
         </div>
 
@@ -856,14 +856,14 @@
           <!-- Category Sort Switcher: All Category vs Group by ISDA -->
           <div style="display:flex; justify-content:space-between; align-items:center; margin: 12px 0 16px 0; flex-wrap:wrap; gap:12px;">
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <span style="font-size:12px; color:var(--text-muted);">Category View:</span>
+              <span class="is-17">Category View:</span>
               <div class="pill-group" id="allCpSortGroup" style="display:inline-flex;">
-                <button class="pill-btn" id="btnSortOverall" data-sort="overall"
+                <button class="pill-btn is-20" id="btnSortOverall" data-sort="overall"
                   title="Sort all counterparties strictly by overall ranking score across all categories"
-                  style="font-size:11.5px; padding:5px 13px;">All counterparties</button>
-                <button class="pill-btn active" id="btnSortIsdaFirst" data-sort="isda-first"
+                 >All counterparties</button>
+                <button class="pill-btn active is-20" id="btnSortIsdaFirst" data-sort="isda-first"
                   title="Group into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
-                  style="font-size:11.5px; padding:5px 13px;">ISDA, then other</button>
+                 >ISDA, then other</button>
               </div>
             </div>
             <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
@@ -874,7 +874,7 @@
           <details class="comparison-disclosure">
             <summary>Market insight scores</summary>
           <!-- 1. Input Counterparties Insight Score Table (Dedicated) -->
-          <div class="table-container" id="insightScoreContainer" style="margin-bottom:20px;">
+          <div class="table-container is-21" id="insightScoreContainer">
             <div class="table-header table-header--responsive">
               <div>
                 <div class="table-header__title">Market insight scores</div>
@@ -886,7 +886,7 @@
                   <input id="insightRationaleInput" type="text" maxlength="500" placeholder="Required when changing an inherited score">
                 </label>
                 <span id="insightSaveStatus" class="insight-save-status">No unsaved changes</span>
-                <button type="button" class="btn btn-save-insight" id="btnSaveInsight"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="margin-right:3px;"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>Save Scores</button>
+                <button type="button" class="btn btn-save-insight" id="btnSaveInsight"><svg class="is-22" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"></path><polyline points="17 21 17 13 7 13 7 21"></polyline><polyline points="7 3 7 8 15 8"></polyline></svg>Save Scores</button>
               </div>
             </div>
             <div class="matrix-table-wrap">
@@ -905,7 +905,7 @@
           <details class="comparison-disclosure">
             <summary>Weighted scoring breakdown</summary>
           <!-- 2. Weighted Counterparty Scoring Framework (Daily - Dedicated) -->
-          <div class="table-container" id="dailyScoringContainer" style="margin-bottom:20px;">
+          <div class="table-container is-21" id="dailyScoringContainer">
             <div class="table-header" style="display:flex; align-items:center; justify-content:space-between;">
               <div class="table-header__title">Weighted counterparty scoring</div>
               <div class="table-header__tag" id="dailyScoringTag">100% Weight Basis</div>
@@ -924,7 +924,7 @@
 
           </details>
           <!-- 3. Operational Executive Performance Table (Daily - Clean Raw Metrics) -->
-          <div class="table-container" style="margin-bottom:20px;">
+          <div class="table-container is-21">
             <div class="table-header table-header--responsive">
               <div>
                 <div class="table-header__title">Session Performance Summary</div>
@@ -980,42 +980,42 @@
         <!-- ============================================== -->
         <div id="monthlyCumulativeViewContainer" style="display:none;">
           <!-- Same-month RFQ date combination controls -->
-          <div class="table-container" style="margin-bottom:16px;">
-            <div class="table-header" style="align-items:flex-start; gap:14px; flex-wrap:wrap;">
+          <div class="table-container is-23">
+            <div class="table-header is-24">
               <div>
                 <div class="table-header__title">Period</div>
-                <div id="monthlyScopeHelp" style="font-size:11.5px; color:var(--text-muted); margin-top:4px;">
+                <div class="is-25" id="monthlyScopeHelp">
                   Select one or more RFQ dates within the selected month.
                 </div>
               </div>
               <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-left:auto;">
-                <label style="font-size:12px; color:var(--text-secondary);">
+                <label class="is-16">
                   Scope
-                  <select id="cumulativeScope"
-                    style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                  <select class="is-26" id="cumulativeScope"
+                   >
                     <option value="monthly">Monthly</option>
                     <option value="mtd">Month to date</option>
                     <option value="ytd">Year to date</option>
                     <option value="custom">Date range</option>
                   </select>
                 </label>
-                <label id="cumulativeMonthControl" style="font-size:12px; color:var(--text-secondary);">
+                <label class="is-16" id="cumulativeMonthControl">
                   <span id="cumulativeMonthLabel">Month</span>
-                  <input id="monthlyMonthPicker" type="month"
-                    style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                  <input class="is-26" id="monthlyMonthPicker" type="month"
+                   >
                 </label>
                 <label id="cumulativeAsOfControl" style="display:none; font-size:12px; color:var(--text-secondary);">As of
-                  <input id="cumulativeAsOf" type="date"
-                    style="margin-left:6px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                  <input class="is-26" id="cumulativeAsOf" type="date"
+                   >
                 </label>
                 <div id="cumulativeCustomRange" style="display:none; align-items:center; gap:8px;">
-                  <label style="font-size:12px; color:var(--text-secondary);">From
-                    <input id="cumulativeDateFrom" type="date"
-                      style="margin-left:4px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                  <label class="is-16">From
+                    <input class="is-27" id="cumulativeDateFrom" type="date"
+                     >
                   </label>
-                  <label style="font-size:12px; color:var(--text-secondary);">To
-                    <input id="cumulativeDateTo" type="date"
-                      style="margin-left:4px; padding:6px 9px; border-radius:6px; border:1px solid var(--border-subtle); background:var(--surface-sunken); color:var(--text-primary);">
+                  <label class="is-16">To
+                    <input class="is-27" id="cumulativeDateTo" type="date"
+                     >
                   </label>
                 </div>
               </div>
@@ -1032,59 +1032,59 @@
           <!-- Monthly KPI Summary Cards -->
           <div class="stats-row" id="monthlyStatsRow"
             style="display:grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap:12px; margin-bottom:18px;">
-            <div class="stat-card"
-              style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
-              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
+            <div class="stat-card is-28"
+             >
+              <div class="stat-card__label is-29">
                 Pricing Days</div>
-              <div class="stat-card__value" id="statMonthlySessions"
-                style="color:var(--accent, #3b82f6); margin-top:4px;">—</div>
+              <div class="stat-card__value is-30" id="statMonthlySessions"
+               >—</div>
             </div>
-            <div class="stat-card"
-              style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
-              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
+            <div class="stat-card is-28"
+             >
+              <div class="stat-card__label is-29">
                 Structures Evaluated</div>
-              <div class="stat-card__value" id="statMonthlyStructures"
-                style="margin-top:4px;">—</div>
+              <div class="stat-card__value is-31" id="statMonthlyStructures"
+               >—</div>
             </div>
-            <div class="stat-card"
-              style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
-              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
+            <div class="stat-card is-28"
+             >
+              <div class="stat-card__label is-29">
                 CPs With Quotes</div>
-              <div class="stat-card__value" id="statMonthlyActiveCPs"
-                style="color:#10b981; margin-top:4px;">—</div>
+              <div class="stat-card__value is-32" id="statMonthlyActiveCPs"
+               >—</div>
             </div>
-            <div id="marketAvgDeltaCard" class="stat-card"
+            <div id="marketAvgDeltaCard" class="stat-card is-28"
               title="Average of every eligible CP premium minus its matching Bloomberg premium."
-              style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
-              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
+             >
+              <div class="stat-card__label is-29">
                 Market Avg Delta vs BBG</div>
-              <div class="stat-card__value font-mono" id="statMonthlyAvgDelta"
-                style="margin-top:4px;">—</div>
-              <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Sum(CP - BBG) / eligible quotes
+              <div class="stat-card__value font-mono is-31" id="statMonthlyAvgDelta"
+               >—</div>
+              <div class="is-33">Sum(CP - BBG) / eligible quotes
               </div>
             </div>
-            <div id="marketAvgSpeedCard" class="stat-card"
+            <div id="marketAvgSpeedCard" class="stat-card is-28"
               title="Average CP response time across the selected RFQ dates."
-              style="padding:14px 18px; border-radius:10px; background:var(--surface-sunken, rgba(0,0,0,0.2)); border:1px solid var(--border-subtle, rgba(255,255,255,0.08));">
-              <div class="stat-card__label" style="font-size:11px; text-transform:uppercase; color:var(--text-muted);">
+             >
+              <div class="stat-card__label is-29">
                 Market Avg Speed</div>
-              <div class="stat-card__value font-mono" id="statMonthlyAvgSpeed"
-                style="margin-top:4px;">—</div>
-              <div style="font-size:10px; color:var(--text-muted); margin-top:4px;">Average valid response time</div>
+              <div class="stat-card__value font-mono is-31" id="statMonthlyAvgSpeed"
+               >—</div>
+              <div class="is-33">Average valid response time</div>
             </div>
           </div>
 
           <!-- Category Sort Switcher: All Category vs Group by ISDA -->
           <div style="display:flex; justify-content:space-between; align-items:center; margin: 12px 0 16px 0; flex-wrap:wrap; gap:12px;">
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <span style="font-size:12px; color:var(--text-muted);">Category View:</span>
+              <span class="is-17">Category View:</span>
               <div class="pill-group" id="monthlySortGroup" style="display:inline-flex;">
-                <button class="pill-btn" id="btnMonthlySortOverall" data-sort="overall"
+                <button class="pill-btn is-20" id="btnMonthlySortOverall" data-sort="overall"
                   title="Sort all counterparties by cumulative overall ranking across all categories"
-                  style="font-size:11.5px; padding:5px 13px;">All counterparties</button>
-                <button class="pill-btn active" id="btnMonthlySortIsdaFirst" data-sort="isda-first"
+                 >All counterparties</button>
+                <button class="pill-btn active is-20" id="btnMonthlySortIsdaFirst" data-sort="isda-first"
                   title="Group into ISDA Banks (10) first, followed by Non-ISDA Merchants (5)"
-                  style="font-size:11.5px; padding:5px 13px;">ISDA, then other</button>
+                 >ISDA, then other</button>
               </div>
             </div>
             <div style="font-size:12px; color:var(--text-muted); display:flex; align-items:center; gap:6px;">
@@ -1093,7 +1093,7 @@
           </div>
 
           <!-- Cumulative Weighted Counterparty Scoring Framework Table (Dedicated) -->
-          <div class="table-container" id="monthlyScoringContainer" style="margin-bottom:20px;">
+          <div class="table-container is-21" id="monthlyScoringContainer">
             <div class="table-header" style="display:flex; align-items:center; justify-content:space-between;">
               <div class="table-header__title">Weighted counterparty scoring</div>
               <div class="table-header__tag" id="monthlyScoringTag">100% Weight Basis</div>
@@ -1111,7 +1111,7 @@
           </div>
 
           <!-- Horizontal comparison requested for cumulative/date combinations (Operational Metrics) -->
-          <div class="table-container" style="margin-bottom:16px;">
+          <div class="table-container is-23">
             <div class="table-header table-header--responsive">
               <div>
                 <div class="table-header__title">Cumulative comparison</div>
@@ -1138,8 +1138,8 @@
           </div>
 
           <!-- Multi-Dimension Historical Matrix Explorer -->
-          <div class="table-container" style="margin-bottom:16px;">
-            <div class="table-header" style="flex-wrap:wrap; gap:10px;">
+          <div class="table-container is-23">
+            <div class="table-header is-34">
               <div>
                 <div class="table-header__title">Historical matrix</div>
                 <div class="table-header__sub">Breakdown by RFQ date or month across counterparties.</div>
@@ -1187,10 +1187,10 @@
     </footer>
 
     <!-- Custom Confirmation Modal (Enterprise Non-blocking) -->
-    <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true"
-      aria-labelledby="confirmModalTitleText" aria-describedby="confirmModalMessage" style="z-index: 2000;">
-      <div class="modal-card"
-        style="max-width: 440px; border-color: rgba(248, 113, 113, 0.4); box-shadow: 0 25px 60px rgba(0, 0, 0, 0.7);">
+    <div class="modal-backdrop is-35" id="confirmModal" role="dialog" aria-modal="true"
+      aria-labelledby="confirmModalTitleText" aria-describedby="confirmModalMessage">
+      <div style="max-width: 440px; border-color: rgba(248, 113, 113, 0.4); box-shadow: 0 25px 60px rgba(0, 0, 0, 0.7);" class="modal-card"
+       >
         <div class="modal-header">
           <div class="modal-title" style="display:flex; align-items:center; gap:8px; color:var(--red);">
             <span>⚠️</span>
@@ -1198,22 +1198,22 @@
           </div>
           <button class="modal-close" id="confirmModalClose">✕</button>
         </div>
-        <div class="modal-body" style="padding: 20px 24px;">
-          <p id="confirmModalMessage" style="color:var(--text-secondary); font-size:13.5px; line-height:1.6; margin:0;">
+        <div class="modal-body is-37">
+          <p class="is-38" id="confirmModalMessage">
           </p>
         </div>
         <div class="modal-footer" style="display:flex; justify-content:flex-end; gap:10px;">
           <button id="confirmModalCancelBtn" class="btn btn-secondary">Cancel</button>
-          <button id="confirmModalActionBtn" class="btn btn-danger"
-            style="background:var(--red); color:#fff; border:none; padding:8px 18px; border-radius:6px; font-weight:500; cursor:pointer;">Confirm</button>
+          <button id="confirmModalActionBtn" class="btn btn-danger is-39"
+           >Confirm</button>
         </div>
       </div>
     </div>
 
     <!-- RFQ Revision History & Snapshots Modal -->
-    <div class="modal-backdrop" id="sessionHistoryModal" role="dialog" aria-modal="true"
-      aria-labelledby="sessionHistoryTitle" style="z-index: 1500;">
-      <div class="modal-card" style="max-width: 820px;">
+    <div class="modal-backdrop is-40" id="sessionHistoryModal" role="dialog" aria-modal="true"
+      aria-labelledby="sessionHistoryTitle">
+      <div class="modal-card is-41">
         <div class="modal-header">
           <div class="modal-title" id="sessionHistoryTitle" style="display:flex; align-items:center; gap:8px;">
             <span>📜</span>
@@ -1221,8 +1221,8 @@
           </div>
           <button class="modal-close" id="closeSessionHistoryModal">✕</button>
         </div>
-        <div class="modal-body" id="sessionHistoryBody" style="padding: 20px 24px;">
-          <div id="sessionHistorySummary" style="font-size: 13.5px; color: var(--text-secondary); margin-bottom: 12px;"></div>
+        <div class="modal-body is-37" id="sessionHistoryBody">
+          <div class="is-42" id="sessionHistorySummary"></div>
           <div id="sessionHistoryTimeline" style="display: flex; flex-direction: column; gap: 12px;"></div>
           <div id="snapshotInspectionSection" style="display: none; margin-top: 16px; padding: 16px; border: 1px solid var(--border-subtle); border-radius: 8px; background: rgba(15, 23, 42, 0.6);">
             <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">

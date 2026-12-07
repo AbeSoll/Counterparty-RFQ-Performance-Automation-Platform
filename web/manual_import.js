@@ -265,16 +265,35 @@
     byId('previewTitle').textContent = count ? 'Ready to import' : summary.attention ? 'Some RFQs need attention' : 'Already up to date';
     const countRfqs = state.preview.candidates.length;
     byId('previewSummary').textContent = `${isAtm() ? 'ATM' : 'Flexible'} · ${countRfqs} ${countRfqs === 1 ? 'RFQ' : 'RFQs'} · ${summary.records || 0} records checked`;
+    byId('updateOption').hidden = isAtm() || Boolean(state.commitAttempt) || committed();
+    byId('allowUpdates').checked = Boolean(state.preview.allow_updates);
+    byId('quickImportHelp').textContent = state.preview.allow_updates
+      ? 'Changed values on saved RFQs will be saved as new revisions (previous revisions are kept). New RFQs and missing records are added.'
+      : 'Saved prices stay unchanged. Only new RFQs and missing records will be added.';
     byId('formulaConfirmation').hidden = !isAtm() || !summary.formula_results;
     byId('formulaHelp').textContent = `${summary.formula_results || 0} saved formula results will be used. ${summary.synthetic_quotes || 0} calculated quotes remain labelled synthetic. Excel formulas are not recalculated during upload.`;
     const root = byId('automaticSummary'); root.replaceChildren();
-    for (const [label, value] of [['New RFQs', summary.create], ['Add to existing', summary.append], ['Already saved', summary.duplicate]]) {
+    for (const [label, value] of [['New RFQs', summary.create], ['Add to existing', summary.append], ...(isAtm() ? [] : [['Update changed values', summary.update]]), ['Already saved', summary.duplicate]]) {
       const item = el('div'); item.append(el('dt', label), el('dd', value || 0)); root.append(item);
     }
     const warnings = [];
     if (summary.duplicate) warnings.push(`${summary.duplicate} duplicate ${summary.duplicate === 1 ? 'RFQ' : 'RFQs'} will be skipped.`);
-    if (summary.duplicate_rows) warnings.push(`${summary.duplicate_rows} repeated worksheet ${summary.duplicate_rows === 1 ? 'row was' : 'rows were'} ignored.`);
-    if (summary.attention) warnings.push(`${summary.attention} ${summary.attention === 1 ? 'RFQ needs' : 'RFQs need'} attention and will not be imported. Other new data can still be added.`);
+    if (summary.duplicate_rows) {
+      const shown = (summary.duplicate_row_details || []).slice(0, 6).join(', ');
+      const more = summary.duplicate_rows > 6 ? ` and ${summary.duplicate_rows - 6} more` : '';
+      warnings.push(`${summary.duplicate_rows} repeated worksheet ${summary.duplicate_rows === 1 ? 'row was' : 'rows were'} ignored${shown ? `: row ${shown}${more}` : ''}. Check the sheet if this was not intended.`);
+    }
+    if (summary.update) {
+      const shown = (summary.update_details || []).slice(0, 4).map(c => `${c.cp} ${c.structure} ${c.field}: ${text(c.old)} → ${text(c.new)}`).join('; ');
+      warnings.push(`${summary.update} ${summary.update === 1 ? 'RFQ has' : 'RFQs have'} changed values that will be saved as a new revision${shown ? ` (${shown}${(summary.update_details || []).length > 4 ? '; …' : ''})` : ''}. Previous values are kept and can be rolled back.`);
+    }
+    if (summary.attention) warnings.push(`${summary.attention} ${summary.attention === 1 ? 'RFQ needs' : 'RFQs need'} attention and will not be imported. Other new data can still be added.${!isAtm() && !state.preview.allow_updates && state.preview.candidates.some(c => c.changes?.length) ? ' Some of them only have changed values: tick “Update changed values” below if these are corrections.' : ''}`);
+    if (summary.blank_volume_rows) warnings.push(`${summary.blank_volume_rows} ${summary.blank_volume_rows === 1 ? 'record has' : 'records have'} no Volume/Mo in the sheet and will be saved without a quantity.`);
+    if (summary.initial_from_final_rows) warnings.push(`${summary.initial_from_final_rows} ${summary.initial_from_final_rows === 1 ? 'record has' : 'records have'} no Prem.Init; Prem.Fin will be used.`);
+    if (summary.untimed_rows) warnings.push(`${summary.untimed_rows} ${summary.untimed_rows === 1 ? 'record has' : 'records have'} no RFQ.T or RFQ.A in the sheet and will be saved without ${summary.untimed_rows === 1 ? 'that time' : 'those times'}; no response time is calculated for ${summary.untimed_rows === 1 ? 'it' : 'them'}.`);
+    if (summary.bbg_untimed_rows) warnings.push(`${summary.bbg_untimed_rows} ${summary.bbg_untimed_rows === 1 ? 'record has' : 'records have'} a BBG premium but no BBG Time. The premium is saved but held for review and not used in rankings until a time is added.`);
+    if (summary.second_dealer_rows) warnings.push(`${summary.second_dealer_rows} ${summary.second_dealer_rows === 1 ? 'row lists' : 'rows list'} a second dealer on a clip. The extra dealer is kept in the import evidence.`);
+    if (summary.separate_round_rows) warnings.push(`${summary.separate_round_rows} ${summary.separate_round_rows === 1 ? 'record repeats' : 'records repeat'} quotes already logged under another clip. Each of those clips is recorded as its own request (RFQ), not skipped as a duplicate.`);
     byId('automaticWarning').hidden = !warnings.length;
     byId('automaticWarning').textContent = warnings.join(' ');
     byId('orderNotice').hidden = !summary.order_rows;
@@ -300,7 +319,7 @@
     candidates.slice(start, start + ROUND_PAGE_SIZE).forEach((candidate, index) => {
       const decision = state.decisions.get(candidate.candidate_id);
       const details = el('details');
-      const status = {new:'New', append:'Add missing records', duplicate:'Already saved', attention:'Needs attention'}[candidate.automatic_import?.status] || 'Review';
+      const status = {new:'New', append:'Add missing records', update:'Update changed values', duplicate:'Already saved', attention:'Needs attention'}[candidate.automatic_import?.status] || 'Review';
       details.append(el('summary', `${date(candidate.snapshot?.date)} · ${candidate.records ?? candidate.manual_records?.length ?? 0} records · ${status}`));
       let built = false;
       details.addEventListener('toggle', () => {
@@ -326,6 +345,7 @@
     parent.append(el('p', `Session date: ${date(candidate.snapshot?.date)} · First request: ${instant(candidate.snapshot?.sent_at)}`));
     parent.append(el('p', `Worksheet: ${candidate.sheet_name} · Physical rows: ${(candidate.source_rows || []).join(', ')}`, 'import-note'));
     if (candidate.automatic_import?.reason) parent.append(el('p', candidate.automatic_import.reason, 'import-note'));
+    if (candidate.changes?.length) list(parent, candidate.changes.map(c => `${c.cp} · ${c.structure} · ${c.field}: ${text(c.old)} → ${text(c.new)}`));
     const controls = el('fieldset'); controls.append(el('legend', 'Round decision'));
     const action = field(controls, 'Action', `${prefix}-action`, 'select');
     actions.forEach(([value, label]) => option(action, value, label, value === 'create' && hasMatch(candidate)));
@@ -517,7 +537,8 @@
         showStatus('Checking new records and skipping duplicates…');
         try {
           const preview = await post(`${previewUrl()}/decisions`, {expected_version:state.preview.version,
-            automatic:true, confirm_manual_terms:true, confirm_formula_results:byId('confirmFormulaResults').checked});
+            automatic:true, confirm_manual_terms:true, confirm_formula_results:byId('confirmFormulaResults').checked,
+            allow_updates:!isAtm() && byId('allowUpdates').checked});
           acceptPreview(preview, true);
           if (!preview.can_commit || !preview.ready_for_import) throw new Error('The new records could not pass validation. No RFQs were imported.');
         } catch (error) {
@@ -535,7 +556,7 @@
         const batch = await post(`${API}/batches`, attempt.body, attempt.key);
         if (!batch.batch_id) throw new Error('The response did not include a batch ID. Check the saved preview.');
         rememberBatch(batch.batch_id); state.batch = batch; renderBatch(batch);
-        showStatus(automatic ? 'Import complete. Saved prices were not overwritten.' : 'Reviewed changes imported.');
+        showStatus(automatic ? (state.preview?.allow_updates ? 'Import complete. Changed values were saved as new revisions; previous values are kept.' : 'Import complete. Saved prices were not overwritten.') : 'Reviewed changes imported.');
         try { await loadPreview(); } catch (error) { showError(new Error(`Batch ${state.batchId} is recorded, but its preview could not be refreshed. ${error.message}`)); }
         byId('batchTitle').focus();
       } catch (error) {
@@ -694,6 +715,14 @@
     });
   }
   byId('refreshMatches').addEventListener('click', () => guarded(refreshMatches, byId('refreshMatches')));
+  byId('allowUpdates').addEventListener('change', () => guarded(async () => {
+    await perform('refresh', async () => {
+      const latest = await request(previewUrl());
+      const preview = await post(`${previewUrl()}/decisions`, { expected_version: latest.version, refresh_matches: true, allow_updates: byId('allowUpdates').checked });
+      acceptPreview(preview); state.saved = false; byId('manualTerms').checked = false;
+      showStatus(preview.allow_updates ? 'Changed values will be updated. Review the summary, then import.' : 'Saved prices stay unchanged.');
+    });
+  }, byId('allowUpdates')));
   byId('commitButton').addEventListener('click', () => commit(false));
   byId('quickImport').addEventListener('click', () => commit(true));
   byId('reloadBatch').addEventListener('click', () => perform('batch', loadBatch));

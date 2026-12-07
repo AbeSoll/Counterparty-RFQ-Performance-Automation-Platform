@@ -78,7 +78,7 @@ def reconcile_records(sessions, source_sha256, *, excluded_cps=()):
             best_quote_count=sum(Decimal(r['delta_vs_best']) == 0 for r in group),
             mean_vs_bbg=_mean([Decimal(r['delta_vs_bbg']) for r in group if r['delta_vs_bbg'] is not None]),
             mean_vs_best=_mean([Decimal(r['delta_vs_best']) for r in group]),
-            mean_response_seconds=_mean([Decimal(str(r['response_seconds'])) for r in group])))
+            mean_response_seconds=_mean([Decimal(str(r['response_seconds'])) for r in group if r['response_seconds'] is not None])))
     for row in rows:
         row['rank_vs_best'] = 1 + sum(Decimal(other['mean_vs_best']) < Decimal(row['mean_vs_best']) for other in rows)
     choice = next(c for c in choices if c['source_sha256'] == source_sha256)

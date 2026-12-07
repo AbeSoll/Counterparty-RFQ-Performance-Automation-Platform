@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 import re
 import tempfile
 import xml.etree.ElementTree as ET
+from rfq_platform.infrastructure.safe_xml import fromstring as safe_fromstring
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from release_workbook import (
@@ -36,7 +37,7 @@ def _xml(data):
     # Do not expand entities in a package that is meant to be a generated report.
     if re.search(br'<!\s*(?:DOCTYPE|ENTITY)\b', data, re.I):
         raise ValueError('Combined RFQ report does not support XML entities')
-    return ET.fromstring(data)
+    return safe_fromstring(data)
 
 
 def _plans(payloads, metrics):

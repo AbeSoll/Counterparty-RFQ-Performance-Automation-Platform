@@ -17,6 +17,7 @@ from pathlib import Path, PurePosixPath
 import re
 import tempfile
 import xml.etree.ElementTree as ET
+from rfq_platform.infrastructure.safe_xml import fromstring as safe_fromstring
 from zipfile import ZipFile
 
 from analytics_engine import calculate_monthly_summary
@@ -71,7 +72,7 @@ class ReleaseWorkbookError(ValueError):
 
 def _xml(data):
     try:
-        return ET.fromstring(data)
+        return safe_fromstring(data)
     except ET.ParseError as exc:
         raise ReleaseWorkbookError("Malformed RELEASE workbook XML") from exc
 

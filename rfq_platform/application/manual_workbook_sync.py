@@ -60,7 +60,8 @@ def plan_workbook_sync(records, existing, *, dataset_id, workbook_sha256, source
                 premium_final=r['premium_final'], swap_ref=r['swap_ref'], quote_type=r['quote_type'],
                 bbg_premium=r['bbg_premium'], bbg_swap=r['bbg_swap'], valuation_at=r['valuation_at'],
                 mandate_premium=r['mandate_premium'], requested_at=r['requested_at'], quoted_at=r['quoted_at'],
-                response_seconds=int((datetime.fromisoformat(r['quoted_at']) - datetime.fromisoformat(r['requested_at'])).total_seconds()),
+                response_seconds=(int((datetime.fromisoformat(r['quoted_at']) - datetime.fromisoformat(r['requested_at'])).total_seconds())
+                    if r['quoted_at'] and r['requested_at'] else None),
                 worksheet_note=r.get('worksheet_note'))
             if q['source_evidence'].get('manual_workbook') == recorded:
                 continue
@@ -82,7 +83,8 @@ def plan_workbook_sync(records, existing, *, dataset_id, workbook_sha256, source
                 q['import_notes'] = ['Order-basis record: pending review; included only in workbook reconciliation.']
             response = payload['approved_cps'][r['cp']]
             times = [v['quoted_at'] for v in response['quotes'] if v.get('quoted_at')]
-            response.update(rfq_a=min(times), received_at=min(times), first_quoted_at=min(times))
+            if times:
+                response.update(rfq_a=min(times), received_at=min(times), first_quoted_at=min(times))
         action = 'revision' if payload != previous else 'no_change'
         if action == 'revision':
             payload['session']['manual_workbook_sync'] = dict(dataset_id=dataset_id, source_file=source_file,

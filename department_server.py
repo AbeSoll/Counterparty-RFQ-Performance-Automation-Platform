@@ -1,10 +1,12 @@
 """Authenticated department workspace with host-side Bloomberg API retrieval."""
 import argparse
+import errno
 import getpass
 import importlib.util
 import json
 import os
 import shutil
+import socket
 import sqlite3
 from contextlib import closing, contextmanager, ExitStack
 from datetime import datetime, timezone
@@ -379,8 +381,36 @@ def primary_snapshot_publisher(primary, configured):
                 raise ValueError('The final OneDrive snapshot could not be confirmed. Local RFQ data is retained; review publishing before relying on the shared copy.') from None
 
 
+def _listen_address_available(host, port):
+    """True when this machine can bind host:port (False for a stale LAN IP)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind((host, port))
+        return True
+    except OSError as exc:
+        # WSAEADDRNOTAVAIL (10049) / EADDRNOTAVAIL: the IP is not on any adapter now.
+        # A port that is merely busy is left for the server to report.
+        return not (exc.errno in (errno.EADDRNOTAVAIL, 10049, 99, 49) or getattr(exc, 'winerror', None) == 10049)
+
+
+def resolve_serving_origin(origin):
+    """Fall back to localhost for this run when the saved LAN IP is no longer local."""
+    address = urlsplit(origin)
+    if address.scheme != 'http' or address.hostname in (None, 'localhost', '127.0.0.1'):
+        return origin
+    port = address.port or 8081
+    if _listen_address_available(address.hostname, port):
+        return origin
+    fallback = f'http://127.0.0.1:{port}'
+    print(f'Warning: saved address {origin} is not on this computer right now (IP changed or different network).')
+    print(f'Starting on {fallback} for this run only. Saved settings were not changed.')
+    print('To share on the LAN again, run: python -B department_server.py --lan')
+    return fallback
+
+
 def serve_department(root, origin):
     from waitress import serve
+    origin = resolve_serving_origin(origin)
     with department_runtime_lock(root), ExitStack() as runtime:
         configured = website_settings(root)
         if configured.get('data_mode') == 'primary':
