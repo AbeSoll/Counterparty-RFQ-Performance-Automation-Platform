@@ -293,6 +293,7 @@
     if (summary.untimed_rows) warnings.push(`${summary.untimed_rows} ${summary.untimed_rows === 1 ? 'record has' : 'records have'} no RFQ.T or RFQ.A in the sheet and will be saved without ${summary.untimed_rows === 1 ? 'that time' : 'those times'}; no response time is calculated for ${summary.untimed_rows === 1 ? 'it' : 'them'}.`);
     if (summary.bbg_untimed_rows) warnings.push(`${summary.bbg_untimed_rows} ${summary.bbg_untimed_rows === 1 ? 'record has' : 'records have'} a BBG premium but no BBG Time. The premium is saved but held for review and not used in rankings until a time is added.`);
     if (summary.second_dealer_rows) warnings.push(`${summary.second_dealer_rows} ${summary.second_dealer_rows === 1 ? 'row lists' : 'rows list'} a second dealer on a clip. The extra dealer is kept in the import evidence.`);
+    if (summary.separate_round_rows) warnings.push(`${summary.separate_round_rows} ${summary.separate_round_rows === 1 ? 'record repeats' : 'records repeat'} quotes already logged under another clip. Each of those clips is recorded as its own request (RFQ), not skipped as a duplicate.`);
     byId('automaticWarning').hidden = !warnings.length;
     byId('automaticWarning').textContent = warnings.join(' ');
     byId('orderNotice').hidden = !summary.order_rows;

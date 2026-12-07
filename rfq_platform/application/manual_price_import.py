@@ -8,6 +8,7 @@ from collections import defaultdict
 from copy import deepcopy
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
+from itertools import count
 import re
 
 from rfq_platform.domain.rules import canonical_cp_name
@@ -167,40 +168,84 @@ class DuplicateRoundError(ValueError):
         self.clips = sorted({clip for _, clip in found}, key=lambda c: (not str(c).isdigit(), int(c) if str(c).isdigit() else 0, str(c)))
 
 
+class SeparateRoundConflict(ValueError):
+    """A separately logged request would land on a quote slot another logged request already holds."""
+
+
+class _Round:
+    """Clips accepted into one request round; ``keys`` maps (cp, structure) to the row that fills it."""
+    __slots__ = ('order', 'rows', 'keys', 'anchors', 'separate')
+
+    def __init__(self, order):
+        self.order, self.rows, self.keys, self.anchors, self.separate = order, [], {}, set(), False
+
+    def add(self, rows, keys, anchors):
+        self.rows.extend(rows)
+        self.keys.update(keys)
+        self.anchors |= anchors
+
+
+def repeat_signature(row):
+    """What a logged quote says, apart from where in the log it was written (clip, dealer, row)."""
+    ignored = ('workbook_row', 'source_line', 'original_record', 'clip', 'dealer', 'second_dealer', 'separate_request')
+    body = {k: v for k, v in row.items() if k not in ignored}
+    body['mandate_strike'] = (row.get('original_record') or {}).get('mandate_strike')
+    return fingerprint(body, VERSION)
+
+
+def _reference(row):
+    return row.get('workbook_row', row['source_line']), row['clip']
+
+
 def group_records(records):
-    """Join worksheet clips only through an explicitly shared CP request instant."""
-    clips, anchors = defaultdict(list), {}
+    """Build request rounds from worksheet clips.
+
+    Clips that share a counterparty request instant are one round. When a later clip would put the same
+    counterparty/structure into that round again, with the same values, it is another request that was
+    logged under its own clip: it becomes its own round. Every round with such a twin is marked
+    ``separate_request``, so saved data is matched by clip rather than by time. The same counterparty/structure with different values at one
+    request instant stays an error, because one request cannot hold two answers.
+    """
+    clips = defaultdict(list)
     for row in records:
         clips[(row['business_date'], row['clip'])].append(row)
-    parent = {key: key for key in clips}
-
-    def root(key):
-        while parent[key] != key:
-            parent[key] = parent[parent[key]]
-            key = parent[key]
-        return key
-
-    for key, rows in clips.items():
+    rounds, by_anchor, created = [], defaultdict(list), count()
+    for rows in sorted(clips.values(), key=lambda rs: min(r['source_line'] for r in rs)):
+        keys = {}
         for r in rows:
-            if r['requested_at'] is None:
-                continue  # without a request instant a clip can only be its own round
-            anchor = (r['business_date'], r['cp'], r['requested_at'])
-            if anchor in anchors:
-                parent[root(key)] = root(anchors[anchor])
-            else:
-                anchors[anchor] = key
-    groups = defaultdict(list)
-    for key, rows in clips.items():
-        groups[root(key)].extend(rows)
+            keys.setdefault((r['cp'], record_identity(r)), []).append(r)
+        if any(len(v) > 1 for v in keys.values()):
+            raise DuplicateRoundError(_reference(r) for v in keys.values() if len(v) > 1 for r in v)
+        keys = {k: v[0] for k, v in keys.items()}
+        anchors = {(r['business_date'], r['cp'], r['requested_at']) for r in rows if r['requested_at'] is not None}
+        candidates = sorted({id(rd): rd for a in anchors for rd in by_anchor[a]}.values(), key=lambda rd: rd.order)
+        target, repeated = None, False
+        for rd in candidates:
+            shared = rd.keys.keys() & keys.keys()
+            if shared:
+                if any(repeat_signature(rd.keys[k]) != repeat_signature(keys[k]) for k in shared):
+                    raise DuplicateRoundError(_reference(r) for k in shared for r in (rd.keys[k], keys[k]))
+                repeated = rd.separate = True
+            elif target is None:
+                target = rd
+            elif not target.keys.keys() & rd.keys.keys():
+                target.add(rd.rows, rd.keys, rd.anchors)
+                target.separate |= rd.separate
+                rounds.remove(rd)
+                for a in rd.anchors:
+                    by_anchor[a] = [target if x is rd else x for x in by_anchor[a]]
+        if target is None:
+            target = _Round(next(created))
+            rounds.append(target)
+        target.separate |= repeated
+        target.add(rows, keys, anchors)
+        for a in anchors:
+            if target not in by_anchor[a]:
+                by_anchor[a].append(target)
     result = []
-    for rows in groups.values():
-        rows.sort(key=lambda r: r['source_line'])
-        identities = [(r['cp'], record_identity(r)) for r in rows]
-        if len(identities) != len(set(identities)):
-            counts = {i: identities.count(i) for i in set(identities)}
-            raise DuplicateRoundError((r.get('workbook_row', r['source_line']), r['clip'])
-                                      for r, i in zip(rows, identities) if counts[i] > 1)
-        result.append(rows)
+    for rd in rounds:
+        rows = sorted(rd.rows, key=lambda r: r['source_line'])
+        result.append([dict(r, separate_request=True) for r in rows] if rd.separate else rows)
     return sorted(result, key=lambda rs: (rs[0]['business_date'], min((r['requested_at'] or '' for r in rs)), rs[0]['source_line']))
 
 
@@ -223,19 +268,29 @@ def _log_identity(clip, dealer):
     return (clip, dealer) if clip and dealer else None
 
 
+def _separately_logged(quote, row):
+    """Either side comes from a request that repeats another clip's quotes, so only the clip can tell them apart."""
+    return bool(row.get('separate_request') or (quote.get('source_evidence') or {}).get('separate_request'))
+
+
 def same_record(quote, row, field='requested_at'):
     """Does a saved quote come from the same logged request as an incoming record?
 
-    Two stated instants decide it. When either side has no time, the log's own
-    identity (clip number and dealer, for the same date/CP/structure) decides it;
-    a missing time never equals another missing time.
+    Two stated instants decide it. When either side has no time, or either side is a request logged again
+    under its own clip, the log's own identity (clip number and dealer, for the same date/CP/structure)
+    decides it; a missing time never equals another missing time.
     """
     wanted, saved = row.get(field), quote.get(field)
-    if wanted and saved:
+    if wanted and saved and not _separately_logged(quote, row):
         return wanted == saved
     original = (quote.get('source_evidence') or {}).get('original_record') or {}
     incoming = _log_identity(row.get('clip'), row.get('dealer'))
     return incoming is not None and incoming == _log_identity(original.get('clip'), original.get('dealer'))
+
+
+def holds_other_request(quote, row):
+    """A saved quote from another logged request already fills the slot this separately logged row needs."""
+    return _separately_logged(quote, row) and not same_record(quote, row)
 
 
 def plan_import(records, existing, *, source_sha256, source_name='datas.txt', reviewed_at, sequence_floor=None):
@@ -318,6 +373,8 @@ def plan_import(records, existing, *, source_sha256, source_name='datas.txt', re
             struct_id = mapping[record_identity(r)]
             response = cp_records.setdefault(r['cp'], dict(cp_name=r['cp'], quotes=[], source_messages=[]))
             old = next((q for q in response['quotes'] if q['structure_id'] == struct_id), None)
+            if old and holds_other_request(old, r):
+                raise SeparateRoundConflict('Matched RFQ already holds another logged request for this counterparty and structure')
             if old and Decimal(str(old.get('net_premium'))) != Decimal(r['premium_final']):
                 price_conflicts += 1
             q = dict(structure_id=struct_id, net_premium=r['premium_final'], swap_ref=r['swap_ref'],
@@ -330,7 +387,8 @@ def plan_import(records, existing, *, source_sha256, source_name='datas.txt', re
                 source_message_id='manual_' + fingerprint([group_sha, r['cp']], VERSION),
                 source_evidence=dict(source_file=source_name, source_sha256=source_sha256,
                     source_lines=[r['source_line']], original_record=r['original_record'],
-                    chat_verified=False, settlement_basis='not_supplied'),
+                    chat_verified=False, settlement_basis='not_supplied',
+                    **(dict(separate_request=True) if r.get('separate_request') else {})),
                 import_notes=(['Order-basis record requires review before RFQ performance comparison.'] if r['quote_type'] == 'Order' else [])
                 + (['Initial premium not supplied; final premium used.'] if r.get('initial_premium_basis') else [])
                 + (['Volume/Mo not stated in the source record; stored without a quantity.'] if r['quantity'] is None else [])

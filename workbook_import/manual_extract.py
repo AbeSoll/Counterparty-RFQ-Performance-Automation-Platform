@@ -9,7 +9,8 @@ import re
 
 import openpyxl
 
-from rfq_platform.application.manual_price_import import DuplicateRoundError, FIELDS, group_records, parse_manual_records
+from rfq_platform.application.manual_price_import import (
+    DuplicateRoundError, FIELDS, group_records, parse_manual_records, repeat_signature)
 from rfq_platform.domain.rules import CANONICAL_CPS
 from rfq_platform.infrastructure.manual_workbook_sync import _source_text
 from .extractor import Package
@@ -198,8 +199,8 @@ def _repeated_round_note(records):
 
 def _repeated_round_text(duplicate):
     return (f'Clips {", ".join(str(c) for c in duplicate.clips)} (rows {_ranges(duplicate.rows)}) repeat the same '
-            'counterparty and structure inside one request round. Clips that share a counterparty RFQ.T time '
-            'are treated as one round: give each RFQ its own RFQ.T, or remove the repeated rows.')
+            'counterparty and structure inside one request round with different values. Clips that share a '
+            'counterparty RFQ.T time are treated as one round: give each RFQ its own RFQ.T, or correct the repeated rows.')
 
 
 def _candidate(sheet_name, rows):
@@ -219,12 +220,10 @@ def _candidate(sheet_name, rows):
 
 
 def _deduplicate_records(records):
-    """Skip exact source duplicates only; keep their physical row references."""
+    """Skip a row repeated verbatim inside its own clip; the same quote under another clip is another request."""
     seen, unique, duplicates = {}, [], []
     for row in records:
-        semantic = {k: v for k, v in row.items() if k not in ('workbook_row', 'source_line', 'original_record', 'clip')}
-        semantic['mandate_strike'] = row['original_record'].get('mandate_strike')
-        signature = json.dumps(semantic, sort_keys=True, separators=(',', ':'))
+        signature = json.dumps([row['clip'], row['dealer'], row.get('second_dealer'), repeat_signature(row)])
         if signature in seen:
             duplicates.append(dict(workbook_row=row['workbook_row'], duplicate_of_row=seen[signature]))
         else:

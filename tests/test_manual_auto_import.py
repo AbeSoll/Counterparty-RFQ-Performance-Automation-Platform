@@ -70,7 +70,7 @@ class ManualAutoImportTests(unittest.TestCase):
             'create', 'append', 'update', 'duplicate', 'attention', 'importable',
             'records', 'order_rows', 'duplicate_rows', 'duplicate_row_details',
             'update_details', 'allow_updates', 'blank_volume_rows', 'initial_from_final_rows',
-            'untimed_rows', 'bbg_untimed_rows', 'second_dealer_rows',
+            'untimed_rows', 'bbg_untimed_rows', 'second_dealer_rows', 'separate_round_rows',
         })
         candidates = preview['candidates']
         self.assertEqual([c['automatic_import']['status'] for c in candidates], statuses)
@@ -116,7 +116,7 @@ class ManualAutoImportTests(unittest.TestCase):
         before = self.business_state()
         preview = self.preview([
             support.synthetic_row(), support.synthetic_row(L='CITI', P='Order'),
-            support.synthetic_row(A='2'), support.synthetic_row(A='2', L='CITI', P='Order'),
+            support.synthetic_row(), support.synthetic_row(L='CITI', P='Order'),
         ])
         self.assertEqual(preview['duplicate_source_rows'], [
             dict(workbook_row=20, duplicate_of_row=18),

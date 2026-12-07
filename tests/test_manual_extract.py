@@ -273,7 +273,7 @@ class ManualExtractTests(unittest.TestCase):
                 self.assert_invalid_row(wb, row=16)
 
     def test_exact_duplicate_rows_are_reported_and_skipped(self):
-        result = self.extract(self.workbook([synthetic_row(), synthetic_row(A='2')]))
+        result = self.extract(self.workbook([synthetic_row(), synthetic_row()]))
         self.assertEqual(len(result['candidates']), 1)
         self.assertEqual(result['candidates'][0]['records'], 1)
         self.assertEqual(result['duplicate_source_rows'], [dict(workbook_row=19, duplicate_of_row=18)])
@@ -517,11 +517,11 @@ class ManualTimeAndRepeatedRoundTests(unittest.TestCase):
         self.assertEqual(len(result['candidates']), 2)
 
     def test_clips_sharing_a_cp_request_time_are_reported_by_clip_and_row(self):
-        message = self.message(synthetic_row(), synthetic_row(A='2', B='OTHER DEALER'))
+        message = self.message(synthetic_row(), synthetic_row(A='2', B='OTHER DEALER', N='9.99'))
         self.assertEqual(message.count('Clips 1, 2'), 1)
         self.assertIn('Clips 1, 2 (rows 18-19) repeat the same counterparty and structure inside one request round', message)
         self.assertIn('give each RFQ its own RFQ.T', message)
-        for private in ('7.234567891', 'SYNTHETIC ONLY', 'OTHER DEALER'):
+        for private in ('7.234567891', '9.99', 'SYNTHETIC ONLY', 'OTHER DEALER'):
             self.assertNotIn(private, message)
 
     def test_distinct_request_times_keep_the_clips_as_separate_rfqs(self):
@@ -529,7 +529,7 @@ class ManualTimeAndRepeatedRoundTests(unittest.TestCase):
         self.assertEqual(len(result['candidates']), 2)
 
     def test_repeated_round_is_listed_together_with_other_worksheet_fixes(self):
-        message = self.message(synthetic_row(), synthetic_row(A='2', B='OTHER DEALER'), synthetic_row(A='3', Q='not a time'))
+        message = self.message(synthetic_row(), synthetic_row(A='2', B='OTHER DEALER', N='9.99'), synthetic_row(A='3', Q='not a time'))
         self.assertIn('1 row needs fixing', message)
         self.assertIn('RFQ.T (request time) is not a valid time', message)
         self.assertIn('Also: Clips 1, 2 (rows 18-19) repeat the same counterparty', message)

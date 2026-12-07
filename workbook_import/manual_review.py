@@ -3,7 +3,8 @@ from copy import deepcopy
 from decimal import Decimal
 
 from rfq_platform.application.manual_price_import import (
-    _log_identity, plan_import, record_identity, same_record, structure_identity)
+    SeparateRoundConflict, _log_identity, _separately_logged, holds_other_request, plan_import,
+    record_identity, same_record, structure_identity)
 from rfq_platform.domain.quote_review import performance_quote_eligible
 from rfq_platform.domain.structure_snapshot import flexible_payload
 from .models import ImportFailure
@@ -152,6 +153,15 @@ def _distinct_request(rows, entries):
         for row in rows:
             quotes = previous['approved_cps'].get(row['cp'], {}).get('quotes', [])
             for quote in quotes:
+                if _separately_logged(quote, row):
+                    # A request logged again under its own clip repeats the instants of the first: only the log tells them apart.
+                    original = (quote.get('source_evidence') or {}).get('original_record') or {}
+                    saved = _log_identity(original.get('clip'), original.get('dealer'))
+                    if saved is None or saved == _log_identity(row.get('clip'), row.get('dealer')):
+                        return False
+                    if quote['structure_id'] == mapping.get(record_identity(row)):
+                        proof = True
+                    continue
                 # A missing time is never "the same instant" as another missing time.
                 same_request = row['requested_at'] is not None and quote.get('requested_at') == row['requested_at']
                 same_response = row['quoted_at'] is not None and quote.get('quoted_at') == row['quoted_at']
@@ -179,7 +189,7 @@ def automatic_manual_plan(preview, catalogue, allow_updates=False):
     decisions, targets = [], {}
     summary = dict(create=0, append=0, update=0, duplicate=0, attention=0, importable=0,
                    update_details=[], allow_updates=bool(allow_updates), blank_volume_rows=0, initial_from_final_rows=0,
-                   untimed_rows=0, bbg_untimed_rows=0, second_dealer_rows=0,
+                   untimed_rows=0, bbg_untimed_rows=0, second_dealer_rows=0, separate_round_rows=0,
                    records=0, order_rows=0, duplicate_rows=len(preview.get('duplicate_source_rows', [])),
                    duplicate_row_details=[f"{d['workbook_row']} (same as {d['duplicate_of_row']})"
                                           for d in preview.get('duplicate_source_rows', [])][:20])
@@ -226,9 +236,15 @@ def automatic_manual_plan(preview, catalogue, allow_updates=False):
                     payload, _ = proposed_payload(candidate, preview, decision)
                     status, reason = 'new', 'New RFQ.'
                     timed = all(r['requested_at'] and r['quoted_at'] for r in candidate['manual_records'])
+                    separate = any(r.get('separate_request') for r in candidate['manual_records'])
                     decision.update(action='create', distinct_exercise=True,
-                        reason='New manual workbook round identified by explicit source request and response times.' if timed else
+                        reason='New manual workbook round logged again under its own clip; identified by clip and dealer.' if separate else
+                        'New manual workbook round identified by explicit source request and response times.' if timed else
                         'New manual workbook round identified by its clip and dealer; some request or response times were not stated.')
+        except SeparateRoundConflict:
+            payload = None
+            reason = ('These clips repeat quotes already saved from other clips, so they cannot be added to that RFQ. '
+                      'Saved data is unchanged: roll back the earlier import of this log and import the worksheet again.')
         except (ValueError, TypeError, KeyError, ArithmeticError):
             payload = None
             reason = 'The records cannot be added safely. Review this RFQ or correct the worksheet.'
@@ -264,6 +280,7 @@ def automatic_manual_plan(preview, catalogue, allow_updates=False):
             summary['untimed_rows'] += sum(r['requested_at'] is None or r['quoted_at'] is None for r in candidate['manual_records'])
             summary['bbg_untimed_rows'] += sum(r['bbg_premium'] is not None and r['valuation_at'] is None for r in candidate['manual_records'])
             summary['second_dealer_rows'] += sum(bool(r.get('second_dealer')) for r in candidate['manual_records'])
+            summary['separate_round_rows'] += sum(bool(r.get('separate_request')) for r in candidate['manual_records'])
             summary['order_rows'] += plan.get('order_rows', 0)
     return dict(decisions=decisions, summary=summary)
 
@@ -312,6 +329,8 @@ def proposed_payload(candidate, preview, decision, previous=None):
         cp = row['cp']
         response = payload['approved_cps'].setdefault(cp, dict(cp_name=cp, quotes=[], source_messages=[]))
         old = next((q for q in response['quotes'] if q['structure_id'] == sid), None) if previous else None
+        if old and holds_other_request(old, row):
+            raise SeparateRoundConflict(f'Row {row["workbook_row"]} repeats a quote already saved from another clip')
         new = deepcopy(next(q for q in incoming['approved_cps'][cp]['quotes'] if q['structure_id'] == source_sid))
         new['structure_id'] = sid
         new['source_evidence'].update(source_id=preview['source_id'], sheet=candidate['sheet_name'], workbook_row=row['workbook_row'])
