@@ -215,6 +215,7 @@ class RuntimePathTests(unittest.TestCase):
         self.assertFalse((private / 'config').exists())
         self.assertEqual(existing.read_bytes(), b'synthetic existing database')
 
+    @unittest.skipUnless(os.name == 'nt', 'UNC OneDrive roots are only absolute on Windows')
     def test_safe_private_path_does_not_resolve_a_remote_onedrive_protection_root(self):
         (self.root / 'runtime-release.json').write_text('{}')
         private = Path(self.temp.name) / 'Private State'

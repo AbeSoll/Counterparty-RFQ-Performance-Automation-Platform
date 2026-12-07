@@ -82,7 +82,6 @@ from onedrive_state import OneDriveSnapshotPublisher, OneDriveStateError, defaul
 from rfq_platform.application.structure_composer import (
     StructureWorkflowPending,
     require_legacy_scope,
-    normalize_configuration,
     preview_configuration,
     apply_configuration,
 )
@@ -901,7 +900,7 @@ def generate_executive_narrative(session_dict: dict, approved_dict: dict, cp_sum
         lines.append(f"  - **Over 20 min:** {', '.join(slow_cps)} with {slowest['cp_name'] if slowest else 'JPM'} taking ~{round(slowest['responsiveness_sec']/60) if slowest else 45} minutes.")
 
     if top_non_isda:
-        lines.append(f"\n**Non-ISDA Counterparties:**")
+        lines.append("\n**Non-ISDA Counterparties:**")
         lines.append(f"• **{top_non_isda['cp_name']}** ranked first among Non-ISDA counterparties with {top_non_isda['win_count']} best quotes, averaging USD{top_non_isda['avg_delta_best'] or 0.0:.2f}/bbl above the best quote.")
         non_isda_names = [c['cp_name'] for c in non_isda_list]
         lines.append(f"• Non-ISDA coverage: {', '.join(non_isda_names)}.")
@@ -961,6 +960,10 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
             self.send_header("Pragma", "no-cache")
             self.send_header("Expires", "0")
+        # Baseline hardening; CSP is deliberately omitted until inline styles are removed.
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
         self._response_started = True
         super().end_headers()
 
@@ -1008,8 +1011,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
             if args and "/api/" in str(args[0]):
                 sys.stderr.write(f"  API  {args[0]}\n")
                 sys.stderr.flush()
-        except Exception:
-            pass
+        except Exception as exc:  # logging must never break a response
+            logging.getLogger('rfq.http').debug('Access log write failed: %s', type(exc).__name__)
 
     # ------------------------------------------------------------------ #
     # Routing
@@ -2711,8 +2714,8 @@ class DashboardHandler(SimpleHTTPRequestHandler):
                 try:
                     body = self._read_body()
                     s_id = body.get('session_id')
-                except Exception:
-                    pass
+                except Exception as exc:  # body is re-validated by the route handler
+                    logging.getLogger('rfq.http').debug('Session id body probe failed: %s', type(exc).__name__)
             if not s_id:
                 s_id = current_session.session_id
             loaded = session_manager.load_session(s_id)
@@ -2969,9 +2972,9 @@ def _serve_local():
     server = ThreadingHTTPServer((HOST, port), DashboardHandler)
     snapshot_publisher = None
     if is_viewer_mode():
-        print(f"  Operating Mode: READ-ONLY VIEWER")
+        print("  Operating Mode: READ-ONLY VIEWER")
         print(f"  Local replica : {session_manager.db_path}")
-        print(f"  Note          : Changes are disabled; safe read-only snapshot mode.")
+        print("  Note          : Changes are disabled; safe read-only snapshot mode.")
     elif os.environ.get("RFQ_ONEDRIVE_PUBLISH", "").strip() == "1":
         try:
             interval = int(os.environ.get("RFQ_ONEDRIVE_SNAPSHOT_SECONDS", "30"))
@@ -2982,7 +2985,7 @@ def _serve_local():
             )
             first_snapshot = snapshot_publisher.publish_if_changed(force=True)
             snapshot_publisher.start()
-            print(f"  Operating Mode: OPERATOR (Active Writer & Publishing)")
+            print("  Operating Mode: OPERATOR (Active Writer & Publishing)")
             print(f"  Local database: {session_manager.db_path}")
             print(f"  OneDrive backup: {snapshot_publisher.shared_dir}")
             print(f"  Snapshot status: {first_snapshot.get('status', 'unknown')}")
@@ -2994,12 +2997,12 @@ def _serve_local():
     url = f"http://{display_host}:{port}"
     if HOST not in {"127.0.0.1", "localhost", "::1"}:
         print(f"  [SECURITY WARNING] Server bound to external interface: {HOST}")
-        print(f"  Ensure firewall rules restrict access to authorized operators only.")
+        print("  Ensure firewall rules restrict access to authorized operators only.")
     print(f"\n{'='*60}")
-    print(f"  RFQ Review Dashboard")
+    print("  RFQ Review Dashboard")
     print(f"  {url}")
     print(f"{'='*60}")
-    print(f"  Press Ctrl+C to stop\n")
+    print("  Press Ctrl+C to stop\n")
 
     try:
         while True:

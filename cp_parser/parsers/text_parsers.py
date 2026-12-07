@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 
 from cp_parser.base_parser import BaseCPParser
 from cp_parser.contextual_blocks import parse_contextual_spread_blocks

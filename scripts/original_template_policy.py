@@ -22,7 +22,7 @@ import zipfile
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.repaired_template_policy import FILES, HEADERS, PANEL, letter, daily_cells, specification as v1_spec
+from scripts.repaired_template_policy import FILES, PANEL, daily_cells, specification as v1_spec
 from scripts.sanitize_release_templates import (
     MAIN, REL, DOCREL, CONTENT, _parts, _model, _normalize, _parse, _xml,
     _layout as _safe_layout, _coordinate, _value, _fail,

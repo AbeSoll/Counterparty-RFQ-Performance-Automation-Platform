@@ -26,7 +26,6 @@ Key Design Principles:
 from __future__ import annotations
 
 import os
-import shutil
 import tempfile
 from collections.abc import Mapping
 from copy import copy, deepcopy
@@ -41,9 +40,6 @@ from openpyxl.utils import get_column_letter
 from openpyxl.cell.cell import MergedCell
 
 from rfq_platform.domain.structures import (
-    DeliveryPeriod,
-    PutSpreadStructure,
-    decimal_text,
     validate_request,
 )
 from rfq_platform.domain.rules import (

@@ -7,7 +7,7 @@ import json
 import sqlite3
 import uuid
 
-from rfq_platform.domain.rules import CANONICAL_CPS, CALCULATION_VERSION
+from rfq_platform.domain.rules import CALCULATION_VERSION
 from workbook_import.fingerprint import content_hash, canonicalize, FINGERPRINT_VERSION
 from workbook_import.models import ImportFailure
 from workbook_import.review import legacy_snapshot

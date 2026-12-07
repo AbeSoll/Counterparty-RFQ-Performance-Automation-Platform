@@ -165,7 +165,7 @@ python web_app.py
 
 # Run ALL tests (must pass 100%)
 python -m pytest
-# Expected: 899 passed (as of 2026-09-27)
+# Expected: 0 failures (1661 passed, 62 skipped on a clean checkout as of 2026-12-07; skips need private data)
 
 # Run targeted tests
 python -m pytest tests/test_analytics_engine.py tests/test_flexible_rfq_excel.py -v
@@ -244,7 +244,7 @@ STRIKE_MATCH_TOLERANCE = Decimal("0.0001")
 from rfq_platform.domain.rules import CANONICAL_CPS, CP_ALIASES
 
 # Test suite must always pass:
-# pytest -> 899 passed, 0 failed, 0 errors
+# pytest -> 0 failed, 0 errors (private-data tests skip on a clean checkout)
 
 # Excel block size (Schema 2):
 block_rows = max(15, len(active_cps))
