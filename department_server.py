@@ -1,5 +1,6 @@
 """Authenticated department workspace with host-side Bloomberg API retrieval."""
 import argparse
+import errno
 import getpass
 import importlib.util
 import json
@@ -387,8 +388,9 @@ def _listen_address_available(host, port):
             probe.bind((host, port))
         return True
     except OSError as exc:
-        # 10049 (WSAEADDRNOTAVAIL) / EADDRNOTAVAIL: the IP is not on any adapter now.
-        return exc.errno not in (10049, 99, 49)
+        # WSAEADDRNOTAVAIL (10049) / EADDRNOTAVAIL: the IP is not on any adapter now.
+        # A port that is merely busy is left for the server to report.
+        return not (exc.errno in (errno.EADDRNOTAVAIL, 10049, 99, 49) or getattr(exc, 'winerror', None) == 10049)
 
 
 def resolve_serving_origin(origin):
