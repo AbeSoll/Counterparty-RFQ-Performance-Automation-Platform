@@ -23,7 +23,7 @@ This is an **enterprise financial analytics platform** for PETRONAS Treasury's c
 ## 2. Architecture Overview
 
 ```
-web_app.py                    <- Monolithic HTTP server (>2500 lines). DO NOT delete.
+web_app.py                    <- HTTP server + route handlers (~2,600 lines). DO NOT delete. Tests patch its module-level state.
 ├── /api/session              <- Load current RFQ session
 ├── /api/sessions             <- List all sessions
 ├── /api/approve              <- Approve a counterparty quote
@@ -39,7 +39,15 @@ revision_store.py             <- Immutable audit log + revision token chain
 session_manager.py            <- Session CRUD, state transitions
 onedrive_state.py             <- Background OneDrive snapshot sync
 
+department_server.py          <- Authenticated department workspace (waitress, host-side Bloomberg API)
+runtime_launcher.py           <- start.bat / start-department.bat entry; localhost:8080 single-user mode
+bbg_*.py                      <- Bloomberg tooling: OVML screen bot, blpapi client/extractor, diagnostics
+cp_parser/                    <- Deterministic CP response parsers (regex/token rules, no ML model)
+workbook_import/              <- Workbook import pipeline (staging, review, commit, rollback)
+
 rfq_platform/
+├── api/
+│   └── approval_rules.py     <- Stateless approval/review-gate/narrative rules (extracted from web_app.py)
 ├── domain/
 │   ├── rules.py              <- CANONICAL_CPS, CP_ALIASES, 5-pillar weights. INNERMOST layer.
 │   ├── counterparties.py     <- CP classification (ISDA vs Non-ISDA), category mapping
@@ -54,6 +62,8 @@ rfq_platform/
 │   └── drafts.py             <- ParseDraftStore (TTL-based in-memory cache)
 └── infrastructure/
     ├── structure_storage.py  <- SQLite <-> domain object adapters
+    ├── safe_xml.py           <- Hardened XML parsing (rejects DOCTYPE/entities) - use instead of ET.fromstring
+    ├── manual_*.py           <- SQLite adapters that call pure planners in application/
     └── schema.py             <- DB schema constants
 
 web/
@@ -194,7 +204,8 @@ Zero test failures is a hard requirement. Never commit code that breaks existing
 
 ## 10. Completed Work (Phase 1-5 All Done)
 
-All Phase 1-5 items in `SYSTEM_BACKLOG.md` are Completed. Last commit: `77f40dc`.
+All Phase 1-5 items in `.agents/docs/SYSTEM_BACKLOG.md` are Completed.
+Dependency direction: `domain` <- `application` <- `infrastructure` (adapters may import inward, never the reverse; enforced for domain/application by `tests/test_architecture.py`).
 
 Recently completed (Phase 5 — High Severity Audit):
 - EX-02: Excel prototype leak fixed — clear data body before write, dynamic MIN formula range.
@@ -210,7 +221,8 @@ Recently completed (Phase 5 — High Severity Audit):
 
 | ID | Priority | Description |
 |---|---|---|
-| BCK-05 | MEDIUM | Decompose `web_app.py` (>2500 lines) into modular route handlers under `rfq_platform/api/`. Optional. |
+| BCK-05 | MEDIUM | Decompose `web_app.py` into route modules under `rfq_platform/api/`. Started: stateless approval rules extracted. Remaining handlers share module-level state (`current_session`, `approved_cps`, `session_manager`) that 40+ tests patch; move state into an object first. |
+| FE-SPLIT | MEDIUM | Split `web/app.js` (~6,800 lines, 15 sections) into ordered classic scripts; 27 test files read it as one file and must be migrated first. |
 
 Potential future work (discuss with operator first):
 - Delete Flexible Quote API (currently disabled — backend not implemented).
@@ -253,6 +265,7 @@ MIN_formula = f"MIN(N${r_start}:N${r_start+block_rows-1})"
 
 ---
 
+Two doc sets exist, both current: `.agents/docs/` = full system audit (Phases 1-5); repo-root `SYSTEM_*.md` / `REGRESSION_CHECKLIST.md` = scoped calculation remediation (Oct 2026). Do not delete either.
 For full audit history, see `.agents/docs/SYSTEM_AUDIT_REPORT.md`.
 For backlog status, see `.agents/docs/SYSTEM_BACKLOG.md`.
 For architecture diagrams, see `.agents/docs/SYSTEM_ARCHITECTURE.md`.
