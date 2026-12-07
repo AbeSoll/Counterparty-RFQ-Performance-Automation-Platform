@@ -225,8 +225,10 @@ def automatic_manual_plan(preview, catalogue, allow_updates=False):
                 if _distinct_request(candidate['manual_records'], entries):
                     payload, _ = proposed_payload(candidate, preview, decision)
                     status, reason = 'new', 'New RFQ.'
+                    timed = all(r['requested_at'] and r['quoted_at'] for r in candidate['manual_records'])
                     decision.update(action='create', distinct_exercise=True,
-                        reason='New manual workbook round identified by explicit source request and response times.')
+                        reason='New manual workbook round identified by explicit source request and response times.' if timed else
+                        'New manual workbook round identified by its clip and dealer; some request or response times were not stated.')
         except (ValueError, TypeError, KeyError, ArithmeticError):
             payload = None
             reason = 'The records cannot be added safely. Review this RFQ or correct the worksheet.'

@@ -2592,7 +2592,7 @@ async function handleOpenSessionHistory() {
     }
     const data = await res.json();
     if (summaryEl) {
-      summaryEl.textContent = `Session: ${RFQDates.sessionId(data.session_id)} · Total Revisions: ${data.total_revisions} · Active: ${data.active_revision_id ? data.active_revision_id.slice(0, 8) + '…' : 'None'} (Row Version: ${data.row_version ?? 1})`;
+      summaryEl.textContent = `Session: ${RFQDates.sessionId(data.session_id)} · Total Revisions: ${data.total_revisions ?? data.revisions?.length ?? 0} · Active: ${data.active_revision_id ? data.active_revision_id.slice(0, 8) + '…' : 'None'} (Row Version: ${data.row_version ?? 1})`;
     }
 
     timelineEl.innerHTML = '';
@@ -2622,7 +2622,7 @@ async function handleOpenSessionHistory() {
         </div>
         <div class="rev-timeline-meta">
           <strong>Reason:</strong> ${escHtml(rev.reason || 'No description recorded')}
-          ${rev.batch_id ? `<br><strong>Import Batch:</strong> <code style="font-size:11px; color:#38bdf8;">${rev.batch_id}</code>` : ''}
+          ${rev.batch_id ? `<br><strong>Import Batch:</strong> <code class="rev-batch-id">${escHtml(rev.batch_id)}</code>` : ''}
           ${rev.candidate_id ? ` · <strong>Candidate:</strong> <code>${rev.candidate_id}</code>` : ''}
         </div>
         <div class="rev-timeline-actions">

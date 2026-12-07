@@ -27,8 +27,11 @@ class ManualBlankTimeTests(unittest.TestCase):
         reviewed = self.automatic_review(self.preview(rows), **overrides)
         return [c['automatic_import']['status'] for c in reviewed['candidates']], reviewed
 
+    def automatic_import(self, rows):
+        return self.commit(self.automatic_review(self.preview(rows)))
+
     def test_blank_times_are_stored_as_missing_and_flagged(self):
-        batch = self.import_rows([self.untimed()])
+        batch = self.automatic_import([self.untimed()])
         payload = self.repo.load(batch['items'][0]['session_id'])
         quote = payload['approved_cps']['ANZ']['quotes'][0]
         self.assertIsNone(quote['requested_at'])
@@ -37,6 +40,14 @@ class ManualBlankTimeTests(unittest.TestCase):
         self.assertTrue(any('RFQ.A not stated' in note for note in quote['import_notes']))
         self.assertIsNone(payload['approved_cps']['ANZ']['rfq_a'])
         self.assertEqual(payload['session']['rfq_t'], '')
+        reason = self.repo.list_revisions(batch['items'][0]['session_id'])['revisions'][0]['reason']
+        self.assertIn('clip and dealer', reason)
+        self.assertNotIn('explicit source request and response times', reason)
+
+    def test_timed_rfq_history_reason_cites_the_stated_times(self):
+        batch = self.automatic_import([support.synthetic_row(C=DAY)])
+        reason = self.repo.list_revisions(batch['items'][0]['session_id'])['revisions'][0]['reason']
+        self.assertIn('explicit source request and response times', reason)
 
     def test_summary_counts_rows_without_times(self):
         _, reviewed = self.statuses([self.untimed(), support.synthetic_row(C=date(2030, 10, 2))])
