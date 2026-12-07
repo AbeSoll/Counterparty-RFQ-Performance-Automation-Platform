@@ -9,7 +9,7 @@ import re
 
 import openpyxl
 
-from rfq_platform.application.manual_price_import import FIELDS, group_records, parse_manual_records
+from rfq_platform.application.manual_price_import import DuplicateRoundError, FIELDS, group_records, parse_manual_records
 from rfq_platform.domain.rules import CANONICAL_CPS
 from rfq_platform.infrastructure.manual_workbook_sync import _source_text
 from .extractor import Package
@@ -25,7 +25,9 @@ _SEPARATORS = re.compile(r'[\t\n\r\v\f\x1c-\x1e\x85\u2028\u2029]')
 
 def _invalid_row(row, reason=None):
     # Parser errors can contain supplied business values. Never chain them.
-    failure = ImportFailure('INVALID_MANUAL_RECORD', f'Manual record requires confirmed literal inputs (row {row}).')
+    # A fixable gap names its fixed, value-free cause; anything else keeps the generic wording.
+    detail = f': {reason}' if reason else ''
+    failure = ImportFailure('INVALID_MANUAL_RECORD', f'Manual record requires confirmed literal inputs (row {row}){detail}.')
     failure.row, failure.reason = row, reason
     failure.__suppress_context__ = True
     return failure
@@ -37,7 +39,10 @@ _REASONS = (
     ('initial premium', 'Prem.Init is blank or not a number'),
     ('final premium', 'Prem.Fin is blank or not a number'),
     ('Period needs', 'Tenor not recognised (use text such as Mar-27, Q2-27 or Mar-Dec27)'),
-    ('valuation time', 'BBG Time is missing or invalid where a BBG premium is given'),
+    ('RFQ.T and RFQ.A must', 'RFQ.T and RFQ.A (request and response times) are blank or not valid times'),
+    ('RFQ.T must', 'RFQ.T (request time) is blank or not a valid time'),
+    ('RFQ.A must', 'RFQ.A (response time) is blank or not a valid time'),
+    ('BBG Time must', 'BBG Time is blank or invalid where a BBG premium is given'),
     ('Unknown counterparty', 'CP is not one of the 15 panel counterparties'),
     ('Unconfirmed date', 'Date is blank or not a real date'),
 )
@@ -156,18 +161,38 @@ def _records(worksheet, header, last_row):
                 raise
             fixable.append(failure)
     if fixable:
-        if len(fixable) == 1:
+        repeated = _repeated_round_note(records)
+        if len(fixable) == 1 and repeated is None:
             raise fixable[0]
         groups = {}
         for failure in fixable:
             groups.setdefault(failure.reason, []).append(failure.row)
         detail = '; '.join(f'{reason}: {len(rows)} {"row" if len(rows) == 1 else "rows"} ({_ranges(rows)})'
                            for reason, rows in sorted(groups.items(), key=lambda item: -len(item[1])))
-        raise ImportFailure('INVALID_MANUAL_RECORD',
-                            f'{len(fixable)} rows need fixing in the worksheet before import. {detail}.') from None
+        count = len(fixable)
+        message = f'{count} {"row needs" if count == 1 else "rows need"} fixing in the worksheet before import. {detail}.'
+        raise ImportFailure('INVALID_MANUAL_RECORD', message + (f' Also: {repeated}' if repeated else '')) from None
     if not records:
         raise ImportFailure('INVALID_MANUAL_RECORD', 'No confirmed manual records were found.') from None
     return records
+
+
+def _repeated_round_note(records):
+    """Describe CP/structure repeats among the valid rows, or None; lets one report list every fix."""
+    try:
+        unique, _ = _deduplicate_records(records)
+        group_records(unique)
+    except DuplicateRoundError as duplicate:
+        return _repeated_round_text(duplicate)
+    except (ValueError, TypeError, OverflowError, DecimalException):
+        return None
+    return None
+
+
+def _repeated_round_text(duplicate):
+    return (f'Clips {", ".join(str(c) for c in duplicate.clips)} (rows {_ranges(duplicate.rows)}) repeat the same '
+            'counterparty and structure inside one request round. Clips that share a counterparty RFQ.T time '
+            'are treated as one round: give each RFQ its own RFQ.T, or remove the repeated rows.')
 
 
 def _candidate(sheet_name, rows):
@@ -262,6 +287,8 @@ def extract_manual_workbook(path, limits=Limits(), sheet_name=None):
     records, duplicate_rows = _deduplicate_records(records)
     try:
         groups = group_records(records)
+    except DuplicateRoundError as duplicate:
+        raise ImportFailure('INVALID_MANUAL_RECORD', _repeated_round_text(duplicate)) from None
     except (ValueError, TypeError, OverflowError, DecimalException):
         raise _invalid_row(records[-1]['workbook_row']) from None
     return {

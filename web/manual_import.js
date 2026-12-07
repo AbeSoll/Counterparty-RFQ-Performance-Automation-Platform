@@ -288,6 +288,8 @@
       warnings.push(`${summary.update} ${summary.update === 1 ? 'RFQ has' : 'RFQs have'} changed values that will be saved as a new revision${shown ? ` (${shown}${(summary.update_details || []).length > 4 ? '; …' : ''})` : ''}. Previous values are kept and can be rolled back.`);
     }
     if (summary.attention) warnings.push(`${summary.attention} ${summary.attention === 1 ? 'RFQ needs' : 'RFQs need'} attention and will not be imported. Other new data can still be added.${!isAtm() && !state.preview.allow_updates && state.preview.candidates.some(c => c.changes?.length) ? ' Some of them only have changed values: tick “Update changed values” below if these are corrections.' : ''}`);
+    if (summary.blank_volume_rows) warnings.push(`${summary.blank_volume_rows} ${summary.blank_volume_rows === 1 ? 'record has' : 'records have'} no Volume/Mo in the sheet and will be saved without a quantity.`);
+    if (summary.initial_from_final_rows) warnings.push(`${summary.initial_from_final_rows} ${summary.initial_from_final_rows === 1 ? 'record has' : 'records have'} no Prem.Init; Prem.Fin will be used.`);
     byId('automaticWarning').hidden = !warnings.length;
     byId('automaticWarning').textContent = warnings.join(' ');
     byId('orderNotice').hidden = !summary.order_rows;

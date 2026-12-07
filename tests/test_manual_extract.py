@@ -11,7 +11,7 @@ import zipfile
 
 import openpyxl
 
-from workbook_import.manual_extract import _literal, extract_manual_workbook
+from workbook_import.manual_extract import _REASONS, _literal, extract_manual_workbook
 from workbook_import.models import CONTRACT_VERSION, ImportFailure, Limits
 
 
@@ -60,7 +60,12 @@ class ManualExtractTests(unittest.TestCase):
         with self.assertRaises(ImportFailure) as caught:
             self.extract(wb)
         self.assertEqual(caught.exception.code, 'INVALID_MANUAL_RECORD')
-        self.assertEqual(str(caught.exception), f'Manual record requires confirmed literal inputs (row {row}).')
+        # Generic wording, optionally followed by one fixed, value-free cause; never a supplied value.
+        allowed = {f'Manual record requires confirmed literal inputs (row {row}).'}
+        allowed |= {f'Manual record requires confirmed literal inputs (row {row}): {text}.' for _, text in _REASONS}
+        allowed.add(f'Manual record requires confirmed literal inputs (row {row}): Row has Dealer/Date/Tenor details '
+                    'but no Clip number (add the Clip number or clear them).')
+        self.assertIn(str(caught.exception), allowed)
         self.assertTrue(caught.exception.__suppress_context__)
         return caught.exception
 
@@ -274,7 +279,11 @@ class ManualExtractTests(unittest.TestCase):
         self.assertEqual(result['duplicate_source_rows'], [dict(workbook_row=19, duplicate_of_row=18)])
 
     def test_conflicting_duplicate_cp_structure_cannot_become_ready(self):
-        self.assert_invalid_row(self.workbook([synthetic_row(), synthetic_row(A='2', N='9.99')]), row=19)
+        with self.assertRaises(ImportFailure) as caught:
+            self.extract(self.workbook([synthetic_row(), synthetic_row(A='2', N='9.99')]))
+        self.assertEqual(caught.exception.code, 'INVALID_MANUAL_RECORD')
+        self.assertIn('Clips 1, 2 (rows 18-19) repeat the same counterparty and structure', str(caught.exception))
+        self.assertNotIn('9.99', str(caught.exception))
 
     def test_stable_ids_ignore_filename_and_reference_sheet_changes(self):
         first = self.extract(self.workbook(extra_sheet=True), sheet_name='SYNTHETIC')
@@ -400,19 +409,21 @@ class ManualWorksheetFixReportTests(unittest.TestCase):
                 self.assert_invalid_row(self.month_workbook(value, fmt))
 
     def test_several_fixable_rows_are_reported_together_by_cause_and_row_range(self):
-        rows = [synthetic_row(), synthetic_row(F=None), synthetic_row(F=None, A='2'), synthetic_row(M=None, A='3')]
+        rows = [synthetic_row(), synthetic_row(F='abc'), synthetic_row(F='abc', A='2'), synthetic_row(N=None, A='3')]
         with self.assertRaises(ImportFailure) as caught:
             self.extract(self.workbook(rows))
         message = str(caught.exception)
         self.assertEqual(caught.exception.code, 'INVALID_MANUAL_RECORD')
         self.assertIn('3 rows need fixing', message)
         self.assertIn('Volume/Mo is blank or not a positive number: 2 rows (19-20)', message)
-        self.assertIn('Prem.Init is blank or not a number: 1 row (21)', message)
+        self.assertIn('Prem.Fin is blank or not a number: 1 row (21)', message)
         for private in ('7.234567891', 'SYNTHETIC ONLY', 'ANZ'):
             self.assertNotIn(private, message)
 
-    def test_a_single_fixable_row_keeps_the_exact_legacy_message(self):
-        self.assert_invalid_row(self.workbook([synthetic_row(F=None)]))
+    def test_a_single_fixable_row_names_its_cause_without_echoing_values(self):
+        error = self.assert_invalid_row(self.workbook([synthetic_row(F='abc')]))
+        self.assertEqual(str(error), 'Manual record requires confirmed literal inputs (row 18): '
+                                     'Volume/Mo is blank or not a positive number.')
 
     def test_continuation_row_with_dealer_but_no_clip_is_reported(self):
         rows = [synthetic_row(), synthetic_row(A=None, L='CITI'), synthetic_row(A=None, L='MSCG')]
@@ -420,3 +431,79 @@ class ManualWorksheetFixReportTests(unittest.TestCase):
             self.extract(self.workbook(rows))
         self.assertIn('2 rows need fixing', str(caught.exception))
         self.assertIn('no Clip number', str(caught.exception))
+
+
+class ManualBlankFieldTests(unittest.TestCase):
+    """Operator policy: blank Volume/Mo stays empty; blank Prem.Init takes Prem.Fin."""
+    setUp = ManualExtractTests.setUp
+    workbook = ManualExtractTests.workbook
+    extract = ManualExtractTests.extract
+
+    def records(self, *rows):
+        result = self.extract(self.workbook(list(rows)))
+        return [m for c in result['candidates'] for m in c['manual_records']]
+
+    def test_blank_volume_is_kept_empty_never_invented(self):
+        record, = self.records(synthetic_row(F=None))
+        self.assertIsNone(record['quantity'])
+        self.assertEqual(record['original_record']['volume_per_month'], '')
+
+    def test_stated_volume_is_unchanged(self):
+        record, = self.records(synthetic_row())
+        self.assertEqual(record['quantity'], '12000')
+
+    def test_blank_initial_premium_uses_final_and_is_flagged(self):
+        record, = self.records(synthetic_row(M=None))
+        self.assertEqual(record['premium_initial'], record['premium_final'])
+        self.assertEqual(record['premium_final'], '7.123456789')
+        self.assertEqual(record['initial_premium_basis'], 'final_premium_used')
+        self.assertEqual(record['original_record']['premium_initial'], '')
+
+    def test_supplied_initial_premium_is_not_flagged(self):
+        record, = self.records(synthetic_row())
+        self.assertNotIn('initial_premium_basis', record)
+        self.assertNotEqual(record['premium_initial'], record['premium_final'])
+
+    def test_blank_final_premium_is_still_rejected(self):
+        with self.assertRaises(ImportFailure):
+            self.records(synthetic_row(N=None))
+
+
+class ManualTimeAndRepeatedRoundTests(unittest.TestCase):
+    """Worksheet fixes are named by field and clip so the operator can correct them in one pass."""
+    setUp = ManualExtractTests.setUp
+    workbook = ManualExtractTests.workbook
+    extract = ManualExtractTests.extract
+
+    def message(self, *rows):
+        with self.assertRaises(ImportFailure) as caught:
+            self.extract(self.workbook(list(rows)))
+        self.assertEqual(caught.exception.code, 'INVALID_MANUAL_RECORD')
+        return str(caught.exception)
+
+    def test_blank_request_and_response_times_are_named(self):
+        self.assertIn('(row 18): RFQ.T (request time) is blank', self.message(synthetic_row(Q=None)))
+        self.assertIn('(row 18): RFQ.A (response time) is blank', self.message(synthetic_row(R=None)))
+        self.assertIn('RFQ.T and RFQ.A (request and response times) are blank', self.message(synthetic_row(Q=None, R=None)))
+
+    def test_blank_bbg_time_is_named_only_when_a_bbg_premium_is_given(self):
+        self.assertIn('BBG Time is blank or invalid where a BBG premium is given', self.message(synthetic_row(K=None)))
+        self.extract(self.workbook([synthetic_row(K=None, I=None, J=None)]))
+
+    def test_clips_sharing_a_cp_request_time_are_reported_by_clip_and_row(self):
+        message = self.message(synthetic_row(), synthetic_row(A='2', B='OTHER DEALER'))
+        self.assertEqual(message.count('Clips 1, 2'), 1)
+        self.assertIn('Clips 1, 2 (rows 18-19) repeat the same counterparty and structure inside one request round', message)
+        self.assertIn('give each RFQ its own RFQ.T', message)
+        for private in ('7.234567891', 'SYNTHETIC ONLY', 'OTHER DEALER'):
+            self.assertNotIn(private, message)
+
+    def test_distinct_request_times_keep_the_clips_as_separate_rfqs(self):
+        result = self.extract(self.workbook([synthetic_row(), synthetic_row(A='2', B='OTHER DEALER', Q=time(22, 30), R=time(22, 35))]))
+        self.assertEqual(len(result['candidates']), 2)
+
+    def test_repeated_round_is_listed_together_with_other_worksheet_fixes(self):
+        message = self.message(synthetic_row(), synthetic_row(A='2', B='OTHER DEALER'), synthetic_row(A='3', Q=None))
+        self.assertIn('1 row needs fixing', message)
+        self.assertIn('RFQ.T (request time) is blank', message)
+        self.assertIn('Also: Clips 1, 2 (rows 18-19) repeat the same counterparty', message)

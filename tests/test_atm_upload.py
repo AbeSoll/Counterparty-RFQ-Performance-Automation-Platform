@@ -201,9 +201,14 @@ class AtmUploadTests(unittest.TestCase):
         with self.assertRaises(ImportFailure):
             self.preview(known_cells())
         from test_manual_log_import import workbook_bytes as log_bytes, synthetic_row
-        source = self.service.upload(io.BytesIO(log_bytes([synthetic_row(F=None)])), 'SYNTHETIC.xlsx')
+        # A genuinely malformed Flexible log is rejected, never reinterpreted as ATM.
+        source = self.service.upload(io.BytesIO(log_bytes([synthetic_row(F='abc')])), 'SYNTHETIC.xlsx')
         with self.assertRaises(ImportFailure):
             self.service.create_preview(source['source_id'], ADAPTER_VERSION)
+        # A blank Volume/Mo is valid operator input: it stays a manual log and is not mistaken for ATM.
+        source = self.service.upload(io.BytesIO(log_bytes([synthetic_row(F=None)])), 'SYNTHETIC.xlsx')
+        preview = self.service.create_preview(source['source_id'], ADAPTER_VERSION)
+        self.assertEqual(preview['mode'], 'manual_log')
 
     def test_unavailable_counterparty_rolls_back_import(self):
         reviewed = self.review(self.preview())

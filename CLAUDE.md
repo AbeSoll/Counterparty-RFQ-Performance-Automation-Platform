@@ -175,7 +175,7 @@ python web_app.py
 
 # Run ALL tests (must pass 100%)
 python -m pytest
-# Expected: 0 failures (1661 passed, 62 skipped on a clean checkout as of 2026-12-07; skips need private data)
+# Expected: 0 failures (1693 passed, 62 skipped on a clean checkout as of 2026-12-07; skips need private data)
 
 # Run targeted tests
 python -m pytest tests/test_analytics_engine.py tests/test_flexible_rfq_excel.py -v

@@ -70,6 +70,21 @@ class ManualUpdateValuesTests(unittest.TestCase):
         unchanged = self.update_review(self.preview([support.synthetic_row(C=date(2030, 10, 1))]))
         self.assertEqual((unchanged['automatic_summary']['update'], unchanged['automatic_summary']['duplicate']), (0, 1))
 
+    def test_blank_volume_and_initial_premium_import_without_inventing_values(self):
+        preview = self.preview([support.synthetic_row(C=date(2030, 10, 5), F=None, M=None)])
+        summary = preview['automatic_summary']
+        self.assertEqual((summary['blank_volume_rows'], summary['initial_from_final_rows']), (1, 1))
+        batch = self.commit(self.automatic_review(preview))
+        saved = self.repo.load(batch['items'][0]['session_id'])
+        period = saved['session']['delivery_periods'][0]
+        self.assertIsNone(period['monthly_quantities_bbl'])
+        quote = saved['approved_cps']['ANZ']['quotes'][0]
+        self.assertEqual((quote['premium_initial'], quote['premium_final']), ('7.123456789', '7.123456789'))
+        self.assertIn('Initial premium not supplied; final premium used.', quote['import_notes'])
+        self.assertTrue(any('without a quantity' in note for note in quote['import_notes']))
+        again = self.automatic_review(self.preview([support.synthetic_row(C=date(2030, 10, 5), F=None, M=None)]))
+        self.assertEqual(again['automatic_summary']['duplicate'], 1)
+
     def test_update_flag_must_be_boolean(self):
         self.seed()
         preview = self.preview(self.changed_rows())

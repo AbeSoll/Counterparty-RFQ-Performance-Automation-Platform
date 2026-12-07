@@ -45,6 +45,14 @@ def _dated(raw, business_day, cutoff):
     return normalize_valuation_timestamp(text, 'MYT'), 'explicit_source_datetime_MYT'
 
 
+def _dated_field(raw, business_day, cutoff, label):
+    """Like _dated, but name the column so operators know which cell to fix."""
+    try:
+        return _dated(raw, business_day, cutoff)
+    except ValueError as exc:
+        raise ValueError(f'{label} must be a valid time or date and time. {exc}') from None
+
+
 def parse_manual_records(text, *, year, early_morning_cutoff='05:00:00'):
     """Strict 18-column parsing; inherit the worksheet's merged request context."""
     cutoff = time.fromisoformat(early_morning_cutoff)
@@ -77,12 +85,16 @@ def parse_manual_records(text, *, year, early_morning_cutoff='05:00:00'):
             if not cp:
                 raise ValueError('Counterparty is required')
             qty_text = row['volume_per_month'].strip()
-            qty_match = re.fullmatch(r'(\d+(?:\.\d+)?)([kK]?)', qty_text)
-            if not qty_match:
-                raise ValueError('Volume/Mo must be an explicit positive monthly quantity')
-            quantity = Decimal(qty_match[1]) * (1000 if qty_match[2] else 1)
-            if quantity <= 0:
-                raise ValueError('Volume/Mo must be positive')
+            if not qty_text:
+                # Volume not stated in the record: keep it empty; never invent a quantity.
+                quantity = None
+            else:
+                qty_match = re.fullmatch(r'(\d+(?:\.\d+)?)([kK]?)', qty_text)
+                if not qty_match:
+                    raise ValueError('Volume/Mo must be an explicit positive monthly quantity')
+                quantity = Decimal(qty_match[1]) * (1000 if qty_match[2] else 1)
+                if quantity <= 0:
+                    raise ValueError('Volume/Mo must be positive')
             strikes = row['strikes'].strip().split('/')
             if len(strikes) not in (1, 2):
                 raise ValueError('Expected bought strike or explicit buy/sell strikes')
@@ -91,8 +103,15 @@ def parse_manual_records(text, *, year, early_morning_cutoff='05:00:00'):
             if sell is not None and Decimal(buy) <= Decimal(sell):
                 raise ValueError('Bought strike must be above sold strike')
             months = list(preset_months(row['tenor']))
-            sent, sent_basis = _dated(row['rfq_t'], business_day, cutoff)
-            arrived, arrival_basis = _dated(row['rfq_a'], business_day, cutoff)
+            times, bad_times = {}, []
+            for key, label in (('rfq_t', 'RFQ.T'), ('rfq_a', 'RFQ.A')):
+                try:
+                    times[key] = _dated(row[key], business_day, cutoff)
+                except ValueError:
+                    bad_times.append(label)
+            if bad_times:
+                raise ValueError(' and '.join(bad_times) + ' must be a valid time or date and time')
+            (sent, sent_basis), (arrived, arrival_basis) = times['rfq_t'], times['rfq_a']
             # A late request may cross midnight after the configured cutoff's
             # following-day band, but a small negative clock delta is not a day.
             if datetime.fromisoformat(arrived) < datetime.fromisoformat(sent):
@@ -102,16 +121,21 @@ def parse_manual_records(text, *, year, early_morning_cutoff='05:00:00'):
                 raise ValueError('Quote type must be Indic, Live or Order')
             benchmark = _number(row['bbg_premium'], 'BBG premium', optional=True)
             valuation, valuation_basis = ((None, None) if benchmark is None else
-                _dated(row['bbg_time'], business_day, cutoff))
+                _dated_field(row['bbg_time'], business_day, cutoff, 'BBG Time'))
+            premium_final = _number(row['premium_final'], 'final premium')
+            premium_initial = _number(row['premium_initial'], 'initial premium', optional=True)
+            initial_basis = {}
+            if premium_initial is None:
+                # Pricing is taken from Prem.Fin; a blank Prem.Init is not revised, so it equals Prem.Fin.
+                premium_initial, initial_basis = premium_final, dict(initial_premium_basis='final_premium_used')
             records.append(dict(
-                source_line=line_number, original_record=row, business_date=business_day.isoformat(),
+                source_line=line_number, original_record=row, **initial_basis, business_date=business_day.isoformat(),
                 clip=row['clip'].strip(), cp=cp, dealer=row['dealer'].strip(),
-                months=months, quantity=decimal_text(quantity), buy=buy, sell=sell,
+                months=months, quantity=None if quantity is None else decimal_text(quantity), buy=buy, sell=sell,
                 product=OUTRIGHT_PUT if sell is None else PRODUCT,
                 requested_at=sent, quoted_at=arrived, request_time_basis=sent_basis,
                 timestamp_basis=arrival_basis, quote_type=kind,
-                premium_initial=_number(row['premium_initial'], 'initial premium'),
-                premium_final=_number(row['premium_final'], 'final premium'),
+                premium_initial=premium_initial, premium_final=premium_final,
                 swap_ref=_number(row['swap_ref'], 'CP swap reference', optional=True),
                 mandate_premium=_number(row['mandate_premium'], 'mandate premium', optional=True),
                 bbg_premium=benchmark, bbg_swap=_number(row['bbg_swap'], 'BBG swap reference', optional=True),
@@ -121,6 +145,16 @@ def parse_manual_records(text, *, year, early_morning_cutoff='05:00:00'):
     if not records:
         raise ValueError('No manual price records found')
     return records
+
+
+class DuplicateRoundError(ValueError):
+    """One request round would hold the same CP/structure twice; carries the offending rows and clips."""
+
+    def __init__(self, found):
+        super().__init__('A request round contains duplicate CP/structures; review before importing')
+        found = sorted(set(found), key=lambda item: (item[0], str(item[1])))
+        self.rows = [row for row, _ in found]
+        self.clips = sorted({clip for _, clip in found}, key=lambda c: (not str(c).isdigit(), int(c) if str(c).isdigit() else 0, str(c)))
 
 
 def group_records(records):
@@ -151,14 +185,16 @@ def group_records(records):
         rows.sort(key=lambda r: r['source_line'])
         identities = [(r['cp'], record_identity(r)) for r in rows]
         if len(identities) != len(set(identities)):
-            raise ValueError('A request round contains duplicate CP/structures; review before importing')
+            counts = {i: identities.count(i) for i in set(identities)}
+            raise DuplicateRoundError((r.get('workbook_row', r['source_line']), r['clip'])
+                                      for r, i in zip(rows, identities) if counts[i] > 1)
         result.append(rows)
     return sorted(result, key=lambda rs: (rs[0]['business_date'], min(r['requested_at'] for r in rs), rs[0]['source_line']))
 
 
 def record_identity(row):
     return (row['product'], tuple(row['months']), row['buy'], row['sell'],
-            tuple([row['quantity']] * len(row['months'])))
+            None if row['quantity'] is None else tuple([row['quantity']] * len(row['months'])))
 
 
 def structure_identity(structure, periods):
@@ -233,7 +269,8 @@ def plan_import(records, existing, *, source_sha256, source_name='datas.txt', re
                     pid = 'p_' + fingerprint(pk, VERSION)[:24]
                     periods_by_identity[pk] = pid
                     s['delivery_periods'].append(dict(period_id=pid, label=r['original_record']['tenor'].replace('-', "'"),
-                        delivery_months=r['months'], monthly_quantities_bbl=[r['quantity']] * len(r['months'])))
+                        delivery_months=r['months'],
+                        monthly_quantities_bbl=None if r['quantity'] is None else [r['quantity']] * len(r['months'])))
                 struct_id = 's_' + fingerprint(key, VERSION)[:24]
                 s['requested_structures'].append(dict(structure_id=struct_id, period_id=pid,
                     buy_put_strike=r['buy'], sell_put_strike=r['sell'], product=r['product'],
@@ -262,7 +299,9 @@ def plan_import(records, existing, *, source_sha256, source_name='datas.txt', re
                 source_evidence=dict(source_file=source_name, source_sha256=source_sha256,
                     source_lines=[r['source_line']], original_record=r['original_record'],
                     chat_verified=False, settlement_basis='not_supplied'),
-                import_notes=['Order-basis record requires review before RFQ performance comparison.'] if r['quote_type'] == 'Order' else [])
+                import_notes=(['Order-basis record requires review before RFQ performance comparison.'] if r['quote_type'] == 'Order' else [])
+                + (['Initial premium not supplied; final premium used.'] if r.get('initial_premium_basis') else [])
+                + (['Volume/Mo not stated in the source record; stored without a quantity.'] if r['quantity'] is None else []))
             if old:
                 q['edit_history'] = deepcopy(old.get('edit_history', [])) + [deepcopy(old)]
             response['quotes'] = [v for v in response['quotes'] if v['structure_id'] != struct_id] + [q]

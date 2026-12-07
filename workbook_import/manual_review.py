@@ -167,7 +167,7 @@ def automatic_manual_plan(preview, catalogue, allow_updates=False):
     by_id = {entry['session_id']: entry for entry in catalogue}
     decisions, targets = [], {}
     summary = dict(create=0, append=0, update=0, duplicate=0, attention=0, importable=0,
-                   update_details=[], allow_updates=bool(allow_updates),
+                   update_details=[], allow_updates=bool(allow_updates), blank_volume_rows=0, initial_from_final_rows=0,
                    records=0, order_rows=0, duplicate_rows=len(preview.get('duplicate_source_rows', [])),
                    duplicate_row_details=[f"{d['workbook_row']} (same as {d['duplicate_of_row']})"
                                           for d in preview.get('duplicate_source_rows', [])][:20])
@@ -245,6 +245,8 @@ def automatic_manual_plan(preview, catalogue, allow_updates=False):
         summary['records'] += len(candidate['manual_records'])
         if plan['status'] in ('new', 'append', 'update'):
             summary['importable'] += 1
+            summary['blank_volume_rows'] += sum(r['quantity'] is None for r in candidate['manual_records'])
+            summary['initial_from_final_rows'] += sum(bool(r.get('initial_premium_basis')) for r in candidate['manual_records'])
             summary['order_rows'] += plan.get('order_rows', 0)
     return dict(decisions=decisions, summary=summary)
 
